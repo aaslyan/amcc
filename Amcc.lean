@@ -18,6 +18,12 @@ import Amcc.Logic.Basic
 import Amcc.Logic.Frame
 import Amcc.Logic.Fresh
 import Amcc.Logic.Footprint
+import Amcc.Lens
+import Amcc.Containers.Basic
+import Amcc.Containers.IList.Model
+import Amcc.Containers.IList.Template
+import Amcc.Containers.IList.Proof
+import Amcc.Containers.IList.Checks
 import Amcc.Schema
 import Amcc.Dmmeta
 import Amcc.Interface

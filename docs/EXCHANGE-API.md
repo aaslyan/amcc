@@ -69,3 +69,50 @@ Facts:
 Hypotheses: `refuse_pool` takes, of the replayed state, that the heap is well
 formed and the pool linked to it. Both follow from Valloc's `wf_*` laws along
 the history; that induction is not done yet.
+
+## Composition (`Amcc.Lens`)
+
+Footprints at (block, field) granularity, so one row can sit in several
+containers.
+
+| Cite | What |
+| --- | --- |
+| `Fp`, `Fp.fields S F`, `Fp.Disjoint` | a footprint: (block, field) pairs and whole blocks |
+| `Writes W m m'` | from `m` to `m'` only `W` changed (blocks below the counter outside `W` keep shape and other fields) |
+| `Reads R P` | `P` depends only on `R` |
+| `frame_disjoint` | an op writing `W` keeps every `P` reading `R` when `W`, `R` are disjoint and `R`'s blocks are below the counter |
+
+Two containers commute when their fields differ (queue vs stop list on one
+row), and two instances of one container when their blocks differ (the
+queues of two levels).
+
+Hypotheses: none.
+
+## `IList` (`Amcc.Containers.IList`)
+
+Intrusive doubly linked list, parent by pointer parameter, optional back
+pointer and parent sum. Model `Model.lean` (moved from the exchange's
+`Store/C/List.lean`), template `Template.lean`, C proof `Proof.lean`.
+
+Operations: `<insert>(par, o)` (tail), `<remove>(par, o)`,
+`<setVal>(o, v)` (with back pointer and sum).
+
+Facts (`Layout.*`, for every `Valid` layout):
+- `Rep m pb qs`: memory holds list `qs` headed at `pb`;
+- `rep_insert`: `o ∉ qs` → after the call `Rep m' pb (qs ++ [o])`; writes
+  only the layout's fields of `o`, `pb`, the old tail; back pointer set;
+  sum `+=` value;
+- `rep_remove`: `o ∈ qs` → `Rep m' pb (qs.erase o)`, `o`'s links `NULL` and
+  flag false; writes only the layout's fields of `pb` and listed rows; sum
+  `-=` value; back pointer `NULL`;
+- `setVal_callAt`: a listed element's parent sum changes by the difference;
+- reads `Rep.head`, `Rep.tail`, `Rep.count`, `Rep.next` (`nextAfter`),
+  `Rep.inl`, `Rep.nodup`; `Rep.lt` (blocks below the counter);
+- `rep_reads`: `Rep` reads the layout's six list fields of `pb` and `qs`;
+- example `Checks.stopInsert_keeps_queue`: a stop-list insert keeps every
+  queue.
+
+Printed C: `Checks.queue`/`Checks.stops` print the exchange's five list
+functions byte for byte (`scripts/exchange-gen/`).
+
+Hypotheses: none.
