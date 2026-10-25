@@ -51,6 +51,9 @@ def upd {α β : Type} [DecidableEq α] (f : α → β) (a : α) (b : β) : α �
 @[simp] theorem upd_same {α β : Type} [DecidableEq α] (f : α → β) (a : α) (b : β) :
     upd f a b a = b := by simp [upd]
 
+theorem upd_other {α β : Type} [DecidableEq α] (f : α → β) {a x : α} (b : β)
+    (h : x ≠ a) : upd f a b x = f x := by simp [upd, h]
+
 theorem upd_ne {α β : Type} [DecidableEq α] (f : α → β) {a x : α} (h : x ≠ a) (b : β) :
     upd f a b x = f x := by simp [upd, h]
 
