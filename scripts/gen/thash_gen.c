@@ -29,9 +29,9 @@ struct item_row *ItemDb_ind_item_Find(uint32_t key) {
   _b = (key & 7u);
   _p = g_ItemDb.ind_item_buckets[_b];
   for (_i = 0u; _i < 8u; ++_i) {
-    if ((_hit == NULL)) {
-      if ((_p != NULL)) {
-        if ((_p->id == key)) {
+    if (_hit == NULL) {
+      if (_p != NULL) {
+        if (_p->id == key) {
           _hit = _p;
         }
         _p = _p->ind_item_next;
@@ -45,9 +45,9 @@ struct item_row *ItemDb_ind_item_Find(uint32_t key) {
 bool ItemDb_ind_item_InsertMaybe(struct item_row *row) {
   uint32_t _b = 0u;
   struct item_row *_p = NULL;
-  if ((!row->ind_item_inhash)) {
+  if (!row->ind_item_inhash) {
     _p = ItemDb_ind_item_Find(row->id);
-    if ((_p == NULL)) {
+    if (_p == NULL) {
       _b = (row->id & 7u);
       row->ind_item_next = g_ItemDb.ind_item_buckets[_b];
       row->ind_item_inhash = true;
@@ -69,14 +69,14 @@ void ItemDb_ind_item_Remove(struct item_row *row) {
     _b = (row->id & 7u);
     _p = g_ItemDb.ind_item_buckets[_b];
     for (_i = 0u; _i < 8u; ++_i) {
-      if ((_p != NULL)) {
-        if ((_p->ind_item_next == row)) {
+      if (_p != NULL) {
+        if (_p->ind_item_next == row) {
           _prev = _p;
         }
         _p = _p->ind_item_next;
       }
     }
-    if ((_prev != NULL)) {
+    if (_prev != NULL) {
       _prev->ind_item_next = row->ind_item_next;
     } else {
       g_ItemDb.ind_item_buckets[_b] = row->ind_item_next;

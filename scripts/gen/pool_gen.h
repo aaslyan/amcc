@@ -38,3 +38,6 @@ void OrderDb_row_Free(struct order_row *p);
 
 // func:OrderDb_row_N
 uint32_t OrderDb_row_N(void);
+
+// func:OrderDb_row_Max
+uint32_t OrderDb_row_Max(void);

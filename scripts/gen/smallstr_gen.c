@@ -28,7 +28,7 @@ uint32_t name_row_ch_Max(void) {
 void name_row_ch_Add(struct name_row *row, uint8_t c) {
   uint32_t _i = 0u;
   _i = ((uint32_t)row->n_ch);
-  if ((_i < 16u)) {
+  if (_i < 16u) {
     row->ch[_i] = c;
     row->n_ch = ((uint8_t)(_i + 1u));
   }

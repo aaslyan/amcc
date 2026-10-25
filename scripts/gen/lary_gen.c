@@ -30,7 +30,7 @@ bool OrderDb_orders_EmptyQ(void) {
 struct order_row *OrderDb_orders_AllocMaybe(void) {
   uint32_t _i = g_OrderDb.orders_n;
   struct order_row *_p = NULL;
-  if ((_i < 1024u)) {
+  if (_i < 1024u) {
     _p = (&g_OrderDb.orders_elems[_i]);
     g_OrderDb.orders_n = (_i + 1u);
     return _p;
@@ -43,7 +43,7 @@ struct order_row *OrderDb_orders_AllocMaybe(void) {
 struct order_row *OrderDb_orders_Alloc(void) {
   uint32_t _i = g_OrderDb.orders_n;
   struct order_row *_p = NULL;
-  if ((_i < 1024u)) {
+  if (_i < 1024u) {
     _p = (&g_OrderDb.orders_elems[_i]);
     g_OrderDb.orders_n = (_i + 1u);
     return _p;
@@ -54,7 +54,7 @@ struct order_row *OrderDb_orders_Alloc(void) {
 
 // --- OrderDb_orders_qFind
 struct order_row *OrderDb_orders_qFind(uint32_t index) {
-  if ((index < g_OrderDb.orders_n)) {
+  if (index < g_OrderDb.orders_n) {
     return (&g_OrderDb.orders_elems[index]);
   } else {
     return NULL;

@@ -21,7 +21,7 @@ void OrderDb_row_Init(void) {
 struct order_row *OrderDb_row_Alloc(void) {
   struct order_row *_h = NULL;
   _h = g_OrderDb.row_free;
-  if ((_h != NULL)) {
+  if (_h != NULL) {
     g_OrderDb.row_free = _h->_freenext;
     g_OrderDb.row_n = (g_OrderDb.row_n + 1u);
   }
@@ -30,10 +30,10 @@ struct order_row *OrderDb_row_Alloc(void) {
 
 // --- OrderDb_row_Free
 void OrderDb_row_Free(struct order_row *p) {
-  if ((p != NULL)) {
+  if (p != NULL) {
     p->_freenext = g_OrderDb.row_free;
     g_OrderDb.row_free = p;
-    if ((g_OrderDb.row_n != 0u)) {
+    if (g_OrderDb.row_n != 0u) {
       g_OrderDb.row_n = (g_OrderDb.row_n - 1u);
     }
   }

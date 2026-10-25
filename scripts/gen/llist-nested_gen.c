@@ -20,12 +20,12 @@ void TaskDb_zdl_todo_Init(void) {
 // --- TaskDb_zdl_todo_Insert
 void TaskDb_zdl_todo_Insert(struct task_row *row) {
   struct task_row *_old = NULL;
-  if ((!row->zdl_todo_inlist)) {
+  if (!row->zdl_todo_inlist) {
     _old = g_TaskDb.zdl_todo_head;
     row->zdl_todo_prev = NULL;
     row->zdl_todo_next = _old;
     row->zdl_todo_inlist = true;
-    if ((_old != NULL)) {
+    if (_old != NULL) {
       _old->zdl_todo_prev = row;
     }
     g_TaskDb.zdl_todo_head = row;
@@ -36,12 +36,12 @@ void TaskDb_zdl_todo_Insert(struct task_row *row) {
 // --- TaskDb_zdl_todo_InsertTail
 void TaskDb_zdl_todo_InsertTail(struct task_row *row) {
   struct task_row *_old = NULL;
-  if ((!row->zdl_todo_inlist)) {
+  if (!row->zdl_todo_inlist) {
     _old = g_TaskDb.zdl_todo_tail;
     row->zdl_todo_next = NULL;
     row->zdl_todo_prev = _old;
     row->zdl_todo_inlist = true;
-    if ((_old != NULL)) {
+    if (_old != NULL) {
       _old->zdl_todo_next = row;
     } else {
       g_TaskDb.zdl_todo_head = row;
@@ -58,13 +58,15 @@ void TaskDb_zdl_todo_Remove(struct task_row *row) {
   if (row->zdl_todo_inlist) {
     _prev = row->zdl_todo_prev;
     _next = row->zdl_todo_next;
-    if ((_prev != NULL)) {
+    if (_prev != NULL) {
       _prev->zdl_todo_next = _next;
     } else {
       g_TaskDb.zdl_todo_head = _next;
     }
-    if ((_next != NULL)) {
+    if (_next != NULL) {
       _next->zdl_todo_prev = _prev;
+    } else {
+      g_TaskDb.zdl_todo_tail = _prev;
     }
     row->zdl_todo_next = NULL;
     row->zdl_todo_prev = NULL;

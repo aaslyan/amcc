@@ -15,7 +15,7 @@ struct order_row g_order[4];
 struct order_row *order_Find(uint64_t id) {
   uint32_t _i = 0u;
   for (_i = 0u; _i < 4u; ++_i) {
-    if ((g_order[_i].occupied && (g_order[_i].id == id))) {
+    if (g_order[_i].occupied && (g_order[_i].id == id)) {
       return (&g_order[_i]);
     }
   }
@@ -27,13 +27,13 @@ bool order_InsertMaybe(uint64_t id, uint64_t price, uint64_t qty) {
   struct order_row *_at = NULL;
   uint32_t _j = 0u;
   _at = order_Find(id);
-  if ((_at != NULL)) {
+  if (_at != NULL) {
     _at->price = price;
     _at->qty = qty;
     return true;
   }
   for (_j = 0u; _j < 4u; ++_j) {
-    if ((!g_order[_j].occupied)) {
+    if (!g_order[_j].occupied) {
       g_order[_j].occupied = true;
       g_order[_j].id = id;
       g_order[_j].price = price;
@@ -48,7 +48,7 @@ bool order_InsertMaybe(uint64_t id, uint64_t price, uint64_t qty) {
 bool order_Remove(uint64_t id) {
   struct order_row *_at = NULL;
   _at = order_Find(id);
-  if ((_at != NULL)) {
+  if (_at != NULL) {
     _at->occupied = false;
     return true;
   }

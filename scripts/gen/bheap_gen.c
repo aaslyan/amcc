@@ -33,7 +33,7 @@ bool TimerDb_bh_active_InBheapQ(struct timer_row *row) {
 
 // --- TimerDb_bh_active_First
 struct timer_row *TimerDb_bh_active_First(void) {
-  if ((g_TimerDb.bh_active_n != 0u)) {
+  if (g_TimerDb.bh_active_n != 0u) {
     return g_TimerDb.bh_active_elems[0u];
   } else {
     return NULL;
