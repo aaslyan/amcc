@@ -359,7 +359,7 @@ def sideRemoveFn : FunDef :=
   let hd := t.g t.head; let tl := t.g t.tail; let cnt := t.g t.cnt
   let nullL := t.nullL
   t.fnD s!"{t.pfx}_remove" [("l", t.vL)] none [t.localL "_prev", t.localL "_next"] [
-      .call none s!"{t.pfx}_tree_remove" [t.dbA, rd (var "l")],
+      .call none (t.f "tree_remove") [t.dbA, rd (var "l")],
       set (var "_prev") (rd (pf "l" t.prev)),
       set (var "_next") (rd (pf "l" t.next)),
       ifte (ne (rd (var "_prev")) nullL) [set (pf "_prev" t.next) (rd (var "_next"))]

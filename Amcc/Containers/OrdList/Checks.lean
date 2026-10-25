@@ -1,4 +1,5 @@
 import Amcc.Containers.OrdList.Template
+import Amcc.Containers.OrdList.Proof
 
 /-!
 # `OrdList`: the exchange's two sides, printed byte for byte
@@ -67,5 +68,10 @@ def goldNames (s : Side) : List String :=
    include_str "../../../scripts/exchange-gen/db_asks_find.c",
    include_str "../../../scripts/exchange-gen/db_asks_insert.c",
    include_str "../../../scripts/exchange-gen/db_asks_remove.c"]
+
+/-- Both sides' layouts are usable: their twelve fields are distinct.
+
+checked by: `lake build` -/
+example : (side .buy).Valid ∧ (side .sell).Valid := by decide
 
 end Amcc.Containers.OrdList.Checks

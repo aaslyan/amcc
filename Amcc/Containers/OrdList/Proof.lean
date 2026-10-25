@@ -379,6 +379,46 @@ theorem Threaded.tail_mem {S : SideHeap α} {zs : List α} (h : Threaded S zs) {
     (hq : S.tail = some q) : q ∈ zs := by
   rw [h.tail] at hq; exact List.mem_of_getLast? hq
 
+
+theorem seg_some_mem {nx : α → Option α} {q : α} : ∀ {r : List α}, Side.Seg nx (some q) r none → q ∈ r
+  | [], h => by cases h
+  | c :: r, ⟨h1, _⟩ => by cases h1; exact List.mem_cons_self ..
+
+theorem seg_next_mem {nx : α → Option α} {a q : α} :
+    ∀ {p : Option α} {zs : List α}, Side.Seg nx p zs none → a ∈ zs → nx a = some q → q ∈ zs
+  | _, [], _, ha, _ => by cases ha
+  | _, c :: r, ⟨_, h2⟩, ha, hq => by
+    by_cases e : a = c
+    · subst e; rw [hq] at h2; exact List.mem_cons_of_mem _ (seg_some_mem h2)
+    · exact List.mem_cons_of_mem _ (seg_next_mem h2 (by simpa [e] using ha) hq)
+
+theorem Threaded.next_mem {S : SideHeap α} {zs : List α} (h : Threaded S zs) {a q : α}
+    (ha : a ∈ zs) (hq : (S.link a).next = some q) : q ∈ zs := seg_next_mem h.fwd ha hq
+
+
+@[simp] theorem setNextOrHead_tree (S : SideHeap α) (q v : Option α) :
+    (setNextOrHead S q v).tree = S.tree := by cases q <;> rfl
+
+@[simp] theorem setPrevOrTail_tree (S : SideHeap α) (q v : Option α) :
+    (setPrevOrTail S q v).tree = S.tree := by cases q <;> rfl
+
+
+theorem seg_head {nx : α → Option α} : ∀ {p : Option α} {zs : List α}, Side.Seg nx p zs none → p = zs.head?
+  | _, [], h => h
+  | _, _ :: _, ⟨h1, _⟩ => h1
+
+theorem seg_nextAfter {nx : α → Option α} :
+    ∀ {p : Option α} {zs : List α}, Side.Seg nx p zs none → zs.Nodup → ∀ a ∈ zs, nx a = nextAfter zs a
+  | _, [], _, _, a, ha => by cases ha
+  | _, c :: r, ⟨_, h2⟩, hnd, a, ha => by
+    by_cases e : c = a
+    · subst e; simp only [nextAfter, if_true]; exact seg_head h2
+    · simp only [nextAfter, e, if_false]
+      exact seg_nextAfter h2 (List.nodup_cons.mp hnd).2 a (by
+        rcases List.mem_cons.mp ha with h | h
+        · exact absurd h.symm e
+        · exact h)
+
 /-- **The side invariant depends only on the listed rows**, the tree's
 nodes, root and size, and the list's head and tail. -/
 theorem sideOK_congr {ws : Bool} {S S' : SideHeap α} {zs : List α} (h : SideOK ws S zs)
@@ -512,6 +552,14 @@ theorem Ok.mono {m : Mem} {db : Nat} {zs zs' : List Nat} (h : t.Ok m db zs) (hz 
     t.Ok m db zs' :=
   ⟨h.root, h.cnt, h.head, h.tail, fun a ha => h.next a (hz a ha), fun a ha => h.prev a (hz a ha),
     fun a ha => h.inl a (hz a ha)⟩
+
+/-- A count write keeps `Ok`. -/
+theorem Ok.wrCnt (hd : t.Distinct) {m : Mem} {db : Nat} {zs : List Nat} (h : t.Ok m db zs) (c : UInt32) :
+    t.Ok (wrB m db t.cnt (.u32 c)) db zs := by
+  refine ⟨h.root.wrB ?_, h.cnt.wrB (fun _ => ⟨c, rfl⟩), h.head.wrB ?_, h.tail.wrB ?_,
+    fun a ha => (h.next a ha).wrB ?_, fun a ha => (h.prev a ha).wrB ?_,
+    fun a ha => (h.inl a ha).wrB ?_⟩ <;> intro e <;> exfalso <;> revert e <;>
+    side_simp hd <;> simp
 
 theorem sproj_wrNextNull (hd : t.Distinct) {m : Mem} {db b : Nat} (hb : (rdB m b t.next).isSome) :
     t.sproj (wrB m b t.next .null) db = (t.sproj m db).setNext b none := sproj_wrNext hd hb none
@@ -770,6 +818,215 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
         rw [← this]; exact hokS
       · simp only [node_wr_list hd (Or.inr (Or.inr rfl)), node_wr_par hd (Or.inr (Or.inr (Or.inl rfl))),
           node_wr_list hd (Or.inl rfl), node_wr_list hd (Or.inr (Or.inl rfl))]
+
+/-! ## Remove -/
+
+/-- The frame `<pfx>_remove` starts in. -/
+theorem remove_frame (m : Mem) (db l : Nat) :
+    buildFrame m t.sideRemoveFn [encPtr (some db), encPtr (some l)] =
+      .ok [("db", encPtr (some db)), ("l", encPtr (some l)), ("_prev", .null), ("_next", .null)] := rfl
+
+/-- **`<pfx>_remove(db, l)`.** A memory (fresh) holding the ordered list
+`zs` at `db`, `l` on it: the call returns, and the memory holds
+`zs.erase l`; `l`'s links are `NULL` and its flag false; no node outside
+`zs` changes. -/
+theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t t.wantSucc)
+    (hlk : lookupFun prog t.sideRemoveFn.name = .ok t.sideRemoveFn)
+    {m : Mem} (hfr : m.Fresh) {db l : Nat} {zs : List Nat}
+    (hr : t.Rep m db zs) (hl : l ∈ zs) (hc : zs.length + 1 < 2 ^ 32) (dd : Nat) :
+    ∃ m', callAt prog (dd + 3) m t.sideRemoveFn.name [encPtr (some db), encPtr (some l)] = .ok (m', none) ∧
+      t.Rep m' db (zs.erase l) ∧ (∀ a, a ∉ zs → node t m' a = node t m a) ∧
+      rdB m' l t.inl = some (.bool false) := by
+  have hd := hv.distinct
+  let L := hd.lens
+  obtain ⟨hS, hok0⟩ := hr
+  have hok0' := hok0
+  obtain ⟨⟨r0, hr0⟩, ⟨c0, hc0⟩, ⟨h0, hh0⟩, ⟨tl0, htl0⟩, hlN, hlPv, hlI⟩ := hok0'
+  have hSt : (t.sproj m db).tree = ⟨node t m, r0, c0.toNat⟩ := by
+    simp only [sproj, hr0, hc0, dP_encPtr, dC]
+  obtain ⟨hsh, hT, hcnt⟩ := hS
+  have hcz : c0.toNat = zs.length := by rw [hSt] at hcnt; exact hcnt
+  -- the model
+  obtain ⟨S', hside, hokS, hinS, -, hout⟩ := Side.sideRemoveF_spec t.wantSucc ⟨hsh, hT, hcnt⟩ hl
+  obtain ⟨T, htr, hr2⟩ := TreeC.bind_some hside
+  simp only [pure, Option.some.injEq] at hr2
+  -- memory: the tree first
+  have hs0 : L.St ⟨db, m⟩ m (t.sproj m db).tree := hSt ▸ Lens.St.init L hr0 hc0
+  have hc0' : (t.sproj m db).tree.cnt + 1 < 2 ^ 32 := by rw [hSt]; simp only; omega
+  obtain ⟨m1, hcall1, hs1⟩ := remove_sim L (lk_rot hok) (lk_delFix hok) (lk_transplant hok) (lk_min hok)
+    (lk_remove hok) hs0 hc0' htr dd
+  refine callAt_none (P := fun m' => t.Rep m' db (zs.erase l) ∧ (∀ a, a ∉ zs → node t m' a = node t m a) ∧
+      rdB m' l t.inl = some (.bool false)) hlk (remove_frame m db l) rfl ?_
+  simp only [Layout.sideRemoveFn, Layout.fnD, Layout.blk, Layout.dec]
+  unfold_body
+  refine ex_call (d := dd + 2) (args2 (ev_var rfl) (ev_var rfl)) hcall1 ?_
+  -- after the tree: list and parent fields as in `m`
+  have hnot : ∀ f, (f = t.next ∨ f = t.prev ∨ f = t.inl ∨ f = t.head ∨ f = t.tail) →
+      ∀ b, ¬ (treeFp t).fld b f := by
+    intro f hf b hb
+    obtain ⟨-, h⟩ := hb
+    rcases hf with rfl | rfl | rfl | rfl | rfl <;> revert h <;> side_simp hd <;> simp
+  have hkeep : ∀ f, (f = t.next ∨ f = t.prev ∨ f = t.inl ∨ f = t.head ∨ f = t.tail) →
+      ∀ a, rdB m1 a f = rdB m a f :=
+    fun f hf a => rdB_keep hs1.writes hs1.dom hfr (fun _ h => h) (hnot f hf) a
+  let S1 : SideHeap Nat := { t.sproj m db with tree := T }
+  have hS1 : t.sproj m1 db = S1 := by
+    obtain ⟨c1, hc1, hcn1⟩ := hs1.cntRd
+    have htree : (⟨node t m1, dP (rdB m1 db t.root), dC (rdB m1 db t.cnt)⟩ : Heap Nat) = T := by
+      rw [← hs1.nodes, hs1.root, hc1, dP_encPtr]
+      simp only [dC, hcn1]
+    have hlink : t.link m1 = t.link m := by
+      funext a; simp only [link, hkeep _ (Or.inl rfl), hkeep _ (Or.inr (Or.inl rfl)),
+        hkeep _ (Or.inr (Or.inr (Or.inl rfl)))]
+    have hh : rdB m1 db t.head = rdB m db t.head := hkeep _ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) db
+    have htl : rdB m1 db t.tail = rdB m db t.tail := hkeep _ (Or.inr (Or.inr (Or.inr (Or.inr rfl)))) db
+    simp only [sproj, S1, htree, hlink, hh, htl]
+  have hok1 : t.Ok m1 db zs := by
+    obtain ⟨c1, hc1, -⟩ := hs1.cntRd
+    refine ⟨⟨_, hs1.root⟩, ⟨_, hc1⟩, ?_, ?_, fun a ha => ?_, fun a ha => ?_, fun a ha => ?_⟩
+    · rw [hkeep _ (Or.inr (Or.inr (Or.inr (Or.inl rfl))))]; exact ⟨_, hh0⟩
+    · rw [hkeep _ (Or.inr (Or.inr (Or.inr (Or.inr rfl))))]; exact ⟨_, htl0⟩
+    · rw [hkeep _ (Or.inl rfl)]; exact hlN a ha
+    · rw [hkeep _ (Or.inr (Or.inl rfl))]; exact hlPv a ha
+    · rw [hkeep _ (Or.inr (Or.inr (Or.inl rfl)))]; exact hlI a ha
+  -- _prev = l->prev; _next = l->next;
+  have hprv : rdB m1 l t.prev = some (encPtr ((t.sproj m db).link l).prev) := by
+    obtain ⟨v, hv⟩ := hok1.prev l hl
+    have : rdB m l t.prev = some (encPtr v) := by rw [← hkeep _ (Or.inr (Or.inl rfl))]; exact hv
+    rw [hv]; simp only [sproj, link, this, dP_encPtr]
+  have hnxt : rdB m1 l t.next = some (encPtr ((t.sproj m db).link l).next) := by
+    obtain ⟨v, hv⟩ := hok1.next l hl
+    have : rdB m l t.next = some (encPtr v) := by rw [← hkeep _ (Or.inl rfl)]; exact hv
+    rw [hv]; simp only [sproj, link, this, dP_encPtr]
+  refine s_var rfl (ev_pf rfl hprv) ?_
+  refine s_var rfl (ev_pf rfl hnxt) ?_
+  have hlm := hl
+  -- if (_prev != NULL) _prev->next = _next; else db->head = _next;
+  refine ex_join (P := fun m' loc' => loc' = Env.set (Env.set [("db", encPtr (some db)), ("l", encPtr (some l)),
+      ("_prev", Value.null), ("_next", Value.null)] "_prev"
+        (encPtr ((t.sproj m db).link l).prev)) "_next" (encPtr ((t.sproj m db).link l).next) ∧
+      t.Ok m' db zs ∧ t.sproj m' db = setNextOrHead S1 ((t.sproj m db).link l).prev
+        ((t.sproj m db).link l).next ∧ node t m' = node t m1) ?_ (fun m2 loc2 hP => ?_)
+  · refine ex_ifSome (x := "_prev") rfl (fun q hq => ?_) (fun hq => ?_)
+    · have hqz : q ∈ zs := Threaded.prev_mem hT hl hq
+      obtain ⟨w, hw⟩ := hok1.next q hqz
+      refine ex_cons (x_set_pf (by simp only [hq]; rfl) hw (ev_var rfl)) ?_
+      refine ex_nil ⟨rfl, rfl, hok1.wrP hd (Or.inl rfl) q _, ?_, node_wr_list hd (Or.inl rfl) _ _⟩
+      simp only [Store.toMem_glb, Mem.toStore_toMem]
+      rw [sproj_wrNext hd (hok1.next q hqz).isSome, hS1, hq]; rfl
+    · obtain ⟨w, hw⟩ := hok1.head
+      refine ex_cons (x_set_pf rfl hw (ev_var rfl)) ?_
+      refine ex_nil ⟨rfl, rfl, hok1.wrP hd (Or.inr (Or.inr (Or.inl rfl))) db _, ?_,
+        node_wr_par hd (Or.inr (Or.inr (Or.inl rfl))) _ _⟩
+      simp only [Mem.toStore_toMem]
+      rw [sproj_wrHead hd hok1.head.isSome, hS1, hq]; rfl
+  obtain ⟨rfl, hok2, hS2, hn2⟩ := hP
+  -- if (_next != NULL) _next->prev = _prev; else db->tail = _prev;
+  refine ex_join (P := fun m' loc' => loc' = Env.set (Env.set [("db", encPtr (some db)), ("l", encPtr (some l)),
+      ("_prev", Value.null), ("_next", Value.null)] "_prev"
+        (encPtr ((t.sproj m db).link l).prev)) "_next" (encPtr ((t.sproj m db).link l).next) ∧
+      t.Ok m' db zs ∧ t.sproj m' db = setPrevOrTail (setNextOrHead S1 ((t.sproj m db).link l).prev
+        ((t.sproj m db).link l).next) ((t.sproj m db).link l).next ((t.sproj m db).link l).prev ∧
+      node t m' = node t m1) ?_ (fun m3 loc3 hP => ?_)
+  · refine ex_ifSome (x := "_next") rfl (fun q hq => ?_) (fun hq => ?_)
+    · have hqz : q ∈ zs := Threaded.next_mem hT hl hq
+      obtain ⟨w, hw⟩ := hok2.prev q hqz
+      refine ex_cons (x_set_pf (by simp only [hq]; rfl) hw (ev_var rfl)) ?_
+      refine ex_nil ⟨rfl, rfl, hok2.wrP hd (Or.inr (Or.inl rfl)) q _, ?_,
+        (node_wr_list hd (Or.inr (Or.inl rfl)) _ _).trans hn2⟩
+      simp only [Mem.toStore_toMem]
+      rw [sproj_wrPrev hd (hok2.prev q hqz).isSome, hS2, hq]; rfl
+    · obtain ⟨w, hw⟩ := hok2.tail
+      refine ex_cons (x_set_pf rfl hw (ev_var rfl)) ?_
+      refine ex_nil ⟨rfl, rfl, hok2.wrP hd (Or.inr (Or.inr (Or.inr rfl))) db _, ?_,
+        (node_wr_par hd (Or.inr (Or.inr (Or.inr rfl))) _ _).trans hn2⟩
+      simp only [Mem.toStore_toMem]
+      rw [sproj_wrTail hd hok2.tail.isSome, hS2, hq]; rfl
+  obtain ⟨rfl, hok3, hS3, hn3⟩ := hP
+  -- l->next = NULL; l->prev = NULL; l->inl = false; db->n = db->n - 1;
+  obtain ⟨c3, hc3⟩ := hok3.cnt
+  have hc3T : c3.toNat = T.cnt := by
+    have := congrArg (fun S : SideHeap Nat => S.tree.cnt) hS3
+    simp only [sproj, hc3, dC, setPrevOrTail_tree, setNextOrHead_tree] at this
+    exact this
+  have hTc : T.cnt = zs.length := by
+    rw [hs1.cnt]; simp only [Lens.cnt0, hc0]; exact hcz
+  obtain ⟨w1, hw1⟩ := hok3.next l hl
+  refine ex_cons (x_set_pf rfl hw1 (ev_null _)) ?_
+  have ok4 : t.Ok (wrB m3 l t.next .null) db zs := hok3.wrP hd (Or.inl rfl) l none
+  obtain ⟨w2, hw2⟩ := ok4.prev l hl
+  refine ex_cons (x_set_pf rfl hw2 (ev_null _)) ?_
+  have ok5 : t.Ok (wrB (wrB m3 l t.next .null) l t.prev .null) db zs := ok4.wrP hd (Or.inr (Or.inl rfl)) l none
+  obtain ⟨w3, hw3⟩ := ok5.inl l hl
+  refine ex_cons (x_set_pf rfl hw3 (ev_lit_bool false)) ?_
+  have ok6 := ok5.wrIn hd l false
+  have hc6 : rdB (wrB (wrB (wrB m3 l t.next .null) l t.prev .null) l t.inl (.bool false)) db t.cnt =
+      some (.u32 c3) := by side_simp hd; exact hc3
+  refine ex_cons (x_set_pf rfl hc6 (ev_bin_ok (by decide) (by decide) (ev_pf rfl hc6) (ev_lit_u32 1) rfl)) ?_
+  have ok7 := ok6.wrCnt hd (c3 - 1)
+  have hsub : (c3 - 1).toNat = c3.toNat - 1 := u32_sub_toNat (by
+    have : 0 < zs.length := List.length_pos_of_mem hl
+    simp; omega)
+  refine ex_nil ⟨rfl, ⟨?_, ok7.mono (fun a ha => List.mem_of_mem_erase ha)⟩, ?_, ?_⟩ <;>
+    simp only [Mem.toStore_toMem]
+  · rw [sproj_wrCnt hd ok6.cnt.isSome, sproj_wrIn hd (ok5.inl l hl).isSome,
+      sproj_wrPrevNull hd (ok4.prev l hl).isSome, sproj_wrNextNull hd (hok3.next l hl).isSome, hS3]
+    rw [← hr2] at hokS
+    have heq : ({ ((setPrevOrTail (setNextOrHead S1 ((t.sproj m db).link l).prev
+        ((t.sproj m db).link l).next) ((t.sproj m db).link l).next ((t.sproj m db).link l).prev).setNext l
+          none |>.setPrev l none |>.setIn l false) with
+        tree := { ((setPrevOrTail (setNextOrHead S1 ((t.sproj m db).link l).prev
+        ((t.sproj m db).link l).next) ((t.sproj m db).link l).next ((t.sproj m db).link l).prev).setNext l
+          none |>.setPrev l none |>.setIn l false).tree with cnt := (c3 - 1).toNat } } : SideHeap Nat) =
+        { Side.unlinkF { t.sproj m db with tree := T } l with
+          tree := { (Side.unlinkF { t.sproj m db with tree := T } l).tree with
+            cnt := (Side.unlinkF { t.sproj m db with tree := T } l).tree.cnt - 1 } } := by
+      simp only [Side.unlinkF, S1, hsub, hc3T, SideHeap.setNext, SideHeap.setPrev, SideHeap.setIn,
+        setPrevOrTail_tree, setNextOrHead_tree]
+    rw [heq]; exact hokS
+  · intro a ha
+    rw [node_wr_par hd (Or.inr (Or.inl rfl)), node_wr_list hd (Or.inr (Or.inr rfl)),
+      node_wr_list hd (Or.inr (Or.inl rfl)), node_wr_list hd (Or.inl rfl), hn3, ← hs1.nodes]
+    have := hout a ha
+    rw [← hr2] at this
+    simpa [Side.unlinkF, SideHeap.setNext, SideHeap.setPrev, SideHeap.setIn, sproj] using this
+  · rw [rdB_wrB_ne_fld _ _ _ hd.inl_cnt]; exact rdB_wrB_self hw3 _
+
+/-! ## Find and the walk -/
+
+/-- **`<pfx>_find(db, k)`.** On a memory holding `zs`, the call returns the
+listed row whose key is `k` (`NULL` if none), and changes nothing. -/
+theorem find_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t t.wantSucc)
+    {m : Mem} {db : Nat} {zs : List Nat} (hr : t.Rep m db zs) (hc : zs.length + 1 < 2 ^ 32)
+    (k : UInt64) (dd : Nat) :
+    callAt prog dd m (t.f "find") [encPtr (some db), .u64 k] =
+      .ok (m, some (encPtr (zs.find? (fun a => keyOf (node t m) a == k.toNat)))) := by
+  have hd := hv.distinct
+  let L := hd.lens
+  obtain ⟨hS, ⟨r0, hr0⟩, ⟨c0, hc0⟩, -⟩ := hr
+  have hSt : (t.sproj m db).tree = ⟨node t m, r0, c0.toNat⟩ := by
+    simp only [sproj, hr0, hc0, dP_encPtr, dC]
+  have hs0 : L.St ⟨db, m⟩ m (t.sproj m db).tree := hSt ▸ Lens.St.init L hr0 hc0
+  have hcnt : (t.sproj m db).tree.cnt + 1 < 2 ^ 32 := by rw [hS.2.2]; exact hc
+  have hf := Side.sideFindF_eq t.wantSucc hS k.toNat
+  exact find_sim L (lk_find hok) hs0 hcnt hf dd
+
+/-- The parent's `head` is the list's first row. -/
+theorem Rep.head {m : Mem} {db : Nat} {zs : List Nat} (hr : t.Rep m db zs) :
+    rdB m db t.head = some (encPtr zs.head?) := by
+  obtain ⟨hS, -, -, ⟨h0, hh0⟩, -⟩ := hr
+  have := seg_head hS.2.1.fwd
+  simp only [sproj, hh0, dP_encPtr] at this
+  rw [hh0, this]
+
+/-- **Walk order**: a listed row's `next` is the row after it. -/
+theorem Rep.next {m : Mem} {db : Nat} {zs : List Nat} (hr : t.Rep m db zs) {a : Nat} (ha : a ∈ zs) :
+    rdB m a t.next = some (encPtr (nextAfter zs a)) := by
+  obtain ⟨hS, hok⟩ := hr
+  obtain ⟨v, hv⟩ := hok.next a ha
+  have := seg_nextAfter hS.2.1.fwd hS.2.1.nodup a ha
+  simp only [sproj, link, hv, dP_encPtr] at this
+  rw [hv, this]
 
 end Layout
 

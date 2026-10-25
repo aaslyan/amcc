@@ -116,3 +116,38 @@ Printed C: `Checks.queue`/`Checks.stops` print the exchange's five list
 functions byte for byte (`scripts/exchange-gen/`).
 
 Hypotheses: none.
+
+## `OrdList` (`Amcc.Containers.OrdList`)
+
+A red-black tree on a `uint64_t` key threaded by a doubly linked list in
+key order, headed in a parent row passed as `db`. One layout covers both
+directions (`wantSucc`: ascending or descending); the exchange's bids and
+asks are one layout computed from the side (`Checks.side`), never chosen by
+a branch. Model: `Tree.lean`, `Side.lean` (moved from the exchange); tree C
+proof: `TreeC.lean` (moved, re-stated on memory); side C proof:
+`Proof.lean`.
+
+Operations: `<pfx>_insert(db, l)`, `<pfx>_remove(db, l)`,
+`<pfx>_find(db, k)`, and the tree functions they call.
+
+Facts (`Layout.*`, for every `Valid` layout, in a fresh memory):
+- `Rep m db zs`: the side read off memory (`sproj`) satisfies the model's
+  invariant (tree holds `zs` by key; list threads `zs` in the layout's
+  direction; size is the length) and its fields have the right shapes;
+- `insert_callAt`: `l ∉ zs`, `l` a node with a key no listed row has →
+  `Rep m' db (insertBy key ws l zs)` (`l` before the first row it is ahead
+  of: `Side.ahead`, `Side.insertBy_split`); no node outside `l :: zs`
+  changes;
+- `remove_callAt`: `l ∈ zs` → `Rep m' db (zs.erase l)`, `l`'s flag false;
+  no node outside `zs` changes;
+- `find_callAt`: returns `zs.find?` of the key, memory unchanged;
+- reads `Rep.head` (`zs.head?`), `Rep.next` (`nextAfter zs`).
+
+Budgets: insert at `d + 2`, remove at `d + 3`, find at any `d`. The size
+must stay below the `u32` wrap (`zs.length + 2 < 2^32` for insert).
+
+Printed C: the template prints the exchange's 22 side functions byte for
+byte. The tree-removal call is spelled `t.f "tree_remove"` (same text).
+
+Hypotheses: none. Not yet stated: a field-level `Writes` footprint for the
+side functions (the node frame above is what bids/asks composition uses).
