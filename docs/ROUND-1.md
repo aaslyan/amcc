@@ -35,7 +35,7 @@ Every check in this round runs on it.
 | `Tary` | Alloc (append), N, index read, RemoveAll, Reserve |
 | `dmmeta.xref` (`inscond`, `via`) | `XrefMaybe` inserts a row into every index whose `inscond` holds and sets each `via` Upptr; `Unxref` undoes it; `Delete` = Unxref then free |
 
-The records `dmmeta.sortfld`, `thash`, `llist`, `xref`, `inlary` (with `min`)
+The records `dmmeta.sortfld`, `thash`, `llist`, `tary`, `xref`, `inlary` (with `min`)
 and comments are read, checked and round-tripped by the ssim reader.
 
 ## Allocation: the verified allocator, in Lean and in C
