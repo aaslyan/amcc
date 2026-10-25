@@ -15,14 +15,12 @@ lake exe amcc                       # the orders table, one file, to stdout
 lake exe amcc tag                   # the degenerate key-only table
 lake exe amcc pool                  # the free-list pool
 lake exe amcc upptr                 # the up-pointer accessors
-lake exe amcc llist                 # the intrusive doubly-linked list
-lake exe amcc thash                 # the hash index
 lake exe amcc > order_table.c
 
-lake exe amcc llist --out gen/      # gen/llist_gen.h and gen/llist_gen.c
+lake exe amcc pool --out gen/       # gen/pool_gen.h and gen/pool_gen.c
 
 lake exe amcc --ssim <file>         # read an ssimfile, print the schema back
-lake exe amcc --ssim-of llist       # print a built-in schema as ssim text
+lake exe amcc --ssim-of upptr       # print a built-in schema as ssim text
 ```
 
 `--ssim` is the front end's round trip: it reads the ssim text into
@@ -97,36 +95,9 @@ def run (sink : Sink) : String → IO UInt32
   | "upptr"  =>
     emitProgram sink "upptr" Templates.Upptr.Examples.upDb
       Templates.Upptr.genUpptr
-  | "llist"  =>
-    emitOpt sink "llist" Templates.Llist.Examples.listDb
-      Templates.Llist.genLlist "schema declares no Llist field"
-  | "thash"  =>
-    emitOpt sink "thash" Templates.Thash.Examples.hashDb
-      Templates.Thash.genThash "schema declares no usable Thash field"
-  -- The two schemas that used to break the generator: an element ctype with a
-  -- record-typed field, and a ctype indexing itself. Emitted so the smoke test
-  -- compiles them, not merely so `Wf.check` accepts them.
-  | "llist-nested" =>
-    emitOpt sink "llist-nested" Templates.Llist.Examples.nestedDb
-      Templates.Llist.genLlist "schema declares no Llist field"
-  | "thash-nested" =>
-    emitOpt sink "thash-nested" Templates.Thash.Examples.nestedDb
-      Templates.Thash.genThash "schema declares no usable Thash field"
-  | "thash-self" =>
-    emitOpt sink "thash-self" Templates.Thash.Examples.selfDb
-      Templates.Thash.genThash "schema declares no usable Thash field"
   | "smallstr" =>
     emitProgram sink "smallstr" Templates.Smallstr.Examples.strDb
       Templates.Smallstr.genSmallstr
-  | "tpool" =>
-    emitOpt sink "tpool" Dmmeta.Examples.tpoolDb Templates.Tpool.genTpool
-      "schema declares no Tpool field"
-  | "atree" =>
-    emitOpt sink "atree" Templates.Atree.Examples.treeDb Templates.Atree.genAtree
-      "schema declares no Atree field"
-  | "bheap" =>
-    emitOpt sink "bheap" Templates.Bheap.Examples.heapDb Templates.Bheap.genBheap
-      "schema declares no Bheap field"
   | "lary" =>
     emitOpt sink "lary" Templates.Lary.Examples.laryDb Templates.Lary.genLary
       "schema declares no Lary field"
@@ -137,8 +108,7 @@ def run (sink : Sink) : String → IO UInt32
 /-- The schemas `--out all` writes, which is what the smoke test and the
 checked-in goldens under `scripts/gen/` cover. -/
 def allSchemas : List String :=
-  ["orders", "pool", "tpool", "upptr", "llist", "thash", "atree", "bheap", "lary", "smallstr",
-   "llist-nested", "thash-nested", "thash-self"]
+  ["orders", "pool", "upptr", "lary", "smallstr"]
 
 /-- Read an ssimfile, check the schema it denotes, and print it back. Exit 0
 only if all three succeed, so a diff of stdout against the input file is a
@@ -162,10 +132,6 @@ it to check. -/
 def exampleDb? : String → Option Dmmeta.Db
   | "pool"  => some Dmmeta.Examples.boundedDb
   | "upptr" => some Templates.Upptr.Examples.upDb
-  | "llist" => some Templates.Llist.Examples.listDb
-  | "thash" => some Templates.Thash.Examples.hashDb
-  | "atree" => some Templates.Atree.Examples.treeDb
-  | "bheap" => some Templates.Bheap.Examples.heapDb
   | "lary"  => some Templates.Lary.Examples.laryDb
   | "smallstr" => some Templates.Smallstr.Examples.strDb
   | _       => none
@@ -224,8 +190,12 @@ def loadSpec (path : String) : IO (Option (String × Dmmeta.Db × CSubset.Progra
     | .error e => do IO.eprintln s!"{path}: {e}"; return none
     | .ok p => return some (text, d, p)
 
-def writeOps (dir : String) (ops : List Amcc.Gen.Fuzz.Op) (outs : List String) : IO Unit := do
+def writeOps (dir : String) (ops : List Amcc.Gen.Fuzz.Op) (outs : List String)
+    (inf : Option Amcc.Gen.Fuzz.Info := none) : IO Unit := do
   let dp := System.FilePath.mk dir
+  if let some inf := inf then
+    let cov := Amcc.Gen.Fuzz.coverage inf ops
+    IO.FS.writeFile (dp / "coverage.txt") (String.join (cov.map (fun (f, k) => s!"{k} {f}\n")))
   IO.FS.writeFile (dp / "ops.txt") (String.join (ops.map (fun o => o.render ++ "\n")))
   IO.FS.writeFile (dp / "expected.txt") (String.join (outs.map (· ++ "\n")))
 
@@ -240,7 +210,7 @@ def runFuzz (path : String) (seed n : Nat) (dir : String) : IO UInt32 := do
   match ← Amcc.Gen.Fuzz.fuzz d p seed n with
   | .error e => do IO.eprintln s!"amcc: {e}"; return 1
   | .ok (ops, outs) =>
-    writeOps dir ops outs
+    writeOps dir ops outs (some (Amcc.Gen.Fuzz.info d p))
     IO.eprintln s!"amcc: {outs.length} operations kept"
     return 0
 
@@ -252,7 +222,7 @@ def runFuzzLive (path : String) (seed n every salt : Nat) (drv dir : String) : I
   match ← Amcc.Gen.Fuzz.fuzzLive d p seed n every salt drv with
   | .error e => do IO.eprintln s!"amcc: the C and the semantics differ {e}"; return 1
   | .ok (ops, outs) =>
-    writeOps dir ops outs
+    writeOps dir ops outs (some (Amcc.Gen.Fuzz.info d p))
     IO.eprintln s!"amcc: {outs.length} operations agree{if outs.getLast?.any (·.startsWith "trap") then " (ends in a trap)" else ""}"
     return 0
 
@@ -286,10 +256,9 @@ def runParseBack (path dir : String) : IO UInt32 := do
           return 1
 
 def usage : String :=
-  "usage: amcc [orders|tag|pool|upptr|llist|thash|all] [--out <dir>]\n"
-    ++ "       amcc [llist-nested|thash-nested|thash-self] [--out <dir>]\n"
+  "usage: amcc [orders|tag|pool|upptr|lary|smallstr|all] [--out <dir>]\n"
     ++ "       amcc --ssim <file>\n"
-    ++ "       amcc --ssim-of [pool|upptr|llist|thash]\n"
+    ++ "       amcc --ssim-of [pool|upptr|smallstr]\n"
     ++ "       amcc --conformance <ssim-corpus>"
 
 def main (args : List String) : IO UInt32 :=

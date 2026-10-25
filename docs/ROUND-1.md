@@ -27,7 +27,9 @@ Every check in this round runs on it.
 | `Pkey`, `Val` (scalars `u8`, `u32`, `u64`, `bool`) | fields; `Pkey` is the key that `thash`/`sortfld` name |
 | `Upptr` | the parent pointer an xref's `via` sets and clears |
 | `Llist` (`zd`: doubly linked, tail, count; `dmmeta.llist havetail havecount`) | Insert (at tail), Remove (any member), First, Next, Last, Prev, RemoveFirst, InLlistQ, N, EmptyQ |
-| `Atree` (AVL, `dmmeta.sortfld`, ascending) | Insert, Remove, First, Last, Next, Prev, Find by key, FirstGe, InTreeQ, N, EmptyQ |
+| `Atree` (AVL, `dmmeta.sortfld`, ascending) | Insert, Remove, First, Last, Next, Prev, Find by key, FirstGe, InTreeQ, N, EmptyQ — generated, not proved this round |
+| `Rbtree` (red-black, `dmmeta.sortfld`, ascending; AMCC's own) | the same API as `Atree`; the proved sorted index of this round |
+| `Ptr` | a plain pointer to one row: Get, Set; no xref, no ownership |
 | `Thash` (`dmmeta.thash hashfld unique:Y`, growth inside the call) | InsertMaybe, Find, Remove, N, Reserve |
 | `Tpool` (rows from the allocator oracle; `Stmt.alloc`/`free`) | Alloc, AllocMaybe, Delete, Reserve |
 | `Inlary` of a ctype (`min = max`, here 2) | index by a scalar field (`Root.group[i]`); each element is a full ctype with its own fields |

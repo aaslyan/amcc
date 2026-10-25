@@ -1,6 +1,5 @@
 import Amcc.Dmmeta
 import Amcc.Templates.Layout
-import Amcc.Templates.Llist
 import Amcc.CSubset.Wf
 import Amcc.CSubset.Calls
 import Amcc.CSubset.Chain
@@ -154,12 +153,6 @@ structure PoolInv (m : Mem) (nm : Names) (fld : Ident) (n : Nat)
   parent    : ∀ q ∈ poolRows nm fld n,
                 q.overlaps (dbPath nm nm.freeHead) = false
                 ∧ q.overlaps (dbPath nm nm.count) = false
-
-/-- A fresh row allocated from the pool has its link fields and flags cleared. -/
-structure RowFresh (m : Mem) (q : Path) (listNm : Templates.Llist.Names) : Prop where
-  inlist : readMem m (fldPath q listNm.inlist) = some (.bool false)
-  next   : readMem m (fldPath q listNm.next) = some Value.null
-  prev   : readMem m (fldPath q listNm.prev) = some Value.null
 
 /-! ## Resolving and Operational Proofs -/
 

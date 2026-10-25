@@ -104,8 +104,7 @@ def xrefMaybeDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
           | none, some v =>
             [ set (lv (xk k "p")) (rf "row" v)
             , when (land (rv (xk k "c")) (isNull (xk k "p") x.ix.ctx.owner)) [ret (bl false)] ]
-          | none, none => [when (rv (xk k "c")) [ret (bl false)]]
-          | some _, _ => [])
+          | _, _ => [])
       ++ ks.flatMap (fun (x, k) => match x.uniq with
           | some key =>
             [ when (rv (xk k "c"))
@@ -140,7 +139,7 @@ def rootGlobal (r : CSubset.Ident) : CSubset.Ident := "g_" ++ mangle r
 
 /-- The reftypes generated this round. -/
 def generated : Reftype → Bool
-  | .Val | .Pkey | .Upptr | .Llist | .Atree | .Thash | .Bheap | .Tary | .Inlary | .Tpool => true
+  | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Thash | .Bheap | .Tary | .Inlary | .Tpool => true
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -169,6 +168,7 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
   | .Thash => do let (k, t) ← keyOf .thash; .ok (Thash.emit c k t)
   | .Tary => .ok (Tary.emit c structs)
+  | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   | .Inlary =>
     match (d.find? ix.field.arg).bind Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
@@ -198,6 +198,10 @@ def xrefsByElem (d : Db) (ixs : List Indexed) : Except String (List (CSubset.Ide
           | none => ""
         let x : XrefIx := { ix, cond := condExpr d ix.field.arg c, via := viaC, viaTo, uniq }
         let e := ix.ctx.elem
+        -- an index under a non-root owner with no `via` has no way to its
+        -- parent: the client maintains it by direct calls, and `XrefMaybe` and
+        -- `Unxref` leave it alone (`docs/DIVERGENCE.md` §4.8)
+        if ix.ctx.glob.isNone && viaC.isNone then continue
         out := match out.find? (fun p => p.1 == e) with
           | some _ => out.map (fun p => if p.1 == e then (p.1, p.2 ++ [x]) else p)
           | none => out ++ [(e, [x])]

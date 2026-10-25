@@ -427,6 +427,13 @@ def fuzzLive (d : Dmmeta.Db) (p : Program) (seed n every salt : Nat) (drv : Stri
   let _ ← child.wait
   return res
 
+/-- **Coverage**: how many kept calls each public function got, and which
+got none. -/
+def coverage (inf : Info) (ops : List Op) : List (Ident × Nat) :=
+  inf.funs.map (fun fd => (fd.name, ops.countP (fun o => match o with
+    | .call f _ => f == fd.name
+    | _ => false)))
+
 /-! ## The C driver -/
 
 def cTy : ValTy → String

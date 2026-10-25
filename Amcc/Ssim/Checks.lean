@@ -1,8 +1,6 @@
 import Amcc.Ssim.Schema
 import Amcc.Templates.Pool
 import Amcc.Templates.Upptr
-import Amcc.Templates.Llist
-import Amcc.Templates.Thash
 import Amcc.Templates.Smallstr
 
 /-!
@@ -56,8 +54,6 @@ def ordersDb : Db where
 #guard readDb (printDb ordersDb) == .ok ordersDb
 #guard readDb (printDb Dmmeta.Examples.boundedDb) == .ok Dmmeta.Examples.boundedDb
 #guard readDb (printDb Templates.Upptr.Examples.upDb) == .ok Templates.Upptr.Examples.upDb
-#guard readDb (printDb Templates.Llist.Examples.listDb) == .ok Templates.Llist.Examples.listDb
-#guard readDb (printDb Templates.Thash.Examples.hashDb) == .ok Templates.Thash.Examples.hashDb
 
 /-! ## `text → Db → text`, on hand-written input
 
@@ -73,7 +69,6 @@ def listText : String :=
 
 -- checked by: `lake build`
 #guard roundTrip listText == .ok listText
-#guard readDb listText == .ok Templates.Llist.Examples.listDb
 
 /-! ## The tuple layer
 

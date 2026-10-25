@@ -591,7 +591,24 @@ sets: `amc` resolves a `via` path by an index lookup on a key, and the paths
 in scope are single up-pointers. `<E>_Unxref` removes the row from every index
 it is in and clears every `via`.
 
-### 4.9 `inscond` is a small language
+An xref on an index whose owner is not the root and whose `via` is empty
+names no way to the parent (in `amc` an empty `via` occurs only under the
+global `FDb`): `XrefMaybe` and `Unxref` leave that index alone, and the client
+maintains it with the index's own calls.
+
+### 4.9 `Ptr` has two accessors
+`amc` emits no functions for a `Ptr` field, a public member. Round 1 generates
+`<O>_<f>_Get` and `<O>_<f>_Set` (the owner is the row holding the pointer, or
+the root), with no xref and no ownership.
+
+### 4.10 The earlier templates of these kinds are gone
+One kind exists once (`docs/METHODOLOGY.md` §7). The fixed-bucket `Thash` and
+the `zdl` `Llist` templates, with their proofs and `MiniDb`, and the unproved
+example templates for `Atree`, `Bheap`, `Tpool` and `Rbtree`
+(`Amcc/Templates/`), were deleted when the round-1 generator replaced them.
+§2.4 and §3.2 describe those templates and stay as history.
+
+### 4.11 `inscond` is a small language
 `amc` pastes `inscond` into the generated C++ as text. AMCC has to give it a
 meaning in the semantics, so it reads `true`, `false`, `row.f` (a `bool`
 field), `row.f == n`, `row.f != n`, `!`, `&&`, `||` and parentheses, and

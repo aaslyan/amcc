@@ -42,11 +42,16 @@ is the test schema.
   `lake build`; until phase 2 it pins the schema and the program and names the
   call specification each function will take.
 
-**Phase 2 — the proofs (next).** Per reftype, for every accepted schema,
-facts 1–8 of `docs/ROUND-1.md`, each a call specification (view, invariant,
-frame) proved as `docs/METHODOLOGY.md` §3–§4 says, in this order: `Llist`,
-`Atree`, `Tpool` over the allocator oracle, `xref` (all or nothing, the frame
-across indexes), `Thash` with growth. Fold the `IList`, `OrdList` and
+**Phase 2 — the proofs (next; `PHASE-2.md`).** Per reftype, for every
+accepted schema, facts 1–8 of `docs/ROUND-1.md`, each a call specification
+(view, invariant, frame) proved as `docs/METHODOLOGY.md` §3–§4 says, ported
+from the proofs already in this repository and the exchange's. Order:
+`Llist`, `Rbtree` (the generated form of `Containers/OrdList`'s proved
+red-black tree; `Atree` stays generated but unproved) — then a check — then
+`Tpool` over the allocator oracle, `xref` (all or nothing, the frame across
+indexes), `Thash` with growth. Phase 1's fixes came first: `Inlary` `N` and
+empty-`via` xrefs compile cleanly on every schema, `Ptr` is generated, and
+`scripts/ssim/wide.ssim` is the second test schema. Fold the `IList`, `OrdList` and
 `HashIdx` work (`Amcc/Containers/`) into these and delete the copies. The
 statement fingerprint file and the axiom-check script come with the first
 proof. Publish the theorems in `docs/API.md`.
@@ -57,11 +62,12 @@ rows; gprof only).
 
 ## Earlier work that stays
 
-The array-table, pool, up-pointer, fixed-bucket `Thash` and `zdl` `Llist`
-templates (`Amcc/Templates/`) and their every-schema theorems
-(`genWellFormed`, `findCorrect`, `insertLinks`, `removeUnlinks`, …) are
-still built and still checked. The round-1 reftypes supersede the fixed-bucket
-`Thash` and the `zdl` `Llist`; they go when phase 2 replaces their proofs.
+The array-table, static pool, up-pointer, `Lary` and `Smallstr` templates
+(`Amcc/Templates/`) and their every-schema theorems are still built and
+checked. The `zdl` `Llist` and fixed-bucket `Thash` templates (with
+`MiniDb`) and the unproved `Atree`, `Bheap`, `Tpool` and `Rbtree` example
+templates were deleted: the round-1 generator emits those kinds
+(`docs/DIVERGENCE.md` §4.10).
 
 ## Deferred
 

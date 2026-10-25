@@ -67,11 +67,7 @@ check pool scripts/pool_driver.c scripts/pool_expected.txt \
   "allocation, reuse and exhaustion behave as proved; header stands alone"
 check upptr scripts/upptr_driver.c scripts/upptr_expected.txt \
   "read-back and frame hold in the compiled C; header stands alone"
-check llist scripts/llist_driver.c scripts/llist_expected.txt \
-  "link, unlink and the idempotence guards behave as proved; header stands alone"
 # Keys 1, 9 and 17 collide, so the chain cases are real.
-check thash scripts/thash_driver.c scripts/thash_expected.txt \
-  "find, duplicate refusal and chain unlink behave as stated; header stands alone"
 
 # The dead byte `ch[N]` is checked too: `Add` guards on `< N` against an array
 # of `N + 1`, so the last element is out of its reach and stays whatever the
@@ -84,13 +80,6 @@ check smallstr scripts/smallstr_driver.c scripts/smallstr_expected.txt \
 # are accepted by Dmmeta.check and both used to emit a program CSubset.Wf.check
 # rejects; there is no driver for them, so what is checked is that the emitted
 # C compiles and that the header stands alone.
-for name in llist-nested thash-nested thash-self; do
-  cc "${CFLAGS[@]}" -I"$tmp/gen" -c -o "$tmp/${name}.o" "$tmp/gen/${name}_gen.c"
-  printf '#include "%s_gen.h"\n' "$name" > "$tmp/${name}_hdr_only.c"
-  cc "${CFLAGS[@]}" -I"$tmp/gen" -c -o "$tmp/${name}_hdr_only.o" \
-    "$tmp/${name}_hdr_only.c"
-done
-echo "smoke: regr  OK — the two schemas that broke the layout compile, headers alone too"
 
 # --- the ssim front end ------------------------------------------------------
 # Two diffs per schema, and both are needed.
@@ -101,7 +90,7 @@ echo "smoke: regr  OK — the two schemas that broke the layout compile, headers
 #      this the round trip only says the reader and the printer agree with each
 #      other; with it, the file on disk is the schema the templates are proved
 #      about.
-for name in pool upptr llist thash smallstr; do
+for name in pool upptr smallstr; do
   lake exe amcc --ssim "scripts/ssim/$name.ssim" > "$tmp/$name.ssim"
   diff "scripts/ssim/$name.ssim" "$tmp/$name.ssim"
   lake exe amcc --ssim-of "$name" > "$tmp/$name.of.ssim"
@@ -113,7 +102,7 @@ echo "smoke: ssim   OK — the front end round-trips, and reads the proved schem
 # docs/METHODOLOGY.md §1 and §6. The generated pair must compile on its own and
 # with only the header, and the files on disk must parse back to the term the
 # generator built (the printer is trusted; this check is what shrinks that).
-for spec in scripts/ssim/round1.ssim; do
+for spec in scripts/ssim/round1.ssim scripts/ssim/wide.ssim; do
   stem="$(basename "$spec" .ssim)"
   lake exe amcc --ssim "$spec" > "$tmp/$stem.rt1.ssim"
   lake exe amcc --ssim "$tmp/$stem.rt1.ssim" > "$tmp/$stem.rt2.ssim"

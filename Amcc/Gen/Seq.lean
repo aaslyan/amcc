@@ -17,6 +17,10 @@ import Amcc.Gen.Basic
   `Upheap`/`Downheap` return the new index without storing the row, as
   `amc`'s do; `Insert`, `Remove`, `RemoveFirst`, `First`, `InBheapQ`, `N`,
   `Reserve`. `amc`'s `Compact` (shrinking after removals) is not generated.
+* **`Ptr`**: a plain pointer to one row, stored in the field itself
+  (`Dmmeta.fieldTy`): `Get` and `Set`, no xref and no ownership. `amc` emits
+  no functions for a `Ptr` (it is a public member); the round asks for the
+  two accessors.
 * **`Inlary` of a ctype**: the array is inline in the owner (`Dmmeta.fieldTy`);
   `Find(i)` returns `&a[i]` or `NULL` past the bound, `qFind(i)` is
   unchecked, `N` is the bound.
@@ -218,12 +222,33 @@ def qFindDef : FunDef :=
   c.fnP "qFind" [("i", .scalar .u32)] (some c.eT) [u32L "_i"]
     [set (lv "_i") (rv "i"), ret (.addr (.idx (arr c) (.var "_i")))]
 
-def nDef : FunDef := c.fnP "N" [] (some (.scalar .u32)) [] [ret (u32l bound)]
+/-- `uint32_t N()`: the bound, which no parent changes — so `N` takes none. -/
+def nDef : FunDef := c.fnR "N" [] (some (.scalar .u32)) [] [ret (u32l bound)]
 
 def emit : Emit where
   funs := [findDef c bound, qFindDef c, nDef c bound]
 
 end Inlary
+
+namespace Ptr
+
+variable (c : FieldCtx)
+
+/-- The pointer itself, on its row: `g_Root.f` or `parent->f`. -/
+def slot : LVal := match c.glob with
+  | some g => .fld (.glob g) c.fld
+  | none   => fx "parent" c.fld
+
+/-- `E *Get()` -/
+def getDef : FunDef := c.fnP "Get" [] (some c.eT) [] [ret (.rd (slot c))]
+
+/-- `void Set(E *v)` -/
+def setDef : FunDef := c.fnP "Set" [("v", c.eT)] none [] [set (slot c) (rv "v")]
+
+def emit : Emit where
+  funs := [getDef c, setDef c]
+
+end Ptr
 
 namespace Tpool
 

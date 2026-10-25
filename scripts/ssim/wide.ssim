@@ -1,0 +1,81 @@
+dmmeta.ctype  ctype:Exch     comment:"Root"
+dmmeta.ctype  ctype:Desk     comment:"A desk: a pooled row with an inline array of slots"
+dmmeta.ctype  ctype:Slot     comment:"One of a desk's three slots"
+dmmeta.ctype  ctype:Order    comment:"A row in six indexes at once"
+dmmeta.ctype  ctype:Account  comment:"Owner of orders"
+dmmeta.ctype  ctype:Fill     comment:"A fill, filed under a slot"
+dmmeta.ctype  ctype:Tick     comment:"An appended tick"
+
+dmmeta.field  field:Order.id        arg:u64      reftype:Pkey   comment:"Unique id"
+dmmeta.field  field:Order.price     arg:u64      reftype:Val    comment:"Sort key"
+dmmeta.field  field:Order.due       arg:u64      reftype:Val    comment:"Heap key"
+dmmeta.field  field:Order.live      arg:bool     reftype:Val    comment:"Listed in Exch.zd_live"
+dmmeta.field  field:Order.p_desk    arg:Desk     reftype:Upptr  comment:"Owning desk"
+dmmeta.field  field:Order.p_acct    arg:Account  reftype:Upptr  comment:"Owning account"
+dmmeta.field  field:Order.p_peer    arg:Order    reftype:Ptr    comment:"Another order, no ownership"
+
+dmmeta.field  field:Desk.id         arg:u64      reftype:Pkey   comment:"Unique id"
+dmmeta.field  field:Desk.slot       arg:Slot     reftype:Inlary comment:"Three slots, inline"
+dmmeta.field  field:Desk.zd_order   arg:Order    reftype:Llist  comment:"The desk's orders"
+dmmeta.field  field:Desk.zd_spare   arg:Order    reftype:Llist  comment:"No via: kept by the client"
+dmmeta.field  field:Desk.bh_spare   arg:Order    reftype:Bheap  comment:"No via: kept by the client"
+dmmeta.field  field:Desk.p_best     arg:Order    reftype:Ptr    comment:"The desk's best order"
+
+dmmeta.field  field:Slot.n_fill     arg:u32      reftype:Val    comment:"Payload"
+dmmeta.field  field:Slot.zd_fill    arg:Fill     reftype:Llist  comment:"Fills under this slot"
+dmmeta.field  field:Slot.tr_fill    arg:Fill     reftype:Atree  comment:"No via: kept by the client"
+
+dmmeta.field  field:Fill.id         arg:u64      reftype:Pkey   comment:"Unique id"
+dmmeta.field  field:Fill.qty        arg:u64      reftype:Val    comment:"Sort key"
+dmmeta.field  field:Fill.p_slot     arg:Slot     reftype:Upptr  comment:"Owning slot, inside a desk"
+
+dmmeta.field  field:Account.id      arg:u64      reftype:Pkey   comment:"Unique id"
+dmmeta.field  field:Account.zd_order arg:Order   reftype:Llist  comment:"The account's orders"
+dmmeta.field  field:Account.zd_hold arg:Order    reftype:Llist  comment:"No via: kept by the client"
+
+dmmeta.field  field:Tick.t          arg:u64      reftype:Val    comment:"Payload"
+
+dmmeta.field  field:Exch.ind_order  arg:Order    reftype:Thash  comment:"Order id -> order"
+dmmeta.field  field:Exch.ind_acct   arg:Account  reftype:Thash  comment:"Account id -> account"
+dmmeta.field  field:Exch.ind_fill   arg:Fill     reftype:Thash  comment:"Fill id -> fill"
+dmmeta.field  field:Exch.zd_live    arg:Order    reftype:Llist  comment:"Live orders"
+dmmeta.field  field:Exch.tr_order   arg:Order    reftype:Atree  comment:"Orders by price"
+dmmeta.field  field:Exch.bh_order   arg:Order    reftype:Bheap  comment:"Orders by due time"
+dmmeta.field  field:Exch.tick       arg:Tick     reftype:Tary   comment:"Appended ticks"
+dmmeta.field  field:Exch.p_last     arg:Order    reftype:Ptr    comment:"The last order seen"
+dmmeta.field  field:Exch.order_pool arg:Order    reftype:Tpool  comment:"Order rows"
+dmmeta.field  field:Exch.desk_pool  arg:Desk     reftype:Tpool  comment:"Desk rows"
+dmmeta.field  field:Exch.acct_pool  arg:Account  reftype:Tpool  comment:"Account rows"
+dmmeta.field  field:Exch.fill_pool  arg:Fill     reftype:Tpool  comment:"Fill rows"
+
+dmmeta.inlary   field:Desk.slot       min:3  max:3   comment:"Exactly three"
+dmmeta.sortfld  field:Exch.tr_order   sortfld:Order.price
+dmmeta.sortfld  field:Exch.bh_order   sortfld:Order.due
+dmmeta.sortfld  field:Desk.bh_spare   sortfld:Order.due
+dmmeta.sortfld  field:Slot.tr_fill    sortfld:Fill.qty
+dmmeta.thash    field:Exch.ind_order  hashfld:Order.id    unique:Y
+dmmeta.thash    field:Exch.ind_acct   hashfld:Account.id  unique:Y
+dmmeta.thash    field:Exch.ind_fill   hashfld:Fill.id     unique:Y
+dmmeta.llist    field:Desk.zd_order   havetail:Y  havecount:Y
+dmmeta.llist    field:Desk.zd_spare   havetail:Y  havecount:Y
+dmmeta.llist    field:Slot.zd_fill    havetail:Y  havecount:Y
+dmmeta.llist    field:Account.zd_order havetail:Y havecount:Y
+dmmeta.llist    field:Account.zd_hold havetail:Y  havecount:Y
+dmmeta.llist    field:Exch.zd_live    havetail:Y  havecount:Y
+dmmeta.tary     field:Exch.tick       aliased:N
+
+dmmeta.xref  field:Exch.ind_order     inscond:true              via:""
+dmmeta.xref  field:Exch.zd_live       inscond:row.live          via:""
+dmmeta.xref  field:Exch.tr_order      inscond:true              via:""
+dmmeta.xref  field:Exch.bh_order      inscond:"row.due != 0"    via:""
+dmmeta.xref  field:Desk.zd_order      inscond:true              via:Order.p_desk
+dmmeta.xref  field:Account.zd_order   inscond:true              via:Order.p_acct
+dmmeta.xref  field:Desk.zd_spare      inscond:"!row.live"       via:""
+dmmeta.xref  field:Desk.bh_spare      inscond:"row.due != 0"    via:""
+dmmeta.xref  field:Account.zd_hold    inscond:true              via:""
+dmmeta.xref  field:Exch.ind_acct      inscond:true              via:""
+dmmeta.xref  field:Exch.ind_fill      inscond:true              via:""
+dmmeta.xref  field:Slot.zd_fill       inscond:true              via:Fill.p_slot
+dmmeta.xref  field:Slot.tr_fill       inscond:"row.qty != 0"    via:""
+
+amcc.root  ctype:Exch  comment:""
