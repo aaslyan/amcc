@@ -290,7 +290,7 @@ theorem field_lookups {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     let nm := names (mangle dbC.name) (mangle fld.name)
     let elemN := mangle elemC.name
     let dbN := mangle dbC.name
-    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm nb, globals, funs, locals⟩
+    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm nb, globals, funs, locals, []⟩
     ctx.field? elemN nm.next = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.inhash = some (.scalar .bool)
     ∧ ctx.field? dbN nm.buckets = some (.arr (.ptr (.strct elemN)) nb)
@@ -387,7 +387,7 @@ theorem field_lookups_self {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     let nm := names (mangle dbC.name) (mangle fld.name)
     let elemN := mangle elemC.name
     let dbN := mangle dbC.name
-    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm nb, globals, funs, locals⟩
+    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm nb, globals, funs, locals, []⟩
     ctx.field? elemN nm.next = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.inhash = some (.scalar .bool)
     ∧ ctx.field? dbN nm.buckets = some (.arr (.ptr (.strct elemN)) nb)
@@ -466,7 +466,7 @@ theorem field_lookups_any {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     let nm := names (mangle dbC.name) (mangle fld.name)
     let elemN := mangle elemC.name
     let dbN := mangle dbC.name
-    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm nb, globals, funs, locals⟩
+    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm nb, globals, funs, locals, []⟩
     ctx.field? elemN nm.next = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.inhash = some (.scalar .bool)
     ∧ ctx.field? dbN nm.buckets = some (.arr (.ptr (.strct elemN)) nb)
@@ -479,7 +479,7 @@ theorem field_lookups_any {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
 theorem global_lookup {d : Db} {dbC : Ctype} (hroot : d.root = some dbC.name)
     (structs : List StructDef) (funs : List FunDef)
     (locals : List (CSubset.Ident × ValTy)) :
-    (Wf.Ctx.mk structs (genGlobals d) funs locals).global?
+    (Wf.Ctx.mk structs (genGlobals d) funs locals []).global?
         ("g_" ++ mangle dbC.name)
       = some { name := "g_" ++ mangle dbC.name,
                ty := .strct (mangle dbC.name) } := by
@@ -509,14 +509,14 @@ theorem checkFun_thash {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     field_lookups_any (nb := nb) hchk hdb hdbs hfld helem hes
       (genGlobals d) earlier []
   have hg : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).global?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).global?
           nm.dbGlobal = some { name := nm.dbGlobal, ty := .strct dbN } :=
     fun locals => global_lookup hroot _ _ locals
   have hfB : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).field?
         dbN nm.buckets = some (.arr (.ptr (.strct elemN)) nb) := fun _ => hbuck
   have hfC : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).field?
         dbN nm.count = some (.scalar .u32) := fun _ => hcnt
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hfd
   rcases hfd with rfl | rfl
@@ -557,7 +557,7 @@ theorem checkFun_walk {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
   obtain ⟨⟨_, _, hqdup⟩, _, _⟩ := Layout.facts_of_check hchk
   -- the key is a *lowered* field of the element struct
   have hkf : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).field?
         elemN (mangle key.name) = some (.scalar .u32) := by
     intro locals
     have hbase : (genStructs d).find? (fun sd => sd.name == elemN)
@@ -605,20 +605,20 @@ theorem checkFun_walk {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     rw [List.find?_append, hlow]
     rfl
   have hg : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).global?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).global?
           nm.dbGlobal = some { name := nm.dbGlobal, ty := .strct dbN } :=
     fun locals => global_lookup hroot _ _ locals
   have hfN : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).field?
         elemN nm.next = some (.ptr (.strct elemN)) := fun _ => hnext
   have hfI : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).field?
         elemN nm.inhash = some (.scalar .bool) := fun _ => hinh
   have hfB : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).field?
         dbN nm.buckets = some (.arr (.ptr (.strct elemN)) nb) := fun _ => hbuck
   have hfC : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) earlier locals []).field?
         dbN nm.count = some (.scalar .u32) := fun _ => hcnt
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hfd
   rcases hfd with rfl | rfl
@@ -665,7 +665,7 @@ theorem checkFun_insert {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
   -- and a lookup pinned to the folded list would stop matching at that point.
   have hkf : ∀ (funs : List FunDef) (locals : List (CSubset.Ident × ValTy)),
       (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) funs
-        locals).field? elemN (mangle key.name) = some (.scalar .u32) := by
+        locals []).field? elemN (mangle key.name) = some (.scalar .u32) := by
     intro funs locals
     have hbase : (genStructs d).find? (fun sd => sd.name == elemN)
         = some (structOf d.withBuiltins elemC) := by
@@ -710,34 +710,34 @@ theorem checkFun_insert {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     rfl
   have hg : ∀ (funs : List FunDef) (locals : List (CSubset.Ident × ValTy)),
       (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) funs
-        locals).global? nm.dbGlobal
+        locals []).global? nm.dbGlobal
         = some { name := nm.dbGlobal, ty := .strct dbN } :=
     fun funs locals => global_lookup hroot _ _ locals
   have hfN : ∀ (funs : List FunDef) (locals : List (CSubset.Ident × ValTy)),
       (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) funs
-        locals).field? elemN nm.next = some (.ptr (.strct elemN)) :=
+        locals []).field? elemN nm.next = some (.ptr (.strct elemN)) :=
     fun funs locals => (field_lookups_any (nb := nb) hchk hdb hdbs hfld helem hes
       (genGlobals d) funs locals).1
   have hfI : ∀ (funs : List FunDef) (locals : List (CSubset.Ident × ValTy)),
       (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) funs
-        locals).field? elemN nm.inhash = some (.scalar .bool) :=
+        locals []).field? elemN nm.inhash = some (.scalar .bool) :=
     fun funs locals => (field_lookups_any (nb := nb) hchk hdb hdbs hfld helem hes
       (genGlobals d) funs locals).2.1
   have hfB : ∀ (funs : List FunDef) (locals : List (CSubset.Ident × ValTy)),
       (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) funs
-        locals).field? dbN nm.buckets = some (.arr (.ptr (.strct elemN)) nb) :=
+        locals []).field? dbN nm.buckets = some (.arr (.ptr (.strct elemN)) nb) :=
     fun funs locals => (field_lookups_any (nb := nb) hchk hdb hdbs hfld helem hes
       (genGlobals d) funs locals).2.2.1
   have hfC : ∀ (funs : List FunDef) (locals : List (CSubset.Ident × ValTy)),
       (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d) funs
-        locals).field? dbN nm.count = some (.scalar .u32) :=
+        locals []).field? dbN nm.count = some (.scalar .u32) :=
     fun funs locals => (field_lookups_any (nb := nb) hchk hdb hdbs hfld helem hes
       (genGlobals d) funs locals).2.2.2
   -- obligation 4: `Find` is in the prefix, and `Init` does not shadow it
   have hfun : ∀ (locals : List (CSubset.Ident × ValTy)),
       (Wf.Ctx.mk (tableOf d dbN elemN nm nb) (genGlobals d)
         [initDef nm elemN nb, findDef nm elemN (mangle key.name) mask cap]
-        locals).fun? nm.find
+        locals []).fun? nm.find
         = some (findDef nm elemN (mangle key.name) mask cap) := by
     intro locals
     have hne : ((initDef nm elemN nb).name == nm.find) = false :=

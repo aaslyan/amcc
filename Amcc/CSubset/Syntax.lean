@@ -14,7 +14,8 @@ The subset is chosen so that the classic undefined-behaviour categories are
 | C undefined behaviour        | how it is excluded                                |
 | ---------------------------- | ------------------------------------------------- |
 | signed overflow              | no signed integer types (`ScalarTy`)              |
-| division / modulo by zero    | no `/`, `%` operators (`BinOp`)                   |
+| division / modulo by zero    | `/`, `%` (local change, `BinOp.div`/`mod`) are an |
+|                              | evaluator error (`Err.divZero`) on a zero divisor |
 | oversized shift counts       | no `<<`, `>>` operators (`BinOp`)                 |
 | sequence-point violations    | expressions are pure — no calls, no assignment,   |
 |                              | no `++`/`--` inside `Expr`                        |
@@ -31,7 +32,9 @@ The subset is chosen so that the classic undefined-behaviour categories are
 |                              | `forN` with a *literal* trip count                |
 | lifetime bugs                | no `malloc`/`free`; all storage is static         |
 
-That leaves **three** partial operations in the whole language:
+That leaves **three** partial operations in the whole language (four in the
+vendored copy, which adds `/` and `%` with `Err.divZero`, and the deliberate
+stop `Stmt.trap` with `Err.trap`; see `README-VENDORED.md`):
 
 1. an array subscript whose index is out of range (`LVal.idx`);
 2. dereferencing a null pointer;
@@ -215,11 +218,14 @@ inductive UnOp where
   | lnot
   /-- `~` — bitwise complement, on any of the three unsigned widths. -/
   | bnot
+  /-- `cs_is_neg(a)`: `2^63 ≤ a` on `u64 → bool` (two's complement sign bit). -/
+  | isNeg
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Binary operators.
 
-**Every operator here is total.** `/`, `%`, `<<` and `>>` are absent because
+**Every operator here is total**, except `div` and `mod`, added locally in the
+vendored copy: a zero divisor is `Err.divZero`. Upstream: `/`, `%`, `<<` and `>>` are absent because
 each has an input for which C leaves the result undefined; none of them is
 needed by a linear-scan table, and a future hashed template can mask with
 `band` against a power-of-two capacity instead of taking a remainder. -/
@@ -250,6 +256,28 @@ inductive BinOp where
   | land
   /-- `||`, on `bool`; **short-circuiting**, as in C. -/
   | lor
+  /-- `/`, on matching unsigned widths: C's unsigned division, which
+  truncates. **Partial**: a zero divisor is the evaluator's `Err.divZero`
+  (undefined in C), so a generator guards it. Local change to the vendored
+  AMCC (see `README-VENDORED.md`). -/
+  | div
+  /-- `%`, on matching unsigned widths: C's unsigned remainder. A zero
+  divisor is `Err.divZero`, as for `div`. Local change. -/
+  | mod
+  /-- `cs_slt(a, b)`: signed `<` on two's complement `u64` words (`a + 2^63 < b + 2^63`). -/
+  | slt
+  /-- `cs_sle(a, b)`: signed `<=` on two's complement `u64` words (`a + 2^63 <= b + 2^63`). -/
+  | sle
+  /-- `cs_add_ovf(a, b)`: signed 64-bit addition overflow on two's complement `u64` words. -/
+  | addOvf
+  /-- `cs_sub_ovf(a, b)`: signed 64-bit subtraction overflow on two's complement `u64` words. -/
+  | subOvf
+  /-- `cs_mul_ovf(a, b)`: signed 64-bit multiplication overflow on two's complement `u64` words. -/
+  | mulOvf
+  /-- `>>`, on matching unsigned widths: C's logical right shift. **Partial**:
+  a shift count at or above the operand's bit width is undefined in C and
+  `Err.typeErr` in the evaluator (`evalShr`). Local change. -/
+  | shr
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- An array subscript.
@@ -323,6 +351,9 @@ inductive Expr where
   the address of an array element resolves its index, so this shares the
   subscript trap and introduces no new one. -/
   | addr : LVal → Expr
+  /-- `c ? a : b` — conditional expression. `c` is boolean; only the selected
+  branch is evaluated (C11 6.5.15p4). -/
+  | cond : Expr → Expr → Expr → Expr
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-! ## Statements -/
@@ -364,6 +395,26 @@ inductive Stmt where
   | call : Option Ident → Ident → List Expr → Stmt
   /-- `return e;` or `return;` -/
   | ret : Option Expr → Stmt
+  /-- `me_trap(k);` — stop the program with trap code `k`. The runtime's
+  `me_trap` is `_Noreturn`; the evaluator's result is `Err.trap k`, distinct
+  from every other error, so a proof can say which trap a run ends in.
+  Local change to the vendored AMCC (see `README-VENDORED.md`). -/
+  | trap : Nat → Stmt
+  /-- `d = f(args);`, or `f(args);` — a call of the **host**: `f` is a
+  function of the runtime the program is linked with, declared in
+  `Program.hosts` and not defined by the program. The evaluator records the
+  call on the trace and takes its result from the host's reply; the call has
+  no effect on the program's memory. Local change to the vendored AMCC (see
+  `README-VENDORED.md`). -/
+  | host : Option Ident → Ident → List Expr → Stmt
+  /-- `for (i = 0; i < n && (g); ++i) { body }` — `forN` with a guard: the
+  loop stops at the first iteration whose guard is false, leaving `i` at that
+  iteration (C's `&&` evaluates the guard only while `i < n`). The bound is
+  still read once, so termination is unchanged; the guard is a pure `bool`
+  expression. A loop whose body does nothing once its condition fails costs
+  only the iterations that run. Local change to the vendored AMCC (see
+  `README-VENDORED.md`). -/
+  | forW : Ident → Index → Expr → Stmt → Stmt
   deriving DecidableEq, Repr, Inhabited
 
 /-- `{ s₁ s₂ … sₙ }` — sugar, not a constructor, so that statement inductions
@@ -434,6 +485,14 @@ structure FunDef where
   body   : Stmt
   deriving DecidableEq, Repr, Inhabited
 
+/-- A host function's signature (local change): what `Wf.check` checks a
+`Stmt.host` call against, and what the printer declares. -/
+structure HostDecl where
+  name   : Ident
+  params : List ValTy
+  ret    : Option ValTy
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A whole translation unit.
 
 Order is meaningful in all three lists: it is what makes struct nesting and
@@ -443,6 +502,83 @@ structure Program where
   structs : List StructDef
   globals : List GlobalDef
   funs    : List FunDef
+  /-- The host functions the program calls (local change). -/
+  hosts   : List HostDecl := []
   deriving DecidableEq, Repr, Inhabited
+
+/-! ## Signed-word operator helpers (`cs_*`)
+
+The six two's-complement word operators (`UnOp.isNeg`, `BinOp.slt`,
+`BinOp.sle`, `BinOp.addOvf`, `BinOp.subOvf`, `BinOp.mulOvf`) print as calls to
+these `static inline` CSubset functions, defined over unsigned `uint64_t`
+arithmetic only. `Eval.lean` proves that each helper's body evaluates to the
+operator's result (`csIsNegFun_eval`, `csSltFun_eval`, `csSleFun_eval`,
+`csAddOvfFun_eval`, `csSubOvfFun_eval`, `csMulOvfFun_eval`). -/
+
+/-- `2^63`, the sign bit of a `uint64_t` word holding a two's complement integer. -/
+def signBit64 : Expr := .lit (.u64 0x8000000000000000)
+
+/-- `2^63 - 1`, the maximum positive signed 64-bit integer as a word. -/
+def maxInt64 : Expr := .lit (.u64 0x7FFFFFFFFFFFFFFF)
+
+/-- `cs_is_neg(a)`'s body expression: `0x8000000000000000ull <= a`. -/
+def csIsNegBody (a : Expr) : Expr := .bin .le signBit64 a
+
+/-- Magnitude of a two's complement word: `0 - a` (wrapping) when negative, `a` otherwise. -/
+def csAbs64 (a : Expr) : Expr :=
+  .cond (csIsNegBody a) (.bin .sub (.lit (.u64 0)) a) a
+
+/-- `cs_slt(a, b)`'s body expression: `(a + 0x8000000000000000ull) < (b + 0x8000000000000000ull)`. -/
+def csSltBody (a b : Expr) : Expr :=
+  .bin .lt (.bin .add a signBit64) (.bin .add b signBit64)
+
+/-- `cs_sle(a, b)`'s body expression: `(a + 0x8000000000000000ull) <= (b + 0x8000000000000000ull)`. -/
+def csSleBody (a b : Expr) : Expr :=
+  .bin .le (.bin .add a signBit64) (.bin .add b signBit64)
+
+/-- `cs_add_ovf(a, b)`'s body expression: signed 64-bit addition overflow on two's complement words. -/
+def csAddOvfBody (a b : Expr) : Expr :=
+  let r := Expr.bin .add a b
+  .bin .lor
+    (.bin .land (.bin .land (.bin .lt a signBit64) (.bin .lt b signBit64)) (.bin .le signBit64 r))
+    (.bin .land (.bin .land (.bin .le signBit64 a) (.bin .le signBit64 b)) (.bin .lt r signBit64))
+
+/-- `cs_sub_ovf(a, b)`'s body expression: signed 64-bit subtraction overflow on two's complement words. -/
+def csSubOvfBody (a b : Expr) : Expr :=
+  let r := Expr.bin .sub a b
+  .bin .lor
+    (.bin .land (.bin .land (.bin .lt a signBit64) (.bin .le signBit64 b)) (.bin .le signBit64 r))
+    (.bin .land (.bin .land (.bin .le signBit64 a) (.bin .lt b signBit64)) (.bin .lt r signBit64))
+
+/-- `cs_mul_ovf(a, b)`'s body expression: signed 64-bit multiplication overflow on two's complement words. -/
+def csMulOvfBody (a b : Expr) : Expr :=
+  let ua := csAbs64 a
+  let ub := csAbs64 b
+  let lim := .bin .add maxInt64 (.cast .u64 (.bin .ne (csIsNegBody a) (csIsNegBody b)))
+  .bin .land (.bin .ne ub (.lit (.u64 0))) (.bin .lt (.bin .div lim ub) ua)
+
+def csIsNegFun : FunDef :=
+  { name := "cs_is_neg", params := [("a", .scalar .u64)], ret := some (.scalar .bool),
+    locals := [], body := .ret (some (csIsNegBody (.rd (.var "a")))) }
+
+def csSltFun : FunDef :=
+  { name := "cs_slt", params := [("a", .scalar .u64), ("b", .scalar .u64)], ret := some (.scalar .bool),
+    locals := [], body := .ret (some (csSltBody (.rd (.var "a")) (.rd (.var "b")))) }
+
+def csSleFun : FunDef :=
+  { name := "cs_sle", params := [("a", .scalar .u64), ("b", .scalar .u64)], ret := some (.scalar .bool),
+    locals := [], body := .ret (some (csSleBody (.rd (.var "a")) (.rd (.var "b")))) }
+
+def csAddOvfFun : FunDef :=
+  { name := "cs_add_ovf", params := [("a", .scalar .u64), ("b", .scalar .u64)], ret := some (.scalar .bool),
+    locals := [], body := .ret (some (csAddOvfBody (.rd (.var "a")) (.rd (.var "b")))) }
+
+def csSubOvfFun : FunDef :=
+  { name := "cs_sub_ovf", params := [("a", .scalar .u64), ("b", .scalar .u64)], ret := some (.scalar .bool),
+    locals := [], body := .ret (some (csSubOvfBody (.rd (.var "a")) (.rd (.var "b")))) }
+
+def csMulOvfFun : FunDef :=
+  { name := "cs_mul_ovf", params := [("a", .scalar .u64), ("b", .scalar .u64)], ret := some (.scalar .bool),
+    locals := [], body := .ret (some (csMulOvfBody (.rd (.var "a")) (.rd (.var "b")))) }
 
 end CSubset

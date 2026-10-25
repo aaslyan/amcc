@@ -143,6 +143,43 @@ theorem append_cancel_left {s a b : String} (h : s ++ a = s ++ b) : a = b := by
 theorem append_ne {s a b : String} (h : a ≠ b) : s ++ a ≠ s ++ b :=
   fun e => h (append_cancel_left e)
 
+/-! ## The local extensions: trap, division, remainder
+
+Local changes to the vendored AMCC (`README-VENDORED.md`). -/
+
+/-- A trap ends the run with its code, on every store and at every depth. -/
+theorem execAt_trap' {p : Program} {callee} (k : Nat) (σ : Store) :
+    execAt p callee (.trap k) σ = .error (.trap k) := rfl
+
+theorem execStmt_trap {p : Program} (d k : Nat) (σ : Store) :
+    execStmt p d (.trap k) σ = .error (.trap k) := by
+  cases d <;> rfl
+
+/-- Trap codes are told apart. -/
+theorem trap_inj {k k' : Nat} : Err.trap k = Err.trap k' ↔ k = k' :=
+  ⟨fun h => Err.trap.inj h, fun h => h ▸ rfl⟩
+
+/-- `/` and `%` on `uint64_t`: C's quotient and remainder for a nonzero
+divisor, `divZero` for zero. -/
+theorem evalBin_div_u64 (a b : UInt64) :
+    evalBin .div (.u64 a) (.u64 b) = if b = 0 then .error .divZero else .ok (.u64 (a / b)) := by
+  simp only [evalBin, evalDivMod, if_true]
+
+theorem evalBin_mod_u64 (a b : UInt64) :
+    evalBin .mod (.u64 a) (.u64 b) = if b = 0 then .error .divZero else .ok (.u64 (a % b)) := by
+  simp only [evalBin, evalDivMod, Bool.false_eq_true, if_false]
+
+/-- The quotient as natural numbers: C's `/` on `uint64_t` truncates. -/
+theorem toNat_div_u64 (a b : UInt64) : (a / b).toNat = a.toNat / b.toNat := UInt64.toNat_div a b
+
+theorem toNat_mod_u64 (a b : UInt64) : (a % b).toNat = a.toNat % b.toNat := UInt64.toNat_mod a b
+
+/-- Division errors only at a zero divisor (or on ill-typed operands). -/
+theorem evalDivMod_err {isDiv : Bool} {a b : Value} {e : Err} (h : evalDivMod isDiv a b = .error e) :
+    e = .divZero ∨ e = .typeErr := by
+  unfold evalDivMod at h
+  split at h <;> (try split at h) <;> simp_all
+
 /-! ## Resolving a name to a definition -/
 
 theorem find?_of_mem_pairwise {α : Type _} {f : α → Ident} :

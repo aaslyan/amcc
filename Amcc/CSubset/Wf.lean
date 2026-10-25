@@ -115,6 +115,11 @@ structure Ctx where
   globals : List GlobalDef
   funs    : List FunDef
   locals  : List (Ident × ValTy)
+  /-- The host functions in scope (local change). -/
+  hosts   : List HostDecl := []
+
+def Ctx.host? (c : Ctx) (n : Ident) : Option HostDecl :=
+  c.hosts.find? (fun h => h.name == n)
 
 def Ctx.struct? (c : Ctx) (n : Ident) : Option StructDef :=
   c.structs.find? (fun sd => sd.name == n)
@@ -176,17 +181,20 @@ def litTy : Lit → Ty
   | .bool _ => .scalar .bool
 
 def unTy : UnOp → Ty → Option Ty
-  | .lnot, .scalar .bool => some (.scalar .bool)
-  | .bnot, t             => if isWord t then some t else none
-  | _, _                 => none
+  | .lnot,  .scalar .bool => some (.scalar .bool)
+  | .bnot,  t             => if isWord t then some t else none
+  | .isNeg, .scalar .u64  => some (.scalar .bool)
+  | _, _                  => none
 
 /-- Obligation 9, one line per operator group. -/
 def binTy : BinOp → Ty → Ty → Option Ty
   | .add, a, b | .sub, a, b | .mul, a, b
-  | .band, a, b | .bor, a, b | .bxor, a, b =>
+  | .band, a, b | .bor, a, b | .bxor, a, b | .div, a, b | .mod, a, b | .shr, a, b =>
     if isWord a && a == b then some a else none
   | .lt, a, b | .le, a, b =>
     if isWord a && a == b then some (.scalar .bool) else none
+  | .slt, a, b | .sle, a, b | .addOvf, a, b | .subOvf, a, b | .mulOvf, a, b =>
+    if a == Ty.scalar .u64 && b == Ty.scalar .u64 then some (.scalar .bool) else none
   | .eq, a, b | .ne, a, b =>
     if a == b && (isWord a || a == Ty.scalar .bool || isPtrTy a)
     then some (.scalar .bool) else none
@@ -210,6 +218,11 @@ def inferExpr (c : Ctx) : Expr → Option Ty
   | .addr l => do
     let t ← inferLVal c l
     if rootIsLocal l then none else some (.ptr t)
+  | .cond e a b => do
+    let tc ← inferExpr c e
+    let ta ← inferExpr c a
+    let tb ← inferExpr c b
+    if tc == Ty.scalar .bool && ta == tb && isValTy ta then some ta else none
 
 /-- Obligation 7, reported separately from type inference.
 
@@ -220,13 +233,14 @@ keeps every pointer non-dangling. This pass names it.
 Lvalues contain no expressions — `Index` is a literal or a variable — so there
 is nothing to recurse into on the `rd` and `addr` branches. -/
 def addrChecks : Expr → List String
-  | .lit _     => []
-  | .null _    => []
-  | .rd _      => []
-  | .un _ e    => addrChecks e
-  | .cast _ e  => addrChecks e
-  | .bin _ a b => addrChecks a ++ addrChecks b
-  | .addr l    =>
+  | .lit _      => []
+  | .null _     => []
+  | .rd _       => []
+  | .un _ e     => addrChecks e
+  | .cast _ e   => addrChecks e
+  | .bin _ a b  => addrChecks a ++ addrChecks b
+  | .cond c a b => addrChecks c ++ addrChecks a ++ addrChecks b
+  | .addr l     =>
     if rootIsLocal l then
       [s!"& applied to a local-rooted lvalue: obligation 7 forbids taking the address of a frame"]
     else []
@@ -242,9 +256,13 @@ def Stmt.assigns : Stmt → List Ident
   | .seq a b           => Stmt.assigns a ++ Stmt.assigns b
   | .cond _ a b        => Stmt.assigns a ++ Stmt.assigns b
   | .forN x _ b        => x :: Stmt.assigns b
+  | .forW x _ _ b      => x :: Stmt.assigns b
   | .call (some x) _ _ => [x]
   | .call none _ _     => []
   | .ret _             => []
+  | .trap _            => []
+  | .host (some x) _ _ => [x]
+  | .host none _ _     => []
 
 /-- Obligation 11: does every path through this statement end in a `return`?
 
@@ -252,6 +270,8 @@ A `forN` never counts — its trip count may be zero — which is why the genera
 `find` ends with an unconditional `return CAP` after its loop. -/
 def Stmt.alwaysReturns : Stmt → Bool
   | .ret _      => true
+  -- `me_trap` does not return, so no path falls off the end through it.
+  | .trap _     => true
   | .seq a b    => Stmt.alwaysReturns a || Stmt.alwaysReturns b
   | .cond _ a b => Stmt.alwaysReturns a && Stmt.alwaysReturns b
   | _           => false
@@ -280,6 +300,19 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
           | .var _ => [])
       ++ (if (Stmt.assigns body).contains x then [s!"loop body assigns to loop variable {x}"] else [])
       ++ checkStmt c ret body
+  | .forW x b g body =>
+    -- Local change: `forN`'s obligations, a `bool` guard, and (because the
+    -- printed C re-reads a variable bound on every iteration) a body that
+    -- leaves the bound alone.
+    (if c.local? x == some (.scalar .u32) then [] else [s!"loop variable {x} is not a u32 local"])
+      ++ (if indexOk c b then [] else [s!"loop bound is not a literal or a u32 local"])
+      ++ (match b with
+          | .lit n => if n < u32Bound then [] else [s!"loop bound {n} does not fit in u32"]
+          | .var n => if (Stmt.assigns body).contains n then [s!"loop body assigns to loop bound {n}"] else [])
+      ++ (if (Stmt.assigns body).contains x then [s!"loop body assigns to loop variable {x}"] else [])
+      ++ addrChecks g
+      ++ (if inferExpr c g == some (Ty.scalar .bool) then [] else [s!"loop guard is not bool"])
+      ++ checkStmt c ret body
   | .ret none =>
     if ret.isNone then [] else [s!"bare return in a value-returning function"]
   | .ret (some e) =>
@@ -288,6 +321,8 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
     | some rt, some te => if rt.toTy == te then [] else [s!"return type mismatch"]
     | none, _          => [s!"value returned from a void function"]
     | _, none          => [s!"ill-typed return expression"]
+  | .trap k =>
+    if k < 2 ^ 31 then [] else [s!"trap code {k} does not fit in int"]
   | .call dst f args =>
     match c.fun? f with
     -- Obligation 4: not found means not declared earlier, so this also rejects
@@ -305,6 +340,23 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
         | some x, some rt  =>
           if c.local? x == some rt then [] else [s!"call to {f}: destination {x} has the wrong type"]
         | some _, none     => [s!"call to {f}: void function used as a value"]
+      argChecks ++ dstChecks
+  | .host dst f args =>
+    -- Local change: a host call is checked against the host's declaration.
+    match c.host? f with
+    | none => [s!"host call to {f}: not a declared host function"]
+    | some hd =>
+      let argChecks :=
+        args.flatMap addrChecks ++
+        if args.length != hd.params.length then [s!"host call to {f}: wrong number of arguments"]
+        else (List.zip args hd.params).flatMap (fun ap =>
+          if inferExpr c ap.1 == some ap.2.toTy then [] else [s!"host call to {f}: argument type mismatch"])
+      let dstChecks :=
+        match dst, hd.ret with
+        | none,   _        => []
+        | some x, some rt  =>
+          if c.local? x == some rt then [] else [s!"host call to {f}: destination {x} has the wrong type"]
+        | some _, none     => [s!"host call to {f}: void host function used as a value"]
       argChecks ++ dstChecks
 
 /-! ## Declarations -/
@@ -351,9 +403,9 @@ Local initialisers are checked in a context holding the parameters and the
 run time, so a checked initialiser cannot read a local that has not been
 built yet. -/
 def checkFun (structs : List StructDef) (globals : List GlobalDef)
-    (earlier : List FunDef) (fd : FunDef) : List String :=
+    (earlier : List FunDef) (fd : FunDef) (hosts : List HostDecl := []) : List String :=
   let names := fd.params.map Prod.fst ++ fd.locals.map LocalDef.name
-  let base : Ctx := { structs, globals, funs := earlier, locals := fd.params }
+  let base : Ctx := { structs, globals, funs := earlier, locals := fd.params, hosts }
   let initChecks :=
     (fd.locals.zipIdx.flatMap (fun ldi =>
       let ld := ldi.1
@@ -381,7 +433,7 @@ def check (p : Program) : List String :=
     ++ checkGlobals p.structs p.globals
     ++ distinct "function" (p.funs.map FunDef.name)
     ++ p.funs.zipIdx.flatMap (fun fdi =>
-        checkFun p.structs p.globals (p.funs.take fdi.2) fdi.1)
+        checkFun p.structs p.globals (p.funs.take fdi.2) fdi.1 p.hosts)
 
 end Wf
 

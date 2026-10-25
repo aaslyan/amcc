@@ -1570,8 +1570,19 @@ theorem call_insert {m : Mem} {pk : Schema.Field} {k : Interface.Key}
   · intro hb
     obtain ⟨hglb, habs⟩ := habsF hb
     refine ⟨?_, habs⟩
+    -- Local change (host calls): the generated program calls no host, so the
+    -- run keeps the trace and the host.
+    have hgen : (genC s).hostFree = true := by
+      simp [Program.hostFree, genC, hpk, findDef, insertDef, eraseDef, findLoopBody,
+        Stmt.hostFree_block, Stmt.hostFree, Stmt.when]
+    have hins : (insertDef s pk).body.hostFree = true := by
+      simp [insertDef, Stmt.hostFree_block, Stmt.hostFree, Stmt.when]
+    have hio := execAt_io (hf := true)
+      (fun fd hfd σ σ' o h => execStmt_io (fun _ => hgen) _ _ _ _ _ (fun _ => by
+        simp only [Program.hostFree, List.all_eq_true] at hgen; exact hgen fd hfd) h)
+      _ _ _ _ (fun _ => hins) hbody
     have : σ'.toMem = (m.toStore (insFrame s pk k vs)).toMem := by
-      simp only [Store.toMem, hglb, hhp, hnx, Mem.toStore_glb]
+      simp only [Store.toMem, hglb, hhp, hnx, Mem.toStore_glb, hio.1, hio.2 rfl]
     rw [this, Mem.toStore_toMem]
 
 /-- **`insert` refines `Abs.insert`.**

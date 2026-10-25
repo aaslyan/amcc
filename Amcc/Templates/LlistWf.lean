@@ -318,7 +318,7 @@ theorem field_lookups {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     let nm := names (mangle dbC.name) (mangle fld.name)
     let elemN := mangle elemC.name
     let dbN := mangle dbC.name
-    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm, globals, funs, locals⟩
+    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm, globals, funs, locals, []⟩
     ctx.field? elemN nm.next = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.prev = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.inlist = some (.scalar .bool)
@@ -466,7 +466,7 @@ theorem field_lookups_self {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     let nm := names (mangle dbC.name) (mangle fld.name)
     let elemN := mangle elemC.name
     let dbN := mangle dbC.name
-    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm, globals, funs, locals⟩
+    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm, globals, funs, locals, []⟩
     ctx.field? elemN nm.next = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.prev = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.inlist = some (.scalar .bool)
@@ -567,7 +567,7 @@ theorem field_lookups_any {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
     let nm := names (mangle dbC.name) (mangle fld.name)
     let elemN := mangle elemC.name
     let dbN := mangle dbC.name
-    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm, globals, funs, locals⟩
+    let ctx : Wf.Ctx := ⟨tableOf d dbN elemN nm, globals, funs, locals, []⟩
     ctx.field? elemN nm.next = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.prev = some (.ptr (.strct elemN))
     ∧ ctx.field? elemN nm.inlist = some (.scalar .bool)
@@ -583,7 +583,7 @@ theorem field_lookups_any {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
 theorem global_lookup {d : Db} {dbC : Ctype} (hroot : d.root = some dbC.name)
     (structs : List StructDef) (funs : List FunDef)
     (locals : List (CSubset.Ident × ValTy)) :
-    (Wf.Ctx.mk structs (genGlobals d) funs locals).global?
+    (Wf.Ctx.mk structs (genGlobals d) funs locals []).global?
         ("g_" ++ mangle dbC.name)
       = some { name := "g_" ++ mangle dbC.name,
                ty := .strct (mangle dbC.name) } := by
@@ -613,26 +613,26 @@ theorem checkFun_simple {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
   -- `Ctx.field?` and `Ctx.global?` do not read `locals`, so each equation
   -- holds for every frame; stated with the `∀` so `simp` can instantiate it
   have hg : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).global?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).global?
           nm.dbGlobal = some { name := nm.dbGlobal, ty := .strct dbN } :=
     fun locals => global_lookup hroot _ _ locals
   have hfN : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.next = some (.ptr (.strct elemN)) := fun _ => hnext
   have hfP : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.prev = some (.ptr (.strct elemN)) := fun _ => hprev
   have hfI : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.inlist = some (.scalar .bool) := fun _ => hinl
   have hfH : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.head = some (.ptr (.strct elemN)) := fun _ => hhead
   have hfT : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.tail = some (.ptr (.strct elemN)) := fun _ => htail
   have hfC : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.count = some (.scalar .u32) := fun _ => hcnt
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hfd
   rcases hfd with rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -686,26 +686,26 @@ theorem checkFun_insert {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
   obtain ⟨hnext, hprev, hinl, hhead, htail, hcnt⟩ :=
     field_lookups_any hchk hdb hdbs hfld helem hes (genGlobals d) earlier []
   have hg : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).global?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).global?
           nm.dbGlobal = some { name := nm.dbGlobal, ty := .strct dbN } :=
     fun locals => global_lookup hroot _ _ locals
   have hfN : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.next = some (.ptr (.strct elemN)) := fun _ => hnext
   have hfP : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.prev = some (.ptr (.strct elemN)) := fun _ => hprev
   have hfI : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.inlist = some (.scalar .bool) := fun _ => hinl
   have hfH : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.head = some (.ptr (.strct elemN)) := fun _ => hhead
   have hfT : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.tail = some (.ptr (.strct elemN)) := fun _ => htail
   have hfC : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.count = some (.scalar .u32) := fun _ => hcnt
   simp only [Wf.checkFun, insertDef, dbFld, ptrFld, ptrLocal, Wf.checkStmt,
     Wf.addrChecks, Wf.inferExpr, Wf.inferLVal, ValTy.toTy, Stmt.block, Stmt.when]
@@ -727,26 +727,26 @@ theorem checkFun_insertTail {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
   obtain ⟨hnext, hprev, hinl, hhead, htail, hcnt⟩ :=
     field_lookups_any hchk hdb hdbs hfld helem hes (genGlobals d) earlier []
   have hg : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).global?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).global?
           nm.dbGlobal = some { name := nm.dbGlobal, ty := .strct dbN } :=
     fun locals => global_lookup hroot _ _ locals
   have hfN : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.next = some (.ptr (.strct elemN)) := fun _ => hnext
   have hfP : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.prev = some (.ptr (.strct elemN)) := fun _ => hprev
   have hfI : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.inlist = some (.scalar .bool) := fun _ => hinl
   have hfH : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.head = some (.ptr (.strct elemN)) := fun _ => hhead
   have hfT : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.tail = some (.ptr (.strct elemN)) := fun _ => htail
   have hfC : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.count = some (.scalar .u32) := fun _ => hcnt
   simp only [Wf.checkFun, insertTailDef, dbFld, ptrFld, ptrLocal, Wf.checkStmt,
     Wf.addrChecks, Wf.inferExpr, Wf.inferLVal, ValTy.toTy, Stmt.block, Stmt.when]
@@ -768,26 +768,26 @@ theorem checkFun_remove {d : Db} (hchk : check d = []) {dbC elemC : Ctype}
   obtain ⟨hnext, hprev, hinl, hhead, htail, hcnt⟩ :=
     field_lookups_any hchk hdb hdbs hfld helem hes (genGlobals d) earlier []
   have hg : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).global?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).global?
           nm.dbGlobal = some { name := nm.dbGlobal, ty := .strct dbN } :=
     fun locals => global_lookup hroot _ _ locals
   have hfN : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.next = some (.ptr (.strct elemN)) := fun _ => hnext
   have hfP : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.prev = some (.ptr (.strct elemN)) := fun _ => hprev
   have hfI : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         elemN nm.inlist = some (.scalar .bool) := fun _ => hinl
   have hfH : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.head = some (.ptr (.strct elemN)) := fun _ => hhead
   have hfT : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.tail = some (.ptr (.strct elemN)) := fun _ => htail
   have hfC : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals).field?
+      (Wf.Ctx.mk (tableOf d dbN elemN nm) (genGlobals d) earlier locals []).field?
         dbN nm.count = some (.scalar .u32) := fun _ => hcnt
   simp only [Wf.checkFun, removeDef, dbFld, ptrFld, ptrLocal, Wf.checkStmt,
     Wf.addrChecks, Wf.inferExpr, Wf.inferLVal, ValTy.toTy, Stmt.block, Stmt.when]

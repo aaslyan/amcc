@@ -30,6 +30,12 @@ normative artifact, and proves this function agrees with it.
   requirement makes `p.funs.length` always sufficient, so this too is
   unreachable for accepted programs.
 
+The vendored copy adds two (`README-VENDORED.md`): `divZero`, a zero divisor
+of `/` or `%`, a proof obligation like `oob`; and `trap k`, the result of
+`Stmt.trap k`, a deliberate stop carrying its code (or of a host call the
+host answers with a trap). A host call the host does not answer is `unbound`,
+like a call of a function the program does not define.
+
 Keeping them apart is what lets "generated code never gets stuck" split into
 one interesting obligation and three structural ones.
 -/
@@ -55,6 +61,13 @@ inductive Err where
   reissued, so this is always detected rather than silently reading whatever
   was allocated next. -/
   | useAfterFree
+  /-- A division or remainder by zero (`BinOp.div`, `BinOp.mod`): undefined
+  in C, so, like `oob`, a proof obligation on generated code. Local change. -/
+  | divZero
+  /-- `Stmt.trap k` ran: the program stopped deliberately with code `k`
+  (printed as `me_trap(k)`). Not a fault of the evaluator; which trap a run
+  ends in is part of what a refinement proof states. Local change. -/
+  | trap : Nat → Err
   deriving DecidableEq, Repr, Inhabited
 
 /-- Where an lvalue lands.
@@ -155,12 +168,56 @@ Every operator below is total on well-typed operands — that is Phase 0's
 "no partial operators" bet cashed in. The only `error` results are shape
 mismatches, which `Wf.check` rules out. -/
 
+def evalIsNeg : Value → Except Err Value
+  | .u64 a => .ok (.bool (decide (0x8000000000000000 ≤ a)))
+  | _      => .error .typeErr
+
 def evalUn : UnOp → Value → Except Err Value
-  | .lnot, .bool b => .ok (.bool (!b))
-  | .bnot, .u8 a   => .ok (.u8 (~~~a))
-  | .bnot, .u32 a  => .ok (.u32 (~~~a))
-  | .bnot, .u64 a  => .ok (.u64 (~~~a))
-  | _, _           => .error .typeErr
+  | .lnot,  .bool b => .ok (.bool (!b))
+  | .bnot,  .u8 a   => .ok (.u8 (~~~a))
+  | .bnot,  .u32 a  => .ok (.u32 (~~~a))
+  | .bnot,  .u64 a  => .ok (.u64 (~~~a))
+  | .isNeg, a       => evalIsNeg a
+  | _, _            => .error .typeErr
+
+/-- C's unsigned `/` (`isDiv`) and `%` on matching widths. A zero divisor is
+undefined in C and `Err.divZero` here. Kept out of `evalBin`'s own match so
+that match, and every proof that unfolds it, is as before. Local change. -/
+def evalDivMod (isDiv : Bool) : Value → Value → Except Err Value
+  | .u8 a,  .u8 b  => if b = 0 then .error .divZero else .ok (.u8 (if isDiv then a / b else a % b))
+  | .u32 a, .u32 b => if b = 0 then .error .divZero else .ok (.u32 (if isDiv then a / b else a % b))
+  | .u64 a, .u64 b => if b = 0 then .error .divZero else .ok (.u64 (if isDiv then a / b else a % b))
+  | _, _ => .error .typeErr
+
+/-- C's unsigned `>>` on matching widths. A shift count at or above the operand
+width is undefined in C and `Err.typeErr` here. Kept out of `evalBin`'s own
+match so proofs unfolding `evalBin` on existing operators are unchanged. -/
+def evalShr : Value → Value → Except Err Value
+  | .u8 a,  .u8 b  => if b < 8  then .ok (.u8  (a >>> b)) else .error .typeErr
+  | .u32 a, .u32 b => if b < 32 then .ok (.u32 (a >>> b)) else .error .typeErr
+  | .u64 a, .u64 b => if b < 64 then .ok (.u64 (a >>> b)) else .error .typeErr
+  | _, _ => .error .typeErr
+
+/-- Two's-complement signed comparisons and overflow checks on `u64` words.
+Kept out of `evalBin`'s own match on `Value` so proofs unfolding `evalBin` on
+existing operators are unchanged. -/
+def evalSignedBin : BinOp → Value → Value → Except Err Value
+  | .slt,    .u64 a, .u64 b => .ok (.bool (decide (a + 0x8000000000000000 < b + 0x8000000000000000)))
+  | .sle,    .u64 a, .u64 b => .ok (.bool (decide (a + 0x8000000000000000 ≤ b + 0x8000000000000000)))
+  | .addOvf, .u64 a, .u64 b => .ok (.bool (
+      (decide (a < 0x8000000000000000) && decide (b < 0x8000000000000000) && decide (0x8000000000000000 ≤ a + b)) ||
+      (decide (0x8000000000000000 ≤ a) && decide (0x8000000000000000 ≤ b) && decide (a + b < 0x8000000000000000))))
+  | .subOvf, .u64 a, .u64 b => .ok (.bool (
+      (decide (a < 0x8000000000000000) && decide (0x8000000000000000 ≤ b) && decide (0x8000000000000000 ≤ a - b)) ||
+      (decide (0x8000000000000000 ≤ a) && decide (b < 0x8000000000000000) && decide (a - b < 0x8000000000000000))))
+  | .mulOvf, .u64 a, .u64 b =>
+    let na := decide (0x8000000000000000 ≤ a)
+    let nb := decide (0x8000000000000000 ≤ b)
+    let ua := if na then 0 - a else a
+    let ub := if nb then 0 - b else b
+    let lim : UInt64 := 0x7FFFFFFFFFFFFFFF + (if na != nb then 1 else 0)
+    .ok (.bool ((ub != 0) && decide (lim / ub < ua)))
+  | _, _, _ => .error .typeErr
 
 /-- The non-short-circuiting operators. `land` and `lor` are handled in
 `evalExpr`, which is where their C-faithful short-circuiting lives. -/
@@ -205,7 +262,10 @@ def evalBin : BinOp → Value → Value → Except Err Value
   | .le,   .u8 a,  .u8 b  => .ok (.bool (a ≤ b))
   | .le,   .u32 a, .u32 b => .ok (.bool (a ≤ b))
   | .le,   .u64 a, .u64 b => .ok (.bool (a ≤ b))
-  | _, _, _ => .error .typeErr
+  | .div,    a, b => evalDivMod true a b
+  | .mod,    a, b => evalDivMod false a b
+  | .shr,    a, b => evalShr a b
+  | op,      a, b => evalSignedBin op a b
 
 /-- Explicit conversions. Every case is total: widening is exact, narrowing
 truncates as C defines for unsigned, and `bool` round-trips through `0`/`1`. -/
@@ -263,6 +323,11 @@ def evalExpr (σ : Store) : Expr → Except Err Value
     match ← resolve σ l with
     | .glb p => .ok (.ptr p)
     | .lcl _ => .error .typeErr
+  | .cond c a b => do
+    match ← evalExpr σ c with
+    | .bool true  => evalExpr σ a
+    | .bool false => evalExpr σ b
+    | _           => .error .typeErr
 
 /-! ## Statements -/
 
@@ -306,6 +371,22 @@ def forLoop (bodyExec : Store → Except Err (Store × Outcome)) (x : Ident) :
     | (σ₁, .normal) => forLoop bodyExec x (i + 1) rem σ₁
     | (σ₁, .ret v)  => .ok (σ₁, .ret v)
 
+/-- One sweep of `forW` (local change): `forLoop` that stops at the first
+iteration whose guard is false, the loop variable holding that iteration, as
+C's `for (i = 0; i < n && g; ++i)` leaves it. -/
+def forLoopW (bodyExec : Store → Except Err (Store × Outcome)) (g : Expr) (x : Ident) :
+    Nat → Nat → Store → Except Err (Store × Outcome)
+  | i, 0, σ => .ok (σ.setLocal x (.u32 (UInt32.ofNat i)), .normal)
+  | i, rem + 1, σ => do
+    let σ₀ := σ.setLocal x (.u32 (UInt32.ofNat i))
+    match ← evalExpr σ₀ g with
+    | .bool false => .ok (σ₀, .normal)
+    | .bool true =>
+      match ← bodyExec σ₀ with
+      | (σ₁, .normal) => forLoopW bodyExec g x (i + 1) rem σ₁
+      | (σ₁, .ret v)  => .ok (σ₁, .ret v)
+    | _ => .error .typeErr
+
 /-- Execute a statement at one call-depth level, given `callee` — how to run a
 called function's body one level down.
 
@@ -337,10 +418,27 @@ def execAt (p : Program) (callee : Stmt → Store → Except Err (Store × Outco
     -- The bound is read once, here, before the first iteration.
     let n ← evalIndex σ b
     forLoop (execAt p callee body) x 0 n σ
+  | .forW x b g body, σ => do
+    let n ← evalIndex σ b
+    forLoopW (execAt p callee body) g x 0 n σ
   | .ret none, σ => .ok (σ, .ret none)
   | .ret (some e), σ => do
     let v ← evalExpr σ e
     .ok (σ, .ret (some v))
+  | .trap k, _ => .error (.trap k)
+  | .host dst f args, σ => do
+    -- Local change: a host call. Recorded on the trace, answered by the host;
+    -- the memory is not touched.
+    let vs ← args.mapM (evalExpr σ)
+    let σ₁ : Store := { σ with tr := σ.tr ++ [(f, vs)] }
+    match σ.host.reply f vs σ.tr, dst with
+    | .ret _, none => .ok (σ₁, .normal)
+    | .ret (some v), some x => do
+      let σ₂ ← writeLoc σ₁ (.lcl x) v
+      .ok (σ₂, .normal)
+    | .ret none, some _ => .error .typeErr
+    | .trap k, _ => .error (.trap k)
+    | .stuck, _ => .error .unbound
   | .call dst f args, σ => do
     let fd ← lookupFun p f
     let vs ← args.mapM (evalExpr σ)
@@ -411,5 +509,363 @@ def runCalls (p : Program) (calls : List (Ident × List Value)) :
         let (g, r) ← callFun p acc.1 c.1 c.2
         .ok (g, acc.2 ++ [r]))
       ({ glb := glb, hp := [], next := 0 }, [])
+
+/-! ## The trace and the host (local change)
+
+Nothing a statement does changes the host, and only a host call changes the
+trace. So a program without host calls runs with its trace and host as it
+found them; the proofs about such programs (the templates, the matcher's data
+layer) need these two facts where they rebuild a memory from its parts. -/
+
+/-- No host call in the statement. -/
+def Stmt.hostFree : Stmt → Bool
+  | .seq a b | .cond _ a b => Stmt.hostFree a && Stmt.hostFree b
+  | .forN _ _ b | .forW _ _ _ b => Stmt.hostFree b
+  | .host _ _ _ => false
+  | _ => true
+
+theorem Stmt.hostFree_block : ∀ ss : List Stmt, (Stmt.block ss).hostFree = ss.all Stmt.hostFree
+  | [] => rfl
+  | [s] => by simp [Stmt.block]
+  | s :: t :: ss => by
+    simp only [Stmt.block, Stmt.hostFree, List.all_cons]
+    rw [Stmt.hostFree_block (t :: ss), List.all_cons]
+
+/-- No host call in any function of the program. -/
+def Program.hostFree (p : Program) : Bool := p.funs.all (fun fd => fd.body.hostFree)
+
+/-- What a run keeps: the host always, the trace when nothing it runs calls
+the host. -/
+def KeepsIO (hf : Bool) (σ σ' : Store) : Prop :=
+  σ'.host = σ.host ∧ (hf = true → σ'.tr = σ.tr)
+
+theorem keepsIO_refl (hf : Bool) (σ : Store) : KeepsIO hf σ σ := ⟨rfl, fun _ => rfl⟩
+
+theorem KeepsIO.trans {hf : Bool} {a b c : Store} (h₁ : KeepsIO hf a b) (h₂ : KeepsIO hf b c) :
+    KeepsIO hf a c :=
+  ⟨h₂.1.trans h₁.1, fun h => (h₂.2 h).trans (h₁.2 h)⟩
+
+theorem setRoot_io (σ : Store) (r : Root) (v : Value) :
+    (σ.setRoot r v).host = σ.host ∧ (σ.setRoot r v).tr = σ.tr := by
+  cases r <;> exact ⟨rfl, rfl⟩
+
+theorem writePath_io {σ σ' : Store} {p : Path} {w : Value} (h : σ.writePath p w = some σ') :
+    σ'.host = σ.host ∧ σ'.tr = σ.tr := by
+  simp only [Store.writePath] at h
+  cases hr : σ.rootVal p.root with
+  | none => rw [hr] at h; cases h
+  | some rv =>
+    rw [hr] at h
+    simp only at h
+    cases hs : rv.setPath p.steps w with
+    | none => rw [hs] at h; cases h
+    | some rv' => rw [hs] at h; cases h; exact setRoot_io _ _ _
+
+theorem writeLoc_io {σ σ' : Store} {loc : Loc} {v : Value} (h : writeLoc σ loc v = .ok σ') :
+    σ'.host = σ.host ∧ σ'.tr = σ.tr := by
+  cases loc with
+  | lcl x =>
+    simp only [writeLoc] at h
+    cases hx : σ.getLocal x with
+    | none => rw [hx] at h; cases h
+    | some _ => rw [hx] at h; cases h; exact ⟨rfl, rfl⟩
+  | glb p =>
+    simp only [writeLoc] at h
+    cases hw : σ.writePath p v with
+    | none => rw [hw] at h; cases h
+    | some σ'' => rw [hw] at h; cases h; exact writePath_io hw
+
+theorem setLocal_io (σ : Store) (x : Ident) (v : Value) (hf : Bool) :
+    KeepsIO hf σ (σ.setLocal x v) := ⟨rfl, fun _ => rfl⟩
+
+theorem forLoop_io {hf : Bool} {bodyExec : Store → Except Err (Store × Outcome)} {x : Ident}
+    (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → KeepsIO hf σ σ') :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome), forLoop bodyExec x i n σ = .ok (σ', o) →
+      KeepsIO hf σ σ' := by
+  intro n
+  induction n with
+  | zero => intro i σ σ' o h; simp only [forLoop] at h; cases h; exact setLocal_io _ _ _ _
+  | succ n ih =>
+    intro i σ σ' o h
+    simp only [forLoop] at h
+    obtain ⟨r, hr, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 := (setLocal_io σ x (.u32 (UInt32.ofNat i)) hf).trans (hb _ _ _ hr)
+    cases o₁ with
+    | normal => exact k1.trans (ih _ _ _ _ h)
+    | ret v => cases h; exact k1
+
+theorem forLoopW_io {hf : Bool} {bodyExec : Store → Except Err (Store × Outcome)} {g : Expr}
+    {x : Ident} (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → KeepsIO hf σ σ') :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome), forLoopW bodyExec g x i n σ = .ok (σ', o) →
+      KeepsIO hf σ σ' := by
+  intro n
+  induction n with
+  | zero => intro i σ σ' o h; simp only [forLoopW] at h; cases h; exact setLocal_io _ _ _ _
+  | succ n ih =>
+    intro i σ σ' o h
+    simp only [forLoopW] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    have k0 := setLocal_io σ x (.u32 (UInt32.ofNat i)) hf
+    cases v with
+    | bool bb =>
+      cases bb with
+      | false => cases h; exact k0
+      | true =>
+        simp only at h
+        obtain ⟨r, hr, h⟩ := bindOk h
+        obtain ⟨σ₁, o₁⟩ := r
+        have k1 := k0.trans (hb _ _ _ hr)
+        cases o₁ with
+        | normal => exact k1.trans (ih _ _ _ _ h)
+        | ret v => cases h; exact k1
+    | _ => cases h
+
+theorem lookupFun_mem {p : Program} {f : Ident} {fd : FunDef} (h : lookupFun p f = .ok fd) :
+    fd ∈ p.funs := by
+  simp only [lookupFun] at h
+  cases hf : p.funs.find? (fun fd => fd.name == f) with
+  | none => rw [hf] at h; cases h
+  | some fd' => rw [hf] at h; cases h; exact List.mem_of_find?_eq_some hf
+
+theorem execAt_io {p : Program} {callee : Stmt → Store → Except Err (Store × Outcome)}
+    {hf : Bool}
+    (hc : ∀ fd ∈ p.funs, ∀ σ σ' o, callee fd.body σ = .ok (σ', o) → KeepsIO hf σ σ') :
+    ∀ (s : Stmt) (σ σ' : Store) (o : Outcome), (hf = true → s.hostFree = true) →
+      execAt p callee s σ = .ok (σ', o) → KeepsIO hf σ σ' := by
+  intro s
+  induction s with
+  | skip => intro σ σ' o _ h; simp only [execAt] at h; cases h; exact keepsIO_refl _ _
+  | assign l e =>
+    intro σ σ' o _ h
+    simp only [execAt] at h
+    obtain ⟨loc, _, h⟩ := bindOk h
+    obtain ⟨v, _, h⟩ := bindOk h
+    obtain ⟨σ'', hw, h⟩ := bindOk h
+    cases h
+    obtain ⟨a, b⟩ := writeLoc_io hw
+    exact ⟨a, fun _ => b⟩
+  | seq a b iha ihb =>
+    intro σ σ' o hs h
+    have hs' : hf = true → a.hostFree = true ∧ b.hostFree = true := fun e => by
+      have := hs e; simp only [Stmt.hostFree, Bool.and_eq_true] at this; exact this
+    simp only [execAt] at h
+    obtain ⟨r, h₁, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 := iha σ σ₁ o₁ (fun e => (hs' e).1) h₁
+    cases o₁ with
+    | normal => exact k1.trans (ihb σ₁ σ' o (fun e => (hs' e).2) h)
+    | ret v => cases h; exact k1
+  | cond c a b iha ihb =>
+    intro σ σ' o hs h
+    have hs' : hf = true → a.hostFree = true ∧ b.hostFree = true := fun e => by
+      have := hs e; simp only [Stmt.hostFree, Bool.and_eq_true] at this; exact this
+    simp only [execAt] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    cases v with
+    | bool bb =>
+      cases bb
+      · exact ihb σ σ' o (fun e => (hs' e).2) h
+      · exact iha σ σ' o (fun e => (hs' e).1) h
+    | _ => cases h
+  | forN x b body ih =>
+    intro σ σ' o hs h
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoop_io (fun σ σ' o hb => ih σ σ' o (fun e => by
+      have := hs e; simpa [Stmt.hostFree] using this) hb) n 0 σ σ' o h
+  | forW x b g body ih =>
+    intro σ σ' o hs h
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoopW_io (fun σ σ' o hb => ih σ σ' o (fun e => by
+      have := hs e; simpa [Stmt.hostFree] using this) hb) n 0 σ σ' o h
+  | ret oe =>
+    intro σ σ' o _ h
+    cases oe with
+    | none => simp only [execAt] at h; cases h; exact keepsIO_refl _ _
+    | some e =>
+      simp only [execAt] at h
+      obtain ⟨v, _, h⟩ := bindOk h
+      cases h; exact keepsIO_refl _ _
+  | trap k => intro σ σ' o _ h; cases h
+  | host dst f args =>
+    intro σ σ' o hs h
+    have hn : hf = false := by
+      cases hf
+      · rfl
+      · have := hs rfl; simp [Stmt.hostFree] at this
+    subst hn
+    refine ⟨?_, fun e => by cases e⟩
+    simp only [execAt] at h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    cases hr : σ.host.reply f vs σ.tr with
+    | ret r =>
+      rw [hr] at h
+      cases dst with
+      | none => cases h; rfl
+      | some x =>
+        cases r with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₂, hw, h⟩ := bindOk h
+          cases h
+          exact (writeLoc_io hw).1
+    | trap _ => rw [hr] at h; cases dst <;> cases h
+    | stuck => rw [hr] at h; cases dst <;> cases h
+  | call dst f args =>
+    intro σ σ' o _ h
+    simp only [execAt] at h
+    obtain ⟨fd, hfd, h⟩ := bindOk h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    obtain ⟨frame, _, h⟩ := bindOk h
+    obtain ⟨r, hr, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 := hc fd (lookupFun_mem hfd) _ _ _ hr
+    have k2 : KeepsIO hf σ (σ₁.toMem.toStore σ.loc) := ⟨k1.1, fun e => k1.2 e⟩
+    cases dst with
+    | none => cases h; exact k2
+    | some x =>
+      cases o₁ with
+      | normal => cases h
+      | ret ov =>
+        cases ov with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₃, hw, h⟩ := bindOk h
+          cases h
+          obtain ⟨a, b⟩ := writeLoc_io hw
+          exact ⟨a.trans k2.1, fun e => b.trans (k2.2 e)⟩
+
+/-- **A run keeps the host, and, in a program without host calls, the
+trace.** -/
+theorem execStmt_io {p : Program} {hf : Bool} (hpf : hf = true → p.hostFree = true) :
+    ∀ (d : Nat) (s : Stmt) (σ σ' : Store) (o : Outcome), (hf = true → s.hostFree = true) →
+      execStmt p d s σ = .ok (σ', o) → KeepsIO hf σ σ' := by
+  intro d
+  induction d with
+  | zero => exact execAt_io (fun _ _ _ _ _ h => by cases h)
+  | succ d ih =>
+    refine execAt_io (fun fd hfd σ σ' o h => ih fd.body σ σ' o (fun e => ?_) h)
+    have := hpf e
+    simp only [Program.hostFree, List.all_eq_true] at this
+    exact this fd hfd
+
+/-- A call keeps the host, and, in a program without host calls, the trace. -/
+theorem callFun_io {p : Program} (hp : p.hostFree = true) {m m' : Mem} {f : Ident}
+    {args : List Value} {v : Option Value} (h : callFun p m f args = .ok (m', v)) :
+    m'.host = m.host ∧ m'.tr = m.tr := by
+  simp only [callFun] at h
+  obtain ⟨fd, hfd, h⟩ := bindOk h
+  obtain ⟨frame, _, h⟩ := bindOk h
+  obtain ⟨r, hr, h⟩ := bindOk h
+  obtain ⟨σ, o⟩ := r
+  have hs : fd.body.hostFree = true := by
+    simp only [Program.hostFree, List.all_eq_true] at hp; exact hp fd (lookupFun_mem hfd)
+  have k := execStmt_io (hf := true) (fun _ => hp) _ _ _ _ _ (fun _ => hs) hr
+  cases o with
+  | normal => cases h; exact ⟨k.1, k.2 rfl⟩
+  | ret w => cases h; exact ⟨k.1, k.2 rfl⟩
+
+/-! ## Soundness of the signed-word helper functions (`cs_*`)
+
+Each `static inline` helper function (`csIsNegFun`, `csSltFun`, `csSleFun`,
+`csAddOvfFun`, `csSubOvfFun`) computes the exact result of its operator
+(`UnOp.isNeg`, `BinOp.slt`, `BinOp.sle`, `BinOp.addOvf`, `BinOp.subOvf`). -/
+
+theorem csIsNegFun_eval (p : Program) (d : Nat) (σ : Store) (a : UInt64) :
+    execStmt p (d + 1) csIsNegFun.body { σ with loc := [("a", .u64 a)] } =
+      (evalUn .isNeg (.u64 a)).map (fun v => ({ σ with loc := [("a", .u64 a)] }, .ret (some v))) :=
+  rfl
+
+theorem csSltFun_eval (p : Program) (d : Nat) (σ : Store) (a b : UInt64) :
+    execStmt p (d + 1) csSltFun.body { σ with loc := [("a", .u64 a), ("b", .u64 b)] } =
+      (evalBin .slt (.u64 a) (.u64 b)).map
+        (fun v => ({ σ with loc := [("a", .u64 a), ("b", .u64 b)] }, .ret (some v))) :=
+  rfl
+
+theorem csSleFun_eval (p : Program) (d : Nat) (σ : Store) (a b : UInt64) :
+    execStmt p (d + 1) csSleFun.body { σ with loc := [("a", .u64 a), ("b", .u64 b)] } =
+      (evalBin .sle (.u64 a) (.u64 b)).map
+        (fun v => ({ σ with loc := [("a", .u64 a), ("b", .u64 b)] }, .ret (some v))) :=
+  rfl
+
+private theorem evalExpr_land {σ : Store} {e₁ e₂ : Expr} {b₁ b₂ : Bool}
+    (h1 : evalExpr σ e₁ = .ok (.bool b₁)) (h2 : evalExpr σ e₂ = .ok (.bool b₂)) :
+    evalExpr σ (.bin .land e₁ e₂) = .ok (.bool (b₁ && b₂)) := by
+  simp only [evalExpr, h1, h2, bind, Except.bind]
+  cases b₁ <;> cases b₂ <;> rfl
+
+private theorem evalExpr_lor {σ : Store} {e₁ e₂ : Expr} {b₁ b₂ : Bool}
+    (h1 : evalExpr σ e₁ = .ok (.bool b₁)) (h2 : evalExpr σ e₂ = .ok (.bool b₂)) :
+    evalExpr σ (.bin .lor e₁ e₂) = .ok (.bool (b₁ || b₂)) := by
+  simp only [evalExpr, h1, h2, bind, Except.bind]
+  cases b₁ <;> cases b₂ <;> rfl
+
+private theorem execStmt_ret_some {p : Program} {d : Nat} {σ : Store} {e : Expr} {v : Value}
+    (h : evalExpr σ e = .ok v) :
+    execStmt p (d + 1) (.ret (some e)) σ = .ok (σ, .ret (some v)) := by
+  simp only [execStmt, execAt, h, bind, Except.bind]
+
+theorem csAddOvfFun_eval (p : Program) (d : Nat) (σ : Store) (a b : UInt64) :
+    execStmt p (d + 1) csAddOvfFun.body { σ with loc := [("a", .u64 a), ("b", .u64 b)] } =
+      (evalBin .addOvf (.u64 a) (.u64 b)).map
+        (fun v => ({ σ with loc := [("a", .u64 a), ("b", .u64 b)] }, .ret (some v))) :=
+  execStmt_ret_some (evalExpr_lor
+    (evalExpr_land (evalExpr_land rfl rfl) rfl)
+    (evalExpr_land (evalExpr_land rfl rfl) rfl))
+
+theorem csSubOvfFun_eval (p : Program) (d : Nat) (σ : Store) (a b : UInt64) :
+    execStmt p (d + 1) csSubOvfFun.body { σ with loc := [("a", .u64 a), ("b", .u64 b)] } =
+      (evalBin .subOvf (.u64 a) (.u64 b)).map
+        (fun v => ({ σ with loc := [("a", .u64 a), ("b", .u64 b)] }, .ret (some v))) :=
+  execStmt_ret_some (evalExpr_lor
+    (evalExpr_land (evalExpr_land rfl rfl) rfl)
+    (evalExpr_land (evalExpr_land rfl rfl) rfl))
+
+private theorem evalExpr_cond {σ : Store} {c a b : Expr} {y : Bool} {va vb : Value}
+    (hc : evalExpr σ c = .ok (.bool y)) (ha : evalExpr σ a = .ok va) (hb : evalExpr σ b = .ok vb) :
+    evalExpr σ (.cond c a b) = .ok (if y then va else vb) := by
+  simp only [evalExpr, hc, ha, hb, bind, Except.bind]
+  cases y <;> rfl
+
+private theorem evalExpr_abs {σ : Store} {ec es ea : Expr} {y : Bool} {x : UInt64}
+    (hc : evalExpr σ ec = .ok (.bool y))
+    (hs : evalExpr σ es = .ok (.u64 (0 - x)))
+    (ha : evalExpr σ ea = .ok (.u64 x)) :
+    evalExpr σ (.cond ec es ea) = .ok (.u64 (if y then 0 - x else x)) := by
+  rw [evalExpr_cond hc hs ha]
+  cases y <;> rfl
+
+private theorem evalExpr_lim {σ : Store} {ea eb : Expr} {na nb : Bool}
+    (ha : evalExpr σ ea = .ok (.bool na)) (hb : evalExpr σ eb = .ok (.bool nb)) :
+    evalExpr σ (.bin .add maxInt64 (.cast .u64 (.bin .ne ea eb))) =
+      .ok (.u64 (0x7FFFFFFFFFFFFFFF + (if na != nb then 1 else 0))) := by
+  simp only [evalExpr, maxInt64, ha, hb, bind, Except.bind]
+  cases na <;> cases nb <;> rfl
+
+private theorem evalExpr_mul_body {σ : Store} {elim eua eub : Expr} {lim ua ub : UInt64}
+    (hlim : evalExpr σ elim = .ok (.u64 lim))
+    (hua : evalExpr σ eua = .ok (.u64 ua))
+    (hub : evalExpr σ eub = .ok (.u64 ub)) :
+    evalExpr σ (.bin .land (.bin .ne eub (.lit (.u64 0))) (.bin .lt (.bin .div elim eub) eua)) =
+      .ok (.bool ((ub != 0) && decide (lim / ub < ua))) := by
+  simp only [evalExpr, hlim, hua, hub, bind, Except.bind]
+  dsimp only [evalBin, evalDivMod]
+  by_cases h0 : ub = 0
+  · subst h0; rfl
+  · have hb0 : (ub != 0) = true := by simp [h0]
+    rw [if_neg h0, hb0]; rfl
+
+theorem csMulOvfFun_eval (p : Program) (d : Nat) (σ : Store) (a b : UInt64) :
+    execStmt p (d + 1) csMulOvfFun.body { σ with loc := [("a", .u64 a), ("b", .u64 b)] } =
+      (evalBin .mulOvf (.u64 a) (.u64 b)).map
+        (fun v => ({ σ with loc := [("a", .u64 a), ("b", .u64 b)] }, .ret (some v))) :=
+  execStmt_ret_some (evalExpr_mul_body
+    (evalExpr_lim rfl rfl)
+    (evalExpr_abs rfl rfl rfl)
+    (evalExpr_abs rfl rfl rfl))
 
 end CSubset

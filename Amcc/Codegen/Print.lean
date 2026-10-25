@@ -76,18 +76,25 @@ def lit : Lit → String
   -- the conversion is the defined one and `-Wsign-conversion` stays quiet.
   | .u8 v   => s!"{v}u"
   | .u32 v  => s!"{v}u"
-  | .u64 v  => s!"{v}ull"
+  | .u64 v  =>
+    if v == 0x8000000000000000 then "0x8000000000000000ull"
+    else if v == 0x7FFFFFFFFFFFFFFF then "0x7fffffffffffffffull"
+    else s!"{v}ull"
   | .bool b => if b then "true" else "false"
 
 def unOp : UnOp → String
-  | .lnot => "!"
-  | .bnot => "~"
+  | .lnot  => "!"
+  | .bnot  => "~"
+  | .isNeg => "cs_is_neg"
 
 def binOp : BinOp → String
   | .add => "+"  | .sub => "-"  | .mul => "*"
   | .band => "&" | .bor => "|"  | .bxor => "^"
   | .eq => "=="  | .ne => "!="  | .lt => "<"  | .le => "<="
   | .land => "&&" | .lor => "||"
+  | .div => "/"  | .mod => "%"  | .shr => ">>"
+  | .slt => "cs_slt" | .sle => "cs_sle"
+  | .addOvf => "cs_add_ovf" | .subOvf => "cs_sub_ovf" | .mulOvf => "cs_mul_ovf"
 
 def index : Index → String
   | .lit n => s!"{n}u"
@@ -102,14 +109,34 @@ def lval : LVal → String
   | .fld l f => s!"{lval l}.{f}"
   | .idx l i => s!"{lval l}[{index i}]"
 
+def isParenUn : UnOp → Bool
+  | .lnot | .bnot => true
+  | .isNeg        => false
+
+def isParenBin : BinOp → Bool
+  | .slt | .sle | .addOvf | .subOvf | .mulOvf => false
+  | _                                         => true
+
 def expr : Expr → String
-  | .lit l       => lit l
-  | .rd l        => lval l
-  | .un o e      => s!"({unOp o}{expr e})"
-  | .bin o a b   => s!"({expr a} {binOp o} {expr b})"
-  | .cast t e    => s!"(({scalarTy t}){expr e})"
-  | .addr l      => s!"(&{lval l})"
-  | .null _      => "NULL"
+  | .lit l            => lit l
+  | .rd l             => lval l
+  | .un .isNeg e      => s!"cs_is_neg({expr e})"
+  | .un o e           => s!"({unOp o}{expr e})"
+  | .bin .slt a b     => s!"cs_slt({expr a}, {expr b})"
+  | .bin .sle a b     => s!"cs_sle({expr a}, {expr b})"
+  | .bin .addOvf a b  => s!"cs_add_ovf({expr a}, {expr b})"
+  | .bin .subOvf a b  => s!"cs_sub_ovf({expr a}, {expr b})"
+  | .bin .mulOvf a b  => s!"cs_mul_ovf({expr a}, {expr b})"
+  | .bin o a b        => s!"({expr a} {binOp o} {expr b})"
+  | .cast t e         => s!"(({scalarTy t}){expr e})"
+  | .addr l           => s!"(&{lval l})"
+  | .cond c a b       => s!"({expr c} ? {expr a} : {expr b})"
+  | .null _           => "NULL"
+
+def condExpr : Expr → String
+  | .un o e    => if isParenUn o then s!"{unOp o}{expr e}" else expr (.un o e)
+  | .bin o a b => if isParenBin o then s!"{expr a} {binOp o} {expr b}" else expr (.bin o a b)
+  | e          => expr e
 
 def indent (n : Nat) : String := String.join (List.replicate n "  ")
 
@@ -118,14 +145,17 @@ def stmt (ind : Nat) : Stmt → String
   | .assign l e => s!"{indent ind}{lval l} = {expr e};\n"
   | .seq a b => stmt ind a ++ stmt ind b
   | .cond c a .skip =>
-    s!"{indent ind}if ({expr c}) \{\n" ++ stmt (ind + 1) a
+    s!"{indent ind}if ({condExpr c}) \{\n" ++ stmt (ind + 1) a
       ++ s!"{indent ind}}\n"
   | .cond c a b =>
-    s!"{indent ind}if ({expr c}) \{\n" ++ stmt (ind + 1) a
+    s!"{indent ind}if ({condExpr c}) \{\n" ++ stmt (ind + 1) a
       ++ s!"{indent ind}} else \{\n" ++ stmt (ind + 1) b
       ++ s!"{indent ind}}\n"
   | .forN x b body =>
     s!"{indent ind}for ({x} = 0u; {x} < {index b}; ++{x}) \{\n"
+      ++ stmt (ind + 1) body ++ s!"{indent ind}}\n"
+  | .forW x b g body =>
+    s!"{indent ind}for ({x} = 0u; ({x} < {index b}) && {expr g}; ++{x}) \{\n"
       ++ stmt (ind + 1) body ++ s!"{indent ind}}\n"
   | .call none f args =>
     s!"{indent ind}{f}({String.intercalate ", " (args.map expr)});\n"
@@ -133,6 +163,11 @@ def stmt (ind : Nat) : Stmt → String
     s!"{indent ind}{d} = {f}({String.intercalate ", " (args.map expr)});\n"
   | .ret none => s!"{indent ind}return;\n"
   | .ret (some e) => s!"{indent ind}return {expr e};\n"
+  | .trap k => s!"{indent ind}me_trap({k});\n"
+  | .host none f args =>
+    s!"{indent ind}{f}({String.intercalate ", " (args.map expr)});\n"
+  | .host (some d) f args =>
+    s!"{indent ind}{d} = {f}({String.intercalate ", " (args.map expr)});\n"
 
 /-- `typedef struct <name> { … } <name>;` — the tag is what makes a
 self-referential pointer field legal, and the typedef is kept so a
@@ -178,11 +213,83 @@ carries only the C name, so the marker carries that. -/
 def funProto (fd : FunDef) : String :=
   s!"// func:{fd.name}\n{funSig fd};\n"
 
+/-- Does a statement contain `Stmt.trap`? -/
+def Stmt.hasTrap : Stmt → Bool
+  | .trap _ => true
+  | .seq a b | .cond _ a b => Stmt.hasTrap a || Stmt.hasTrap b
+  | .forN _ _ b | .forW _ _ _ b => Stmt.hasTrap b
+  | _ => false
+
+/-- The runtime's trap, declared only in a program that uses `Stmt.trap`, so
+a program without one prints exactly as before. The runtime defines it (for
+the matcher, `engine/me_rt.h` declares the same prototype). -/
+def trapProto (p : Program) : String :=
+  if p.funs.any (fun fd => Stmt.hasTrap fd.body) then "_Noreturn void me_trap(int code);\n\n" else ""
+
+def usesUn (u : UnOp) : Expr → Bool
+  | .un o e     => o == u || usesUn u e
+  | .bin _ a b  => usesUn u a || usesUn u b
+  | .cast _ e   => usesUn u e
+  | .cond c a b => usesUn u c || usesUn u a || usesUn u b
+  | _           => false
+
+def usesBin (op : BinOp) : Expr → Bool
+  | .un _ e     => usesBin op e
+  | .bin o a b  => o == op || usesBin op a || usesBin op b
+  | .cast _ e   => usesBin op e
+  | .cond c a b => usesBin op c || usesBin op a || usesBin op b
+  | _           => false
+
+def anyExprS (p : Expr → Bool) : Stmt → Bool
+  | .assign _ e   => p e
+  | .seq a b      => anyExprS p a || anyExprS p b
+  | .cond c a b   => p c || anyExprS p a || anyExprS p b
+  | .forN _ _ b   => anyExprS p b
+  | .forW _ _ g b => p g || anyExprS p b
+  | .call _ _ as  => as.any p
+  | .ret (some e) => p e
+  | .host _ _ as  => as.any p
+  | _             => false
+
+def anyExprF (p : Expr → Bool) (fd : FunDef) : Bool :=
+  fd.locals.any (fun ld => p ld.init) || anyExprS p fd.body
+
+/-- The `static inline` signed-word helpers (`cs_*`) that `fs` uses, in canonical order. -/
+def usedHelpers (fs : List FunDef) : List FunDef :=
+  (if fs.any (anyExprF (usesUn .isNeg)) then [csIsNegFun] else []) ++
+  (if fs.any (anyExprF (usesBin .slt)) then [csSltFun] else []) ++
+  (if fs.any (anyExprF (usesBin .sle)) then [csSleFun] else []) ++
+  (if fs.any (anyExprF (usesBin .addOvf)) then [csAddOvfFun] else []) ++
+  (if fs.any (anyExprF (usesBin .subOvf)) then [csSubOvfFun] else []) ++
+  (if fs.any (anyExprF (usesBin .mulOvf)) then [csMulOvfFun] else [])
+
+def csHelpersDef (fs : List FunDef) : String :=
+  let hs := usedHelpers fs
+  if hs.isEmpty then ""
+  else String.join (hs.map fun fd => "static inline " ++ funDef fd) ++ "\n"
+
+/-- A host function's prototype (local change): the runtime defines it. -/
+def hostProto (hd : HostDecl) : String :=
+  let params :=
+    match hd.params with
+    | [] => "void"
+    | ps => String.intercalate ", " (ps.map (fun vt => declareVal vt ""))
+  match hd.ret with
+  | none    => s!"void {hd.name}({params});\n"
+  | some vt => declare vt.toTy s!"{hd.name}({params})" ++ ";\n"
+
+/-- The host prototypes, empty for a program without host functions, so such
+a program prints as before (local change). -/
+def hostProtos (p : Program) : String :=
+  if p.hosts.isEmpty then "" else String.join (p.hosts.map hostProto) ++ "\n"
+
 /-- One translation unit, in declaration order — which obligations 2 and 4
 made a topological order, so no forward declarations are needed. -/
 def program (p : Program) : String :=
   "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n"
+    ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
+    ++ hostProtos p
     ++ String.join (p.globals.map (fun g => globalDef g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map funDef)
 
@@ -213,6 +320,7 @@ def header (name : String) (p : Program) : String :=
   banner s!"{name}_gen.h"
     ++ "#pragma once\n"
     ++ "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n"
+    ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ String.join (p.globals.map (fun g => globalExtern g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map funProto)

@@ -450,6 +450,40 @@ theorem Heap.get?_set_ne (h : Heap) {b c : Nat} (hne : c ≠ b) (v : Value) :
     · subst hk; simp [Heap.set, Heap.get?, Ne.symm hne]
     · simp [Heap.set, Heap.get?, hk, ih]
 
+/-! ### The host (local change)
+
+A program may call functions of the runtime it is linked with (`Stmt.host`).
+Such a call has no effect on the program's memory: it is an output, recorded
+on the trace (`Store.tr`, `Mem.tr`), and its result, if any, is the host's
+reply. The host is a function of the call, its arguments and the trace before
+it, so its replies may depend on what the program has output so far (a
+runtime reading back its own records) but on nothing the evaluator cannot see.
+Local change to the vendored AMCC (see `README-VENDORED.md`). -/
+
+/-- One host call, as recorded on the trace: the function and its arguments. -/
+abbrev Event := Ident × List Value
+
+/-- A host's reply to one call. -/
+inductive HostReply where
+  /-- The call returns, with this value if the function returns one. -/
+  | ret  : Option Value → HostReply
+  /-- The call stops the program with trap code `k` (as `Stmt.trap k`). -/
+  | trap : Nat → HostReply
+  /-- The host has no such function, or not for these arguments. -/
+  | stuck : HostReply
+  deriving Repr, Inhabited
+
+/-- The runtime a program is linked with: its reply to every call, given the
+trace before the call. -/
+structure Host where
+  reply : Ident → List Value → List Event → HostReply
+
+/-- The host with no functions: every call is stuck. -/
+def Host.none : Host := ⟨fun _ _ _ => .stuck⟩
+
+instance : Inhabited Host := ⟨Host.none⟩
+instance : Repr Host := ⟨fun _ _ => "<host>"⟩
+
 /-- The whole runtime state: statically declared globals, the current frame,
 and the heap — plus the counter that supplies fresh block identities.
 
@@ -463,6 +497,10 @@ structure Store where
   hp   : Heap
   /-- Next unused block identity. Monotone; never reissued. -/
   next : Nat
+  /-- The host calls made so far, oldest first (local change). -/
+  tr   : List Event := []
+  /-- The host the program is linked with (local change). -/
+  host : Host := Host.none
   deriving Repr, Inhabited
 
 def Store.getLocal (σ : Store) (x : Ident) : Option Value := σ.loc.get? x
@@ -611,13 +649,17 @@ structure Mem where
   glb  : Env
   hp   : Heap
   next : Nat
+  /-- The host calls made so far (local change; see `Store.tr`). -/
+  tr   : List Event := []
+  /-- The host (local change; see `Store.host`). -/
+  host : Host := Host.none
   deriving Repr, Inhabited
 
 def Mem.toStore (m : Mem) (loc : Env) : Store :=
-  { glb := m.glb, loc := loc, hp := m.hp, next := m.next }
+  { glb := m.glb, loc := loc, hp := m.hp, next := m.next, tr := m.tr, host := m.host }
 
 def Store.toMem (σ : Store) : Mem :=
-  { glb := σ.glb, hp := σ.hp, next := σ.next }
+  { glb := σ.glb, hp := σ.hp, next := σ.next, tr := σ.tr, host := σ.host }
 
 @[simp] theorem Mem.toStore_toMem (m : Mem) (loc : Env) :
     (m.toStore loc).toMem = m := rfl

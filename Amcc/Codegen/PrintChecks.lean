@@ -43,6 +43,7 @@ example : Print.declare (.ptr (.arr (.scalar .u64) 2)) "p"
 /-- Literal suffixes: no integer literal has a surprising promoted type. -/
 example : Print.lit (.u32 4) = "4u" := rfl
 example : Print.lit (.u64 0) = "0ull" := rfl
+example : Print.lit (.u64 0x8000000000000000) = "0x8000000000000000ull" := rfl
 
 /-! ## The full translation unit for `orders`, byte for byte -/
 
@@ -63,7 +64,7 @@ static struct order_row g_order[4];
 struct order_row *order_Find(uint64_t id) {
   uint32_t _i = 0u;
   for (_i = 0u; _i < 4u; ++_i) {
-    if ((g_order[_i].occupied && (g_order[_i].id == id))) {
+    if (g_order[_i].occupied && (g_order[_i].id == id)) {
       return (&g_order[_i]);
     }
   }
@@ -74,13 +75,13 @@ bool order_InsertMaybe(uint64_t id, uint64_t price, uint64_t qty) {
   struct order_row *_at = NULL;
   uint32_t _j = 0u;
   _at = order_Find(id);
-  if ((_at != NULL)) {
+  if (_at != NULL) {
     _at->price = price;
     _at->qty = qty;
     return true;
   }
   for (_j = 0u; _j < 4u; ++_j) {
-    if ((!g_order[_j].occupied)) {
+    if (!g_order[_j].occupied) {
       g_order[_j].occupied = true;
       g_order[_j].id = id;
       g_order[_j].price = price;
@@ -94,7 +95,7 @@ bool order_InsertMaybe(uint64_t id, uint64_t price, uint64_t qty) {
 bool order_Remove(uint64_t id) {
   struct order_row *_at = NULL;
   _at = order_Find(id);
-  if ((_at != NULL)) {
+  if (_at != NULL) {
     _at->occupied = false;
     return true;
   }
@@ -122,7 +123,7 @@ static struct tag_row g_tag[2];
 struct tag_row *tag_Find(uint32_t k) {
   uint32_t _i = 0u;
   for (_i = 0u; _i < 2u; ++_i) {
-    if ((g_tag[_i].occupied && (g_tag[_i].k == k))) {
+    if (g_tag[_i].occupied && (g_tag[_i].k == k)) {
       return (&g_tag[_i]);
     }
   }
@@ -133,11 +134,11 @@ bool tag_InsertMaybe(uint32_t k) {
   struct tag_row *_at = NULL;
   uint32_t _j = 0u;
   _at = tag_Find(k);
-  if ((_at != NULL)) {
+  if (_at != NULL) {
     return true;
   }
   for (_j = 0u; _j < 2u; ++_j) {
-    if ((!g_tag[_j].occupied)) {
+    if (!g_tag[_j].occupied) {
       g_tag[_j].occupied = true;
       g_tag[_j].k = k;
       return true;
@@ -149,13 +150,48 @@ bool tag_InsertMaybe(uint32_t k) {
 bool tag_Remove(uint32_t k) {
   struct tag_row *_at = NULL;
   _at = tag_Find(k);
-  if ((_at != NULL)) {
+  if (_at != NULL) {
     _at->occupied = false;
     return true;
   }
   return false;
 }
 "
+
+/-! ## The local extensions: trap, `/`, `%` (`README-VENDORED.md`) -/
+
+/-- `q = a / b; if (q % 2 == 1) trap 7; return q;` -/
+def divTrap : Program where
+  structs := []
+  globals := []
+  funs := [{ name := "f", params := [("a", .scalar .u64), ("b", .scalar .u64)],
+             ret := some (.scalar .u64), locals := [LocalDef.zeroed "q" .u64],
+             body := .seq (.assign (.var "q") (.bin .div (.rd (.var "a")) (.rd (.var "b"))))
+               (.seq (.when (.bin .eq (.bin .mod (.rd (.var "q")) (.lit (.u64 2))) (.lit (.u64 1)))
+                   (.trap 7))
+                 (.ret (some (.rd (.var "q"))))) }]
+
+/-- Well-formed. checked by: `lake build` -/
+example : Wf.check divTrap = [] := by decide
+
+/-- A trap code must fit in `int`. -/
+example : Wf.checkStmt ⟨[], [], [], [], []⟩ none (.trap (2 ^ 31)) = ["trap code 2147483648 does not fit in int"] := rfl
+
+-- The prototype appears, and the trap prints as the runtime call.
+#guard Print.program divTrap ==
+  "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n" ++
+  "_Noreturn void me_trap(int code);\n\n" ++
+  "uint64_t f(uint64_t a, uint64_t b) {\n  uint64_t q = 0ull;\n  q = (a / b);\n" ++
+  "  if ((q % 2ull) == 1ull) {\n    me_trap(7);\n  }\n  return q;\n}\n"
+
+-- C's quotient; an odd quotient traps with its code; a zero divisor is
+-- `divZero`.
+#guard (match callFun divTrap { glb := [], hp := [], next := 0 } "f" [.u64 9, .u64 2] with
+  | .ok (_, some (.u64 4)) => true | _ => false)
+#guard (match callFun divTrap { glb := [], hp := [], next := 0 } "f" [.u64 9, .u64 3] with
+  | .error (.trap 7) => true | _ => false)
+#guard (match callFun divTrap { glb := [], hp := [], next := 0 } "f" [.u64 9, .u64 0] with
+  | .error .divZero => true | _ => false)
 
 end PrintChecks
 end Codegen

@@ -54,6 +54,8 @@ import Amcc.Ssim.Checks
 import Amcc.Codegen.Split
 import Amcc.Codegen.Print
 import Amcc.Codegen.PrintChecks
+import Amcc.Codegen.Parse
+import Amcc.Codegen.ParseChecks
 import Amcc.Codegen.ExportLean
 
 /-!

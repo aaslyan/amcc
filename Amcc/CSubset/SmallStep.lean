@@ -14,7 +14,8 @@ function is a poor *specification* — reading it means reading Lean's `do`
 desugaring, and any bug in it is invisible, because the function is its own
 definition of correctness.
 
-`Step` is the specification. It is nineteen rules, each readable in isolation,
+`Step` is the specification. It is nineteen rules (twenty-one with the local
+host-call rules), each readable in isolation,
 and it commits to nothing about evaluation strategy. `execStmt_sound` below
 then says the function only ever produces behaviour the relation sanctions,
 and `step_det` says the relation sanctions nothing else. Together they pin the
@@ -50,6 +51,8 @@ inductive Cont where
   | kseq : Stmt → Cont → Cont
   /-- Inside `for (x = i; ...)` with `rem` iterations left over `body`. -/
   | kloop : Ident → Nat → Nat → Stmt → Cont → Cont
+  /-- Inside a guarded loop (`forW`, local change): as `kloop`, with the guard. -/
+  | kloopW : Ident → Nat → Nat → Expr → Stmt → Cont → Cont
   /-- Inside a call: where to put the result, and the caller's frame to
   restore. The frame is *saved in the continuation*, which is the small-step
   counterpart of `execAt` restoring `σ.loc` — and it is sound for the same
@@ -76,7 +79,7 @@ def outCfg : Outcome → Store → Cont → Config
 
 /-! ## The relation -/
 
-/-- One step. Nineteen rules; a configuration with no successor is stuck, and
+/-- One step. Nineteen rules (and the two local host-call rules); a configuration with no successor is stuck, and
 stuck is what an error is. -/
 inductive Step (p : Program) : Config → Config → Prop where
   | skip {σ k} :
@@ -96,6 +99,9 @@ inductive Step (p : Program) : Config → Config → Prop where
       -- The bound is resolved once, as the loop is entered.
       evalIndex σ b = .ok n →
       Step p (.run (.forN x b body) σ k) (.nxt σ (.kloop x 0 n body k))
+  | forW {x b n g body σ k} :
+      evalIndex σ b = .ok n →
+      Step p (.run (.forW x b g body) σ k) (.nxt σ (.kloopW x 0 n g body k))
   | retNone {σ k} :
       Step p (.run (.ret none) σ k) (.rtn none σ k)
   | retSome {e σ k v} :
@@ -107,6 +113,17 @@ inductive Step (p : Program) : Config → Config → Prop where
       buildFrame σ.toMem fd vs = .ok frame →
       Step p (.run (.call dst f args) σ k)
              (.run fd.body (σ.toMem.toStore frame) (.kcall dst σ.loc k))
+  -- Local change: a host call, recorded on the trace and answered by the
+  -- host, with no effect on memory.
+  | hostNone {f args σ k vs r} :
+      args.mapM (evalExpr σ) = .ok vs →
+      σ.host.reply f vs σ.tr = .ret r →
+      Step p (.run (.host none f args) σ k) (.nxt { σ with tr := σ.tr ++ [(f, vs)] } k)
+  | hostSome {x f args σ k vs v σ'} :
+      args.mapM (evalExpr σ) = .ok vs →
+      σ.host.reply f vs σ.tr = .ret (some v) →
+      writeLoc { σ with tr := σ.tr ++ [(f, vs)] } (.lcl x) v = .ok σ' →
+      Step p (.run (.host (some x) f args) σ k) (.nxt σ' k)
   -- Normal completion meets the continuation.
   | kseq {σ s k} :
       Step p (.nxt σ (.kseq s k)) (.run s σ k)
@@ -117,6 +134,20 @@ inductive Step (p : Program) : Config → Config → Prop where
       Step p (.nxt σ (.kloop x i (rem + 1) body k))
              (.run body (σ.setLocal x (.u32 (UInt32.ofNat i)))
                    (.kloop x (i + 1) rem body k))
+  -- Local change: the guarded loop. The guard is read after the loop
+  -- variable is set, and a false guard ends the loop there.
+  | kloopWDone {σ x i g body k} :
+      Step p (.nxt σ (.kloopW x i 0 g body k))
+             (.nxt (σ.setLocal x (.u32 (UInt32.ofNat i))) k)
+  | kloopWStop {σ x i rem g body k} :
+      evalExpr (σ.setLocal x (.u32 (UInt32.ofNat i))) g = .ok (.bool false) →
+      Step p (.nxt σ (.kloopW x i (rem + 1) g body k))
+             (.nxt (σ.setLocal x (.u32 (UInt32.ofNat i))) k)
+  | kloopWNext {σ x i rem g body k} :
+      evalExpr (σ.setLocal x (.u32 (UInt32.ofNat i))) g = .ok (.bool true) →
+      Step p (.nxt σ (.kloopW x i (rem + 1) g body k))
+             (.run body (σ.setLocal x (.u32 (UInt32.ofNat i)))
+                   (.kloopW x (i + 1) rem g body k))
   | kcallNone {σ lc k} :
       Step p (.nxt σ (.kcall none lc k)) (.nxt (σ.toMem.toStore lc) k)
   | haltNxt {σ} :
@@ -126,6 +157,8 @@ inductive Step (p : Program) : Config → Config → Prop where
       Step p (.rtn v σ (.kseq s k)) (.rtn v σ k)
   | rtnLoop {v σ x i rem body k} :
       Step p (.rtn v σ (.kloop x i rem body k)) (.rtn v σ k)
+  | rtnLoopW {v σ x i rem g body k} :
+      Step p (.rtn v σ (.kloopW x i rem g body k)) (.rtn v σ k)
   | rtnCallNone {v σ lc k} :
       Step p (.rtn v σ (.kcall none lc k)) (.nxt (σ.toMem.toStore lc) k)
   | rtnCallSome {v σ x lc k σ'} :
@@ -241,6 +274,43 @@ theorem forLoop_sound {p : Program} {bodyExec : Store → Except Err (Store × O
       exact .head .kloopNext
         ((hbody _ _ _ (.kloop x (i + 1) rem body k) hb).trans (.single .rtnLoop))
 
+/-- The guarded loop, in isolation (local change). -/
+theorem forLoopW_sound {p : Program} {bodyExec : Store → Except Err (Store × Outcome)}
+    {g : Expr} {x : Ident} {body : Stmt}
+    (hbody : ∀ σ σ' out k, bodyExec σ = .ok (σ', out) →
+      Steps p (.run body σ k) (outCfg out σ' k)) :
+    ∀ (rem i : Nat) (σ σ' : Store) (out : Outcome) (k : Cont),
+      forLoopW bodyExec g x i rem σ = .ok (σ', out) →
+      Steps p (.nxt σ (.kloopW x i rem g body k)) (outCfg out σ' k) := by
+  intro rem
+  induction rem with
+  | zero =>
+    intro i σ σ' out k h
+    simp only [forLoopW] at h
+    cases h
+    exact .single .kloopWDone
+  | succ rem ih =>
+    intro i σ σ' out k h
+    simp only [forLoopW] at h
+    obtain ⟨v, hg, h⟩ := bindOk h
+    cases v with
+    | bool bb =>
+      cases bb with
+      | false => cases h; exact .single (.kloopWStop hg)
+      | true =>
+        simp only at h
+        obtain ⟨r, hb, h⟩ := bindOk h
+        obtain ⟨σ₁, out₁⟩ := r
+        cases out₁ with
+        | normal =>
+          exact .head (.kloopWNext hg)
+            ((hbody _ _ _ (.kloopW x (i + 1) rem g body k) hb).trans (ih _ _ _ _ _ h))
+        | ret v =>
+          cases h
+          exact .head (.kloopWNext hg)
+            ((hbody _ _ _ (.kloopW x (i + 1) rem g body k) hb).trans (.single .rtnLoopW))
+    | _ => exact Except.noConfusion h
+
 /-- Every successful `execAt` run is a run of the relation.
 
 checked by: `lake build` -/
@@ -300,6 +370,12 @@ theorem execAt_sound {p : Program} {callee : Stmt → Store → Except Err (Stor
     obtain ⟨n, hb, h⟩ := bindOk h
     exact .head (.forN hb)
       (forLoop_sound (fun σ σ' out k hb' => ih σ σ' out k hb') n 0 σ σ' out k h)
+  | forW x b g body ih =>
+    intro σ σ' out k h
+    simp only [execAt] at h
+    obtain ⟨n, hb, h⟩ := bindOk h
+    exact .head (.forW hb)
+      (forLoopW_sound (fun σ σ' out k hb' => ih σ σ' out k hb') n 0 σ σ' out k h)
   | call dst f args =>
     intro σ σ' out k h
     simp only [execAt] at h
@@ -341,6 +417,30 @@ theorem execAt_sound {p : Program} {callee : Stmt → Store → Except Err (Stor
       obtain ⟨v, hev, h⟩ := bindOk h
       cases h
       exact .single (.retSome hev)
+  | trap k =>
+    -- A trap never finishes normally: there is no `.ok` to account for, and
+    -- the relation has no step for it (the configuration is stuck).
+    intro σ σ' out k' h
+    exact Except.noConfusion h
+  | host dst f args =>
+    intro σ σ' out k h
+    simp only [execAt] at h
+    obtain ⟨vs, hvs, h⟩ := bindOk h
+    cases hr : σ.host.reply f vs σ.tr with
+    | ret r =>
+      rw [hr] at h
+      cases dst with
+      | none => cases h; exact .single (.hostNone hvs hr)
+      | some x =>
+        cases r with
+        | none => exact Except.noConfusion h
+        | some v =>
+          simp only at h
+          obtain ⟨σ₂, hw, h⟩ := bindOk h
+          cases h
+          exact .single (.hostSome hvs hr hw)
+    | trap _ => rw [hr] at h; cases dst <;> exact Except.noConfusion h
+    | stuck => rw [hr] at h; cases dst <;> exact Except.noConfusion h
 
 /-- **The executable semantics is sound for the normative one.**
 
