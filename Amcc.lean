@@ -27,6 +27,8 @@ import Amcc.Containers.IList.Checks
 import Amcc.Containers.OrdList.Tree
 import Amcc.Containers.OrdList.Template
 import Amcc.Containers.OrdList.TreeC
+import Amcc.Containers.OrdList.Side
+import Amcc.Containers.OrdList.Proof
 import Amcc.Containers.OrdList.Checks
 import Amcc.Schema
 import Amcc.Dmmeta

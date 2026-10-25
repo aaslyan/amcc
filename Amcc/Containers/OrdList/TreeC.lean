@@ -403,6 +403,8 @@ structure St (_L : Lens t) (rh0 : Base) (m : Mem) (H : Heap Nat) : Prop where
   cntRd : ∃ c : UInt32, rdB m rh0.db t.cnt = some (.u32 c) ∧ c.toNat = H.cnt
   cnt0 : rdB m rh0.db t.cnt = rdB rh0.m0 rh0.db t.cnt
   writes : Writes (treeFp t) rh0.m0 m
+  /-- No block was added: a tree function writes fields only. -/
+  dom : ∀ b, rh0.m0.hp.get? b = none → m.hp.get? b = none
 
 variable {L} {rh0 : Base} {m : Mem} {H : Heap Nat}
 
@@ -468,6 +470,13 @@ theorem St.rdKey (hs : L.St rh0 m H) {p : Ptr} {k : Nat} (h : H.rdKey p = some k
       rw [hs.nodes] at hn
       obtain ⟨⟨k64, h1, h2⟩, -⟩ := node_some hn
       exact ⟨a, k64, rfl, h1, h2⟩
+
+theorem wrB_none {m : Mem} {a b : Nat} {f : Ident} {w : Value} (h : m.hp.get? a = none) :
+    (wrB m b f w).hp.get? a = none := by
+  show (m.hp.set b _).get? a = none
+  by_cases e : a = b
+  · subst e; rw [Heap.get?_set_self, h]; rfl
+  · rw [Heap.get?_set_ne _ e]; exact h
 
 /-- Writing one of the node fields `g` other than `f` keeps field `f`. -/
 theorem rdB_wrB_other {m : Mem} {a b : Nat} {f g : Ident} (h : f ≠ g) (w : Value) :
@@ -551,13 +560,14 @@ theorem St.wr (hs : L.St rh0 m H) {f : Fld} {p v : Ptr} {H' : Heap Nat} (h : H.w
       have hn' := hn
       rw [hs.nodes] at hn'
       obtain ⟨-, hl, hr, hp, -⟩ := node_some hn'
-      refine ⟨a, rfl, ⟨encPtr (n.get f), by cases f <;> simp only [fname, Node.get] <;> assumption⟩, ⟨?_, ?_, ?_, ?_, ?_⟩⟩
+      refine ⟨a, rfl, ⟨encPtr (n.get f), by cases f <;> simp only [fname, Node.get] <;> assumption⟩, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩
       · show upd H.nodes a (some (n.set f v)) = _
         rw [L.node_wr f v hn', hs.nodes]
       · rw [rdB_wrB_other (L.root_ne_link f)]; exact hs.root
       · rw [rdB_wrB_other (L.cnt_ne_link f)]; exact hs.cntRd
       · rw [rdB_wrB_other (L.cnt_ne_link f)]; exact hs.cnt0
       · exact hs.writes.wrB ⟨trivial, by cases f <;> simp [fname]⟩ _
+      · exact fun b hb => wrB_none (hs.dom b hb)
 
 theorem St.wrRed (hs : L.St rh0 m H) {p : Ptr} {b : Bool} {H' : Heap Nat} (h : H.wrRed p b = some H') :
     ∃ a, p = some a ∧ (∃ w0, rdB m a t.red = some w0) ∧
@@ -573,18 +583,19 @@ theorem St.wrRed (hs : L.St rh0 m H) {p : Ptr} {b : Bool} {H' : Heap Nat} (h : H
       have hn' := hn
       rw [hs.nodes] at hn'
       obtain ⟨-, -, -, -, hb⟩ := node_some hn'
-      refine ⟨a, rfl, ⟨_, hb⟩, ⟨?_, ?_, ?_, ?_, ?_⟩⟩
+      refine ⟨a, rfl, ⟨_, hb⟩, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩
       · show upd H.nodes a (some { n with red := b }) = _
         rw [L.node_wrRed b hn', hs.nodes]
       · rw [rdB_wrB_other L.root_ne_red]; exact hs.root
       · rw [rdB_wrB_other L.cnt_ne_red]; exact hs.cntRd
       · rw [rdB_wrB_other L.cnt_ne_red]; exact hs.cnt0
       · exact hs.writes.wrB ⟨trivial, by simp⟩ _
+      · exact fun b hb => wrB_none (hs.dom b hb)
 
 theorem St.setRoot (hs : L.St rh0 m H) (v : Ptr) :
     (∃ w0, rdB m rh0.db t.root = some w0) ∧
       L.St rh0 (wrB m rh0.db t.root (encPtr v)) (H.setRoot v) := by
-  refine ⟨⟨_, hs.root⟩, ⟨?_, rdB_wrB_self hs.root _, ?_, ?_, ?_⟩⟩
+  refine ⟨⟨_, hs.root⟩, ⟨?_, rdB_wrB_self hs.root _, ?_, ?_, ?_, fun b hb => wrB_none (hs.dom b hb)⟩⟩
   · show H.nodes = _; rw [L.node_root, hs.nodes]
   · rw [rdB_wrB_other (Ne.symm L.root_cnt)]; exact hs.cntRd
   · rw [rdB_wrB_other (Ne.symm L.root_cnt)]; exact hs.cnt0
@@ -600,7 +611,7 @@ root and a count. -/
 theorem St.init (L : Lens t) {db : Nat} {m : Mem} {r : Ptr} {c : UInt32}
     (hr : rdB m db t.root = some (encPtr r)) (hc : rdB m db t.cnt = some (.u32 c)) :
     L.St ⟨db, m⟩ m ⟨node t m, r, c.toNat⟩ :=
-  ⟨rfl, hr, ⟨c, hc, rfl⟩, rfl, Writes.refl _ m⟩
+  ⟨rfl, hr, ⟨c, hc, rfl⟩, rfl, Writes.refl _ m, fun _ h => h⟩
 
 end Lens
 

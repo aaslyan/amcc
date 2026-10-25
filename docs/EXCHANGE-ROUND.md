@@ -137,3 +137,12 @@ Minor decisions, recorded as taken (newest last).
    pointee type for `sizeof`).
 5. **Smoke goldens refreshed** (`ee1ae15`): they predated the vendored copy's
    printer changes; the printed output itself is unchanged.
+6. **Generality (user question, 2026-10-25).** The container proofs are
+   generic in their layout (struct and field names, parent, direction,
+   optional back pointer and sum); the exchange's lists and sides are
+   instances. Still to do after the book: (a) the bridge from an ssim
+   `dmmeta.field` (reftype `Llist`, `Thash`, ...) to a `Layout`, with
+   `Valid` discharged by the schema checker, so each law holds for every
+   accepted schema; (b) amc's other flavours (singly linked, circular,
+   chained hash); (c) merge with AMCC's existing `Templates/Llist`/`Thash`
+   so there is one proof per structure.
