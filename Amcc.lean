@@ -11,6 +11,10 @@ import Amcc.CSubset.Wf
 import Amcc.CSubset.WfChecks
 import Amcc.CSubset.SmallStep
 import Amcc.CSubset.Sanity
+import Amcc.Logic.DbSimp
+import Amcc.Logic.Basic
+import Amcc.Logic.Frame
+import Amcc.Logic.Footprint
 import Amcc.Schema
 import Amcc.Dmmeta
 import Amcc.Interface
