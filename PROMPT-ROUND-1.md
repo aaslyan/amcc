@@ -1,5 +1,5 @@
 You're working in ~/amcc (AMCC: a verified reimplementation of OpenACR's
-amc, in Lean). This round's scope is docs/ROUND-1.md. Read it first, then
+amc, in Lean). This round's scope is docs/ROUND-1.md. Read it first, then docs/METHODOLOGY.md (how we go from Lean to C and how every property is proved; follow it), then
 CLAUDE.md and docs/GOALS.md, which stays canonical. The test schema is
 scripts/ssim/round1.ssim.
 
