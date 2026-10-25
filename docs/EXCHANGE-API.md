@@ -81,6 +81,9 @@ containers.
 | `Writes W m m'` | from `m` to `m'` only `W` changed (blocks below the counter outside `W` keep shape and other fields) |
 | `Reads R P` | `P` depends only on `R` |
 | `frame_disjoint` | an op writing `W` keeps every `P` reading `R` when `W`, `R` are disjoint and `R`'s blocks are below the counter |
+| `Writes.step`, `Writes.seq` | a step that keeps every old block outside `W`'s whole blocks; two operations in sequence (the second's footprint counts on old blocks only) |
+| `Owns W m m'` | `W`'s whole blocks have no fields before and after (an index table, or freed) |
+| `frame_fields` | `frame_disjoint` by field names: only (block, field) pairs must differ, given `Owns` and that `R`'s whole blocks are not records |
 
 Two containers commute when their fields differ (queue vs stop list on one
 row), and two instances of one container when their blocks differ (the
@@ -149,8 +152,14 @@ must stay below the `u32` wrap (`zs.length + 2 < 2^32` for insert).
 Printed C: the template prints the exchange's 22 side functions byte for
 byte. The tree-removal call is spelled `t.f "tree_remove"` (same text).
 
-Hypotheses: none. Not yet stated: a field-level `Writes` footprint for the
-side functions (the node frame above is what bids/asks composition uses).
+Footprints (`Footprint.lean`): insert and remove also state
+`Writes t.sideFp m m'` (the side's fields but the key, any block; it owns
+no block) and the link frame (rows outside the list keep `next`, `prev`,
+`inl`); `rep_reads`: `Rep` reads the parent's four fields and the listed
+rows' eight (`repFp`); `keeps_twin`: a side operation keeps another side on
+the same row fields whose rows are not its own.
+
+Hypotheses: none.
 
 ## `HashIdx` (`Amcc.Containers.HashIdx`)
 
@@ -194,5 +203,26 @@ Printed C: `funs` prints the exchange's index functions byte for byte
 `<pfx>_insert` becomes the test-and-call; `<pfx>_put`, `<pfx>_grow`,
 `<pfx>_init` are new.
 
+Footprints (`Footprint.lean`): every operation writes inside `fp m db o`
+(the parent's `tab`, `mask`, `n`; the row's `hash`, `inl`; the table the
+parent points at in `m`, owned whole) and `Owns` it: `insert_writes`,
+`remove_writes`, and the `Writes`/`Owns` clauses of `grow_granted`
+(`parFp`), `insertGrow_spec` (`fp`), `init_spec` (`dbFp`, no whole block);
+`rep_reads`: the index at table `tb` (`RepIn`, `Rep = ∃ tb, RepIn`) reads
+the parent's three fields, the rows' `key`, `hash`, `inl`, and `tb`.
+
 Hypotheses: none. Not yet stated: the growing insert when the grow is
 refused (the grow's trap is `grow_refused`).
+
+## The book (`Amcc.Containers.Book`)
+
+Composition lemmas over footprints, each with a field-name hypothesis
+decidable on a layout: `index_keeps_list`, `index_keeps_side`,
+`list_keeps_index`, `list_keeps_side`, `list_keeps_list`,
+`side_keeps_index`, `side_keeps_list`; `side_keeps_twin` (bids/asks share
+row fields and are kept apart by rows). `book_names`, `twin_names`: the
+exchange's layouts satisfy every name condition (`decide`). Example
+`indexInsert_keeps_book`: an index insert keeps every queue, the stop list
+and both sides.
+
+Hypotheses: none.

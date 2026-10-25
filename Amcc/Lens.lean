@@ -268,6 +268,26 @@ theorem Writes.wrB {W : Fp} {m m' : Mem} (h : Writes W m m') {b : Nat} {f : Iden
   h.trans <| (writes_wrB m' b f w).mono (W := ⟨fun b' f' => b' = b ∧ f' = f, fun _ => False⟩)
     ⟨fun b' f' h => h.1 ▸ h.2 ▸ hbf, fun _ h => h.elim⟩
 
+/-- A step that keeps the heap value of every block below the first
+memory's counter and outside `W`'s whole blocks (a write to an owned block,
+a new block, a freed owned block) writes nothing more. -/
+theorem Writes.step {W : Fp} {m m' m'' : Mem} (h : Writes W m m') (hn : m'.next ≤ m''.next)
+    (hg : m''.glb = m'.glb) (hb : ∀ b, b < m.next → ¬ W.blk b → m''.hp.get? b = m'.hp.get? b) :
+    Writes W m m'' :=
+  ⟨Nat.le_trans h.1 hn, hg.trans h.2.1, fun b hb' hw => by rw [hb b hb' hw]; exact h.2.2 b hb' hw⟩
+
+/-- **Two operations in sequence**: the second's footprint counts only on
+the blocks below the first memory's counter (a block the first one made is
+new to the caller). -/
+theorem Writes.seq {A B C : Fp} {m₁ m₂ m₃ : Mem} (h₁ : Writes A m₁ m₂) (h₂ : Writes B m₂ m₃)
+    (hA : A.Le C) (hBf : ∀ b f, b < m₁.next → B.fld b f → C.fld b f)
+    (hBb : ∀ b, b < m₁.next → B.blk b → C.blk b) : Writes C m₁ m₃ := by
+  refine ⟨Nat.le_trans h₁.1 h₂.1, h₂.2.1.trans h₁.2.1, fun b hb hc => ?_⟩
+  have hab : ¬ A.blk b := fun h => hc (hA.2 b h)
+  have hbb : ¬ B.blk b := fun h => hc (hBb b hb h)
+  exact ((h₁.2.2 b hb hab).mono (hA.1 b)).trans
+    ((h₂.2.2 b (Nat.lt_of_lt_of_le hb h₁.1) hbb).mono (fun f => hBf b f hb))
+
 /-- **`P` depends only on `R`**: two memories that agree on `R`'s fields and
 blocks have it alike. -/
 def Reads (R : Fp) (P : Mem → Prop) : Prop :=
@@ -287,5 +307,51 @@ theorem frame_disjoint {W R : Fp} {P : Mem → Prop} {m m' : Mem} (hw : Writes W
   · have hwb : ¬ W.blk b := fun h => hd.2.1 b h hb
     have hag := hw.2.2 b (hlt' b hb) hwb
     exact (OAgree.eq (fun f h => hd.2.2.2 b f hb h) hag).symm
+
+/-! ## Composition by field names
+
+`Fp.Disjoint` asks that a reader read no field of a block the writer owns
+whole, and the writer write no field of a block the reader owns whole. An
+index owns its table block whole while an ordered list's tree functions may
+write their link fields on any block; the two never meet because a table
+has no fields. `frame_fields` asks for exactly that: the writer's whole
+blocks have no fields before or after (`Owns`), the reader's whole blocks
+are not records, and otherwise only the (block, field) pairs must differ —
+for containers on distinct field names, always. -/
+
+/-- The writer's whole blocks have no fields, before and after: arrays, or
+freed. -/
+def Owns (W : Fp) (m m' : Mem) : Prop :=
+  ∀ b, W.blk b → ∀ f, rdB m b f = none ∧ rdB m' b f = none
+
+/-- A block that is not a record agrees only with itself. -/
+theorem OAgree.eq_of_rec {F : Ident → Prop} {a c : Option Value}
+    (ha : ∀ fs, a ≠ some (.strct fs)) (h : OAgree F a c) : a = c := by
+  match a, c, h with
+  | none, none, _ => rfl
+  | some v, some w, h =>
+    cases v with
+    | strct fs => exact absurd rfl (ha fs)
+    | _ => cases h; rfl
+
+/-- **The frame rule by field names.** An operation that writes `W`, owning
+only field-less blocks, keeps every property that reads `R`, when no
+(block, field) pair is in both, and each of `R`'s whole blocks is not owned
+by `W` and either carries no field of `W` or is not a record. -/
+theorem frame_fields {W R : Fp} {P : Mem → Prop} {m m' : Mem} (hw : Writes W m m') (ho : Owns W m m')
+    (hr : Reads R P) (hff : ∀ b f, W.fld b f → R.fld b f → False)
+    (hbb : ∀ b, R.blk b → ¬ W.blk b ∧ ((∀ f, ¬ W.fld b f) ∨ ∀ fs, m.hp.get? b ≠ some (.strct fs)))
+    (hlt : ∀ b f, R.fld b f → b < m.next) (hlt' : ∀ b, R.blk b → b < m.next) (hP : P m) : P m' := by
+  refine hr m m' (fun b f hbf => ?_) (fun b hb => ?_) hP
+  · by_cases hwb : W.blk b
+    · rw [(ho b hwb f).1, (ho b hwb f).2]
+    · exact (OAgree.rd (fun h => hff b f h hbf) (hw.2.2 b (hlt b f hbf) hwb)).symm
+  · have hag := hw.2.2 b (hlt' b hb) (hbb b hb).1
+    rcases (hbb b hb).2 with h | h
+    · exact (OAgree.eq h hag).symm
+    · exact (OAgree.eq_of_rec h hag).symm
+
+theorem Owns.none_blk {F : Nat → Ident → Prop} {m m' : Mem} : Owns ⟨F, fun _ => False⟩ m m' :=
+  fun _ h => h.elim
 
 end Amcc.Lens

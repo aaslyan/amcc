@@ -1,4 +1,4 @@
-import Amcc.Containers.HashIdx.Proof
+import Amcc.Containers.HashIdx.Footprint
 import Amcc.Containers.HashIdx.Grow
 import Amcc.Logic.Fresh
 import Amcc.Logic.Frame
@@ -284,7 +284,8 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
     ∃ m', callAt prog (dd + 1) m (L.f "grow") [encPtr (some db)] = .ok (m', none) ∧
       L.Rep hf m' db (2 * S) idx ∧ m'.Fresh ∧
       (∀ a, a < m.next → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) → m'.hp.get? a = m.hp.get? a) ∧
-      (∀ a f w, rdB m a f = some w → f ≠ L.tab → f ≠ L.mask → rdB m' a f = some w) := by
+      (∀ a f w, rdB m a f = some w → f ≠ L.tab → f ≠ L.mask → rdB m' a f = some w) ∧
+      L.TabIs m' db m.next ∧ Writes (L.parFp m db) m m' ∧ Owns (L.parFp m db) m m' := by
   obtain ⟨tb, T, mk, n, hs, hok, hrows, hinl⟩ := hr
   have hle := hs.le
   have hnS := hs.nlt
@@ -303,7 +304,8 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
   obtain ⟨T', hreh, hlen', hok'⟩ := Hash.rehash_spec hok (S' := 2 * S) (N := n.toNat) (by omega) (Nat.le_refl _)
   refine callAt_none (P := fun m' => L.Rep hf m' db (2 * S) idx ∧ m'.Fresh ∧
       (∀ a, a < m.next → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) → m'.hp.get? a = m.hp.get? a) ∧
-      (∀ a f w, rdB m a f = some w → f ≠ L.tab → f ≠ L.mask → rdB m' a f = some w))
+      (∀ a f w, rdB m a f = some w → f ≠ L.tab → f ≠ L.mask → rdB m' a f = some w) ∧
+      L.TabIs m' db m.next ∧ Writes (L.parFp m db) m m' ∧ Owns (L.parFp m db) m m')
     hlk (grow_frame L m db) rfl ?_
   simp only [Layout.growFn, Layout.fnD, Layout.blk, Layout.set, Layout.var, Layout.rd, Layout.g,
     Layout.pf, Layout.parVar, Layout.rvx, Layout.when, Layout.eq, Layout.ne, Layout.nullTab, Layout.lu32,
@@ -382,9 +384,18 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
       (∀ a, a < m.next → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) →
         (gFree (withTab G m.next T') tb).hp.get? a = m.hp.get? a) ∧
       (∀ a f w, rdB m a f = some w → f ≠ L.tab → f ≠ L.mask →
-        rdB (gFree (withTab G m.next T') tb) a f = some w) from
+        rdB (gFree (withTab G m.next T') tb) a f = some w) ∧
+      L.TabIs (gFree (withTab G m.next T') tb) db m.next ∧
+      Writes (L.parFp m db) m (gFree (withTab G m.next T') tb) ∧
+      Owns (L.parFp m db) m (gFree (withTab G m.next T') tb) from
     OrdList.TreeC.ex_nil ⟨rfl, hP _ rfl⟩
   intro G hG
+  have hwG : Writes (L.parFp m db) m G := by
+    rw [← hG]
+    have wA : Writes (L.parFp m db) m (gAlloc L m S) :=
+      (Writes.refl _ m).step (Nat.le_succ _) rfl (fun b hb _ => by
+        simp [gAlloc, Heap.get?, Nat.ne_of_gt hb])
+    exact (wA.wrB ⟨rfl, Or.inl rfl⟩ _).wrB ⟨rfl, Or.inr (Or.inl rfl)⟩ _
   rw [hG] at hsN htb6 hrd6 hhv6
   -- reading the final memory
   have hrdF : ∀ a f, a ≠ tb → rdB (gFree (withTab G m.next T') tb) a f = rdB G a f := fun a f ha =>
@@ -404,7 +415,8 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
   have hdbtb : db ≠ tb := ne_tab_of_rdB hs.tab hs.blk
   refine ⟨⟨m.next, T', mk + Nat.toUInt32 1 + (mk + Nat.toUInt32 1) - Nat.toUInt32 1, n,
     ⟨by rw [hrdF _ _ hdbtb]; exact hsN.tab, ?_, by rw [hrdF _ _ hdbtb]; exact hsN.mask,
-      by rw [hrdF _ _ hdbtb]; exact hsN.cnt, hsN.pow, hlen', hsN.maskv, hsN.nlt⟩, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+      by rw [hrdF _ _ hdbtb]; exact hsN.cnt, hsN.pow, hlen', hsN.maskv, hsN.nlt⟩, ?_, ?_, ?_⟩, ?_, ?_, ?_,
+      by show rdB _ db L.tab = _; rw [hrdF _ _ hdbtb]; exact hsN.tab, ?_, ?_⟩
   · show Heap.get? ((withTab G m.next T').hp.filter _) m.next = _
     rw [get?_filter_ne (Ne.symm hnbtb)]; exact withTab_get hsN.blk
   · refine hok'.congr (fun a ha => ?_)
@@ -439,6 +451,19 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
       have := hfr.lt (show (m.hp.get? a).isSome by unfold rdB at hw; cases e2 : m.hp.get? a <;> simp_all)
       omega
     rw [hrdF _ _ hatb, hrd6 _ _ han h1 h2]; exact hw
+  · refine ((hwG.step (m'' := withTab G m.next T') (Nat.le_refl _) rfl (fun b hb _ => ?_)).step
+      (m'' := gFree (withTab G m.next T') tb) (Nat.le_refl _) rfl (fun b _ hw => ?_))
+    · show (Heap.set _ m.next _).get? b = _
+      exact Heap.get?_set_ne _ (by omega) _
+    · have hbt : b ≠ tb := fun e => hw (e ▸ hs.tab)
+      exact get?_filter_ne (h := (withTab G m.next T').hp) hbt
+  · intro b hb f
+    have hbt : b = tb := by
+      have h2 : rdB m db L.tab = some (.ptr ⟨.blk b, []⟩) := hb
+      rw [hs.tab] at h2; cases h2; rfl
+    subst hbt
+    refine ⟨rdB_arr hs.blk f, ?_⟩
+    simp only [rdB, gFree]; rw [get?_filter_self]; rfl
 
 /-! ## The growing insert -/
 
@@ -469,7 +494,8 @@ theorem insertGrow_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     ∃ m', callAt prog (dd + 2) m (L.f "insert") [encPtr (some db), encPtr (some o), .u32 (hf ko)] =
         .ok (m', none) ∧
       L.Rep hf m' db (if (S - 1) / 2 < idx.length then 2 * S else S) (idx ++ [o]) ∧ m'.Fresh ∧
-      (∀ a f, a < m.next → a ≠ o → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) → rdB m' a f = rdB m a f) := by
+      (∀ a f, a < m.next → a ≠ o → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) → rdB m' a f = rdB m a f) ∧
+      Writes (L.fp m db o) m m' ∧ Owns (L.fp m db o) m m' := by
   obtain ⟨tb, T, mk, n, hs, hok, -, -⟩ := id hr
   have hcnt : n.toNat = idx.length := hok.cnt
   have hon : o < m.next := hfr.lt (show (m.hp.get? o).isSome by
@@ -478,9 +504,10 @@ theorem insertGrow_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
   suffices h : ∃ m', callAt prog (dd + 2) m (L.f "insert") [encPtr (some db), encPtr (some o), .u32 (hf ko)] =
         .ok (m', none) ∧
       L.Rep hf m' db (if (S - 1) / 2 < idx.length then 2 * S else S) (idx ++ [o]) ∧
-      (∀ a f, a < m.next → a ≠ o → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) → rdB m' a f = rdB m a f) by
-    obtain ⟨m', hc, h1, h2⟩ := h
-    exact ⟨m', hc, h1, (callAt_fresh hc).2 hfr, h2⟩
+      (∀ a f, a < m.next → a ≠ o → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) → rdB m' a f = rdB m a f) ∧
+      Writes (L.fp m db o) m m' ∧ Owns (L.fp m db o) m m' by
+    obtain ⟨m', hc, h1, h2, h3, h4⟩ := h
+    exact ⟨m', hc, h1, (callAt_fresh hc).2 hfr, h2, h3, h4⟩
   refine callAt_none hlk (insertGrow_frame L m db o (hf ko)) rfl ?_
   simp only [Layout.insertGrowFn, Layout.fnD, Layout.blk, Layout.rd, Layout.g, Layout.pf, Layout.parVar,
     Layout.rvx, Layout.when, Layout.var, Layout.lu32, Layout.dbA]
@@ -491,7 +518,7 @@ theorem insertGrow_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     have hc : (S - 1) / 2 < idx.length := by
       have h1 := hb; rw [shr1_lt] at h1; have h2 := hs.maskv; simp only [decide_eq_true_eq, decide_eq_false_iff_not] at h1; omega
     obtain ⟨htl, h31, hyes⟩ := hgrow hc
-    obtain ⟨m1, hcG, hr1, -, hhp1, hfl1⟩ := grow_granted hd hlkG hlkP hfr hr htl h31 hyes dd
+    obtain ⟨m1, hcG, hr1, -, hhp1, hfl1, htab1, hw1, ho1⟩ := grow_granted hd hlkG hlkP hfr hr htl h31 hyes dd
     obtain ⟨m2, hcP, hr2, hfr2⟩ := insert_spec hd hlkC' hr1 hoi
       (hfl1 _ _ _ hko hd.key_tab hd.key_mask)
       (by obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hoh; rw [hfl1 _ _ _ hw hd.hash_tab hd.hash_mask]; rfl)
@@ -501,10 +528,52 @@ theorem insertGrow_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     refine ex_call (d := dd + 1) (OrdList.TreeC.args3 (ev_var (by rfl)) (ev_var (by rfl)) (ev_var (by rfl))) hcP ?_
     refine OrdList.TreeC.ex_nil ⟨rfl, ?_⟩
     rw [if_pos hc, Mem.toStore_toMem]
-    refine ⟨hr2, fun a f ha hao hadb harr => ?_⟩
-    have h1 := hhp1 a ha hadb harr
-    rw [hfr2 a f hao hadb (by rw [h1]; exact harr)]
-    simp only [rdB, h1]
+    have hoh1 : (rdB m1 o L.hash).isSome := by
+      obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hoh; rw [hfl1 _ _ _ hw hd.hash_tab hd.hash_mask]; rfl
+    have hol1 : (rdB m1 o L.inl).isSome := by
+      obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hol; rw [hfl1 _ _ _ hw hd.inl_tab hd.inl_mask]; rfl
+    obtain ⟨hw2, -⟩ := insert_writes hd hlkC' hr1 hoi hoh1 hol1 (by have := hs.nlt; omega) hcP
+    have htb1 : ∀ b, L.TabIs m1 db b → b = m.next := fun b h => by
+      have h' : rdB m1 db L.tab = some (.ptr ⟨.blk b, []⟩) := h
+      rw [htab1] at h'; cases h'; rfl
+    refine ⟨hr2, fun a f ha hao hadb harr => ?_, hw1.seq hw2 (L.parFp_le_fp m db o) (fun _ _ _ h => h)
+      (fun b hb h => ?_), fun b hb f => ?_⟩
+    · have h1 := hhp1 a ha hadb harr
+      rw [hfr2 a f hao hadb (by rw [h1]; exact harr)]
+      simp only [rdB, h1]
+    · rcases h with h | h
+      · have := htb1 b h
+        omega
+      · exact h.elim
+    · -- the old table: freed by the grow, untouched by the place
+      have hb' : (L.parFp m db).blk b := by rcases hb with hb | hb; exact hb; exact hb.elim
+      obtain ⟨h0, h1⟩ := ho1 b hb' f
+      refine ⟨h0, ?_⟩
+      have hbn : b < m.next := by
+        have := hfr.lt (show (m.hp.get? b).isSome by
+          have h2 : rdB m db L.tab = some (.ptr ⟨.blk b, []⟩) := hb'
+          obtain ⟨tb0, T0, mk0, n0, hs0, -⟩ := hr
+          rw [hs0.tab] at h2; cases h2; rw [hs0.blk]; rfl)
+        exact this
+      have hnb : ¬ (L.fp m1 db o).blk b := by
+        rintro (h | h)
+        · have := htb1 b h; omega
+        · exact h.elim
+      have hag := hw2.2.2 b (Nat.lt_of_lt_of_le hbn hw1.1) hnb
+      have hbo : b ≠ o := fun e => by
+        subst e; obtain ⟨tb0, T0, mk0, n0, hs0, -⟩ := hr
+        have h2 : rdB m db L.tab = some (.ptr ⟨.blk b, []⟩) := hb'
+        rw [hs0.tab] at h2; cases h2; exact ne_tab_of_rdB hko hs0.blk rfl
+      have hbdb : b ≠ db := fun e => by
+        subst e; obtain ⟨tb0, T0, mk0, n0, hs0, -⟩ := hr
+        have h2 : rdB m b L.tab = some (.ptr ⟨.blk b, []⟩) := hb'
+        exact ne_tab_of_rdB h2 (by rw [hs0.tab] at h2; cases h2; exact hs0.blk) rfl
+      have := OAgree.rd (f := f) (fun h => by
+        rcases h with ⟨e, -⟩ | ⟨e, -⟩
+        · exact hbdb e
+        · exact hbo e) hag
+      simp only [rdB] at h1 ⊢
+      rw [← this]; exact h1
   · -- room: place
     have hc : ¬ (S - 1) / 2 < idx.length := by
       have h1 := hb; rw [shr1_lt] at h1; have h2 := hs.maskv; simp only [decide_eq_true_eq, decide_eq_false_iff_not] at h1; omega
@@ -512,7 +581,8 @@ theorem insertGrow_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     refine ex_call (d := dd + 1) (OrdList.TreeC.args3 (ev_var (by rfl)) (ev_var (by rfl)) (ev_var (by rfl))) hcP ?_
     refine OrdList.TreeC.ex_nil ⟨rfl, ?_⟩
     rw [if_neg hc, Mem.toStore_toMem]
-    exact ⟨hr2, fun a f _ hao hadb harr => hfr2 a f hao hadb harr⟩
+    obtain ⟨hw2, ho2⟩ := insert_writes hd hlkC' hr hoi hoh hol (by omega) hcP
+    exact ⟨hr2, fun a f _ hao hadb harr => hfr2 a f hao hadb harr, hw2, ho2⟩
 
 /-! ## The first table -/
 
@@ -541,12 +611,14 @@ theorem init_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     ∃ m', callAt prog dd m (L.f "init") [encPtr (some db)] = .ok (m', none) ∧
       L.Rep hf m' db 16 [] ∧ m'.Fresh ∧
       (∀ a, a < m.next → a ≠ db → m'.hp.get? a = m.hp.get? a) ∧
-      (∀ f, f ≠ L.tab → f ≠ L.mask → f ≠ L.n → rdB m' db f = rdB m db f) := by
+      (∀ f, f ≠ L.tab → f ≠ L.mask → f ≠ L.n → rdB m' db f = rdB m db f) ∧
+      Writes (L.dbFp db) m m' := by
   have hdbn : db < m.next := hfr.lt (by unfold rdB at h1; cases e : m.hp.get? db <;> simp_all)
   suffices h : ∃ m', callAt prog dd m (L.f "init") [encPtr (some db)] = .ok (m', none) ∧
       L.Rep hf m' db 16 [] ∧
       (∀ a, a < m.next → a ≠ db → m'.hp.get? a = m.hp.get? a) ∧
-      (∀ f, f ≠ L.tab → f ≠ L.mask → f ≠ L.n → rdB m' db f = rdB m db f) by
+      (∀ f, f ≠ L.tab → f ≠ L.mask → f ≠ L.n → rdB m' db f = rdB m db f) ∧
+      Writes (L.dbFp db) m m' by
     obtain ⟨m', hc, h1, h2⟩ := h
     exact ⟨m', hc, h1, (callAt_fresh hc).2 hfr, h2⟩
   refine callAt_none hlk (init_frame L m db) rfl ?_
@@ -575,7 +647,7 @@ theorem init_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
   have hne : db ≠ m.next := Nat.ne_of_lt hdbn
   refine ⟨⟨m.next, List.replicate 16 none, Nat.toUInt32 15, Nat.toUInt32 0,
     ⟨?_, ?_, ?_, ?_, ⟨4, by decide, rfl⟩, by simp, rfl, by decide⟩,
-    by simpa using Hash.hashOK_empty (S := 16) (by decide) _, by simp, by simp⟩, ?_, ?_⟩
+    by simpa using Hash.hashOK_empty (S := 16) (by decide) _, by simp, by simp⟩, ?_, ?_, ?_⟩
   · rw [rdB_wrB_ne_fld _ _ _ hd.tab_n, rdB_wrB_ne_fld _ _ _ hd.tab_mask]
     exact rdB_wrB_self ((hAdb _).trans h1) _
   · refine get?_wrB_arr (get?_wrB_arr (get?_wrB_arr ?_))
@@ -586,3 +658,8 @@ theorem init_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     rw [get?_wrB_ne hadb, get?_wrB_ne hadb, get?_wrB_ne hadb, hAo _ (by omega)]
   · intro f e1 e2 e3
     rw [rdB_wrB_ne_fld _ _ _ e3, rdB_wrB_ne_fld _ _ _ e2, rdB_wrB_ne_fld _ _ _ e1, hAdb]
+  · have wA : Writes (L.dbFp db) m A := by
+      rw [← hA]
+      exact (Writes.refl _ m).step (Nat.le_succ _) rfl (fun b hb _ => by
+        simp [iAlloc, Heap.get?, Nat.ne_of_gt hb])
+    exact ((wA.wrB ⟨rfl, Or.inl rfl⟩ _).wrB ⟨rfl, Or.inr (Or.inl rfl)⟩ _).wrB ⟨rfl, Or.inr (Or.inr rfl)⟩ _

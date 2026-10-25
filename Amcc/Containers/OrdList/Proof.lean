@@ -78,6 +78,21 @@ def rowFields : List Ident := [t.key, t.left, t.right, t.parent, t.red, t.next, 
 /-- The parent's fields. -/
 def parFields : List Ident := [t.root, t.cnt, t.head, t.tail]
 
+/-- Every field a side function writes (all but the key). -/
+def wFields : List Ident := [t.left, t.right, t.parent, t.red, t.next, t.prev, t.inl, t.root, t.cnt, t.head, t.tail]
+
+/-- **What a side function writes**: the side's fields but the key, on any
+block. (The tree functions are proved generic in the block they write; the
+side's fields are what separates it from the other containers.) -/
+def sideFp : Fp := Fp.fields (fun _ => True) (· ∈ t.wFields)
+
+theorem wrB_side {m m' : Mem} (h : Writes t.sideFp m m') {b : Nat} {f : Ident} (hf : f ∈ t.wFields)
+    (w : Value) : Writes t.sideFp m (wrB m' b f w) := h.wrB ⟨trivial, hf⟩ w
+
+theorem treeFp_le : (treeFp t).Le t.sideFp :=
+  ⟨fun _ f h => ⟨trivial, by
+    rcases h.2 with rfl | rfl | rfl | rfl | rfl <;> simp [wFields]⟩, fun _ h => h.elim⟩
+
 /-- **A usable layout**: the row fields are distinct, the parent's fields
 are distinct and none of the row fields. Decidable. -/
 def Valid : Prop := (t.rowFields ++ t.parFields).Nodup
@@ -247,6 +262,12 @@ syntax "side_simp" term : tactic
 macro_rules
   | `(tactic| side_simp $hd:term) =>
     `(tactic| simp only [rdB_wrB, Layout.Distinct.key_left $hd, (Layout.Distinct.key_left $hd).symm, Layout.Distinct.key_right $hd, (Layout.Distinct.key_right $hd).symm, Layout.Distinct.key_parent $hd, (Layout.Distinct.key_parent $hd).symm, Layout.Distinct.key_red $hd, (Layout.Distinct.key_red $hd).symm, Layout.Distinct.key_next $hd, (Layout.Distinct.key_next $hd).symm, Layout.Distinct.key_prev $hd, (Layout.Distinct.key_prev $hd).symm, Layout.Distinct.key_inl $hd, (Layout.Distinct.key_inl $hd).symm, Layout.Distinct.key_root $hd, (Layout.Distinct.key_root $hd).symm, Layout.Distinct.key_cnt $hd, (Layout.Distinct.key_cnt $hd).symm, Layout.Distinct.key_head $hd, (Layout.Distinct.key_head $hd).symm, Layout.Distinct.key_tail $hd, (Layout.Distinct.key_tail $hd).symm, Layout.Distinct.left_right $hd, (Layout.Distinct.left_right $hd).symm, Layout.Distinct.left_parent $hd, (Layout.Distinct.left_parent $hd).symm, Layout.Distinct.left_red $hd, (Layout.Distinct.left_red $hd).symm, Layout.Distinct.left_next $hd, (Layout.Distinct.left_next $hd).symm, Layout.Distinct.left_prev $hd, (Layout.Distinct.left_prev $hd).symm, Layout.Distinct.left_inl $hd, (Layout.Distinct.left_inl $hd).symm, Layout.Distinct.left_root $hd, (Layout.Distinct.left_root $hd).symm, Layout.Distinct.left_cnt $hd, (Layout.Distinct.left_cnt $hd).symm, Layout.Distinct.left_head $hd, (Layout.Distinct.left_head $hd).symm, Layout.Distinct.left_tail $hd, (Layout.Distinct.left_tail $hd).symm, Layout.Distinct.right_parent $hd, (Layout.Distinct.right_parent $hd).symm, Layout.Distinct.right_red $hd, (Layout.Distinct.right_red $hd).symm, Layout.Distinct.right_next $hd, (Layout.Distinct.right_next $hd).symm, Layout.Distinct.right_prev $hd, (Layout.Distinct.right_prev $hd).symm, Layout.Distinct.right_inl $hd, (Layout.Distinct.right_inl $hd).symm, Layout.Distinct.right_root $hd, (Layout.Distinct.right_root $hd).symm, Layout.Distinct.right_cnt $hd, (Layout.Distinct.right_cnt $hd).symm, Layout.Distinct.right_head $hd, (Layout.Distinct.right_head $hd).symm, Layout.Distinct.right_tail $hd, (Layout.Distinct.right_tail $hd).symm, Layout.Distinct.parent_red $hd, (Layout.Distinct.parent_red $hd).symm, Layout.Distinct.parent_next $hd, (Layout.Distinct.parent_next $hd).symm, Layout.Distinct.parent_prev $hd, (Layout.Distinct.parent_prev $hd).symm, Layout.Distinct.parent_inl $hd, (Layout.Distinct.parent_inl $hd).symm, Layout.Distinct.parent_root $hd, (Layout.Distinct.parent_root $hd).symm, Layout.Distinct.parent_cnt $hd, (Layout.Distinct.parent_cnt $hd).symm, Layout.Distinct.parent_head $hd, (Layout.Distinct.parent_head $hd).symm, Layout.Distinct.parent_tail $hd, (Layout.Distinct.parent_tail $hd).symm, Layout.Distinct.red_next $hd, (Layout.Distinct.red_next $hd).symm, Layout.Distinct.red_prev $hd, (Layout.Distinct.red_prev $hd).symm, Layout.Distinct.red_inl $hd, (Layout.Distinct.red_inl $hd).symm, Layout.Distinct.red_root $hd, (Layout.Distinct.red_root $hd).symm, Layout.Distinct.red_cnt $hd, (Layout.Distinct.red_cnt $hd).symm, Layout.Distinct.red_head $hd, (Layout.Distinct.red_head $hd).symm, Layout.Distinct.red_tail $hd, (Layout.Distinct.red_tail $hd).symm, Layout.Distinct.next_prev $hd, (Layout.Distinct.next_prev $hd).symm, Layout.Distinct.next_inl $hd, (Layout.Distinct.next_inl $hd).symm, Layout.Distinct.next_root $hd, (Layout.Distinct.next_root $hd).symm, Layout.Distinct.next_cnt $hd, (Layout.Distinct.next_cnt $hd).symm, Layout.Distinct.next_head $hd, (Layout.Distinct.next_head $hd).symm, Layout.Distinct.next_tail $hd, (Layout.Distinct.next_tail $hd).symm, Layout.Distinct.prev_inl $hd, (Layout.Distinct.prev_inl $hd).symm, Layout.Distinct.prev_root $hd, (Layout.Distinct.prev_root $hd).symm, Layout.Distinct.prev_cnt $hd, (Layout.Distinct.prev_cnt $hd).symm, Layout.Distinct.prev_head $hd, (Layout.Distinct.prev_head $hd).symm, Layout.Distinct.prev_tail $hd, (Layout.Distinct.prev_tail $hd).symm, Layout.Distinct.inl_root $hd, (Layout.Distinct.inl_root $hd).symm, Layout.Distinct.inl_cnt $hd, (Layout.Distinct.inl_cnt $hd).symm, Layout.Distinct.inl_head $hd, (Layout.Distinct.inl_head $hd).symm, Layout.Distinct.inl_tail $hd, (Layout.Distinct.inl_tail $hd).symm, Layout.Distinct.root_cnt $hd, (Layout.Distinct.root_cnt $hd).symm, Layout.Distinct.root_head $hd, (Layout.Distinct.root_head $hd).symm, Layout.Distinct.root_tail $hd, (Layout.Distinct.root_tail $hd).symm, Layout.Distinct.cnt_head $hd, (Layout.Distinct.cnt_head $hd).symm, Layout.Distinct.cnt_tail $hd, (Layout.Distinct.cnt_tail $hd).symm, Layout.Distinct.head_tail $hd, (Layout.Distinct.head_tail $hd).symm, false_and, and_false, if_false, if_true, and_self, true_and, Option.isSome_some])
+
+/-- Close `Writes t.sideFp m (wrB (… m₀ …) b f w)` from `Writes t.sideFp m m₀`. -/
+syntax "wclose" term : tactic
+macro_rules
+  | `(tactic| wclose $h:term) =>
+    `(tactic| ((try simp only [Mem.toStore_toMem]); (repeat (refine Layout.wrB_side _ ?_ (by simp [Layout.wFields]) _)); exact $h))
 
 /-! ## One list write, one model update -/
 
@@ -582,7 +603,8 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
     (hc : zs.length + 2 < 2 ^ 32) (dd : Nat) :
     ∃ m', callAt prog (dd + 2) m t.sideInsertFn.name [encPtr (some db), encPtr (some l)] = .ok (m', none) ∧
       t.Rep m' db (insertBy (keyOf (node t m)) t.wantSucc l zs) ∧
-      (∀ a, a ∉ l :: zs → node t m' a = node t m a) := by
+      (∀ a, a ∉ l :: zs → node t m' a = node t m a) ∧ Writes t.sideFp m m' ∧
+      (∀ a f, a ∉ l :: zs → (f = t.next ∨ f = t.prev ∨ f = t.inl) → rdB m' a f = rdB m a f) := by
   have hd := hv.distinct
   let L := hd.lens
   obtain ⟨hS, hok0⟩ := hr
@@ -642,7 +664,9 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
   have hc2 : H2.cnt + 1 < 2 ^ 32 := by rw [hs2.cnt, ← hs1.cnt]; exact hTc
   obtain ⟨m3, hcall3, hs3⟩ := insFix_sim L (lk_rot hok) (lk_insFix hok) hs2 hc2 hif dd
   refine callAt_none (P := fun m' => t.Rep m' db (insertBy (keyOf (node t m)) t.wantSucc l zs) ∧
-      (∀ a, a ∉ l :: zs → node t m' a = node t m a)) hlk (insert_frame m db l) insert_body_shape ?_
+      (∀ a, a ∉ l :: zs → node t m' a = node t m a) ∧ Writes t.sideFp m m' ∧
+      (∀ a f, a ∉ l :: zs → (f = t.next ∨ f = t.prev ∨ f = t.inl) → rdB m' a f = rdB m a f)) hlk (insert_frame m db l)
+      insert_body_shape ?_
   simp only [Layout.insertStmts, Layout.inc, List.cons_append, List.nil_append, List.singleton_append]
   unfold_body
   -- db->n = db->n + 1;
@@ -653,6 +677,8 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
   -- _r = db->root; _r->red = false;
   refine s_var rfl (ev_root hs3) ?_
   refine s_wrRed hs3 rfl (ev_lit_bool false) hwr (fun m4 hs4 => ?_)
+  have hw4 : Writes t.sideFp m m4 :=
+    ((Writes.refl t.sideFp m).wrB ⟨trivial, by simp [wFields]⟩ _).trans (hs4.writes.mono t.treeFp_le)
   -- the list and parent fields are as in `m`, the tree is `H4`
   have hnot : ∀ f, (f = t.next ∨ f = t.prev ∨ f = t.inl ∨ f = t.head ∨ f = t.tail) →
       ∀ b, ¬ (treeFp t).fld b f := by
@@ -732,7 +758,13 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
       obtain ⟨iv, hiv⟩ := ok8.inl l hlm
       refine ex_cons (x_set_pf rfl hiv (ev_lit_bool true)) ?_
       have ok9 := ok8.wrIn hd l true
-      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_⟩ <;> simp only [Mem.toStore_toMem]
+      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_, ?_, ?_⟩ <;> simp only [Mem.toStore_toMem]
+      rotate_left 2; · wclose hw4
+      · intro a f ha hf
+        have hal : a ≠ l := fun e => ha (e ▸ List.mem_cons_self ..)
+        have haq : a ≠ q := fun e => ha (e ▸ List.mem_cons_of_mem _ hqz)
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> (try simp only [hal, haq, false_and, if_false]) <;>
+          exact hkeep _ (by simp) a
       · rw [sproj_wrIn hd (ok8.inl l hlm).isSome, sproj_wrTail hd ok7.tail.isSome,
           sproj_wrNext hd (ok6.next q (List.mem_cons_of_mem _ hqz)).isSome,
           sproj_wrNextNull hd (ok5.next l hlm).isSome, sproj_wrPrev hd (hok4.prev l hlm).isSome, hS4]
@@ -751,7 +783,13 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
       obtain ⟨iv, hiv⟩ := ok8.inl l hlm
       refine ex_cons (x_set_pf rfl hiv (ev_lit_bool true)) ?_
       have ok9 := ok8.wrIn hd l true
-      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_⟩ <;> simp only [Mem.toStore_toMem]
+      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_, ?_, ?_⟩ <;> simp only [Mem.toStore_toMem]
+      rotate_left 2; · wclose hw4
+      · intro a f ha hf
+        have hal : a ≠ l := fun e => ha (e ▸ List.mem_cons_self ..)
+        skip
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> (try simp only [hal, false_and, if_false]) <;>
+          exact hkeep _ (by simp) a
       · rw [sproj_wrIn hd (ok8.inl l hlm).isSome, sproj_wrTail hd ok7.tail.isSome,
           sproj_wrHead hd ok6.head.isSome,
           sproj_wrNextNull hd (ok5.next l hlm).isSome, sproj_wrPrev hd (hok4.prev l hlm).isSome, hS4]
@@ -790,7 +828,14 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
       obtain ⟨iv, hiv⟩ := ok8.inl l hlm
       refine ex_cons (x_set_pf rfl hiv (ev_lit_bool true)) ?_
       have ok9 := ok8.wrIn hd l true
-      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_⟩ <;> simp only [Mem.toStore_toMem]
+      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_, ?_, ?_⟩ <;> simp only [Mem.toStore_toMem]
+      rotate_left 2; · wclose hw4
+      · intro a f ha hf
+        have hal : a ≠ l := fun e => ha (e ▸ List.mem_cons_self ..)
+        have hap : a ≠ p := fun e => ha (e ▸ hpm)
+        have haq : a ≠ q := fun e => ha (e ▸ List.mem_cons_of_mem _ hqz)
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> (try simp only [hal, hap, haq, false_and, if_false]) <;>
+          exact hkeep _ (by simp) a
       · rw [sproj_wrIn hd (ok8.inl l hlm).isSome,
           sproj_wrNext hd (ok7.next q (List.mem_cons_of_mem _ hqz)).isSome,
           sproj_wrPrev hd (ok6.prev p hpm).isSome, sproj_wrNext hd (ok5.next l hlm).isSome,
@@ -808,7 +853,13 @@ theorem insert_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
       obtain ⟨iv, hiv⟩ := ok8.inl l hlm
       refine ex_cons (x_set_pf rfl hiv (ev_lit_bool true)) ?_
       have ok9 := ok8.wrIn hd l true
-      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_⟩ <;> simp only [Mem.toStore_toMem]
+      refine ex_nil ⟨rfl, ⟨?_, ok9.mono hzs'⟩, hframe _ ?_, ?_, ?_⟩ <;> simp only [Mem.toStore_toMem]
+      rotate_left 2; · wclose hw4
+      · intro a f ha hf
+        have hal : a ≠ l := fun e => ha (e ▸ List.mem_cons_self ..)
+        have hap : a ≠ p := fun e => ha (e ▸ hpm)
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> (try simp only [hal, hap, false_and, if_false]) <;>
+          exact hkeep _ (by simp) a
       · rw [sproj_wrIn hd (ok8.inl l hlm).isSome, sproj_wrHead hd ok7.head.isSome,
           sproj_wrPrev hd (ok6.prev p hpm).isSome, sproj_wrNext hd (ok5.next l hlm).isSome,
           sproj_wrPrev hd (hok4.prev l hlm).isSome, hS4]
@@ -836,7 +887,8 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
     (hr : t.Rep m db zs) (hl : l ∈ zs) (hc : zs.length + 1 < 2 ^ 32) (dd : Nat) :
     ∃ m', callAt prog (dd + 3) m t.sideRemoveFn.name [encPtr (some db), encPtr (some l)] = .ok (m', none) ∧
       t.Rep m' db (zs.erase l) ∧ (∀ a, a ∉ zs → node t m' a = node t m a) ∧
-      rdB m' l t.inl = some (.bool false) := by
+      rdB m' l t.inl = some (.bool false) ∧ Writes t.sideFp m m' ∧
+      (∀ a f, a ∉ zs → (f = t.next ∨ f = t.prev ∨ f = t.inl) → rdB m' a f = rdB m a f) := by
   have hd := hv.distinct
   let L := hd.lens
   obtain ⟨hS, hok0⟩ := hr
@@ -856,7 +908,9 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
   obtain ⟨m1, hcall1, hs1⟩ := remove_sim L (lk_rot hok) (lk_delFix hok) (lk_transplant hok) (lk_min hok)
     (lk_remove hok) hs0 hc0' htr dd
   refine callAt_none (P := fun m' => t.Rep m' db (zs.erase l) ∧ (∀ a, a ∉ zs → node t m' a = node t m a) ∧
-      rdB m' l t.inl = some (.bool false)) hlk (remove_frame m db l) rfl ?_
+      rdB m' l t.inl = some (.bool false) ∧ Writes t.sideFp m m' ∧
+      (∀ a f, a ∉ zs → (f = t.next ∨ f = t.prev ∨ f = t.inl) → rdB m' a f = rdB m a f)) hlk (remove_frame m db l) rfl ?_
+  have hw1 : Writes t.sideFp m m1 := hs1.writes.mono t.treeFp_le
   simp only [Layout.sideRemoveFn, Layout.fnD, Layout.blk, Layout.dec]
   unfold_body
   refine ex_call (d := dd + 2) (args2 (ev_var rfl) (ev_var rfl)) hcall1 ?_
@@ -906,43 +960,65 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
       ("_prev", Value.null), ("_next", Value.null)] "_prev"
         (encPtr ((t.sproj m db).link l).prev)) "_next" (encPtr ((t.sproj m db).link l).next) ∧
       t.Ok m' db zs ∧ t.sproj m' db = setNextOrHead S1 ((t.sproj m db).link l).prev
-        ((t.sproj m db).link l).next ∧ node t m' = node t m1) ?_ (fun m2 loc2 hP => ?_)
+        ((t.sproj m db).link l).next ∧ node t m' = node t m1 ∧ Writes t.sideFp m m' ∧
+        (∀ a f, a ∉ zs → (f = t.next ∨ f = t.prev ∨ f = t.inl) → rdB m' a f = rdB m a f)) ?_ (fun m2 loc2 hP => ?_)
   · refine ex_ifSome (x := "_prev") rfl (fun q hq => ?_) (fun hq => ?_)
     · have hqz : q ∈ zs := Threaded.prev_mem hT hl hq
       obtain ⟨w, hw⟩ := hok1.next q hqz
       refine ex_cons (x_set_pf (by simp only [hq]; rfl) hw (ev_var rfl)) ?_
-      refine ex_nil ⟨rfl, rfl, hok1.wrP hd (Or.inl rfl) q _, ?_, node_wr_list hd (Or.inl rfl) _ _⟩
-      simp only [Store.toMem_glb, Mem.toStore_toMem]
-      rw [sproj_wrNext hd (hok1.next q hqz).isSome, hS1, hq]; rfl
+      refine ex_nil ⟨rfl, rfl, hok1.wrP hd (Or.inl rfl) q _, ?_, node_wr_list hd (Or.inl rfl) _ _, ?_, ?_⟩
+      · simp only [Store.toMem_glb, Mem.toStore_toMem]
+        rw [sproj_wrNext hd (hok1.next q hqz).isSome, hS1, hq]; rfl
+      · wclose hw1
+      · intro a f ha hf
+        have haq : a ≠ q := fun e => ha (e ▸ hqz)
+        simp only [Mem.toStore_toMem]
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> (try simp only [haq, false_and, if_false]) <;>
+          exact hkeep _ (by simp) a
     · obtain ⟨w, hw⟩ := hok1.head
       refine ex_cons (x_set_pf rfl hw (ev_var rfl)) ?_
       refine ex_nil ⟨rfl, rfl, hok1.wrP hd (Or.inr (Or.inr (Or.inl rfl))) db _, ?_,
-        node_wr_par hd (Or.inr (Or.inr (Or.inl rfl))) _ _⟩
-      simp only [Mem.toStore_toMem]
-      rw [sproj_wrHead hd hok1.head.isSome, hS1, hq]; rfl
-  obtain ⟨rfl, hok2, hS2, hn2⟩ := hP
+        node_wr_par hd (Or.inr (Or.inr (Or.inl rfl))) _ _, ?_, ?_⟩
+      · simp only [Mem.toStore_toMem]
+        rw [sproj_wrHead hd hok1.head.isSome, hS1, hq]; rfl
+      · wclose hw1
+      · intro a f ha hf
+        simp only [Mem.toStore_toMem]
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> exact hkeep _ (by simp) a
+  obtain ⟨rfl, hok2, hS2, hn2, hw2, hk2⟩ := hP
   -- if (_next != NULL) _next->prev = _prev; else db->tail = _prev;
   refine ex_join (P := fun m' loc' => loc' = Env.set (Env.set [("db", encPtr (some db)), ("l", encPtr (some l)),
       ("_prev", Value.null), ("_next", Value.null)] "_prev"
         (encPtr ((t.sproj m db).link l).prev)) "_next" (encPtr ((t.sproj m db).link l).next) ∧
       t.Ok m' db zs ∧ t.sproj m' db = setPrevOrTail (setNextOrHead S1 ((t.sproj m db).link l).prev
         ((t.sproj m db).link l).next) ((t.sproj m db).link l).next ((t.sproj m db).link l).prev ∧
-      node t m' = node t m1) ?_ (fun m3 loc3 hP => ?_)
+      node t m' = node t m1 ∧ Writes t.sideFp m m' ∧
+      (∀ a f, a ∉ zs → (f = t.next ∨ f = t.prev ∨ f = t.inl) → rdB m' a f = rdB m a f)) ?_ (fun m3 loc3 hP => ?_)
   · refine ex_ifSome (x := "_next") rfl (fun q hq => ?_) (fun hq => ?_)
     · have hqz : q ∈ zs := Threaded.next_mem hT hl hq
       obtain ⟨w, hw⟩ := hok2.prev q hqz
       refine ex_cons (x_set_pf (by simp only [hq]; rfl) hw (ev_var rfl)) ?_
       refine ex_nil ⟨rfl, rfl, hok2.wrP hd (Or.inr (Or.inl rfl)) q _, ?_,
-        (node_wr_list hd (Or.inr (Or.inl rfl)) _ _).trans hn2⟩
-      simp only [Mem.toStore_toMem]
-      rw [sproj_wrPrev hd (hok2.prev q hqz).isSome, hS2, hq]; rfl
+        (node_wr_list hd (Or.inr (Or.inl rfl)) _ _).trans hn2, ?_, ?_⟩
+      · simp only [Mem.toStore_toMem]
+        rw [sproj_wrPrev hd (hok2.prev q hqz).isSome, hS2, hq]; rfl
+      · wclose hw2
+      · intro a f ha hf
+        have haq : a ≠ q := fun e => ha (e ▸ hqz)
+        simp only [Mem.toStore_toMem]
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> (try simp only [haq, false_and, if_false]) <;>
+          exact hk2 a _ ha (by simp)
     · obtain ⟨w, hw⟩ := hok2.tail
       refine ex_cons (x_set_pf rfl hw (ev_var rfl)) ?_
       refine ex_nil ⟨rfl, rfl, hok2.wrP hd (Or.inr (Or.inr (Or.inr rfl))) db _, ?_,
-        (node_wr_par hd (Or.inr (Or.inr (Or.inr rfl))) _ _).trans hn2⟩
-      simp only [Mem.toStore_toMem]
-      rw [sproj_wrTail hd hok2.tail.isSome, hS2, hq]; rfl
-  obtain ⟨rfl, hok3, hS3, hn3⟩ := hP
+        (node_wr_par hd (Or.inr (Or.inr (Or.inr rfl))) _ _).trans hn2, ?_, ?_⟩
+      · simp only [Mem.toStore_toMem]
+        rw [sproj_wrTail hd hok2.tail.isSome, hS2, hq]; rfl
+      · wclose hw2
+      · intro a f ha hf
+        simp only [Mem.toStore_toMem]
+        rcases hf with rfl | rfl | rfl <;> side_simp hd <;> exact hk2 a _ ha (by simp)
+  obtain ⟨rfl, hok3, hS3, hn3, hwr3, hk3⟩ := hP
   -- l->next = NULL; l->prev = NULL; l->inl = false; db->n = db->n - 1;
   obtain ⟨c3, hc3⟩ := hok3.cnt
   have hc3T : c3.toNat = T.cnt := by
@@ -967,8 +1043,13 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t 
   have hsub : (c3 - 1).toNat = c3.toNat - 1 := u32_sub_toNat (by
     have : 0 < zs.length := List.length_pos_of_mem hl
     simp; omega)
-  refine ex_nil ⟨rfl, ⟨?_, ok7.mono (fun a ha => List.mem_of_mem_erase ha)⟩, ?_, ?_⟩ <;>
+  refine ex_nil ⟨rfl, ⟨?_, ok7.mono (fun a ha => List.mem_of_mem_erase ha)⟩, ?_, ?_, ?_, ?_⟩ <;>
     simp only [Mem.toStore_toMem]
+  rotate_left 3; · wclose hwr3
+  · intro a f ha hf
+    have hal : a ≠ l := fun e => ha (e ▸ hl)
+    rcases hf with rfl | rfl | rfl <;> side_simp hd <;> (try simp only [hal, false_and, if_false]) <;>
+      exact hk3 a _ ha (by simp)
   · rw [sproj_wrCnt hd ok6.cnt.isSome, sproj_wrIn hd (ok5.inl l hl).isSome,
       sproj_wrPrevNull hd (ok4.prev l hl).isSome, sproj_wrNextNull hd (hok3.next l hl).isSome, hS3]
     rw [← hr2] at hokS
