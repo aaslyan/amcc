@@ -38,6 +38,26 @@ Every check in this round runs on it.
 The records `dmmeta.sortfld`, `thash`, `llist`, `xref`, `inlary` (with `min`)
 and comments are read, checked and round-tripped by the ssim reader.
 
+## Allocation: the verified allocator, in Lean and in C
+
+The proofs already take the allocator oracle from `~/verified-alloc`'s laws
+(`Amcc/Alloc.lean`, `ofValloc`). The generated C must run on the same
+allocator:
+- Ship the runtime header the printer includes, `amcc_alloc.h`, implemented on
+  `~/verified-alloc`'s `alloc.h` (copied from its tag `v0.1.0`):
+  - `amcc_alloc` takes a row from a verified pool for that row size, one pool
+    per size, chunks from one TLSF heap;
+  - `amcc_alloc_n` takes an array from the TLSF heap;
+  - `amcc_free` and `amcc_free_n` return the memory to the same place.
+- The mapping, which size goes to which pool and arrays to the heap, is the
+  one `Alloc.lean` states, so the Lean oracle and the C agree by
+  construction.
+- The region source is the only thing the client supplies (for example
+  `malloc`).
+- No `malloc` or `free` anywhere else in generated or runtime C.
+- The smoke and differential tests link against it, including fault
+  injection on the region source to exercise the refusal paths.
+
 ## Out of scope this round
 
 Lpool, Blkpool, Lary, Ptrary, Delptr, Count, Hook, Cursor, field hooks,
