@@ -1,0 +1,111 @@
+# AMCC — what a client may cite
+
+`docs/METHODOLOGY.md` says how these facts are proved; `docs/ROUND-1.md` what
+round 1 covers. A fact is listed with its Lean name. **Round 1, phase 1: the
+generated functions' call specifications are not proved yet** — the tables
+below give each generated operation, its C signature and what it is meant to
+do, and the theorem column fills in phase 2. A fact carried as a named
+hypothesis is marked so.
+
+Axiom audit: every theorem below depends on `propext`, `Classical.choice`
+and `Quot.sound` only.
+
+## Program logic (`Amcc.Logic`)
+
+Symbolic execution and the frame rule of AMCC's evaluator (namespaces
+`Amcc.Logic`, `Amcc.Logic.Frame`), and footprints over any representation.
+
+| Module | What | Cite |
+| --- | --- | --- |
+| `Amcc/Logic/Basic.lean` | symbolic execution: `rdB`/`wrB`/`rdG`/`wrG`, the `x_*` statement rules, `ev_*` expression rules, `forLoop_inv`/`forLoop_variant`, `callAt`, `x_call_*`, `execStmt_mono` | the rules by name |
+| `Amcc/Logic/Frame.lean` | the frame rule of the evaluator: a run on fewer blocks runs the same on more, the extra blocks untouched | `callAt_frame`, `callAt_split`, `restrict` |
+| `Amcc/Logic/Fresh.lean` | the counter is above every block, kept by every run | `Mem.Fresh`, `callAt_fresh`, `Mem.Fresh.lt` |
+| `Amcc/Logic/Footprint.lean` | `Rep α` (an encoding reading only its footprint), `CallSpec`; a call is local to its footprint | `callAt_footprint`, `CallSpec.footprint`, `CallSpec.outside`, `disjoint_call`, `disjoint_call_mem` |
+
+**With allocation**:
+- the frame relation (`StR`, `MR`) also equates the allocator and its
+  history, and selects every identity at or above the counter (`fresh`);
+- `callAt_split` takes `hfr` (the selected blocks include every identity not
+  yet issued) and the allocator's agreement;
+- the footprint theorems' frame conclusions speak of blocks **below the
+  counter**, and the new footprint is inside the old one **or** at or above
+  the old counter (blocks the call allocated). `disjoint_call` and
+  `disjoint_call_mem` take `Mem.Fresh` of the shared memory, which turns
+  "a block the other state holds" into "a block below the counter";
+- a `Rep` may read globals (`agree` takes their equality).
+
+Hypotheses: none.
+
+## Allocation (`Stmt.alloc`, `Stmt.free`, `Amcc.Alloc`)
+
+| Statement | C | Semantics (`Amcc/CSubset/Eval.lean`) |
+| --- | --- | --- |
+| `.alloc x T none` | `x = amcc_alloc(sizeof(T));` | the allocator grants: a fresh block (identity `next`) holding `T`'s zero value, `x` points at it; refuses: `x = NULL`. Either way the history records it |
+| `.alloc x (E[k]) (some n)` | `x = amcc_alloc_n(n, sizeof(E));` | the same, an array of `n ≤ k` zeroed `E`s (`n > k` is `oob`) |
+| `.free x T` | `amcc_free(x, sizeof(T));` | `x` points at a live block's root: the block is gone, its identity never reissued. `NULL` → `nullDeref`, freed → `useAfterFree`, interior or global → `badFree` |
+| `.free x (E[k])` | `amcc_free_n(x);` | the same, for an array |
+
+A program that allocates prints `#include "amcc_alloc.h"`; the client
+supplies only the region source: `runtime/amcc_alloc.h` runs on the verified
+allocator (`runtime/valloc.h`, `~/verified-alloc`'s `alloc.h` at `v0.1.0`), a
+row from the pool for its size and an array from the heap, as
+`Amcc.Alloc.routeBySize` states; `runtime/amcc_region.c` is a region source on
+`malloc`. A pointer to
+an array type is always an array block, anything else a row
+(well-formedness), so the runtime can send rows to pools by size and
+arrays to the heap.
+
+Facts:
+- **any allocator**: a granted block is fresh (`Store.allocBlock`), a
+  refusal is `NULL` and changes no block. Container laws hold for every
+  allocator; `Mem.al` decides only when a refusal can happen.
+- `Amcc.Alloc.ofValloc route init`: the allocator on the verified heap and
+  pools (`Valloc.Contract`, cited). `refuse_pool`: a refused row had no spare
+  row and the heap could not grow a chunk (`Pool.alloc_none`). `refuse_heap`:
+  a refused array had no fit and the region source gave nothing or too
+  little (`Heap.grow_none`).
+- small-step: rules `allocSome`, `allocNone`, `free`; `execAt_sound` and
+  `step_det` cover them.
+- `execStmt_al`, `callFun_al`: every run keeps the allocator, and an
+  `allocFree` program keeps its history.
+
+Hypotheses: `refuse_pool` takes, of the replayed state, that the heap is well
+formed and the pool linked to it. Both follow from Valloc's `wf_*` laws along
+the history; that induction is not done yet.
+
+## Composition (`Amcc.Lens`)
+
+Footprints at (block, field) granularity, so one row can sit in several
+containers.
+
+| Cite | What |
+| --- | --- |
+| `Fp`, `Fp.fields S F`, `Fp.Disjoint` | a footprint: (block, field) pairs and whole blocks |
+| `Writes W m m'` | from `m` to `m'` only `W` changed (blocks below the counter outside `W` keep shape and other fields) |
+| `Reads R P` | `P` depends only on `R` |
+| `frame_disjoint` | an op writing `W` keeps every `P` reading `R` when `W`, `R` are disjoint and `R`'s blocks are below the counter |
+| `Writes.step`, `Writes.seq` | a step that keeps every old block outside `W`'s whole blocks; two operations in sequence (the second's footprint counts on old blocks only) |
+| `Owns W m m'` | `W`'s whole blocks have no fields before and after (an index table, or freed) |
+| `frame_fields` | `frame_disjoint` by field names: only (block, field) pairs must differ, given `Owns` and that `R`'s whole blocks are not records |
+
+Two indexes commute when their fields differ (two lists on one row), and two
+instances of one index when their blocks differ (the lists of two parents).
+
+Hypotheses: none.
+
+## The generated functions (round 1)
+
+For owner ctype `O`, field `f`, element ctype `E` (`<O> *parent` is absent
+when `O` is the root, whose instance is the global `g_<O>`). The C names and
+layouts are `docs/DIVERGENCE.md` §4.
+
+| Reftype | Operations (`O_f_<Op>`) | Meant to do | Theorem |
+| --- | --- | --- | --- |
+| `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | phase 2 |
+| `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | phase 2 |
+| `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | phase 2 |
+| `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | phase 2 |
+| `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
+| `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
+| `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
+| `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | phase 2 |

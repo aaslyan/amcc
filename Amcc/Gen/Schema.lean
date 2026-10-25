@@ -1,0 +1,239 @@
+import Amcc.Gen.Llist
+import Amcc.Gen.Atree
+import Amcc.Gen.Thash
+import Amcc.Gen.Seq
+import Amcc.Templates.Layout
+
+/-!
+# A whole schema into one translation unit
+
+`genSchema` is the generator `amcc --ssim <spec> --out <dir>` runs. It sorts
+the ctypes into layout order (`Dmmeta.Db.layoutSorted`), checks the schema,
+lowers every record ctype to a struct, and dispatches each field on its
+reftype — `Llist`, `Atree`, `Thash`, `Bheap`, `Tary`, `Inlary` of a ctype,
+`Tpool`; `Val`, `Pkey` and `Upptr` are plain struct fields — collecting the
+fields each emitter adds to the owner and to the element. Then come the
+cross-references of every element ctype (`<E>_XrefMaybe`, `<E>_Unxref`)
+and last the pools, whose `Delete` calls `Unxref`. Callees always precede
+callers, as the subset requires.
+
+## Xref
+
+For element ctype `E`, the `dmmeta.xref` records of the indexes over `E`, in
+file order, give `bool E_XrefMaybe(E *row)` and `void E_Unxref(E *row)`:
+
+* each index's `inscond` is evaluated on `row`; an index under the root is
+  reached directly, any other through its `via` up-pointer on `row`;
+* `XrefMaybe` first checks every way the insertion can fail — an index whose
+  condition holds but whose parent pointer is `NULL`, a unique hash already
+  holding another row with the key — and returns `false` having written
+  nothing; only then does it insert into every index whose condition holds.
+  `amc` inserts as it goes and leaves earlier insertions in place on a
+  failure (`docs/DIVERGENCE.md` §1, the non-atomic `XrefMaybe`); this is the
+  all-or-nothing form the round asks for;
+* `Unxref` removes `row` from every index it is in and clears every `via`.
+
+The parent is read from the `via` up-pointer, which the caller sets before
+`XrefMaybe`: `amc` resolves a `via` path through an index lookup on a key,
+and the paths in scope here are single up-pointers.
+-/
+
+namespace Amcc.Gen
+
+open CSubset Dmmeta
+
+/-- One indexed field, resolved. -/
+structure Indexed where
+  ctx : FieldCtx
+  /-- The schema's owner and field, for the attribute records. -/
+  ownerName : CSubset.Ident
+  field : Field
+
+/-- The membership flag an index keeps on the element. -/
+def memberFlag (ix : Indexed) : CSubset.Ident := ix.ctx.xfN "in"
+
+/-- What `XrefMaybe` calls to insert, and whether it returns a `bool`. -/
+def insertOp : Reftype → Option (String × Bool)
+  | .Llist => some ("Insert", false)
+  | .Atree => some ("Insert", false)
+  | .Bheap => some ("Insert", false)
+  | .Thash => some ("InsertMaybe", true)
+  | _ => none
+
+/-- An `inscond` as an expression on `row`. -/
+def condExpr (d : Db) (elemCtype : CSubset.Ident) : Cond → Expr
+  | .tt => bl true
+  | .ff => bl false
+  | .fld f => rf "row" (mangle f)
+  | .cmp f ne n =>
+    let t := (scalarField d elemCtype f).getD .u64
+    (if ne then Amcc.Gen.ne else Amcc.Gen.eq) (rf "row" (mangle f)) (litOf t n)
+  | .not c => lnot (condExpr d elemCtype c)
+  | .and a b => land (condExpr d elemCtype a) (condExpr d elemCtype b)
+  | .or a b => lor (condExpr d elemCtype a) (condExpr d elemCtype b)
+
+/-- One xref, resolved. -/
+structure XrefIx where
+  ix : Indexed
+  cond : Expr
+  /-- The `via` up-pointer's C name on the element, if any. -/
+  via : Option CSubset.Ident
+  /-- The struct the `via` points at. -/
+  viaTo : CSubset.Ident := ""
+  /-- `some (key, type)` for a unique hash. -/
+  uniq : Option CSubset.Ident
+
+def xk (k : Nat) (s : String) : CSubset.Ident := s!"_{s}{k}"
+
+/-- The parent arguments for index `k`. -/
+def parArgs (x : XrefIx) (k : Nat) : List Expr :=
+  match x.ix.ctx.glob with
+  | some _ => []
+  | none => [rv (xk k "p")]
+
+def xrefMaybeDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
+  let ks := xs.zipIdx
+  { name := s!"{elem}_XrefMaybe", params := [("row", ptrT elem)], ret := some (.scalar .bool)
+  , locals := ks.flatMap (fun (x, k) =>
+      [boolL (xk k "c")] ++ (if x.ix.ctx.glob.isNone then [ptrL (xk k "p") x.ix.ctx.owner] else [])
+      ++ (if x.uniq.isSome then [ptrL (xk k "f") elem] else [])) ++ [boolL "_ok"] ++ (if xs.any (fun x => x.ix.field.reftype == .Thash) then [boolL "_t"] else [])
+  , body := blk <|
+      [set (lv "_ok") (bl true)] ++
+      ks.map (fun (x, k) => set (lv (xk k "c")) x.cond)
+      ++ ks.flatMap (fun (x, k) => match x.ix.ctx.glob, x.via with
+          | none, some v =>
+            [ set (lv (xk k "p")) (rf "row" v)
+            , when (land (rv (xk k "c")) (isNull (xk k "p") x.ix.ctx.owner)) [ret (bl false)] ]
+          | none, none => [when (rv (xk k "c")) [ret (bl false)]]
+          | some _, _ => [])
+      ++ ks.flatMap (fun (x, k) => match x.uniq with
+          | some key =>
+            [ when (rv (xk k "c"))
+              [ callTo (xk k "f") (x.ix.ctx.fn "Find") (parArgs x k ++ [rf "row" key])
+              , when (land (notNull (xk k "f") elem) (ne (rv (xk k "f")) (rv "row"))) [ret (bl false)] ] ]
+          | none => [])
+      ++ ks.flatMap (fun (x, k) => match insertOp x.ix.field.reftype with
+          | some (op, true) => [when (rv (xk k "c"))
+              [callTo "_t" (x.ix.ctx.fn op) (parArgs x k ++ [rv "row"]), set (lv "_ok") (land (rv "_ok") (rv "_t"))]]
+          | some (op, false) => [when (rv (xk k "c")) [call (x.ix.ctx.fn op) (parArgs x k ++ [rv "row"])]]
+          | none => [])
+      ++ [ret (rv "_ok")] }
+
+def unxrefDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
+  let ks := xs.zipIdx.reverse
+  let vias := (xs.filterMap (fun x => x.via.map (fun v => (v, x.viaTo)))).eraseDups
+  { name := s!"{elem}_Unxref", params := [("row", ptrT elem)], ret := none
+  , locals := ks.flatMap (fun (x, k) => if x.ix.ctx.glob.isNone then [ptrL (xk k "p") x.ix.ctx.owner] else [])
+  , body := blk <|
+      ks.flatMap (fun (x, k) =>
+        let rm := call (x.ix.ctx.fn "Remove") (parArgs x k ++ [rv "row"])
+        match x.ix.ctx.glob, x.via with
+        | some _, _ => [when (rf "row" (memberFlag x.ix)) [rm]]
+        | none, some v =>
+          [ set (lv (xk k "p")) (rf "row" v)
+          , when (land (rf "row" (memberFlag x.ix)) (notNull (xk k "p") x.ix.ctx.owner)) [rm] ]
+        | none, none => [])
+      ++ vias.map (fun (v, t) => set (fx "row" v) (nul t)) }
+
+/-- The C name of the global holding the root. -/
+def rootGlobal (r : CSubset.Ident) : CSubset.Ident := "g_" ++ mangle r
+
+/-- The reftypes generated this round. -/
+def generated : Reftype → Bool
+  | .Val | .Pkey | .Upptr | .Llist | .Atree | .Thash | .Bheap | .Tary | .Inlary | .Tpool => true
+  | _ => false
+
+/-- Every indexed or pooled field, resolved. -/
+def indexedFields (d : Db) : List Indexed :=
+  d.ctypes.flatMap (fun o => o.fields.filterMap (fun f =>
+    if f.reftype == .Val || f.reftype == .Pkey || f.reftype == .Upptr then none
+    else some
+      { ctx := { owner := mangle o.name, elem := mangle f.arg, fld := mangle f.name
+               , glob := if d.root == some o.name then some (rootGlobal o.name) else none }
+      , ownerName := o.name, field := f }))
+
+/-- One field's emission, given the final structs (only `Tary` needs them). -/
+def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
+    Except String Emit :=
+  let c := ix.ctx
+  let keyOf (tag : AttrTag) : Except String (CSubset.Ident × ScalarTy) :=
+    match d.attr? tag ix.ownerName ix.field.name with
+    | some (.sortfld ct x) | some (.thash ct x _) =>
+      match scalarField d ct x with
+      | some t => .ok (mangle x, t)
+      | none => .error s!"{ix.ownerName}.{ix.field.name}: key {ct}.{x} is not a scalar field"
+    | _ => .error s!"{ix.ownerName}.{ix.field.name}: missing dmmeta.{tag.name}"
+  match ix.field.reftype with
+  | .Llist => .ok (Llist.emit c)
+  | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Atree.emit c k t)
+  | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
+  | .Thash => do let (k, t) ← keyOf .thash; .ok (Thash.emit c k t)
+  | .Tary => .ok (Tary.emit c structs)
+  | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
+  | .Inlary =>
+    match (d.find? ix.field.arg).bind Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
+    | none, some n => .ok (Inlary.emit c n)
+    | some _, _ => .ok {}   -- an inline array of scalars: a plain struct field
+    | none, none => .error s!"{ix.ownerName}.{ix.field.name}: Inlary without a bound"
+  | r => .error s!"{ix.ownerName}.{ix.field.name}: reftype {r.name} is not generated this round"
+
+/-- The xrefs over each element ctype, in file order of their records. -/
+def xrefsByElem (d : Db) (ixs : List Indexed) : Except String (List (CSubset.Ident × List XrefIx)) := do
+  let mut out : List (CSubset.Ident × List XrefIx) := []
+  for a in d.attrs do
+    match a.data with
+    | .xref ic via =>
+      match ixs.find? (fun ix => ix.ownerName == a.ctype && ix.field.name == a.field) with
+      | none => throw s!"xref {a.ctype}.{a.field}: no such index"
+      | some ix =>
+        let c ← match Cond.parse ic with
+          | .ok c => pure c
+          | .error e => throw s!"xref {a.ctype}.{a.field}: inscond: {e}"
+        let viaC := if via.isEmpty then none else (splitQual? via).map (fun p => mangle p.2)
+        let uniq := match d.attr? .thash ix.ownerName ix.field.name with
+          | some (.thash _ x true) => some (mangle x)
+          | _ => none
+        let viaTo := match (if via.isEmpty then none else splitQual? via) with
+          | some (vc, vf) => ((d.field? vc vf).map (fun u => mangle u.arg)).getD ""
+          | none => ""
+        let x : XrefIx := { ix, cond := condExpr d ix.field.arg c, via := viaC, viaTo, uniq }
+        let e := ix.ctx.elem
+        out := match out.find? (fun p => p.1 == e) with
+          | some _ => out.map (fun p => if p.1 == e then (p.1, p.2 ++ [x]) else p)
+          | none => out ++ [(e, [x])]
+    | _ => pure ()
+  return out
+
+/-- **The generator.** -/
+def genSchema (d0 : Db) : Except String Program := do
+  let d := d0.layoutSorted
+  match check d with
+  | [] => pure ()
+  | e :: _ => throw s!"schema rejected: {e}"
+  let r ← match d.root with
+    | some r => pure r
+    | none => throw "the schema names no root ctype (amcc.root)"
+  let full := d.withBuiltins
+  for c in d.ctypes do
+    for f in c.fields do
+      if !generated f.reftype then
+        throw s!"{c.name}.{f.name}: reftype {f.reftype.name} is not generated this round"
+  let ixs := indexedFields full
+  let xrefs ← xrefsByElem full ixs
+  let unxrefOf : CSubset.Ident → Option CSubset.Ident := fun e =>
+    if xrefs.any (fun p => p.1 == e) then some s!"{e}_Unxref" else none
+  -- pass 1: the fields every emitter adds
+  let base := genStructs d
+  let emits0 ← ixs.mapM (emitField full base unxrefOf)
+  let structs := (ixs.zip emits0).foldl (fun ss (ix, em) =>
+      Templates.Layout.addFields ix.ctx.elem em.elemFields (Templates.Layout.addFields ix.ctx.owner em.ownerFields ss)) base
+  -- pass 2: the functions, against the final structs
+  let emits ← ixs.mapM (emitField full structs unxrefOf)
+  let pools := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype == .Tpool)
+  let rest := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype != .Tpool)
+  let xfuns := xrefs.flatMap (fun (e, xs) => [xrefMaybeDef e xs, unxrefDef e xs])
+  return { structs
+         , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
+         , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs) }
+
+end Amcc.Gen

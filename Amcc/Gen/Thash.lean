@@ -1,0 +1,143 @@
+import Amcc.Gen.Seq
+
+/-!
+# `Thash`: `amc`'s chained hash index, growing inside the insert
+
+`cpp/amc/thash.cpp`, non-linear case, `dmmeta.thash unique:Y`. The owner
+holds a heap array of chain heads `<f>_buckets_elems`, its length
+`<f>_buckets_n` (a power of two) and the count `<f>_n`; the element holds the
+chain link `$xfname_next`, its stored hash `$xfname_hashval` and a membership
+flag `$xfname_in`.
+
+* `InsertMaybe(row)`: on a row not yet in, store its hash, `Reserve(1)`,
+  refuse (`false`) if another row has the key, else push it on its chain.
+  A row already in returns `true`, as in `amc`.
+* `Reserve(n)` = `AbsReserve(n_ + n)`; `AbsReserve(n)` grows the bucket
+  array to the next power of two at least `n` (at least 4) when `n` exceeds
+  it, relinking every row by its stored hash, and frees the old array. A
+  refused allocation traps, as `amc`'s `FatalErrorExit("out_of_memory")`
+  stops the process.
+* `Find(key)`, `Remove(row)`, `N()`.
+
+What the subset changes: the zero state is the empty index (no buckets until
+the first insert; `amc`'s `Init` allocates 4 up front); membership is a flag;
+the chain unlink branches on "head or predecessor" instead of a pointer to a
+pointer; and the hash is `hi32(k · 0x9E3779B97F4A7C15)` rather than `amc`'s
+`u64_Hash` (CRC32C, which the subset cannot express without a table) —
+recorded in `docs/DIVERGENCE.md`.
+-/
+
+namespace Amcc.Gen.Thash
+
+open CSubset Amcc.Gen
+
+variable (c : FieldCtx) (key : Ident) (kt : ScalarTy)
+
+def nextF := c.xfN "next"
+def hashF := c.xfN "hashval"
+def inF := c.xfN "in"
+
+/-- The bucket array's type. -/
+def arrTy : Ty := .arr (.ptr (.strct c.elem)) heapBound
+def bucketsTy : Ty := .ptr (arrTy c)
+def bucketsL (x : Ident) : LocalDef := { name := x, ty := .ptr (arrTy c), init := .null (arrTy c) }
+
+/-- `hi32(k · φ)` -/
+def hashExpr (k : Expr) : Expr :=
+  .cast .u32 (.bin .shr (.bin .mul (.cast .u64 k) (u64l 0x9E3779B97F4A7C15)) (u64l 32))
+
+/-- `uint32_t Hash(key)` -/
+def hashDef : FunDef := c.fnR "Hash" [("key", .scalar kt)] (some (.scalar .u32)) [] [ret (hashExpr (rv "key"))]
+
+def slot (b i : Ident) : LVal := .idx (.deref b) (.var i)
+
+def absReserveDef : FunDef :=
+  c.fnP "AbsReserve" [("n", .scalar .u32)] none
+    [u32L "_old", u32L "_nb", u32L "_i", u32L "_j", u32L "_idx", u32L "_it", u32L "_bd",
+     bucketsL c "_ob", bucketsL c "_nbk", ptrL "_e" c.elem, ptrL "_nx" c.elem]
+    [ set (lv "_old") (c.rpf "buckets_n")
+    , when (lt (rv "_old") (rv "n"))
+      [ set (lv "_nb") (u32l 4)
+      , loopW "_it" (.lit 32) (lt (rv "_nb") (rv "n")) [set (lv "_nb") (add (rv "_nb") (rv "_nb"))]
+      , .alloc "_nbk" (arrTy c) (some (.var "_nb"))
+      , when (eq (rv "_nbk") (.null (arrTy c))) [.trap trapNoMem]
+      , set (lv "_ob") (c.rpf "buckets_elems")
+      , set (lv "_bd") (add (c.rpf "n") (u32l 1))
+      , .forN "_i" (.var "_old") (blk
+        [ set (lv "_e") (.rd (slot "_ob" "_i"))
+        , loopW "_j" (.var "_bd") (notNull "_e" c.elem)
+          [ set (lv "_nx") (rf "_e" (nextF c))
+          , set (lv "_idx") (.bin .band (rf "_e" (hashF c)) (sub (rv "_nb") (u32l 1)))
+          , set (fx "_e" (nextF c)) (.rd (slot "_nbk" "_idx"))
+          , set (slot "_nbk" "_idx") (rv "_e")
+          , set (lv "_e") (rv "_nx") ] ])
+      , when (lt (u32l 0) (rv "_old")) [.free "_ob" (arrTy c)]
+      , set (c.pf "buckets_elems") (rv "_nbk")
+      , set (c.pf "buckets_n") (rv "_nb") ] ]
+
+def reserveDef : FunDef :=
+  c.fnP "Reserve" [("n", .scalar .u32)] none []
+    [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]
+
+def insertMaybeDef : FunDef :=
+  c.fnP "InsertMaybe" [("row", c.eT)] (some (.scalar .bool))
+    [boolL "_ret", u32L "_idx", u32L "_it", u32L "_bd", bucketsL c "_b", ptrL "_e" c.elem]
+    [ set (lv "_ret") (bl true)
+    , when (lnot (rf "row" (inF c)))
+      [ callTo "_idx" (c.fn "Hash") [rf "row" key]
+      , set (fx "row" (hashF c)) (rv "_idx")
+      , call (c.fn "Reserve") (c.args ++ [u32l 1])
+      , set (lv "_idx") (.bin .band (rf "row" (hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
+      , set (lv "_b") (c.rpf "buckets_elems")
+      , set (lv "_e") (.rd (slot "_b" "_idx"))
+      , set (lv "_bd") (add (c.rpf "n") (u32l 1))
+      , loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (rv "_ret"))
+        [ ifte (eq (rf "_e" key) (rf "row" key)) [set (lv "_ret") (bl false)] [set (lv "_e") (rf "_e" (nextF c))] ]
+      , when (rv "_ret")
+        [ set (fx "row" (nextF c)) (.rd (slot "_b" "_idx"))
+        , set (slot "_b" "_idx") (rv "row")
+        , set (fx "row" (inF c)) (bl true)
+        , set (c.pf "n") (add (c.rpf "n") (u32l 1)) ] ]
+    , ret (rv "_ret") ]
+
+def findDef : FunDef :=
+  c.fnP "Find" [("key", .scalar kt)] (some c.eT)
+    [u32L "_idx", u32L "_it", u32L "_bd", bucketsL c "_b", ptrL "_e" c.elem]
+    [ when (eq (c.rpf "buckets_n") (u32l 0)) [ret c.enul]
+    , callTo "_idx" (c.fn "Hash") [rv "key"]
+    , set (lv "_idx") (.bin .band (rv "_idx") (sub (c.rpf "buckets_n") (u32l 1)))
+    , set (lv "_b") (c.rpf "buckets_elems")
+    , set (lv "_e") (.rd (slot "_b" "_idx"))
+    , set (lv "_bd") (add (c.rpf "n") (u32l 1))
+    , loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (ne (rf "_e" key) (rv "key")))
+      [ set (lv "_e") (rf "_e" (nextF c)) ]
+    , ret (rv "_e") ]
+
+def removeDef : FunDef :=
+  c.fnP "Remove" [("row", c.eT)] none
+    [u32L "_idx", u32L "_it", u32L "_bd", bucketsL c "_b", ptrL "_e" c.elem]
+    [ when (rf "row" (inF c))
+      [ set (lv "_idx") (.bin .band (rf "row" (hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
+      , set (lv "_b") (c.rpf "buckets_elems")
+      , set (lv "_e") (.rd (slot "_b" "_idx"))
+      , ifte (eq (rv "_e") (rv "row"))
+        [ set (slot "_b" "_idx") (rf "row" (nextF c)) ]
+        [ set (lv "_bd") (add (c.rpf "n") (u32l 1))
+        , loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (ne (rf "_e" (nextF c)) (rv "row")))
+          [ set (lv "_e") (rf "_e" (nextF c)) ]
+        , when (notNull "_e" c.elem) [set (fx "_e" (nextF c)) (rf "row" (nextF c))] ]
+      , set (fx "row" (nextF c)) c.enul
+      , set (fx "row" (inF c)) (bl false)
+      , set (c.pf "n") (sub (c.rpf "n") (u32l 1)) ] ]
+
+def nDef : FunDef := c.fnP "N" [] (some (.scalar .u32)) [] [ret (c.rpf "n")]
+def inHashQDef : FunDef := c.fnR "InHashQ" [("row", c.eT)] (some (.scalar .bool)) [] [ret (rf "row" (inF c))]
+
+def emit : Emit where
+  ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
+                  (c.pfN "n", .scalar .u32)]
+  elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
+  funs := [hashDef c kt, absReserveDef c, reserveDef c, insertMaybeDef c key, findDef c key kt,
+           removeDef c, nDef c, inHashQDef c]
+
+end Amcc.Gen.Thash

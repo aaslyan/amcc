@@ -21,6 +21,8 @@ Use the Lean toolchain pinned in `lean-toolchain` (`leanprover/lean4:v4.26.0`).
 - `lake build` — builds the library and proof-checks everything. **This is the main verification signal**; there is no separate test runner.
 - `lake exe amcc [orders|tag]` — print the generated C for an example schema to stdout.
 - `bash scripts/smoke.sh` — the differential smoke test: emits the C, compiles it with `cc -Wall -Wextra -Werror`, replays the `ArrayTableChecks` call sequences against the binary, and diffs the answers against the Lean semantics'. Needs a C compiler; this is the one check `lake build` cannot run.
+- `lake exe amcc --ssim <spec> --out <dir>` — generate a whole schema: `<stem>_gen.h`, `<stem>_gen.c`, `<stem>_gen.lean` (round 1; `scripts/ssim/round1.ssim`). `lake exe amcc --parse-back <spec> <dir>` checks the files against the term.
+- `bash scripts/fuzz.sh [spec] [ops] [seeds…]` — the differential fuzzer (semantics against compiled C). `FAULT=k` runs live on the verified allocator with region-source faults; `SAN=1` replays under ASan/UBSan with gcc on `ssh server` (ASan does not run on Apple silicon).
 - `lake env lean Amcc/CSubset/WfChecks.lean` — check a single file in the Lake environment.
 - `lake clean` — remove build artifacts when a stale build is suspected.
 

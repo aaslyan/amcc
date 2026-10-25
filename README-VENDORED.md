@@ -7,6 +7,10 @@ Copied from the Lake checkout of that rev (HEAD verified, working tree clean),
 without its `.git` and `.lake`. `spec/lakefile.toml` requires it with
 `path = "../vendor/amcc"`.
 
+This repository is now AMCC's working copy, not a vendored snapshot inside the
+exchange: the exchange will take amc's generated code from it (`docs/PLAN.md`,
+round 1). The list below records what differs from upstream.
+
 ## Local changes
 
 Added for the matcher compiler (`gen/Compile.lean`, PLAN-6c item 1). Every
@@ -131,6 +135,22 @@ proofs (`spec/Store/C/*`) and the printed `store_gen.c` are unchanged.
      the refused and context-typed texts. The kernel is not used: it
      evaluates the printer's string building far too slowly (`gen/TextCheck.lean`
      records the measurements).
+
+7. **Allocation: `Stmt.alloc`, `Stmt.free` and the allocator oracle**
+   (`Amcc/CSubset/*`, `Amcc/Alloc.lean`): a granted block is fresh by the
+   store's counter, a refusal is `NULL`; the oracle on `~/verified-alloc`'s
+   laws is `Amcc.Alloc.ofValloc`, its routing `routeBySize`. The runtime
+   (`runtime/amcc_alloc.h`) runs on the verified allocator's `alloc.h`
+   (`runtime/valloc.h`, tag `v0.1.0`); the client supplies the region source.
+8. **The program logic, field-level footprints and the frame rule**
+   (`Amcc/Logic/`, `Amcc/Lens.lean`), and the container proofs of the earlier
+   exchange round (`Amcc/Containers/`), starting material for round 1's
+   `Llist`, `Atree` and `Thash`.
+9. **Round 1's front end and generator**: the records `sortfld`, `thash`,
+   `llist`, `tary`, `xref`, `inlary min` and comments (`Amcc/Dmmeta.lean`,
+   `Amcc/Ssim/Schema.lean`); the whole-schema generator (`Amcc/Gen/`,
+   `amcc --ssim <spec> --out <dir>`); `amcc --parse-back`; the differential
+   fuzzer (`Amcc/Gen/Fuzz.lean`, `scripts/fuzz.sh`).
 
 Outside this directory, `spec/Store/C/Frame.lean`'s `execAt_frame` gained the
 trap case (both runs stop with the same error; nothing to relate), and, for

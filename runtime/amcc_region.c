@@ -1,0 +1,14 @@
+/*
+ * amcc_region.c -- a region source on malloc, for amcc_alloc.h.
+ *
+ * The verified heap grows by asking the region source for at least
+ * AMCC_GROW_BYTES at a time and never gives a region back. This is the only
+ * place a program built on AMCC calls malloc; replace it to put the heap
+ * anywhere else (a static arena, huge pages, a partition's memory).
+ */
+#include <stdlib.h>
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  return malloc(bytes);
+}

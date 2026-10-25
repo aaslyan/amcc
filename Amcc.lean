@@ -84,7 +84,15 @@ import Amcc.Codegen.Print
 import Amcc.Codegen.PrintChecks
 import Amcc.Codegen.Parse
 import Amcc.Codegen.ParseChecks
-import Amcc.Codegen.ExportLean
+import Amcc.Gen.Basic
+import Amcc.Gen.Llist
+import Amcc.Gen.Atree
+import Amcc.Gen.Thash
+import Amcc.Gen.Seq
+import Amcc.Gen.Schema
+import Amcc.Gen.Fuzz
+import Amcc.Gen.Statements
+import Amcc.Generated.Round1
 
 /-!
 # AMCC — a verified schema-to-C generator

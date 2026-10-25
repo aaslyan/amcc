@@ -17,7 +17,7 @@ would be advocacy, not analysis.
 
 ## 1. Where a proof obligation forced a different design
 
-### 1.1 `XrefMaybe` is not atomic
+### 1.1 `XrefMaybe` is not atomic (round 1's generator: all or nothing, §4.8)
 
 **The strongest finding, and it is visible in the generated code**
 (`cpp/gen/abt_gen.cpp`):
@@ -227,7 +227,7 @@ generated function to make it about.
 
 The cost is four function symbols per up-pointer where `amc` emits one.
 
-### 3.2 `Thash` has a fixed bucket array, a mask for a hash, and a bounded walk
+### 3.2 `Thash` has a fixed bucket array, a mask for a hash, and a bounded walk (the earlier template; round 1's grows, §4.5)
 
 Three separate divergences, all in one template, and worth separating because
 only one of them is a design position.
@@ -512,6 +512,90 @@ hard and none of it is a decision — it is bulk, and it is owed.
 **Until it lands, `docs/CONFORMANCE.md`'s `Smallstr` row stays "rejected".**
 Counting it as modelled would be exactly the kind of overstatement the census
 exists to prevent.
+
+---
+
+## 4. The schema generator of round 1 (`Amcc/Gen/`)
+
+`amcc --ssim <spec> --out <dir>` generates a whole schema (`docs/ROUND-1.md`).
+Every departure it makes from `amc`, with the reason. The functions are
+`CSubset` terms printed by `Codegen/Print.lean` and parsed back by
+`amcc --parse-back`; nothing below is proved yet (round 1, phase 2).
+
+### 4.1 Names
+- **Functions are `<Owner>_<field>_<Op>`.** `amc` emits `zd_item_Insert(FBucket&, …)`
+  and `zd_item_Insert(FOwner&, …)` and lets C++ overloading tell them apart;
+  C has no overloading, so the owner's name is part of the function's.
+- **Fields added to an element are `$xfname_<x>`**, `amc`'s naming
+  (`cpp/amc/tclass.cpp`): `$xfname` is the field under the root and
+  `<owner>_<field>` otherwise. `amc`'s `$parname` is the parent's pool name or
+  `parent`; AMCC uses the owner ctype lowercased (`bucket_zd_item_next`).
+- **The root's instance is the global `g_<Root>`** (`amc`: `_db`), and its
+  fields' functions take no parent, as `amc`'s take none.
+
+### 4.2 Layout order
+`amc` emits structs in dependency order whatever order the ctypes are
+declared in. AMCC's checker asks an embedded ctype to be declared earlier, so
+`--ssim` checks and generates from `Db.layoutSorted`, a stable sort that
+satisfies it whenever the embedding graph is acyclic. A `Tary`'s element
+orders like an embedding: C wants a complete element type for the pointer to
+the array.
+
+### 4.3 Membership flags instead of `(T*)-1`
+As §2.4 for `Llist`, and for the same reason, every index marks membership
+with a flag on the element: `Atree` (`amc`: `up == (T*)-1`), `Thash`
+(`next == (T*)-1`), `Bheap` (`idx == -1`).
+
+### 4.4 `Atree`
+A port of `cpp/amc/avl.cpp` function by function. The depth is a `u32` (a
+leaf is 1), not an `i32`, and `Balance`'s sign is a comparison of the two
+depths: the subset has no signed integers. Every walk is a bounded loop that
+stops by its guard (the bound, `2^32 - 1`, is never the reason it stops).
+`Find(key)` is added (the round asks for exact lookup; `amc` has `FirstGe`
+and friends); `RemoveAll`, recursive in `amc`, is not generated this round.
+
+### 4.5 `Thash`
+`amc`'s chained hash with growth (`cpp/amc/thash.cpp`, non-linear): stored
+hash, buckets to the next power of two at least `n` (at least 4) when `n`
+exceeds them, rehash by stored hash. Different: **the hash function** is
+`hi32(k · 0x9E3779B97F4A7C15)` — `amc`'s `u64_Hash` is CRC32C, which needs a
+table or an instruction the subset does not have; **the zero state is the
+empty index** (no buckets until the first insert; `amc`'s `Init` allocates 4);
+the chain unlink branches on "bucket head or predecessor" instead of using a
+pointer to a pointer; only `unique:Y` is accepted.
+
+### 4.6 Growth is allocate, copy, free
+`Tary`, `Bheap` and `Thash` grow as `amc`'s do (`max(2·max, n, 4)`, doubling,
+next power of two), but by allocating the new array, copying, and freeing the
+old one: the subset has no `realloc`. The elements' values are the same;
+their addresses change, as `amc`'s may. A refused allocation traps with code 5,
+where `amc` calls `FatalErrorExit`. `Bheap`'s `Compact` (shrinking after
+removals) is not generated.
+
+### 4.7 `Tpool`
+`amc`'s free list (`cpp/amc/tpool.cpp`) over the allocator oracle:
+`AllocMaybe` pops a row and clears it, else asks the allocator; `Alloc` traps
+where `amc`'s exits; `Delete` unxrefs and pushes; `Reserve(n)` puts up to `n`
+new rows on the list. Different: each row is its own block (`amc` carves rows
+from chunks it reserves), and the free link is a field `$xfname_next` (`amc`
+overlays it on the row's memory, which the subset cannot express).
+
+### 4.8 `xref`: all or nothing, through the up-pointer
+Unlike §1.1, `<E>_XrefMaybe` checks every way it can fail before writing
+anything — a parent pointer `NULL` where the condition holds, a unique hash
+holding another row with the key — and then inserts into every index whose
+`inscond` holds. A trap in a growth inside the commit (an allocation refused)
+stops the program; that is fail-stop, not a half-linked row. The parent of an
+index outside the root is read from the `via` up-pointer, which the caller
+sets: `amc` resolves a `via` path by an index lookup on a key, and the paths
+in scope are single up-pointers. `<E>_Unxref` removes the row from every index
+it is in and clears every `via`.
+
+### 4.9 `inscond` is a small language
+`amc` pastes `inscond` into the generated C++ as text. AMCC has to give it a
+meaning in the semantics, so it reads `true`, `false`, `row.f` (a `bool`
+field), `row.f == n`, `row.f != n`, `!`, `&&`, `||` and parentheses, and
+rejects anything else by name.
 
 ---
 

@@ -157,6 +157,24 @@ def vmachine (route : AllocReq → Route) (init : VState H) : Machine (VState H)
 def ofValloc (route : AllocReq → Route) (init : VState H) : CSubset.Alloc :=
   (vmachine route init).oracle
 
+/-- **The routing `runtime/amcc_alloc.h` implements**: a row goes to the pool
+for its byte size, an array of `n` elements to the heap with `n · size`
+bytes; everything is aligned to 8, the largest alignment a generated struct
+has. `size` is the C `sizeof` of a type and `rowSizes` the row sizes in the
+order their pools are made (in the C, the order of their first requests). A
+row size with no pool goes to the heap here; the C, past `AMCC_MAX_POOLS`
+pools, refuses — both are a refusal-or-grant the container laws allow. -/
+def routeBySize (size : Ty → Nat) (rowSizes : List Nat) (r : AllocReq) : Route :=
+  match r.n with
+  | none =>
+    match rowSizes.idxOf? (size r.ty) with
+    | some i => .pool i
+    | none => .heap (size r.ty) 8
+  | some n =>
+    match r.ty with
+    | .arr e _ => .heap (n * size e) 8
+    | t => .heap (n * size t) 8
+
 /-! ## What a refusal means -/
 
 /-- **A refused row.** If the program's allocator refuses a request routed

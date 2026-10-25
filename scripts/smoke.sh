@@ -108,3 +108,22 @@ for name in pool upptr llist thash smallstr; do
   diff "scripts/ssim/$name.ssim" "$tmp/$name.of.ssim"
 done
 echo "smoke: ssim   OK — the front end round-trips, and reads the proved schemas"
+
+# --- a whole schema: generate, compile, parse back ----------------------------
+# docs/METHODOLOGY.md §1 and §6. The generated pair must compile on its own and
+# with only the header, and the files on disk must parse back to the term the
+# generator built (the printer is trusted; this check is what shrinks that).
+for spec in scripts/ssim/round1.ssim; do
+  stem="$(basename "$spec" .ssim)"
+  lake exe amcc --ssim "$spec" > "$tmp/$stem.rt1.ssim"
+  lake exe amcc --ssim "$tmp/$stem.rt1.ssim" > "$tmp/$stem.rt2.ssim"
+  diff "$tmp/$stem.rt1.ssim" "$tmp/$stem.rt2.ssim"
+  lake exe amcc --ssim "$spec" --out "$tmp/s_$stem" 2>/dev/null
+  cc "${CFLAGS[@]}" -O2 -Iruntime -I"$tmp/s_$stem" -c -o "$tmp/$stem.o" "$tmp/s_$stem/${stem}_gen.c"
+  printf '#include "%s_gen.h"\n' "$stem" > "$tmp/${stem}_hdr_only.c"
+  cc "${CFLAGS[@]}" -Iruntime -I"$tmp/s_$stem" -c -o "$tmp/${stem}_hdr_only.o" "$tmp/${stem}_hdr_only.c"
+  lake exe amcc --parse-back "$spec" "$tmp/s_$stem" 2>/dev/null
+  # the Lean file lake build checks is the one the generator writes
+  diff "$tmp/s_$stem/${stem}_gen.lean" "Amcc/Generated/$(echo "${stem:0:1}" | tr a-z A-Z)${stem:1}.lean"
+  echo "smoke: $stem OK — reads and round-trips; generated C compiles, header alone too; parses back to the term; its Lean file is the checked-in one"
+done

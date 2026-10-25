@@ -148,7 +148,7 @@ def runSsim (path : String) : IO UInt32 := do
   match Ssim.readDb text with
   | .error e => do IO.eprintln s!"{path}: {e}"; return 1
   | .ok d =>
-    match Dmmeta.check d with
+    match Dmmeta.check d.layoutSorted with
     | [] => do IO.print (Ssim.printDb d); return 0
     | errs => do
       IO.eprintln s!"{path}: schema rejected:"
@@ -188,6 +188,103 @@ def runConformance (path : String) : IO UInt32 := do
     IO.println line
   return 0
 
+/-- The stem of a spec's file name: `scripts/ssim/round1.ssim` is `round1`. -/
+def specStem (path : String) : String :=
+  let base := (System.FilePath.mk path).fileStem.getD "schema"
+  String.map (fun c => if c.isAlphanum || c == '_' then c else '_') base
+
+/-- `amcc --ssim <spec> --out <dir>`: the whole schema, generated. -/
+def runGen (path dir : String) : IO UInt32 := do
+  let text ← IO.FS.readFile path
+  match Ssim.readDb text with
+  | .error e => do IO.eprintln s!"{path}: {e}"; return 1
+  | .ok d =>
+    match Amcc.Gen.genSchema d with
+    | .error e => do IO.eprintln s!"{path}: {e}"; return 1
+    | .ok p =>
+      match CSubset.Wf.check p with
+      | [] =>
+        let name := specStem path
+        deliver (.dir dir) name p
+        IO.FS.writeFile (System.FilePath.mk dir / s!"{name}_gen.lean") (Amcc.Gen.Statements.emit name text d p)
+        IO.eprintln s!"amcc: wrote {dir}/{name}_gen.lean"
+        return 0
+      | errs => do
+        IO.eprintln s!"{path}: the generated program is not well-formed:"
+        for e in errs do IO.eprintln s!"  {e}"
+        return 1
+
+/-- Read and generate a spec, or say why not. -/
+def loadSpec (path : String) : IO (Option (String × Dmmeta.Db × CSubset.Program)) := do
+  let text ← IO.FS.readFile path
+  match Ssim.readDb text with
+  | .error e => do IO.eprintln s!"{path}: {e}"; return none
+  | .ok d =>
+    match Amcc.Gen.genSchema d with
+    | .error e => do IO.eprintln s!"{path}: {e}"; return none
+    | .ok p => return some (text, d, p)
+
+def writeOps (dir : String) (ops : List Amcc.Gen.Fuzz.Op) (outs : List String) : IO Unit := do
+  let dp := System.FilePath.mk dir
+  IO.FS.writeFile (dp / "ops.txt") (String.join (ops.map (fun o => o.render ++ "\n")))
+  IO.FS.writeFile (dp / "expected.txt") (String.join (outs.map (· ++ "\n")))
+
+/-- `amcc --fuzz <spec> <seed> <n> <dir>`: the generated code, its C driver,
+and random operations kept by the semantics with their answers (every
+allocation granted). -/
+def runFuzz (path : String) (seed n : Nat) (dir : String) : IO UInt32 := do
+  let some (_, d, p) ← loadSpec path | return 1
+  let stem := specStem path
+  deliver (.dir dir) stem p
+  IO.FS.writeFile (System.FilePath.mk dir / s!"{stem}_driver.c") (Amcc.Gen.Fuzz.driver stem (Amcc.Gen.Fuzz.info d p))
+  match ← Amcc.Gen.Fuzz.fuzz d p seed n with
+  | .error e => do IO.eprintln s!"amcc: {e}"; return 1
+  | .ok (ops, outs) =>
+    writeOps dir ops outs
+    IO.eprintln s!"amcc: {outs.length} operations kept"
+    return 0
+
+/-- `amcc --fuzz-live <spec> <seed> <n> <every> <salt> <driver> <dir>`: the
+same operations, each also run by the compiled driver on the verified
+allocator with region-source faults, compared at every step. -/
+def runFuzzLive (path : String) (seed n every salt : Nat) (drv dir : String) : IO UInt32 := do
+  let some (_, d, p) ← loadSpec path | return 1
+  match ← Amcc.Gen.Fuzz.fuzzLive d p seed n every salt drv with
+  | .error e => do IO.eprintln s!"amcc: the C and the semantics differ {e}"; return 1
+  | .ok (ops, outs) =>
+    writeOps dir ops outs
+    IO.eprintln s!"amcc: {outs.length} operations agree{if outs.getLast?.any (·.startsWith "trap") then " (ends in a trap)" else ""}"
+    return 0
+
+/-- `amcc --parse-back <spec> <dir>`: the files on disk, parsed back, are the
+generated program (`docs/METHODOLOGY.md` §1: the printer is trusted, and this
+is what shrinks that trust to one check per shipped file). -/
+def runParseBack (path dir : String) : IO UInt32 := do
+  let text ← IO.FS.readFile path
+  match Ssim.readDb text with
+  | .error e => do IO.eprintln s!"{path}: {e}"; return 1
+  | .ok d =>
+    match Amcc.Gen.genSchema d with
+    | .error e => do IO.eprintln s!"{path}: {e}"; return 1
+    | .ok p =>
+      let stem := specStem path
+      let dp := System.FilePath.mk dir
+      let h ← IO.FS.readFile (dp / s!"{stem}_gen.h")
+      let c ← IO.FS.readFile (dp / s!"{stem}_gen.c")
+      let hh := Codegen.Parse.headerHead stem
+      let ch := Codegen.Parse.implHead stem
+      if !(hh.isPrefixOf h && ch.isPrefixOf c) then
+        IO.eprintln s!"{dir}: the files do not start with the generated heads"; return 1
+      match Codegen.Parse.program2 p.hosts (h.drop hh.length) (c.drop ch.length) with
+      | none => do IO.eprintln s!"{dir}: {stem}_gen.h/.c do not parse"; return 1
+      | some q =>
+        if q == p then do IO.eprintln s!"amcc: {stem}_gen.h and {stem}_gen.c parse back to the generated program"; return 0
+        else do
+          IO.eprintln s!"{dir}: {stem}_gen.h/.c parse to a different program"
+          for (a, b) in q.funs.zip p.funs do
+            if a != b then IO.eprintln s!"  first differing function: {b.name}"; break
+          return 1
+
 def usage : String :=
   "usage: amcc [orders|tag|pool|upptr|llist|thash|all] [--out <dir>]\n"
     ++ "       amcc [llist-nested|thash-nested|thash-self] [--out <dir>]\n"
@@ -199,6 +296,11 @@ def main (args : List String) : IO UInt32 :=
   match args with
   | []                     => run .stdout "orders"
   | ["--ssim", f]          => runSsim f
+  | ["--ssim", f, "--out", d] => runGen f d
+  | ["--parse-back", f, d] => runParseBack f d
+  | ["--fuzz", f, seed, n, d] => runFuzz f seed.toNat! n.toNat! d
+  | ["--fuzz-live", f, seed, n, every, salt, drv, d] =>
+    runFuzzLive f seed.toNat! n.toNat! every.toNat! salt.toNat! drv d
   | ["--ssim-of", n]       => runSsimOf n
   | ["--conformance", f]   => runConformance f
   | [s]                    => run .stdout s

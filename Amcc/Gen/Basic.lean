@@ -1,0 +1,175 @@
+import Amcc.Dmmeta
+
+/-!
+# The schema generator: shared vocabulary
+
+`Amcc/Gen/` turns a whole checked schema into one translation unit: every
+field of every ctype is lowered by its reftype's emitter, the way `amc`
+dispatches on `dmmeta.reftype`. This module holds what the emitters share:
+
+* **`FieldCtx`** — one indexed field: its owner ctype, its element ctype, and
+  the names `amc` gives everything generated for it. The owner is either the
+  root (its fields live in the single global `g_<Root>`, and the generated
+  functions take no parent, as `amc`'s functions on `_db` take none) or any
+  other ctype (the functions take `<Owner> *parent`, `amc`'s `$Parent`).
+* **Naming**, `amc`'s: a field added to the owner is `<field>_<x>`; a field
+  added to the element is `$xfname_<x>`, where `$xfname` is `<field>` under
+  the root and `<owner>_<field>` otherwise, lowercased owner first — which
+  is what keeps two lists named `zd_item` on two owners apart on one element
+  (`cpp/amc/tclass.cpp`). Functions are `<Owner>_<field>_<Op>`: `amc` relies
+  on C++ overloading to tell `zd_item_Insert(FBucket&, …)` from
+  `zd_item_Insert(FOwner&, …)`, and C has none.
+* **A small statement DSL**, so the emitters read like the C they print.
+
+Generated locals start with `_`, the namespace the checker reserves for them.
+-/
+
+namespace Amcc.Gen
+
+open CSubset
+
+/-! ## Expressions and statements -/
+
+def lv (x : Ident) : LVal := .var x
+def rv (x : Ident) : Expr := .rd (.var x)
+/-- `p->f` -/
+def fx (p f : Ident) : LVal := .fld (.deref p) f
+/-- the value of `p->f` -/
+def rf (p f : Ident) : Expr := .rd (fx p f)
+def nul (e : Ident) : Expr := .null (.strct e)
+def u32l (n : Nat) : Expr := .lit (.u32 n.toUInt32)
+def u64l (n : Nat) : Expr := .lit (.u64 n.toUInt64)
+def bl (b : Bool) : Expr := .lit (.bool b)
+def eq (a b : Expr) : Expr := .bin .eq a b
+def ne (a b : Expr) : Expr := .bin .ne a b
+def lt (a b : Expr) : Expr := .bin .lt a b
+def le (a b : Expr) : Expr := .bin .le a b
+def add (a b : Expr) : Expr := .bin .add a b
+def sub (a b : Expr) : Expr := .bin .sub a b
+def land (a b : Expr) : Expr := .bin .land a b
+def lor (a b : Expr) : Expr := .bin .lor a b
+def lnot (a : Expr) : Expr := .un .lnot a
+def isNull (x e : Ident) : Expr := eq (rv x) (nul e)
+def notNull (x e : Ident) : Expr := ne (rv x) (nul e)
+
+def set (l : LVal) (e : Expr) : Stmt := .assign l e
+def blk (ss : List Stmt) : Stmt := Stmt.block ss
+def when (c : Expr) (ss : List Stmt) : Stmt := Stmt.when c (blk ss)
+def ifte (c : Expr) (a b : List Stmt) : Stmt := .cond c (blk a) (blk b)
+def ret (e : Expr) : Stmt := .ret (some e)
+def retv : Stmt := .ret none
+def call (f : Ident) (args : List Expr) : Stmt := .call none f args
+def callTo (x f : Ident) (args : List Expr) : Stmt := .call (some x) f args
+/-- `for (i = 0; i < bound && g; ++i) { ss }` — a guarded bounded loop. -/
+def loopW (i : Ident) (bound : Index) (g : Expr) (ss : List Stmt) : Stmt := .forW i bound g (blk ss)
+/-- The largest `u32` loop bound: a walk that stops by its guard. -/
+def maxIt : Index := .lit 4294967295
+
+/-! ## Locals -/
+
+def ptrT (e : Ident) : ValTy := .ptr (.strct e)
+def ptrL (x e : Ident) : LocalDef := { name := x, ty := ptrT e, init := nul e }
+def u32L (x : Ident) : LocalDef := LocalDef.zeroed x .u32
+def u64L (x : Ident) : LocalDef := LocalDef.zeroed x .u64
+def boolL (x : Ident) : LocalDef := LocalDef.zeroed x .bool
+
+/-! ## One indexed field -/
+
+/-- The largest heap array a generated program may hold, in elements: the
+type bound of every heap array (the evaluator checks each subscript against
+the block's actual length). -/
+def heapBound : Nat := 2147483648
+
+/-- One field and everything named after it. -/
+structure FieldCtx where
+  /-- The owner ctype's C name. -/
+  owner : Ident
+  /-- The element ctype's C name. -/
+  elem  : Ident
+  /-- The field's C name. -/
+  fld   : Ident
+  /-- `some g` when the owner is the root, whose instance is the global `g`. -/
+  glob  : Option Ident
+  deriving Repr, Inhabited
+
+namespace FieldCtx
+
+variable (c : FieldCtx)
+
+def lower (s : String) : String := String.map Char.toLower s
+
+/-- A generated function: `<Owner>_<field>_<op>`. -/
+def fn (op : String) : Ident := s!"{c.owner}_{c.fld}_{op}"
+/-- A field added to the owner. -/
+def pfN (x : String) : Ident := s!"{c.fld}_{x}"
+/-- `amc`'s `$xfname`. -/
+def xfname : String := match c.glob with
+  | some _ => c.fld
+  | none   => s!"{lower c.owner}_{c.fld}"
+/-- A field added to the element. -/
+def xfN (x : String) : Ident := s!"{c.xfname}_{x}"
+/-- The owner's field `x`: `g_Root.x` or `parent->x`. -/
+def pf (x : String) : LVal := match c.glob with
+  | some g => .fld (.glob g) (c.pfN x)
+  | none   => fx "parent" (c.pfN x)
+def rpf (x : String) : Expr := .rd (c.pf x)
+/-- The parent parameter, if any. -/
+def params : List (Ident × ValTy) := match c.glob with
+  | some _ => []
+  | none   => [("parent", ptrT c.owner)]
+/-- The parent argument, if any, when calling another function of the field. -/
+def args : List Expr := match c.glob with
+  | some _ => []
+  | none   => [rv "parent"]
+/-- The element pointer type. -/
+def eT : ValTy := ptrT c.elem
+def enul : Expr := nul c.elem
+
+/-- A function with the parent parameter first. -/
+def fnP (op : String) (ps : List (Ident × ValTy)) (r : Option ValTy) (ls : List LocalDef)
+    (body : List Stmt) : FunDef :=
+  { name := c.fn op, params := c.params ++ ps, ret := r, locals := ls, body := blk body }
+/-- A function on the element alone (`amc`'s `$xfname_Next(row)`). -/
+def fnR (op : String) (ps : List (Ident × ValTy)) (r : Option ValTy) (ls : List LocalDef)
+    (body : List Stmt) : FunDef :=
+  { name := c.fn op, params := ps, ret := r, locals := ls, body := blk body }
+
+end FieldCtx
+
+/-- What one reftype contributes for one field. -/
+structure Emit where
+  /-- Fields added to the owner struct. -/
+  ownerFields : List (Ident × Ty) := []
+  /-- Fields added to the element struct. -/
+  elemFields  : List (Ident × Ty) := []
+  funs        : List FunDef := []
+
+/-! ## Scalars -/
+
+/-- A literal of a scalar type. -/
+def litOf : ScalarTy → Nat → Expr
+  | .u8, n   => .lit (.u8 n.toUInt8)
+  | .u32, n  => .lit (.u32 n.toUInt32)
+  | .u64, n  => .lit (.u64 n.toUInt64)
+  | .bool, n => .lit (.bool (n != 0))
+
+/-- The zero of a field type, as statements assigning it at `l` (scalars and
+pointers; structs field by field). -/
+partial def zeroAt (structs : List StructDef) (l : LVal) : Ty → List Stmt
+  | .scalar t => [set l (litOf t 0)]
+  | .ptr (.strct e) => [set l (nul e)]
+  | .ptr t => [set l (.null t)]
+  | .strct s => match structs.find? (fun d => d.name == s) with
+    | some d => d.fields.flatMap (fun (f, t) => zeroAt structs (.fld l f) t)
+    | none => []
+  | .arr _ _ => []
+
+/-- Copy a value of type `t` from `src` to `dst`, scalar by scalar. -/
+partial def copyAt (structs : List StructDef) (dst src : LVal) : Ty → List Stmt
+  | .scalar _ | .ptr _ => [set dst (.rd src)]
+  | .strct s => match structs.find? (fun d => d.name == s) with
+    | some d => d.fields.flatMap (fun (f, t) => copyAt structs (.fld dst f) (.fld src f) t)
+    | none => []
+  | .arr _ _ => []
+
+end Amcc.Gen
