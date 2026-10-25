@@ -25,6 +25,14 @@ and is not part of this round.
   program uses a relational database. Auxiliary lists replace hand-made link
   tricks: the orders a fill-or-kill dry run would touch, the self-trade
   candidates, a batch of triggered stops, the cascade's pending levels.
+- **The two sides are symmetrical.** There is no code or proof of the form
+  "if buy, use container A; else use container B". One side container type
+  is parameterized by the side: the side gives the ordering through one
+  comparator, better price being higher for a buy and lower for a sell. The
+  book holds the two sides as a pair indexed by side (`side[s]`, `opp s`),
+  and every operation, law and template is stated once for any side. The
+  same rule applies to auxiliary containers, such as a stop-trigger index
+  per side.
 - **The matcher is never compromised to fit what AMCC has.** If the
   exchange needs a container AMCC lacks:
   1. generate its API with AMCC;
