@@ -5,7 +5,9 @@ the local changes made in the multi-asset exchange's vendored copy were added
 as one commit.
 
 Read first: CLAUDE.md, docs/GOALS.md, docs/EXCHANGE-ROUND.md (this round's
-brief, decisions and container list), docs/ALLOCATOR_REQUIREMENT.md, and
+brief, decisions and container list), docs/EXCHANGE-NEEDS.md (the exact
+operations, laws, orderings and auxiliary containers the matcher requires;
+build and prove against it), docs/ALLOCATOR_REQUIREMENT.md, and
 README-VENDORED.md (the local changes). Then read, without editing, the
 sources you'll move:
 - the exchange's container proofs, ~/universal/multi-asset-exchange/spec/Store/C/*;
