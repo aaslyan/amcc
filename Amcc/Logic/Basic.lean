@@ -839,6 +839,50 @@ theorem mapM_evalExpr_cons {σ : Store} {e : Expr} {es : List Expr} {v : Value} 
 
 @[simp] theorem mapM_evalExpr_nil {σ : Store} : ([] : List Expr).mapM (evalExpr σ) = .ok [] := rfl
 
+
+/-! ## Allocation: `x = amcc_alloc…`, `amcc_free…` -/
+
+section alloc
+variable {p : Program} {c : Stmt → Store → Except Err (Store × Outcome)} {m : Mem} {loc : Env}
+
+/-- A granted allocation: a fresh block at the counter, the local pointing at
+it, the grant recorded. -/
+theorem x_alloc_some {x : Ident} {t : Ty} {n : Option Index} {r : AllocReq} {v v0 : Value}
+    (hx : loc.get? x = some v0) (hr : allocReq p (m.toStore loc) t n = .ok (r, v))
+    (hg : m.al.grant m.ah r = true) :
+    execAt p c (.alloc x t n) (m.toStore loc) =
+      .ok (({ m with hp := (m.next, v) :: m.hp, next := m.next + 1, ah := .alloc r m.next :: m.ah } : Mem).toStore
+        (loc.set x (.ptr ⟨.blk m.next, []⟩)), .normal) := by
+  simp only [execAt, hr, bind, Except.bind]
+  simp only [Mem.toStore] at hg ⊢
+  rw [if_pos hg]
+  simp only [Store.allocBlock, writeLoc, Store.getLocal, hx, Store.setLocal]
+
+/-- A refused allocation: the local is `NULL`, the refusal recorded. -/
+theorem x_alloc_none {x : Ident} {t : Ty} {n : Option Index} {r : AllocReq} {v v0 : Value}
+    (hx : loc.get? x = some v0) (hr : allocReq p (m.toStore loc) t n = .ok (r, v))
+    (hg : m.al.grant m.ah r = false) :
+    execAt p c (.alloc x t n) (m.toStore loc) =
+      .ok (({ m with ah := .refuse r :: m.ah } : Mem).toStore (loc.set x .null), .normal) := by
+  simp only [execAt, hr, bind, Except.bind]
+  simp only [Mem.toStore] at hg ⊢
+  rw [if_neg (by simp [hg])]
+  simp only [writeLoc, Store.getLocal, hx, Store.setLocal]
+
+/-- A free of a live block: the block is gone, the free recorded. -/
+theorem x_free {x : Ident} {t : Ty} {b : Nat} {w : Value}
+    (hx : loc.get? x = some (.ptr ⟨.blk b, []⟩)) (hb : m.hp.get? b = some w) :
+    execAt p c (.free x t) (m.toStore loc) =
+      .ok (({ m with hp := m.hp.filter (fun kv => !(kv.1 == b)), ah := .free b :: m.ah } : Mem).toStore loc,
+        .normal) := by
+  simp only [execAt, Store.getLocal, Mem.toStore, hx, hb, Store.freeBlock]
+
+end alloc
+
+@[simp] theorem bin_shr_u32 (a b : UInt32) (h : b < 32) :
+    evalBin .shr (.u32 a) (.u32 b) = .ok (.u32 (a >>> b)) := by
+  simp [evalBin, evalShr, h]
+
 /-! ## Arrays in heap blocks: `(*t)[i]`
 
 The order index's table is a heap block holding an array; a pointer local `t`

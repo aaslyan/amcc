@@ -151,3 +151,48 @@ byte. The tree-removal call is spelled `t.f "tree_remove"` (same text).
 
 Hypotheses: none. Not yet stated: a field-level `Writes` footprint for the
 side functions (the node frame above is what bids/asks composition uses).
+
+## `HashIdx` (`Amcc.Containers.HashIdx`)
+
+Open addressing on a `uint64_t` key, linear probing from `hash & mask`,
+backward-shift removal (no tombstones), the table a heap block the parent
+row points at. Model `Model.lean` and the rehash `Grow.lean` (moved from
+the exchange / new); template `Template.lean`; C proofs `Proof.lean`
+(find, insert, remove) and `GrowProof.lean` (grow, growing insert, init).
+
+Operations: `<pfx>_find(db, k, hv)`, `<pfx>_slot(db, o)`,
+`<pfx>_remove(db, o)`; presized `<pfx>_insert(db, o, hv)` (`funs`), or
+growing (`growFuns`): `<pfx>_insert` tests and calls `<pfx>_grow`, then
+`<pfx>_place` (the presized insert); `<pfx>_put`, `<pfx>_init`.
+
+Facts (`Layout.*`/`HashIdx.*`, for a `Distinct` layout):
+- `Rep hf m db S idx`: the parent points at a table of `S = 2^k` slots
+  holding exactly `idx` (model `HashOK`: count, permutation, probe chains
+  unbroken), each row's stored hash `hf` of its key;
+- `find_spec`: keys distinct in `idx` → returns `idx.find?` of the key,
+  memory unchanged;
+- `insert_spec`: `o ∉ idx`, `|idx| + 1 < S` → `Rep m' db S (idx ++ [o])`;
+  blocks other than `o`, the parent and the table read as before;
+- `remove_spec`: `o ∈ idx` → `Rep m' db S (idx.erase o)`, `o`'s flag false,
+  same frame;
+- `grow_granted`: allocation granted → `Rep m' db (2 S) idx`, fresh; every
+  other block below the counter that is not a table has the same heap
+  value; every field other than `tab`, `mask` reads as before;
+  `grow_refused`: refused → the call traps (`trapCode`, default 5);
+- `insertGrow_spec`: `S ≥ 2`, `o ∉ idx` → `Rep m' db S' (idx ++ [o])`
+  with `S' = 2 S` if `(S - 1)/2 < |idx|` (needs the grant, `2 S ≤ tabLen`,
+  `2 S ≤ 2^31`), else `S' = S`; fresh; frame as insert;
+- `init_spec`: allocation of 16 granted → `Rep m' db 16 []`, fresh; only
+  the parent's `tab`, `mask`, `n` and the new block change.
+
+Budgets: find, insert, init at any `d`; remove and grow at `d + 1`; the
+growing insert at `d + 2`.
+
+Printed C: `funs` prints the exchange's index functions byte for byte
+(`Checks.orderIndex`, four goldens). Deliberate changes in `growFuns`
+(decision 7): the presized insert is printed as `<pfx>_place`;
+`<pfx>_insert` becomes the test-and-call; `<pfx>_put`, `<pfx>_grow`,
+`<pfx>_init` are new.
+
+Hypotheses: none. Not yet stated: the growing insert when the grow is
+refused (the grow's trap is `grow_refused`).

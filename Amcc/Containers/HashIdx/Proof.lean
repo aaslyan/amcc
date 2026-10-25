@@ -346,11 +346,12 @@ def insPre (L : Layout) (m : Mem) (db o : Nat) (hv n : UInt32) : Mem :=
 
 /-- **`<pfx>_insert` computes the model's insert**: it stores the hash and
 the flag, counts, and fills the free slot the model's probe finds. -/
-theorem insert_sim {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "insert") = .ok L.insertFn)
+theorem insert_sim {L : Layout} (hd : L.Distinct) {nm : String}
+    (hlk : lookupFun prog nm = .ok { L.insertFn with name := nm })
     {m : Mem} {db tb S : Nat} {T : List Ptr} {mk n : UInt32} (hs : L.Shp m db tb S T mk n) {o : Nat}
     (hoh : (rdB m o L.hash).isSome) (hoi : (rdB m o L.inl).isSome) {hv : UInt32} {p : Nat}
     (h : emptyF T hv.toNat n.toNat = some p) (dd : Nat) :
-    ∃ m', callAt prog dd m (L.f "insert") [encPtr (some db), encPtr (some o), .u32 hv] = .ok (m', none) ∧
+    ∃ m', callAt prog dd m nm [encPtr (some db), encPtr (some o), .u32 hv] = .ok (m', none) ∧
       m' = wrA (insPre L m db o hv n) tb (T.map encPtr) p (encPtr (some o)) := by
   have hle := hs.le
   have hn := hs.nlt
@@ -632,11 +633,11 @@ theorem find_spec {L : Layout} {hf : UInt64 → UInt32} (hlk : lookupFun prog (L
 more (`|idx| + 1 < S`): the index becomes `idx ++ [o]`. The call writes
 `o`'s hash and flag, the count, and the table block only. -/
 theorem insert_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
-    (hlk : lookupFun prog (L.f "insert") = .ok L.insertFn)
+    {nm : String} (hlk : lookupFun prog nm = .ok { L.insertFn with name := nm })
     {m : Mem} {db S : Nat} {idx : List Nat} (hr : L.Rep hf m db S idx) {o : Nat} {ko : UInt64}
     (hoi : o ∉ idx) (hko : rdB m o L.key = some (.u64 ko)) (hoh : (rdB m o L.hash).isSome)
     (hol : (rdB m o L.inl).isSome) (hroom : idx.length + 1 < S) (dd : Nat) :
-    ∃ m', callAt prog dd m (L.f "insert") [encPtr (some db), encPtr (some o), .u32 (hf ko)] = .ok (m', none) ∧
+    ∃ m', callAt prog dd m nm [encPtr (some db), encPtr (some o), .u32 (hf ko)] = .ok (m', none) ∧
       L.Rep hf m' db S (idx ++ [o]) ∧
       (∀ a f, a ≠ o → a ≠ db → (∀ vs, m.hp.get? a ≠ some (.arr vs)) → rdB m' a f = rdB m a f) := by
   obtain ⟨tb, T, mk, n, hs, hok, hrows, hinl⟩ := hr
@@ -772,5 +773,64 @@ theorem remove_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     exact rdB_wrB_self hw1 _
   · intro a f hao had harr
     rw [rW]; simp only [remPre]; rw [rdB_wrB_ne_blk _ had, rdB_wrB_ne_blk _ hao]
+
+
+/-! ## Put (the rehash's probe) -/
+
+/-- `<pfx>_put`'s frame. -/
+def frPut (db o t mk i bd it : Value) : Env :=
+  [(DB, db), ("o", o), ("t", t), ("mk", mk), ("i", i), ("bound", bd), ("it", it)]
+
+/-- **`<pfx>_put` fills the free slot the model's probe finds** from the
+row's stored hash; it writes the table block only. -/
+theorem put_sim {L : Layout} (hlk : lookupFun prog (L.f "put") = .ok L.putFn)
+    {m : Mem} {db tb S : Nat} {T : List Ptr} {mk n : UInt32} (hs : L.Shp m db tb S T mk n) {o : Nat}
+    {ho : UInt32} (hho : rdB m o L.hash = some (.u32 ho)) {p : Nat}
+    (h : emptyF T ho.toNat n.toNat = some p) (dd : Nat) :
+    ∃ m', callAt prog dd m (L.f "put") [encPtr (some db), encPtr (some o)] = .ok (m', none) ∧
+      m' = wrA m tb (T.map encPtr) p (encPtr (some o)) := by
+  have hle := hs.le
+  have hn := hs.nlt
+  have hb := hs.blk
+  refine callAt_none (fr := frPut (encPtr (some db)) (encPtr (some o)) .null (.u32 0) (.u32 0) (.u32 0) (.u32 0))
+    hlk rfl rfl ?_
+  unfold_ix
+  refine s_var (by rfl) (ev_g hs.tab) ?_
+  refine s_var (by rfl) (ev_g hs.mask) ?_
+  refine s_var (by rfl) (ev_bin_ok (by decide) (by decide) (ev_pf (by rfl) hho) (ev_var (by rfl)) rfl) ?_
+  refine s_var (by rfl) (ev_bin_ok (by decide) (by decide) (ev_g hs.cnt) (ev_lit_u32 _) rfl) ?_
+  have hl : loopN (emptyBody T) (fun _ => none)
+      (n + Nat.toUInt32 1).toNat (ho &&& mk).toNat = some p := by
+    rw [bound_toNat (by omega), mask_toNat hs.pow hs.maskv, ← hs.len]; exact h
+  refine ex_forN_sim (emptyBody T) (fun _ => none)
+    (fun s σ => ∃ iv it, iv.toNat = s ∧ σ = m.toStore (frPut (encPtr (some db))
+      (encPtr (some o)) (.ptr ⟨.blk tb, []⟩) (.u32 mk) (.u32 iv) (.u32 (n + Nat.toUInt32 1)) it))
+    (fun p σ v => v = none ∧ σ.toMem = wrA m tb (T.map encPtr) p (encPtr (some o)))
+    (evalIndex_var (by rfl))
+    (fun _ _ w h => by obtain ⟨iv, _, e1, e2⟩ := h; exact ⟨iv, w, e1, by subst e2; rfl⟩) ?_
+    ⟨_, _, rfl, rfl⟩ hl (fun σ' v ⟨e1, e2⟩ => ⟨e1, e2⟩) (fun _ _ hf => by cases hf)
+  rintro s _ cr ⟨iv, it, rfl, rfl⟩ hm
+  unfold emptyBody at hm
+  cases hTi : T[iv.toNat]? with
+  | none => rw [hTi] at hm; cases hm
+  | some v =>
+    have hil : iv.toNat < S := by rw [← hs.len]; exact (List.getElem?_eq_some_iff.mp hTi).1
+    rw [hTi] at hm
+    refine ex_whenB (ev_slot_null rfl (by rfl) hb hTi) (fun hk => ?_) (fun hk => ?_)
+    · cases v with
+      | some _ => cases hk
+      | none =>
+        simp only [Option.some.injEq] at hm
+        subst hm
+        refine ex_cons (x_set_idx rfl (by rfl) hb (by simp [hs.len, hil]) (ev_var (by rfl))) ?_
+        exact ex_ret (x_ret_none _) ⟨none, rfl, rfl, rfl⟩
+    · cases v with
+      | none => cases hk
+      | some _ =>
+        simp only [Option.some.injEq] at hm
+        subst hm
+        refine s_var (by rfl) (ev_bin_ok (by decide) (by decide)
+          (ev_bin_ok (by decide) (by decide) (ev_var (by rfl)) (ev_lit_u32 _) rfl) (ev_var (by rfl)) rfl) ?_
+        exact OrdList.TreeC.ex_nil ⟨rfl, _, _, by rw [step_toNat hs.pow hs.maskv hil, hs.len], rfl⟩
 
 end Amcc.Containers.HashIdx
