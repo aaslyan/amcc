@@ -201,7 +201,7 @@ theorem facts_of_check {d : Db} (h : check d = []) :
             ∧ (f.reftype.needsRecordArg = true →
                 ∃ ac, d.withBuiltins.find? f.arg = some ac ∧ ac.scalar = none) := by
   simp only [check, List.append_eq_nil_iff, List.map_eq_nil_iff] at h
-  obtain ⟨⟨⟨⟨⟨hdup, hmdup⟩, hqdup⟩, hroot⟩, hcty⟩, _⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨hdup, hmdup⟩, hqdup⟩, hroot⟩, hcty⟩, _⟩, _⟩ := h
   refine ⟨⟨hdup, hmdup, hqdup⟩, ?_, fun i hi => ?_⟩
   · intro r hr
     rw [hr] at hroot
@@ -655,7 +655,7 @@ theorem no_clash_of_check {d : Db} (hchk : check d = []) :
     ∀ c ∈ d.withBuiltins.ctypes, ∀ f ∈ c.fields,
       clashesGenerated (fieldCNames d.withBuiltins) (mangle f.name) = false := by
   simp only [check, List.append_eq_nil_iff] at hchk
-  obtain ⟨_, hcl⟩ := hchk
+  obtain ⟨⟨_, hcl⟩, _⟩ := hchk
   rw [List.flatMap_eq_nil_iff] at hcl
   intro c hc f hf
   have h := hcl c hc

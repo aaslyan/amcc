@@ -245,6 +245,8 @@ structure Field where
   /-- The ctype this field's value is drawn from. -/
   arg     : Ident
   reftype : Reftype
+  /-- `comment:`, carried for the round trip. -/
+  comment : String := ""
   deriving DecidableEq, Repr, Inhabited
 
 /-- `dmmeta.ctype`. A builtin machine type carries `scalar`; a record carries
@@ -254,6 +256,8 @@ structure Ctype where
   /-- `some t` for a builtin machine type, `none` for a record. -/
   scalar : Option CSubset.ScalarTy := none
   fields : List Field := []
+  /-- `comment:`, carried for the round trip. -/
+  comment : String := ""
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Per-field attribute records — the join
@@ -284,6 +288,18 @@ inductive AttrTag where
   | inlary
   /-- `dmmeta.smallstr` — the length and padding of an inline string. -/
   | smallstr
+  /-- `dmmeta.sortfld` — the field an `Atree` or `Bheap` orders by. -/
+  | sortfld
+  /-- `dmmeta.thash` — the field a `Thash` hashes, and whether it is unique. -/
+  | thash
+  /-- `dmmeta.llist` — which of a list's optional parts are kept. -/
+  | llist
+  /-- `dmmeta.tary` — whether a `Tary` gets functions copying from an array
+  pointer (`aliased`). -/
+  | tary
+  /-- `dmmeta.xref` — when a row enters an index, and through which
+  up-pointer its parent is reached. -/
+  | xref
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -296,6 +312,11 @@ instance : LawfulBEq AttrTag where
 def AttrTag.name : AttrTag → String
   | inlary   => "inlary"
   | smallstr => "smallstr"
+  | sortfld  => "sortfld"
+  | thash    => "thash"
+  | llist    => "llist"
+  | tary     => "tary"
+  | xref     => "xref"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -330,19 +351,35 @@ byte-for-byte, and nothing AMCC emits yet interprets it. `strict` likewise —
 `docs/DIVERGENCE.md` §3.7 records what it actually guards, which is naming
 conventions and not values. -/
 inductive AttrData where
-  | inlary   (max : Nat)
+  | inlary   (min max : Nat)
   | smallstr (length : Nat) (strtype : Strtype) (pad : String) (strict : Bool)
+  /-- The sort field, as a qualified `<ctype>.<field>` split in two. -/
+  | sortfld  (ctype field : Ident)
+  /-- The hash field, split, and `unique:`. -/
+  | thash    (ctype field : Ident) (unique : Bool)
+  | llist    (havetail havecount : Bool)
+  | tary     (aliased : Bool)
+  /-- `inscond:` as written (a condition on `row`), and `via:` — empty, or a
+  qualified `<ctype>.<field>` naming the element's `Upptr` to the parent. -/
+  | xref     (inscond : String) (via : String)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
-  | .inlary _      => .inlary
+  | .inlary ..   => .inlary
   | .smallstr .. => .smallstr
+  | .sortfld ..  => .sortfld
+  | .thash ..    => .thash
+  | .llist ..    => .llist
+  | .tary ..     => .tary
+  | .xref ..     => .xref
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
   ctype : Ident
   field : Ident
   data  : AttrData
+  /-- `comment:`, carried for the round trip. -/
+  comment : String := ""
   deriving DecidableEq, Repr, Inhabited
 
 /-- **Which attribute record a reftype requires**, if any. This is the whole
@@ -350,6 +387,9 @@ requirement table; `checkAttr` turns it into the named error. -/
 def Reftype.needsAttr : Reftype → Option AttrTag
   | .Inlary   => some .inlary
   | .Smallstr => some .smallstr
+  | .Atree    => some .sortfld
+  | .Bheap    => some .sortfld
+  | .Thash    => some .thash
   | _         => none
 
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
@@ -416,8 +456,8 @@ theorem attr?_tag {d : Db} {tag : AttrTag} {owner f : Ident} {a : AttrData}
 /-- The declared bound on one `Inlary` field. -/
 def inlaryMax? (d : Db) (owner f : Ident) : Option Nat :=
   match d.attr? .inlary owner f with
-  | some (.inlary n) => some n
-  | _                => none
+  | some (.inlary _ n) => some n
+  | _                  => none
 
 /-- The declared shape of one `Smallstr` field. -/
 def smallstr? (d : Db) (owner f : Ident) :
@@ -431,11 +471,11 @@ key, so the payload cannot be a `smallstr`; the `_ => none` arm of
 `inlaryMax?` is unreachable and this is what says so. -/
 theorem inlaryMax?_of_attr? {d : Db} {owner f : Ident} {a : AttrData}
     (h : d.attr? .inlary owner f = some a) :
-    ∃ n, a = .inlary n ∧ d.inlaryMax? owner f = some n := by
+    ∃ m n, a = .inlary m n ∧ d.inlaryMax? owner f = some n := by
   have ht := attr?_tag h
   cases a with
-  | inlary n => exact ⟨n, rfl, by simp [inlaryMax?, h]⟩
-  | smallstr => exact absurd ht (by simp [AttrData.tag])
+  | inlary m n => exact ⟨m, n, rfl, by simp [inlaryMax?, h]⟩
+  | _ => exact absurd ht (by simp [AttrData.tag])
 
 end Db
 
@@ -658,7 +698,7 @@ stated. See `PROGRESS.md` under Decisions.
 The `rpascal` ceiling of 255 is `amc`'s own: `cpp/amc/smallstr.cpp` reports
 `smallstr.toobig` above it, because the count is stored in one byte. -/
 def checkAttrData (owner fname : Ident) : AttrData → List String
-  | .inlary n =>
+  | .inlary _ n =>
       if 0 < n && n < CSubset.Wf.u32Bound then []
       else [s!"{owner}.{fname}: Inlary bound {n} is not a legal array size"]
   | .smallstr n st _ _ =>
@@ -667,6 +707,9 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
       ++ (if st == .rpascal && 255 < n then
             [s!"{owner}.{fname}: rpascal smallstr length {n} exceeds 255"]
           else [])
+  -- The records that name other fields are checked against the schema by
+  -- `checkRecords`, which has the whole `Db`.
+  | .sortfld .. | .thash .. | .llist .. | .tary .. | .xref .. => []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -696,7 +739,7 @@ theorem inlary_facts_of_checkAttr {d : Db} {owner : Ident} {f : Field}
   cases ha : d.attr? .inlary owner f.name with
   | none => rw [ha] at h; simp at h
   | some a =>
-    obtain ⟨n, rfl, hn⟩ := Db.inlaryMax?_of_attr? ha
+    obtain ⟨_, n, rfl, hn⟩ := Db.inlaryMax?_of_attr? ha
     refine ⟨n, hn, ?_⟩
     rw [ha] at h
     simp only [checkAttrData] at h
@@ -714,7 +757,7 @@ theorem smallstr?_of_attr? {d : Db} {owner f : Ident} {a : AttrData}
   cases a with
   | smallstr n st pad strict =>
     exact ⟨n, st, pad, strict, rfl, by simp [Db.smallstr?, h]⟩
-  | inlary => exact absurd ht (by simp [AttrData.tag])
+  | _ => exact absurd ht (by simp [AttrData.tag])
 
 /-- **The `Smallstr` facts, back out of the generic clause**, in the shape the
 layout obligation wants: the *array size* `fieldTy` builds is a legal C array
@@ -795,6 +838,247 @@ def checkCtype (d : Db) (earlier : List Ident) (c : Ctype) : List String :=
       else [])
   ++ c.fields.flatMap (checkField d earlier c.name)
 
+/-! ## `inscond`
+
+`amc` takes `dmmeta.xref.inscond` as a C++ expression over `row` and pastes it
+into the generated code. AMCC has to give it a meaning in the semantics, so it
+reads a small language instead — the forms the conditions actually take:
+`true`, `false`, `row.f` for a `bool` field, `row.f == n` and `row.f != n`
+for a scalar one, `!`, `&&`, `||` and parentheses. Anything else is a named
+rejection (`docs/DIVERGENCE.md`). -/
+
+/-- A parsed `inscond`. -/
+inductive Cond where
+  | tt
+  | ff
+  /-- `row.f`, a `bool` field. -/
+  | fld (f : Ident)
+  /-- `row.f == n` (`ne = false`) or `row.f != n` (`ne = true`). -/
+  | cmp (f : Ident) (ne : Bool) (n : Nat)
+  | not (c : Cond)
+  | and (a b : Cond)
+  | or  (a b : Cond)
+  deriving DecidableEq, Repr, Inhabited
+
+namespace Cond
+
+/-- Tokens: identifiers (with dots), numbers, and the operators. -/
+inductive Tok where
+  | word (s : String)
+  | num (n : Nat)
+  | op (s : String)
+  deriving DecidableEq, Repr, Inhabited
+
+def isWordChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '.'
+
+def digits? (cs : List Char) : Option Nat :=
+  if cs.isEmpty then none
+  else cs.foldl (fun acc c => acc.bind (fun n => if c.isDigit then some (10 * n + (c.toNat - 48)) else none)) (some 0)
+
+/-- Lexing with fuel: each step consumes at least one character. -/
+def lexAux : Nat → List Char → Except String (List Tok)
+  | 0, _ => .error "inscond too long"
+  | _, [] => .ok []
+  | k + 1, c :: cs =>
+    if c == ' ' || c == '\t' then lexAux k cs
+    else if c.isDigit then
+      match digits? ((c :: cs).takeWhile Char.isDigit) with
+      | some n => do .ok (.num n :: (← lexAux k ((c :: cs).dropWhile Char.isDigit)))
+      | none   => .error "bad number"
+    else if isWordChar c then
+      do .ok (.word (String.ofList ((c :: cs).takeWhile isWordChar))
+        :: (← lexAux k ((c :: cs).dropWhile isWordChar)))
+    else match c, cs with
+      | '=', '=' :: r => do .ok (.op "==" :: (← lexAux k r))
+      | '!', '=' :: r => do .ok (.op "!=" :: (← lexAux k r))
+      | '&', '&' :: r => do .ok (.op "&&" :: (← lexAux k r))
+      | '|', '|' :: r => do .ok (.op "||" :: (← lexAux k r))
+      | '!', r => do .ok (.op "!" :: (← lexAux k r))
+      | '(', r => do .ok (.op "(" :: (← lexAux k r))
+      | ')', r => do .ok (.op ")" :: (← lexAux k r))
+      | _, _ => .error s!"unexpected character {c}"
+
+def lex (cs : List Char) : Except String (List Tok) := lexAux (cs.length + 1) cs
+
+/-- `row.<f>` -/
+def rowField? (w : String) : Option Ident :=
+  match w.toList with
+  | 'r' :: 'o' :: 'w' :: '.' :: f => if f.isEmpty || f.contains '.' then none else some (String.ofList f)
+  | _ => none
+
+/-- Recursive descent with fuel (the token count bounds the depth). -/
+def parseOr : Nat → List Tok → Except String (Cond × List Tok)
+  | 0, _ => .error "inscond too deep"
+  | k + 1, ts => do
+    let (a, ts) ← parseAnd k ts
+    match ts with
+    | .op "||" :: ts => do let (b, ts) ← parseOr k ts; .ok (.or a b, ts)
+    | _ => .ok (a, ts)
+where
+  parseAnd : Nat → List Tok → Except String (Cond × List Tok)
+    | 0, _ => .error "inscond too deep"
+    | k + 1, ts => do
+      let (a, ts) ← parseUn k ts
+      match ts with
+      | .op "&&" :: ts => do let (b, ts) ← parseAnd k ts; .ok (.and a b, ts)
+      | _ => .ok (a, ts)
+  parseUn : Nat → List Tok → Except String (Cond × List Tok)
+    | 0, _ => .error "inscond too deep"
+    | k + 1, ts =>
+      match ts with
+      | .op "!" :: ts => do let (a, ts) ← parseUn k ts; .ok (.not a, ts)
+      | .op "(" :: ts => do
+        let (a, ts) ← parseOr k ts
+        match ts with
+        | .op ")" :: ts => .ok (a, ts)
+        | _ => .error "expected )"
+      | .word "true" :: ts => .ok (.tt, ts)
+      | .word "false" :: ts => .ok (.ff, ts)
+      | .word w :: .op "==" :: .num n :: ts =>
+        match rowField? w with
+        | some f => .ok (.cmp f false n, ts)
+        | none => .error s!"{w}: expected row.<field>"
+      | .word w :: .op "!=" :: .num n :: ts =>
+        match rowField? w with
+        | some f => .ok (.cmp f true n, ts)
+        | none => .error s!"{w}: expected row.<field>"
+      | .word w :: ts =>
+        match rowField? w with
+        | some f => .ok (.fld f, ts)
+        | none => .error s!"{w}: expected row.<field>"
+      | _ => .error "expected a condition"
+
+/-- Parse an `inscond`. -/
+def parse (s : String) : Except String Cond := do
+  let ts ← lex s.toList
+  let (c, rest) ← parseOr (2 * ts.length + 2) ts
+  if rest.isEmpty then .ok c else .error "trailing tokens"
+
+/-- The fields a condition reads, with whether it reads them as `bool`. -/
+def fields : Cond → List (Ident × Bool)
+  | .tt | .ff => []
+  | .fld f => [(f, true)]
+  | .cmp f _ _ => [(f, false)]
+  | .not c => c.fields
+  | .and a b | .or a b => a.fields ++ b.fields
+
+end Cond
+
+/-! ## Records that name other fields
+
+`sortfld`, `thash` and `xref` name fields of the element ctype; `llist`
+says which parts of a list are kept; `inlary` carries a minimum. They are
+checked against the whole schema here, and so is that each record is about a
+field of the reftype it describes. -/
+
+/-- The field a qualified name names, if the ctype has it. -/
+def Db.field? (d : Db) (ctype f : Ident) : Option Field := do
+  let c ← d.find? ctype
+  c.fields.find? (fun x => x.name == f)
+
+/-- Split a qualified `<ctype>.<field>` at the last dot. -/
+def splitQual? (s : String) : Option (Ident × Ident) :=
+  match (s.splitOn ".").reverse with
+  | f :: o :: rest => some (".".intercalate (o :: rest).reverse, f)
+  | _ => none
+
+/-- The reftypes a record may describe. -/
+def AttrTag.fits : AttrTag → Reftype → Bool
+  -- `Thash` too: the fixed-bucket template of earlier rounds reads its bucket
+  -- count from an `inlary` record. It goes when that template is retired.
+  | .inlary, r => r == .Inlary || r == .Thash
+  | .smallstr, r => r == .Smallstr
+  | .sortfld, r => r == .Atree || r == .Bheap
+  | .thash, r => r == .Thash
+  | .llist, r => r == .Llist
+  | .tary, r => r == .Tary
+  | .xref, r => r.isxref
+
+/-- A scalar field of `ctype`, read by a sort, a hash or a condition. -/
+def scalarField (d : Db) (ctype f : Ident) : Option CSubset.ScalarTy := do
+  let fd ← d.field? ctype f
+  if fd.reftype == .Val || fd.reftype == .Pkey then
+    let c ← d.find? fd.arg
+    c.scalar
+  else none
+
+/-- One record against the schema. -/
+def checkRecord (d : Db) (a : Attr) : List String :=
+  let loc := s!"{a.data.tag.name} {a.ctype}.{a.field}"
+  match d.field? a.ctype a.field with
+  | none => [s!"{loc}: no such field"]
+  | some f =>
+    (if a.data.tag.fits f.reftype then [] else [s!"{loc}: not a record for a {f.reftype.name} field"])
+    ++ match a.data with
+      | .inlary m n => if m ≤ n then [] else [s!"{loc}: min {m} exceeds max {n}"]
+      | .smallstr .. => []
+      | .sortfld c x =>
+        (if c == f.arg then [] else [s!"{loc}: sort field {c}.{x} is not a field of {f.arg}"])
+        ++ (match scalarField d c x with
+            | some .bool | none => [s!"{loc}: sort field {c}.{x} is not an integer field"]
+            | some _ => [])
+      | .thash c x u =>
+        (if c == f.arg then [] else [s!"{loc}: hash field {c}.{x} is not a field of {f.arg}"])
+        ++ (match scalarField d c x with
+            | some .bool | none => [s!"{loc}: hash field {c}.{x} is not an integer field"]
+            | some _ => [])
+        ++ (if u then [] else [s!"{loc}: only unique:Y is supported"])
+      | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
+      | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
+      | .xref ic via =>
+        (match Cond.parse ic with
+         | .error e => [s!"{loc}: inscond: {e}"]
+         | .ok c => c.fields.filterMap (fun (x, isB) =>
+             match scalarField d f.arg x with
+             | none => some s!"{loc}: inscond reads {x}, not a scalar field of {f.arg}"
+             | some t => if (t == .bool) == isB then none
+                         else some s!"{loc}: inscond uses {x} as {if isB then "a bool" else "a number"}"))
+        ++ (if via.isEmpty then []
+            else match splitQual? via with
+              | none => [s!"{loc}: via {via} is not <ctype>.<field>"]
+              | some (vc, vf) =>
+                match d.field? vc vf with
+                | none => [s!"{loc}: via {via}: no such field"]
+                | some u =>
+                  (if vc == f.arg then [] else [s!"{loc}: via {via} is not a field of {f.arg}"])
+                  ++ (if u.reftype == .Upptr && u.arg == a.ctype then []
+                      else [s!"{loc}: via {via} is not an Upptr to {a.ctype}"]))
+
+/-- Every record against the schema, and no field described twice by one
+table. -/
+def checkRecords (d : Db) : List String :=
+  d.attrs.flatMap (checkRecord d)
+  ++ (dups (d.attrs.map (fun a => a.data.tag.name ++ " " ++ a.ctype ++ "." ++ a.field))).map
+       (fun n => s!"{n}: declared twice")
+
+/-! ## Layout order
+
+`amc` emits structs in dependency order whatever order the ctypes are declared
+in; AMCC's checker asks a layout-carrying field to name a ctype declared
+earlier. `layoutSorted` reorders the ctypes so that holds whenever the layout
+graph is acyclic (stable: independent ctypes keep their order), and `--ssim`
+checks and generates from the sorted schema. -/
+
+/-- The ctypes a ctype embeds. -/
+def Ctype.layoutDeps (c : Ctype) : List Ident :=
+  -- A `Tary` holds a pointer to an array of its elements, and C wants the
+  -- element type complete there, so it orders like an embedding.
+  c.fields.filterMap (fun f => if f.reftype.layoutDep || f.reftype == .Tary then some f.arg else none)
+
+/-- One round of the stable sort: the first ctype all of whose embedded ctypes
+are placed (or are not declared here). -/
+def layoutSortAux (names : List Ident) : Nat → List Ctype → List Ctype → List Ctype
+  | 0, done, rest => done ++ rest
+  | k + 1, done, rest =>
+    match rest.find? (fun c => c.layoutDeps.all (fun x =>
+        !names.contains x || done.any (fun p => p.name == x))) with
+    | none => done ++ rest
+    | some c => layoutSortAux names k (done ++ [c]) (rest.filter (fun x => x.name != c.name))
+
+/-- The schema with its ctypes in layout order. -/
+def Db.layoutSorted (d : Db) : Db :=
+  { d with ctypes := layoutSortAux (d.ctypes.map Ctype.name) d.ctypes.length [] d.ctypes }
+
 /-- The C name a field contributes to every generated symbol built from it:
 `<ctype>_<field>`. Every template prefixes its operation names with this, so
 two fields sharing it collide in the emitted translation unit however few
@@ -844,6 +1128,7 @@ def check (d : Db) : List String :=
          if clashesGenerated (fieldCNames full) (mangle f.name) then
            some s!"{c.name}.{f.name}: collides with a field a template generates"
          else none))
+    ++ checkRecords full
 
 def wf (d : Db) : Bool := (check d).isEmpty
 
@@ -886,7 +1171,9 @@ def db : Ctype where
     , { name := "child",     arg := "child_row", reftype := .Lary }
     , { name := "ind_child", arg := "child_row", reftype := .Thash } ]
 
-def relational : Db := { ctypes := [levelRow, childRow, db], root := some "Db" }
+def relational : Db :=
+  { ctypes := [levelRow, childRow, db], root := some "Db"
+  , attrs := [{ ctype := "Db", field := "ind_child", data := .thash "child_row" "id" true }] }
 
 /-- checked by: `lake build` -/
 example : check { ctypes := [orderRow] } = [] := rfl
@@ -1101,7 +1388,7 @@ def boundedDb : Db where
     [ orderRow
     , { name   := "OrderDb"
       , fields := [{ name := "row", arg := "order_row", reftype := .Inlary }] } ]
-  attrs  := [{ ctype := "OrderDb", field := "row", data := .inlary 4 }]
+  attrs  := [{ ctype := "OrderDb", field := "row", data := .inlary 0 4 }]
   root   := some "OrderDb"
 
 /-- The dynamic chunk pool table: a database ctype with a Tpool field. -/
@@ -1132,14 +1419,14 @@ why `Layout.LayoutWellFormed` could not be proved as stated.
 
 checked by: `lake build` -/
 example : check { boundedDb with
-      attrs := [{ ctype := "OrderDb", field := "row", data := .inlary 0 }] }
+      attrs := [{ ctype := "OrderDb", field := "row", data := .inlary 0 0 }] }
     = ["OrderDb.row: Inlary bound 0 is not a legal array size"] := rfl
 
 /-- The other end of the range, where the bound would not survive the `u32`
 literal the generator emits. -/
 example : check { boundedDb with
       attrs := [{ ctype := "OrderDb", field := "row"
-                , data := .inlary 4294967296 }] }
+                , data := .inlary 0 4294967296 }] }
     = ["OrderDb.row: Inlary bound 4294967296 is not a legal array size"] := rfl
 
 /-- A root that names nothing is rejected. -/
@@ -1175,6 +1462,79 @@ example : (Reftype.all.map Reftype.name).eraseDups.length = 36 := rfl
 
 /-- checked by: `lake build` -/
 example : Reftype.all.all (fun r => Reftype.ofName? r.name == some r) = true := rfl
+
+/-! ### The records of round 1: `sortfld`, `thash`, `llist`, `xref`, `inlary min`
+
+One rejection per rule, each with its exact error list, against a small
+schema that is accepted as it stands. -/
+
+def r1Base : Db :=
+  { ctypes :=
+      [ { name := "It", fields := [ { name := "id", arg := "u64", reftype := .Pkey }
+                                  , { name := "on", arg := "bool", reftype := .Val }
+                                  , { name := "p_d", arg := "D", reftype := .Upptr } ] }
+      , { name := "D", fields := [ { name := "ind_it", arg := "It", reftype := .Thash }
+                                 , { name := "tr_it", arg := "It", reftype := .Atree }
+                                 , { name := "zd_it", arg := "It", reftype := .Llist } ] } ]
+  , attrs :=
+      [ { ctype := "D", field := "ind_it", data := .thash "It" "id" true }
+      , { ctype := "D", field := "tr_it", data := .sortfld "It" "id" }
+      , { ctype := "D", field := "zd_it", data := .llist true true }
+      , { ctype := "D", field := "zd_it", data := .xref "row.on && row.id != 0" "It.p_d" } ]
+  , root := some "D" }
+
+def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
+  if b.ctype == a.ctype && b.field == a.field && b.data.tag == a.data.tag then a else b) }
+
+-- checked by: `lake build`
+#guard check r1Base == []
+-- an Atree without its sort field
+#guard check { r1Base with attrs := r1Base.attrs.filter (fun a => a.data.tag != .sortfld) }
+  == ["D.tr_it: Atree needs a dmmeta.sortfld record"]
+-- a sort field on another ctype
+#guard check (r1With { ctype := "D", field := "tr_it", data := .sortfld "D" "zd_it" })
+  == ["sortfld D.tr_it: sort field D.zd_it is not a field of It",
+      "sortfld D.tr_it: sort field D.zd_it is not an integer field"]
+-- a hash over a bool
+#guard check (r1With { ctype := "D", field := "ind_it", data := .thash "It" "on" true })
+  == ["thash D.ind_it: hash field It.on is not an integer field"]
+-- a non-unique hash
+#guard check (r1With { ctype := "D", field := "ind_it", data := .thash "It" "id" false })
+  == ["thash D.ind_it: only unique:Y is supported"]
+-- a list without its tail
+#guard check (r1With { ctype := "D", field := "zd_it", data := .llist false true })
+  == ["llist D.zd_it: only havetail:Y havecount:Y is supported"]
+-- an inscond the language does not have
+#guard check (r1With { ctype := "D", field := "zd_it", data := .xref "row.id < 3" "It.p_d" })
+  == ["xref D.zd_it: inscond: unexpected character <"]
+-- an inscond reading a number as a bool
+#guard check (r1With { ctype := "D", field := "zd_it", data := .xref "row.id" "It.p_d" })
+  == ["xref D.zd_it: inscond uses id as a bool"]
+-- a via that is not an up-pointer to the owner
+#guard check (r1With { ctype := "D", field := "zd_it", data := .xref "true" "It.id" })
+  == ["xref D.zd_it: via It.id is not an Upptr to D"]
+-- a record on a field of another reftype
+#guard check { r1Base with attrs := r1Base.attrs ++ [{ ctype := "D", field := "zd_it", data := .sortfld "It" "id" }] }
+  == ["sortfld D.zd_it: not a record for a Llist field"]
+-- a tary record: aliased:N is read, aliased:Y is not generated
+#guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
+                         , { name := "R", fields := [{ name := "t", arg := "E", reftype := .Tary }] } ]
+             , attrs := [{ ctype := "R", field := "t", data := .tary false }] } == []
+#guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
+                         , { name := "R", fields := [{ name := "t", arg := "E", reftype := .Tary }] } ]
+             , attrs := [{ ctype := "R", field := "t", data := .tary true }] }
+  == ["tary R.t: aliased:Y (copying from an aryptr) is not generated this round"]
+-- an inline array whose minimum exceeds its maximum
+#guard check { ctypes := [{ name := "R", fields := [{ name := "a", arg := "u32", reftype := .Inlary }] }]
+             , attrs := [{ ctype := "R", field := "a", data := .inlary 3 2 }] }
+  == ["inlary R.a: min 3 exceeds max 2"]
+-- the layout sort: a root declared before the ctype it embeds is accepted once sorted
+def r1Order : Db :=
+  { ctypes := [ { name := "Rt", fields := [{ name := "g", arg := "G", reftype := .Inlary }] }
+              , { name := "G", fields := [{ name := "x", arg := "u32", reftype := .Val }] } ]
+    attrs := [{ ctype := "Rt", field := "g", data := .inlary 2 2 }] }
+#guard check r1Order != []
+#guard check r1Order.layoutSorted == []
 
 end Examples
 

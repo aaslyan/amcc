@@ -166,6 +166,7 @@ def heapDb : Dmmeta.Db where
       , fields := [{ name := "id", arg := "u64", reftype := .Pkey }] }
     , { name   := "TimerDb"
       , fields := [{ name := "bh_active", arg := "timer_row", reftype := .Bheap }] } ]
+  attrs := [{ ctype := "TimerDb", field := "bh_active", data := .sortfld "timer_row" "id" }]
   root := some "TimerDb"
 
 end Examples

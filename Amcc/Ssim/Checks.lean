@@ -246,7 +246,8 @@ example : Dmmeta.check { strDb with
 in practice as well as by construction.
 
 checked by: `lake build` -/
-example : ([AttrTag.inlary, AttrTag.smallstr]).all
+example : ([AttrTag.inlary, AttrTag.smallstr, AttrTag.sortfld, AttrTag.thash, AttrTag.llist,
+    AttrTag.tary, AttrTag.xref]).all
     (fun t => (attrHeads.find? (fun h => h.tag == t)).isSome) = true := rfl
 
 /-! ## Rejections, with the exact message

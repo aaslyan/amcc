@@ -32,7 +32,7 @@ def miniDb (cap : Nat) : Dmmeta.Db where
     , { name   := dbName
       , fields := [ { name := poolFld,  arg := elemName, reftype := .Inlary }
                   , { name := queueFld, arg := elemName, reftype := .Llist } ] } ]
-  attrs  := [ { ctype := dbName, field := poolFld, data := .inlary cap } ]
+  attrs  := [ { ctype := dbName, field := poolFld, data := .inlary 0 cap } ]
   root   := some dbName
 
 def insertOrderDef : FunDef where
@@ -1494,8 +1494,9 @@ def miniDb3 (cap nb : Nat) : Dmmeta.Db where
       , fields := [ { name := poolFld,  arg := elemName, reftype := .Inlary }
                   , { name := queueFld, arg := elemName, reftype := .Llist }
                   , { name := hashFld,  arg := elemName, reftype := .Thash } ] } ]
-  attrs  := [ { ctype := dbName, field := poolFld, data := .inlary cap }
-            , { ctype := dbName, field := hashFld, data := .inlary nb } ]
+  attrs  := [ { ctype := dbName, field := poolFld, data := .inlary 0 cap }
+            , { ctype := dbName, field := hashFld, data := .inlary 0 nb }
+            , { ctype := dbName, field := hashFld, data := .thash elemName "id" true } ]
   root   := some dbName
 
 theorem genC_miniDb3 (cap nb : Nat) :

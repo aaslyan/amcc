@@ -118,6 +118,8 @@ structure Raw where
   fields : List (Ident × Field) := []
   attrs  : List Dmmeta.Attr := []
   root   : Option Ident := none
+  /-- Each ctype's `comment:`. -/
+  comments : List (Ident × String) := []
   deriving Inhabited
 
 /-- A builtin is not a declarable ctype: `Db.withBuiltins` supplies `u32`,
@@ -154,11 +156,16 @@ structure AttrHead where
   /-- Payload back into them, in `amc`'s key order, `field:` excluded. -/
   write   : Dmmeta.AttrData → List Ssim.Attr
 
+/-- `<ctype>.<field>` back together. -/
+def qual (c f : String) : String := c ++ "." ++ f
+
 def attrHeads : List AttrHead :=
   [ { head := "dmmeta.inlary", tag := .inlary
-    , read := fun t => do .ok (.inlary (← readNat (← need t "max")))
+    , read := fun t => do
+        let mn ← match t.get? "min" with | some v => readNat v | none => .ok 0
+        .ok (.inlary mn (← readNat (← need t "max")))
     , write := fun a => match a with
-        | .inlary n => [⟨"min", "0"⟩, ⟨"max", toString n⟩, ⟨"comment", ""⟩]
+        | .inlary m n => [⟨"min", toString m⟩, ⟨"max", toString n⟩]
         | _         => [] }
   , { head := "dmmeta.smallstr", tag := .smallstr
     , read := fun t => do
@@ -171,6 +178,36 @@ def attrHeads : List AttrHead :=
         | .smallstr n st pad strict =>
             [ ⟨"length", toString n⟩, ⟨"strtype", st.name⟩, ⟨"pad", pad⟩
             , ⟨"strict", if strict then "Y" else "N"⟩ ]
+        | _ => [] }
+  , { head := "dmmeta.sortfld", tag := .sortfld
+    , read := fun t => do
+        let (c, f) ← splitQual (← need t "sortfld")
+        .ok (.sortfld c f)
+    , write := fun a => match a with
+        | .sortfld c f => [⟨"sortfld", qual c f⟩]
+        | _ => [] }
+  , { head := "dmmeta.thash", tag := .thash
+    , read := fun t => do
+        let (c, f) ← splitQual (← need t "hashfld")
+        .ok (.thash c f (← readBool (← need t "unique")))
+    , write := fun a => match a with
+        | .thash c f u => [⟨"hashfld", qual c f⟩, ⟨"unique", if u then "Y" else "N"⟩]
+        | _ => [] }
+  , { head := "dmmeta.llist", tag := .llist
+    , read := fun t => do
+        .ok (.llist (← readBool (← need t "havetail")) (← readBool (← need t "havecount")))
+    , write := fun a => match a with
+        | .llist ht hc => [⟨"havetail", if ht then "Y" else "N"⟩, ⟨"havecount", if hc then "Y" else "N"⟩]
+        | _ => [] }
+  , { head := "dmmeta.tary", tag := .tary
+    , read := fun t => do .ok (.tary (← readBool (← need t "aliased")))
+    , write := fun a => match a with
+        | .tary al => [⟨"aliased", if al then "Y" else "N"⟩]
+        | _ => [] }
+  , { head := "dmmeta.xref", tag := .xref
+    , read := fun t => do .ok (.xref (← need t "inscond") (← need t "via"))
+    , write := fun a => match a with
+        | .xref ic via => [⟨"inscond", ic⟩, ⟨"via", via⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the
@@ -193,13 +230,15 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
       .error s!"ctype {n}: {n} is a builtin and is always in scope"
     else if r.ctypes.contains n then
       .error s!"ctype {n}: declared twice"
-    else .ok { r with ctypes := r.ctypes ++ [n] }
+    else .ok { r with ctypes := r.ctypes ++ [n]
+                      , comments := r.comments ++ [(n, (t.get? "comment").getD "")] }
   | "dmmeta.field" =>
     let q ← need t "field"
     let (owner, name) ← splitQual q
     let arg ← need t "arg"
     let rt ← readReftype (← need t "reftype")
-    .ok { r with fields := r.fields ++ [(owner, { name, arg, reftype := rt })] }
+    .ok { r with fields := r.fields ++ [(owner, { name, arg, reftype := rt
+                                                , comment := (t.get? "comment").getD "" })] }
   | "amcc.root" =>
     let n ← need t "ctype"
     match r.root with
@@ -211,7 +250,7 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
       let q ← need t "field"
       let (ctype, field) ← splitQual q
       let data ← ah.read t
-      .ok { r with attrs := r.attrs ++ [{ ctype, field, data }] }
+      .ok { r with attrs := r.attrs ++ [{ ctype, field, data, comment := (t.get? "comment").getD "" }] }
     | none => .error s!"unknown tuple head {h}"
 
 /-- Attach each field to the ctype its qualified name names. A field whose
@@ -231,7 +270,8 @@ def assemble (r : Raw) : Except String Db := do
   | none => pure ()
   .ok { ctypes := r.ctypes.map (fun n =>
           { name := n
-          , fields := (r.fields.filter (fun cf => cf.1 == n)).map Prod.snd })
+          , fields := (r.fields.filter (fun cf => cf.1 == n)).map Prod.snd
+          , comment := ((r.comments.find? (fun c => c.1 == n)).map Prod.snd).getD "" })
       , attrs  := r.attrs
       , root   := r.root }
 
@@ -259,20 +299,22 @@ print something they would accept back. -/
 
 def ctypeTuple (c : Ctype) : Tuple :=
   { head := "dmmeta.ctype"
-  , attrs := [⟨"ctype", c.name⟩, ⟨"comment", ""⟩] }
+  , attrs := [⟨"ctype", c.name⟩, ⟨"comment", c.comment⟩] }
 
 def fieldTuple (owner : Ident) (f : Field) : Tuple :=
   { head := "dmmeta.field"
   , attrs := [ ⟨"field", owner ++ "." ++ f.name⟩
              , ⟨"arg", f.arg⟩
              , ⟨"reftype", f.reftype.name⟩
-             , ⟨"comment", ""⟩ ] }
+             , ⟨"comment", f.comment⟩ ] }
 
 /-- An attribute record, through the registry: the shared `field:` key, then
 whatever its table writes. -/
 def attrTuple (a : Dmmeta.Attr) : Tuple :=
   { head  := attrHeadName a.data
-  , attrs := ⟨"field", a.ctype ++ "." ++ a.field⟩ :: attrWrite a.data }
+  , attrs := ⟨"field", a.ctype ++ "." ++ a.field⟩ :: attrWrite a.data
+      ++ (if a.data.tag == .inlary || !a.comment.isEmpty
+          then [⟨"comment", a.comment⟩] else []) }
 
 def rootTuple (n : Ident) : Tuple :=
   { head := "amcc.root", attrs := [⟨"ctype", n⟩, ⟨"comment", ""⟩] }

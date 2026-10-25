@@ -207,6 +207,7 @@ def treeDb : Dmmeta.Db where
       , fields := [{ name := "price", arg := "u64", reftype := .Pkey }] }
     , { name   := "BookDb"
       , fields := [{ name := "bids", arg := "price_level", reftype := .Atree }] } ]
+  attrs := [{ ctype := "BookDb", field := "bids", data := .sortfld "price_level" "price" }]
   root := some "BookDb"
 
 end Examples
