@@ -32,6 +32,7 @@ import Amcc.Containers.OrdList.Proof
 import Amcc.Containers.HashIdx.Model
 import Amcc.Containers.HashIdx.Template
 import Amcc.Containers.HashIdx.Proof
+import Amcc.Containers.HashIdx.Grow
 import Amcc.Containers.HashIdx.Checks
 import Amcc.Containers.OrdList.Checks
 import Amcc.Schema

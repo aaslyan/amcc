@@ -39,6 +39,8 @@ structure Layout where
   n      : Ident
   /-- The table type's bound: the largest table. -/
   tabLen : Nat
+  /-- The trap a refused table allocation stops with (fail-stop). -/
+  trapCode : Nat := 5
   deriving Repr, DecidableEq
 
 namespace Layout
@@ -142,8 +144,70 @@ def removeFn : FunDef :=
       when (.bin .le (maskE (.bin .sub (rvx "j") (rvx "hole"))) (maskE (.bin .sub (rvx "j") (rvx "h"))))
         [set (slotAt "hole") (rvx "q"), set (var "hole") (rvx "j")]])])
 
-/-- The index's functions, in the exchange's order. -/
+/-- The index's functions, in the exchange's order (a presized table). -/
 def funs : List FunDef := [L.findFn, L.slotFn, L.insertFn, L.removeFn]
+
+/-! ## A growing table
+
+The insert doubles the table when it is half full: `n > mask >> 1`, so after
+the insert the load is at most one half. The probe of the presized insert
+is `<pfx>_place`; `<pfx>_put` is the same probe without the row's hash, flag
+and count (the rehash puts rows that already have them). The first table
+(16 slots) is `<pfx>_init`'s. A refused allocation traps (`trapCode`). -/
+
+def ne (a b : Expr) : Expr := .bin .ne a b
+def nullTab : Expr := .null (.arr L.tO L.tabLen)
+def tTab : Ty := .arr L.tO L.tabLen
+
+/-- `<pfx>_place(db, o, hv)`: the presized insert. -/
+def placeFn : FunDef := { L.insertFn with name := L.f "place" }
+
+/-- `<pfx>_put(db, o)`: `o` into the first free slot from its home slot. -/
+def putFn : FunDef :=
+  L.fnD (L.f "put") [("o", L.vO)] none
+    [L.localTab "t", localU "mk", localU "i", localU "bound", localU "it"] (L.tabLocals ++ [
+    set (var "i") (maskE (rd (pf "o" L.hash))),
+    L.setBoundI,
+    .forN "it" (.var "bound") (blk [
+      when (eq (rd (slotAt "i")) L.nullO) [set (slotAt "i") (rvx "o"), .ret none],
+      stepS "i"])])
+
+/-- `<pfx>_grow(db)`: a table twice the size, every row put into it, the old
+one freed. -/
+def growFn : FunDef :=
+  L.fnD (L.f "grow") [] none
+    [L.localTab "old", L.localTab "t", localU "os", localU "ns", localU "i", L.localO "p"] [
+    set (var "old") (rd (L.g L.tab)),
+    set (var "os") (.bin .add (rd (L.g L.mask)) (lu32 1)),
+    set (var "ns") (.bin .add (rvx "os") (rvx "os")),
+    .alloc "t" L.tTab (some (.var "ns")),
+    when (eq (rvx "t") L.nullTab) [.trap L.trapCode],
+    set (L.g L.tab) (rvx "t"),
+    set (L.g L.mask) (.bin .sub (rvx "ns") (lu32 1)),
+    .forN "i" (.var "os") (blk [
+      set (var "p") (rd (.idx (.deref "old") (.var "i"))),
+      when (ne (rvx "p") L.nullO) [.call none (L.f "put") [L.dbA, rvx "p"]]]),
+    .free "old" L.tTab]
+
+/-- `<pfx>_insert(db, o, hv)`, growing: double a half-full table, then place. -/
+def insertGrowFn : FunDef :=
+  L.fnD (L.f "insert") [("o", L.vO), ("hv", .scalar .u32)] none [] [
+    when (.bin .lt (.bin .shr (rd (L.g L.mask)) (lu32 1)) (rd (L.g L.n)))
+      [.call none (L.f "grow") [L.dbA]],
+    .call none (L.f "place") [L.dbA, rvx "o", rvx "hv"]]
+
+/-- `<pfx>_init(db)`: the first table, 16 empty slots; no row. -/
+def initFn : FunDef :=
+  L.fnD (L.f "init") [] none [L.localTab "t"] [
+    .alloc "t" L.tTab (some (.lit 16)),
+    when (eq (rvx "t") L.nullTab) [.trap L.trapCode],
+    set (L.g L.tab) (rvx "t"),
+    set (L.g L.mask) (lu32 15),
+    set (L.g L.n) (lu32 0)]
+
+/-- A growing index's functions, callees first. -/
+def growFuns : List FunDef :=
+  [L.findFn, L.slotFn, L.placeFn, L.putFn, L.growFn, L.insertGrowFn, L.removeFn, L.initFn]
 
 end Layout
 
