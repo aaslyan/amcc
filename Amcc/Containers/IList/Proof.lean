@@ -104,37 +104,6 @@ def Rep (m : Mem) (pb : H) (qs : List H) : Prop :=
 
 end Layout
 
-/-! ## Reading after a field write -/
-
-/-- A field write is seen at its own (block, field) when the field was
-there, and nowhere else. -/
-theorem rdB_wrB (m : Mem) (b : Nat) (f : Ident) (w : Value) (q : Nat) (g : Ident) :
-    rdB (wrB m b f w) q g =
-      if q = b ∧ g = f ∧ (rdB m b f).isSome then some w else rdB m q g := by
-  by_cases hg : g = f
-  · subst hg
-    by_cases hq : q = b
-    · subst hq
-      cases h : rdB m q g with
-      | none =>
-        simp only [Option.isSome_none, Bool.false_eq_true, and_false, if_false]
-        unfold rdB at h
-        unfold rdB wrB
-        rw [Heap.get?_set_self]
-        cases hb : m.hp.get? q with
-        | none => rfl
-        | some v =>
-          rw [hb] at h
-          simp only [Option.map_some, Option.getD_some, Option.bind_some] at h ⊢
-          cases v with
-          | strct fs =>
-            simp only [getF, setF, Value.getStep] at h ⊢
-            rw [Env.get?_set_self, h]; rfl
-          | _ => exact h
-      | some w0 => simp only [Option.isSome_some, and_self, if_true]; exact rdB_wrB_self h w
-    · simp only [hq, false_and, if_false]; exact rdB_wrB_ne_blk m hq _ _ w
-  · simp only [hg, false_and, and_false, if_false]; exact rdB_wrB_ne_fld m b q hg w
-
 namespace Layout
 
 variable {L : Layout}

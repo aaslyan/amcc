@@ -35,7 +35,6 @@ structure Layout where
   pfx    : String
   elem   : Ident
   par    : Ident
-  parVar : Ident
   /-- The parent's fields: tree root, size, list head and tail. -/
   root   : Ident
   cnt    : Ident
@@ -75,15 +74,18 @@ def lb (b : Bool) : Expr := .lit (.bool b)
 def inc (l : LVal) : Stmt := set l (.bin .add (rd l) (lu32 1))
 def dec (l : LVal) : Stmt := set l (.bin .sub (rd l) (lu32 1))
 
-/-- The parent's field `f`: `par->f`. -/
-def g (f : Ident) : LVal := pf L.parVar f
+/-- The parent's parameter: always `db` (a name of the template's own). -/
+def parVar : Ident := "db"
+
+/-- The parent's field `f`: `db->f`. -/
+def g (_L : Layout) (f : Ident) : LVal := pf parVar f
 /-- A function of the parent: `par` is its first parameter. -/
 def fnD (name : String) (params : List (String × ValTy)) (ret : Option ValTy)
     (locals : List LocalDef) (body : List Stmt) : FunDef :=
-  { name := name, params := (L.parVar, .ptr (.strct L.par)) :: params, ret := ret,
+  { name := name, params := (parVar, .ptr (.strct L.par)) :: params, ret := ret,
     locals := locals, body := blk body }
 /-- The parent argument of a call. -/
-def dbA : Expr := .rd (.var L.parVar)
+def dbA (_L : Layout) : Expr := .rd (.var parVar)
 
 def nullL : Expr := .null (.strct L.elem)
 def vL : ValTy := .ptr (.strct L.elem)

@@ -28,7 +28,7 @@ def Side.name : Side → String
 /-- **The side layout**, a function of the side: names from `s.name`, and
 the direction from one comparison (a sell side runs by ascending price). -/
 def side (s : Side) : Layout :=
-  { pfx := s!"db_{s.name}", elem := "me_lvl", par := "me_db", parVar := "db",
+  { pfx := s!"db_{s.name}", elem := "me_lvl", par := "me_db",
     root := s!"{s.name}_root", cnt := s!"{s.name}_n", head := s!"{s.name}_head", tail := s!"{s.name}_tail",
     key := "price", left := "t_left", right := "t_right", parent := "t_parent", red := "t_red",
     next := "side_next", prev := "side_prev", inl := "side_in",
