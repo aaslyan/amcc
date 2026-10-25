@@ -1,0 +1,58 @@
+dmmeta.ctype  ctype:Root     comment:"Database root"
+dmmeta.ctype  ctype:Group    comment:"One of exactly two groups; both are the same ctype"
+dmmeta.ctype  ctype:Bucket   comment:"A keyed bucket inside a group"
+dmmeta.ctype  ctype:Item     comment:"A row that sits in several indexes at once"
+dmmeta.ctype  ctype:Owner    comment:"Owner of items"
+dmmeta.ctype  ctype:Record   comment:"An appended output record"
+
+dmmeta.field  field:Item.id          arg:u64     reftype:Pkey    comment:"Unique id"
+dmmeta.field  field:Item.grp         arg:u8      reftype:Val     comment:"0 or 1: selects Root.group"
+dmmeta.field  field:Item.key         arg:u64     reftype:Val     comment:"Bucket key"
+dmmeta.field  field:Item.qty         arg:u64     reftype:Val     comment:"Payload"
+dmmeta.field  field:Item.deadline    arg:u64     reftype:Val     comment:"Heap key"
+dmmeta.field  field:Item.parked      arg:bool    reftype:Val     comment:"Parked items sit in Root.zd_parked, not in a bucket"
+dmmeta.field  field:Item.p_bucket    arg:Bucket  reftype:Upptr   comment:"Owning bucket while not parked"
+dmmeta.field  field:Item.p_owner     arg:Owner   reftype:Upptr   comment:"Owner"
+
+dmmeta.field  field:Bucket.key       arg:u64     reftype:Pkey    comment:"Key; the group's tree is ascending by it"
+dmmeta.field  field:Bucket.total     arg:u64     reftype:Val     comment:"Payload"
+dmmeta.field  field:Bucket.zd_item   arg:Item    reftype:Llist   comment:"FIFO of the bucket's items: insertion order"
+dmmeta.field  field:Bucket.p_group   arg:Group   reftype:Upptr   comment:"Owning group"
+
+dmmeta.field  field:Group.mask       arg:u64     reftype:Val     comment:"Per-group constant"
+dmmeta.field  field:Group.tr_bucket  arg:Bucket  reftype:Atree   comment:"Buckets ascending by key"
+
+dmmeta.field  field:Owner.id         arg:u64     reftype:Pkey    comment:"Unique id"
+dmmeta.field  field:Owner.zd_item    arg:Item    reftype:Llist   comment:"The owner's items"
+
+dmmeta.field  field:Record.a         arg:u64     reftype:Val     comment:"Payload"
+dmmeta.field  field:Record.b         arg:u64     reftype:Val     comment:"Payload"
+
+dmmeta.field  field:Root.group       arg:Group   reftype:Inlary  comment:"Exactly two groups, indexed 0 and 1"
+dmmeta.field  field:Root.ind_item    arg:Item    reftype:Thash   comment:"Item id -> item; grows"
+dmmeta.field  field:Root.ind_owner   arg:Owner   reftype:Thash   comment:"Owner id -> owner"
+dmmeta.field  field:Root.zd_parked   arg:Item    reftype:Llist   comment:"Parked items, insertion order"
+dmmeta.field  field:Root.bh_item     arg:Item    reftype:Bheap   comment:"Items by deadline"
+dmmeta.field  field:Root.record      arg:Record  reftype:Tary    comment:"Appended records"
+dmmeta.field  field:Root.item_pool   arg:Item    reftype:Tpool   comment:"Item rows"
+dmmeta.field  field:Root.bucket_pool arg:Bucket  reftype:Tpool   comment:"Bucket rows"
+dmmeta.field  field:Root.owner_pool  arg:Owner   reftype:Tpool   comment:"Owner rows"
+
+dmmeta.inlary   field:Root.group      min:2  max:2   comment:"Exactly two"
+dmmeta.sortfld  field:Group.tr_bucket sortfld:Bucket.key
+dmmeta.sortfld  field:Root.bh_item    sortfld:Item.deadline
+dmmeta.thash    field:Root.ind_item   hashfld:Item.id   unique:Y
+dmmeta.thash    field:Root.ind_owner  hashfld:Owner.id  unique:Y
+dmmeta.llist    field:Bucket.zd_item  havetail:Y  havecount:Y
+dmmeta.llist    field:Owner.zd_item   havetail:Y  havecount:Y
+dmmeta.llist    field:Root.zd_parked  havetail:Y  havecount:Y
+
+dmmeta.xref  field:Root.ind_item      inscond:true                via:""
+dmmeta.xref  field:Bucket.zd_item     inscond:"!row.parked"       via:Item.p_bucket
+dmmeta.xref  field:Root.zd_parked     inscond:"row.parked"        via:""
+dmmeta.xref  field:Owner.zd_item      inscond:true                via:Item.p_owner
+dmmeta.xref  field:Root.bh_item       inscond:"row.deadline != 0" via:""
+dmmeta.xref  field:Group.tr_bucket    inscond:true                via:Bucket.p_group
+dmmeta.xref  field:Root.ind_owner     inscond:true                via:""
+
+amcc.root  ctype:Root  comment:""
