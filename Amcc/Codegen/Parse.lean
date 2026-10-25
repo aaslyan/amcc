@@ -63,6 +63,8 @@ inductive Tok where
   | id  : List Char → Tok
   | num : Nat → Sfx → Tok
   | p   : Punct → Tok
+  /-- `#include "amcc_alloc.h"`, the one preprocessor line the dialect has. -/
+  | allocInc : Tok
   deriving DecidableEq, Repr
 
 def isIdStart (c : Char) : Bool := c.isAlpha || c == '_'
@@ -119,6 +121,9 @@ def punct1 : Char → Option Punct
   | '.' => some .dot | '?' => some .qmark | ':' => some .colon
   | _ => none
 
+/-- `include "amcc_alloc.h"`, after the `#`. -/
+def allocIncChars : List Char := "include \"amcc_alloc.h\"".toList
+
 def isWs (c : Char) : Bool := c == ' ' || c == '\n' || c == '\t' || c == '\r'
 
 /-- The suffix of an integer constant, and what follows it; `none` if an
@@ -144,6 +149,9 @@ def lexF : Nat → List Char → List Tok → Option (List Tok)
       match dropBlock (cs.drop 1) with
       | some r => lexF n r acc
       | none => none
+    else if c == '#' then
+      if allocIncChars.isPrefixOf cs then lexF n (cs.drop allocIncChars.length) (Tok.allocInc :: acc)
+      else none
     else if isIdStart c then
       let (a, r) := spanId cs
       lexF n r (Tok.id (c :: a) :: acc)
@@ -207,6 +215,11 @@ inductive PStmt where
   | call   : Option Ident → Ident → List PExpr → PStmt
   | ret    : Option PExpr → PStmt
   | trap   : Nat → PStmt
+  /-- `x = amcc_alloc(sizeof(T));` (no count) or
+  `x = amcc_alloc_n(n, sizeof(E));`: the type `sizeof` names. -/
+  | alloc  : Ident → Ty → Option Index → PStmt
+  /-- `amcc_free(x, sizeof(T));` (`some T`) or `amcc_free_n(x);`. -/
+  | free   : Ident → Option Ty → PStmt
   deriving Repr, Inhabited
 
 /-- A declarator, inside out. -/
@@ -235,6 +248,7 @@ inductive Stor where
 /-- A top-level item. -/
 inductive Item where
   | trapProto : Item
+  | allocInc  : Item
   | strct     : StructDef → Item
   | glob      : Stor → GlobalDef → Item
   | proto     : Stor → Sig → Item
@@ -471,6 +485,55 @@ def kwElse : List Char := ['e','l','s','e']
 def kwFor : List Char := ['f','o','r']
 def kwReturn : List Char := ['r','e','t','u','r','n']
 def kwTrap : List Char := ['m','e','_','t','r','a','p']
+def kwSizeof : List Char := "sizeof".toList
+def kwAlloc : List Char := "amcc_alloc".toList
+def kwAllocN : List Char := "amcc_alloc_n".toList
+def kwFree : List Char := "amcc_free".toList
+def kwFreeN : List Char := "amcc_free_n".toList
+
+/-- A type name as `Print.tyName` writes it: a base type and stars. -/
+def pStars : Nat → Ty → PM Ty
+  | 0, _ => fun _ => none
+  | n + 1, t => fun ts => match ts with
+    | .p .star :: r => pStars n (.ptr t) r
+    | _ => some (t, ts)
+
+/-- `sizeof(T)`. -/
+def pSizeof : PM Ty := fun ts => match ts with
+  | .id k :: .p .lp :: r =>
+    if k = kwSizeof then match baseTy r with
+      | some (some b, r) => match pStars (r.length + 1) b r with
+        | some (t, .p .rp :: r) => some (t, r)
+        | _ => none
+      | _ => none
+    else none
+  | _ => none
+
+/-- The allocation statements: `x = amcc_alloc(sizeof(T));`,
+`x = amcc_alloc_n(n, sizeof(E));`, `amcc_free(x, sizeof(T));`,
+`amcc_free_n(x);`. -/
+def pAllocStmt : PM PStmt := fun ts => match ts with
+  | .id x :: .p .assign :: .id f :: .p .lp :: r =>
+    if f = kwAlloc then match pSizeof r with
+      | some (t, .p .rp :: .p .semi :: r) => some (.alloc (str x) t none, r)
+      | _ => none
+    else if f = kwAllocN then match pIndex r with
+      | some (i, .p .comma :: r) => match pSizeof r with
+        | some (t, .p .rp :: .p .semi :: r) => some (.alloc (str x) t (some i), r)
+        | _ => none
+      | _ => none
+    else none
+  | .id f :: .p .lp :: .id x :: r =>
+    if f = kwFree then match r with
+      | .p .comma :: r => match pSizeof r with
+        | some (t, .p .rp :: .p .semi :: r) => some (.free (str x) (some t), r)
+        | _ => none
+      | _ => none
+    else if f = kwFreeN then match r with
+      | .p .rp :: .p .semi :: r => some (.free (str x) none, r)
+      | _ => none
+    else none
+  | _ => none
 
 /-- `{ s₁ … sₙ }`, right-nested, as `Stmt.block`. -/
 def blockOf : List PStmt → Option PStmt
@@ -503,7 +566,9 @@ def pCond (n : Nat) : PM PExpr := fun ts => match ts with
 mutual
 def pStmt : Nat → PM PStmt
   | 0 => fun _ => none
-  | n + 1 => fun ts => match ts with
+  | n + 1 => fun ts => match pAllocStmt ts with
+  | some r => some r
+  | none => match ts with
     | .p .semi :: r => some (.skip, r)
     | .id k :: .p .lp :: .num c .none :: .p .rp :: .p .semi :: r =>
       if k = kwTrap then some (.trap c, r) else none
@@ -666,6 +731,9 @@ def pDecl (n : Nat) : PM Item := fun ts =>
   | none => none
 
 def pItem (n : Nat) : PM Item := fun ts =>
+  match ts with
+  | .allocInc :: r => some (.allocInc, r)
+  | _ =>
   match pStruct n ts with
   | some r => some r
   | none => match pTrapProto ts with
@@ -826,6 +894,18 @@ def resolveS (c : Ctx) : PStmt → Option Stmt
   | .ret none => some (.ret none)
   | .ret (some e) => (resolveE c e (c.ret.map ValTy.toTy)).map (.ret ∘ some)
   | .trap k => some (.trap k)
+  -- The allocated type is `x`'s pointee type, which `sizeof` names (a row)
+  -- or whose elements it names (an array, with a count).
+  | .alloc x t n =>
+    match varTy c x, n with
+    | some (.ptr (.arr e k)), some i => if e = t then some (.alloc x (.arr e k) (some i)) else none
+    | some (.ptr t'), none => if t' = t then some (.alloc x t none) else none
+    | _, _ => none
+  | .free x ot =>
+    match varTy c x, ot with
+    | some (.ptr (.arr e k)), none => some (.free x (.arr e k))
+    | some (.ptr t'), some t => if t' = t then some (.free x t) else none
+    | _, _ => none
 
 def resolveLocals (c : Ctx) : List (Ident × ValTy) → List (Ident × ValTy × PExpr) →
     Option (List LocalDef)
@@ -856,7 +936,7 @@ def Item.kind : Item → Nat
   | .strct _ => 0 | .glob _ _ => 1 | .proto _ _ => 2
   | .fn .statInline sg _ _ => if isCsName sg.name then 5 else if isStName sg.name then 3 else 6
   | .fn .stat sg _ _ => if isStName sg.name then 6 else 3
-  | .fn _ _ _ _ => 3 | .trapProto => 4
+  | .fn _ _ _ _ => 3 | .trapProto => 4 | .allocInc => 7
 
 /-- Split items into the header's parts, in the header's order: the trap
 prototype (if any), the structs, the `extern` globals, the prototypes. -/
@@ -864,6 +944,7 @@ def headerParts : List Item → Option (Bool × List StructDef × List GlobalDef
   | .trapProto :: is => do
     let (b, r) ← headerParts is
     if b then none else pure (true, r)
+  | .allocInc :: _ => none
   | is =>
     let ss := is.filterMap fun | .strct sd => some sd | _ => none
     let gs := is.filterMap fun | .glob .ext g => some g | _ => none
@@ -891,13 +972,17 @@ signatures), the trap prototype exactly when a function traps, and every body
 read against all of it. `hosts` is the program's host declarations, which
 neither half prints. -/
 def program2 (hosts : List HostDecl) (h c : String) : Option Program := do
-  let (tp, ss, gs, ps) ← headerParts (← items h)
+  let (ai, his) : Bool × List Item := match ← items h with
+    | .allocInc :: is => (true, is)
+    | is => (false, is)
+  let (tp, ss, gs, ps) ← headerParts his
   let (gs', fs) ← implParts (← items c)
   if gs' ≠ gs then none
   if ps ≠ fs.map (·.1) then none
   let ctx : Ctx := { structs := ss, globals := gs, funs := ps, hosts, scope := [], ret := none }
   let funs ← fs.mapM fun (sg, ls, b) => resolveFun ctx sg ls b
   if tp ≠ funs.any (fun fd => Print.Stmt.hasTrap fd.body) then none
+  if ai ≠ funs.any (fun fd => Print.Stmt.hasAlloc fd.body) then none
   pure { structs := ss, globals := gs, funs, hosts }
 
 /-- **Functions printed `static`, read back** (the layout `matcher.c` uses
@@ -938,7 +1023,8 @@ def headerHead (name : String) : String :=
 
 /-- The rest of `Print.header`: what `program2` reads. -/
 def headerBody (p : Program) : String :=
-  Print.trapProto p
+  Print.allocInclude p
+    ++ Print.trapProto p
     ++ String.join (p.structs.map (fun sd => Print.structDef sd ++ "\n"))
     ++ String.join (p.globals.map (fun g => Print.globalExtern g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map Print.funProto)

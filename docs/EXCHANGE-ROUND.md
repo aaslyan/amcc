@@ -114,3 +114,26 @@ any fact still a hypothesis.
   `~/verified-alloc` is the only new dependency, and only for
   `Valloc.Contract` and `Valloc.Instances`.
 - **Keep the build lean:** the exchange imports only what it uses.
+
+## Decisions taken during the round
+
+Minor decisions, recorded as taken (newest last).
+
+1. **Namespaces.** The program logic is `Amcc.Logic` (`Amcc/Logic/`); the
+   exchange's `Mae.Store.C.Logic`/`Frame` map one to one. The `db_simp`
+   attribute keeps its name (`Amcc/Logic/DbSimp.lean`), so the exchange's
+   tagged lemmas need no change.
+2. **Allocation state in `Mem`.** The allocator is a field `al : Alloc` (a
+   function of the history), with the history `ah : List AllocEv` (granted,
+   refused, freed; newest first), as the host and the trace are. Block
+   identities stay the counter's.
+3. **A granted block is zeroed** (C's `calloc`): the cleared row
+   `EXCHANGE-NEEDS.md` §7 asks of `alloc`. A refusal is recorded too, since a
+   failed attempt to grow may change the allocator.
+4. **Printed form (user, 2026-10-25): size-keyed hooks**, `amcc_alloc`,
+   `amcc_alloc_n`, `amcc_free`, `amcc_free_n`, from `amcc_alloc.h`, included
+   only by a program that allocates. A pointer to an array type is always a
+   counted array, anything else a row, so `free` knows which (it carries the
+   pointee type for `sizeof`).
+5. **Smoke goldens refreshed** (`ee1ae15`): they predated the vendored copy's
+   printer changes; the printed output itself is unchanged.

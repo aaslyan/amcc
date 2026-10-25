@@ -80,6 +80,22 @@ theorem rel_error {α β : Type} {r : α → β → Prop} (e : Err) (y : Except 
 theorem rel_ok {α β : Type} {r : α → β → Prop} {a : α} {b : β} (h : r a b) :
     Rel r (.ok a : Except Err α) (.ok b) := fun _ e => by cases e; exact ⟨b, rfl, h⟩
 
+theorem heap_get?_filter (K : Nat → Bool) :
+    ∀ (h : Heap) (x : Nat), Heap.get? (h.filter (fun kv => K kv.1)) x = if K x = true then h.get? x else none
+  | [], x => by simp [Heap.get?]
+  | (k, v) :: t, x => by
+    by_cases hk : K k = true
+    · rw [List.filter_cons_of_pos (by simpa using hk)]
+      simp only [Heap.get?]
+      by_cases e : k = x
+      · subst e; simp [hk]
+      · simp only [e, if_false]; exact heap_get?_filter K t x
+    · rw [List.filter_cons_of_neg (by simpa using hk)]
+      rw [heap_get?_filter K t x]
+      by_cases e : k = x
+      · subst e; simp [hk]
+      · simp [Heap.get?, e]
+
 /-! ## Stores with extra blocks -/
 
 /-- Store `b` is store `s` plus the blocks `E` outside `K`. -/
@@ -87,24 +103,32 @@ structure StR (K : Nat → Bool) (E : Nat → Option Value) (s b : Store) : Prop
   glb : b.glb = s.glb
   loc : b.loc = s.loc
   next : b.next = s.next
+  ah : b.ah = s.ah
+  al : b.al = s.al
   out : ∀ x, K x = false → s.hp.get? x = none
   hp : ∀ x, b.hp.get? x = if K x = true then s.hp.get? x else E x
+  /-- Every identity not yet issued is selected, so a block allocated during
+  the run is one both stores hold alike. -/
+  fresh : ∀ x, s.next ≤ x → K x = true
 
 /-- Memory `mb` is memory `ms` plus the blocks `E` outside `K`. -/
 structure MR (K : Nat → Bool) (E : Nat → Option Value) (ms mb : Mem) : Prop where
   glb : mb.glb = ms.glb
   next : mb.next = ms.next
+  ah : mb.ah = ms.ah
+  al : mb.al = ms.al
   out : ∀ x, K x = false → ms.hp.get? x = none
   hp : ∀ x, mb.hp.get? x = if K x = true then ms.hp.get? x else E x
+  fresh : ∀ x, ms.next ≤ x → K x = true
 
 variable {K : Nat → Bool} {E : Nat → Option Value}
 
 theorem MR.st {ms mb : Mem} (R : MR K E ms mb) (loc : Env) :
     StR K E (ms.toStore loc) (mb.toStore loc) :=
-  ⟨R.glb, rfl, R.next, R.out, R.hp⟩
+  ⟨R.glb, rfl, R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
 
 theorem StR.toMem {s b : Store} (R : StR K E s b) : MR K E s.toMem b.toMem :=
-  ⟨R.glb, R.next, R.out, R.hp⟩
+  ⟨R.glb, R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
 
 theorem StR.withLoc {s b : Store} (R : StR K E s b) (loc : Env) :
     StR K E (s.toMem.toStore loc) (b.toMem.toStore loc) := R.toMem.st loc
@@ -134,13 +158,13 @@ theorem StR.setRoot (R : StR K E s b) {r : Root} (hr : (s.rootVal r).isSome) (w 
     StR K E (s.setRoot r w) (b.setRoot r w) := by
   cases r with
   | glob g =>
-    exact ⟨by simp only [Store.setRoot, R.glb], R.loc, R.next, R.out, R.hp⟩
+    exact ⟨by simp only [Store.setRoot, R.glb], R.loc, R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
   | blk x =>
     have hk : K x = true := by
       cases e : K x
       · simp [Store.rootVal, R.out x e] at hr
       · rfl
-    refine ⟨R.glb, R.loc, R.next, fun y hy => ?_, fun y => ?_⟩
+    refine ⟨R.glb, R.loc, R.next, R.ah, R.al, fun y hy => ?_, fun y => ?_, R.fresh⟩
     · have hne : y ≠ x := fun e => by rw [e, hk] at hy; cases hy
       simp only [Store.setRoot]; rw [Heap.get?_set_ne _ hne]; exact R.out y hy
     · simp only [Store.setRoot]
@@ -167,7 +191,7 @@ theorem StR.getLocal (R : StR K E s b) (x : Ident) : b.getLocal x = s.getLocal x
 
 theorem StR.setLocal (R : StR K E s b) (x : Ident) (v : Value) :
     StR K E (s.setLocal x v) (b.setLocal x v) :=
-  ⟨R.glb, by simp only [Store.setLocal, R.loc], R.next, R.out, R.hp⟩
+  ⟨R.glb, by simp only [Store.setLocal, R.loc], R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
 
 theorem StR.evalIndex (R : StR K E s b) (i : Index) : evalIndex b i = evalIndex s i := by
   cases i <;> simp only [CSubset.evalIndex, R.getLocal]
@@ -330,6 +354,45 @@ theorem MR.buildFrame {ms mb : Mem} (R : MR K E ms mb) (fd : FunDef) (vs : List 
     · subst h; exact rel_eq_refl _
     · subst h; exact ih a
 
+/-! ## Allocation -/
+
+theorem StR.allocReq (R : StR K E s b) (p : Program) (t : Ty) (n : Option Index) :
+    allocReq p b t n = allocReq p s t n := by
+  cases n <;> simp only [CSubset.allocReq, R.evalIndex]
+
+/-- **A fresh block.** Both stores get it, at the same identity, which the
+relation selects (`fresh`). -/
+theorem StR.allocBlock (R : StR K E s b) (v : Value) (ev : AllocEv) :
+    StR K E { (s.allocBlock v).1 with ah := ev :: s.ah } { (b.allocBlock v).1 with ah := ev :: s.ah } := by
+  have hk : K s.next = true := R.fresh _ (Nat.le_refl _)
+  refine ⟨R.glb, R.loc, by simp only [Store.allocBlock, R.next], rfl, R.al, fun y hy => ?_,
+    fun y => ?_, fun y hy => R.fresh y ?_⟩
+  · have hne : s.next ≠ y := fun e => by rw [← e, hk] at hy; cases hy
+    simp only [Store.allocBlock, Heap.get?, hne, if_false]; exact R.out y hy
+  · simp only [Store.allocBlock, Heap.get?, R.next]
+    by_cases e : s.next = y
+    · subst e; simp [hk]
+    · simp only [e, if_false]; exact R.hp y
+  · simp only [Store.allocBlock] at hy; omega
+
+/-- **A free.** A block the smaller store holds is one the relation selects,
+so both stores drop it. -/
+theorem StR.freeBlock (R : StR K E s b) {x : Nat} (hx : K x = true) (ev : AllocEv) :
+    StR K E { s.freeBlock x with ah := ev :: s.ah } { b.freeBlock x with ah := ev :: s.ah } := by
+  have hf : ∀ (h : Heap) y, Heap.get? (h.filter (fun kv => !(kv.1 == x))) y =
+      if y = x then none else h.get? y := by
+    intro h y
+    rw [heap_get?_filter (fun k => !(k == x)) h y]
+    by_cases e : y = x <;> simp [e]
+  refine ⟨R.glb, R.loc, R.next, rfl, R.al, fun y hy => ?_, fun y => ?_, R.fresh⟩
+  · simp only [Store.freeBlock, hf]; split
+    · rfl
+    · exact R.out y hy
+  · simp only [Store.freeBlock, hf]
+    by_cases e : y = x
+    · subst e; simp [hx]
+    · simp only [e, if_false]; exact R.hp y
+
 /-! ## Statements -/
 
 /-- The related outcomes of two runs. -/
@@ -442,6 +505,40 @@ theorem execAt_frame {p : Program} {c₁ c₂ : Stmt → Store → Except Err (S
   -- A trap stops both runs with the same error, whatever the memory: no
   -- `.ok` on the small side, so nothing to relate.
   | .trap k, _, s, b, R => by simp only [execAt]; exact rel_error _ _
+  | .alloc x t n, _, s, b, R => by
+    simp only [execAt, R.allocReq, R.next, R.ah]
+    refine rel_bind (rel_eq_refl _) fun rv _ h => ?_
+    subst h
+    obtain ⟨r, v⟩ := rv
+    simp only
+    have hgr : b.al.grant s.ah r = s.al.grant s.ah r := by rw [R.al]
+    rw [hgr]
+    by_cases hg : s.al.grant s.ah r = true
+    · rw [if_pos hg, if_pos hg]
+      exact rel_bind ((R.allocBlock v (.alloc r s.next)).writeLoc _ _) fun _ _ R' => rel_ok ⟨R', rfl⟩
+    · rw [if_neg hg, if_neg hg]
+      have R1 : StR K E { s with ah := .refuse r :: s.ah }
+          { b with next := s.next, ah := .refuse r :: s.ah } :=
+        ⟨R.glb, R.loc, rfl, rfl, R.al, R.out, R.hp, R.fresh⟩
+      exact rel_bind (r := StR K E) (R1.writeLoc _ _) fun _ _ R' => rel_ok ⟨R', rfl⟩
+  | .free x _, _, s, b, R => by
+    intro a h
+    simp only [execAt] at h ⊢
+    rw [R.getLocal]
+    split at h
+    · rename_i bk hx
+      split at h
+      · rename_i v hv
+        cases h
+        have hk : K bk = true := by
+          cases e : K bk
+          · rw [R.out bk e] at hv; cases hv
+          · rfl
+        have hb : b.hp.get? bk = s.hp.get? bk := by rw [R.hp bk, if_pos hk]
+        rw [hb, hv, R.ah]
+        exact ⟨_, rfl, R.freeBlock hk _, rfl⟩
+      · cases h
+    all_goals cases h
   -- No host call: the relation does not carry the trace and the host.
   | .host _ _ _, hs, _, _, _ => by simp [Stmt.hostFree] at hs
   | .call dst f args, _, s, b, R => by
@@ -524,59 +621,53 @@ def restrict (m : Mem) (K : Nat → Bool) : Mem := { m with hp := m.hp.filter (f
 def rest (m : Mem) (K : Nat → Bool) : Nat → Option Value :=
   fun x => if K x = true then none else m.hp.get? x
 
-theorem heap_get?_filter (K : Nat → Bool) :
-    ∀ (h : Heap) (x : Nat), Heap.get? (h.filter (fun kv => K kv.1)) x = if K x = true then h.get? x else none
-  | [], x => by simp [Heap.get?]
-  | (k, v) :: t, x => by
-    by_cases hk : K k = true
-    · rw [List.filter_cons_of_pos (by simpa using hk)]
-      simp only [Heap.get?]
-      by_cases e : k = x
-      · subst e; simp [hk]
-      · simp only [e, if_false]; exact heap_get?_filter K t x
-    · rw [List.filter_cons_of_neg (by simpa using hk)]
-      rw [heap_get?_filter K t x]
-      by_cases e : k = x
-      · subst e; simp [hk]
-      · simp [Heap.get?, e]
-
 theorem restrict_get? (m : Mem) (K : Nat → Bool) (x : Nat) :
     (restrict m K).hp.get? x = if K x = true then m.hp.get? x else none :=
   heap_get?_filter K m.hp x
 
-/-- A memory `m₂` that agrees with `m` on the globals, the counter and the
-blocks `K` selects is `restrict m K` plus its own other blocks. -/
+/-- A memory `m₂` that agrees with `m` on the globals, the counter, the
+allocator and the blocks `K` selects is `restrict m K` plus its own other
+blocks, when `K` selects every identity not yet issued. -/
 theorem MR.restrict_of {m m₂ : Mem} {K : Nat → Bool} (hg : m₂.glb = m.glb) (hn : m₂.next = m.next)
+    (ha : m₂.ah = m.ah) (hal : m₂.al = m.al) (hfr : ∀ x, m.next ≤ x → K x = true)
     (hK : ∀ x, K x = true → m₂.hp.get? x = m.hp.get? x) : MR K (rest m₂ K) (restrict m K) m₂ where
   glb := hg
   next := hn
+  ah := ha
+  al := hal
   out x hx := by rw [restrict_get?]; simp [hx]
   hp x := by
     rw [restrict_get?]
     by_cases hk : K x = true
     · simp [hk, hK x hk]
     · simp [hk, Frame.rest]
+  fresh := hfr
 
-theorem MR.restrict (m : Mem) (K : Nat → Bool) : MR K (rest m K) (restrict m K) m :=
-  MR.restrict_of rfl rfl fun _ _ => rfl
+theorem MR.restrict (m : Mem) (K : Nat → Bool) (hfr : ∀ x, m.next ≤ x → K x = true) :
+    MR K (rest m K) (restrict m K) m :=
+  MR.restrict_of rfl rfl rfl rfl hfr fun _ _ => rfl
 
 /-- **A call on the restricted memory is the call on every memory that
-agrees with it there.** If the call returns on `restrict m K`, then on every
-memory `m₂` with `m`'s globals, counter and blocks where `K` holds (`m`
-itself, or `m` after any writes to other blocks) it returns the same value;
-afterwards the blocks `K` selects are the restricted run's, and every other
-block of `m₂` is what it was. -/
+agrees with it there.** Let `K` select every identity not yet issued. If the
+call returns on `restrict m K`, then on every memory `m₂` with `m`'s
+globals, counter, allocator and blocks where `K` holds (`m` itself, or `m`
+after any writes to other blocks) it returns the same value; afterwards the
+blocks `K` selects are the restricted run's, and every other block of `m₂`
+is what it was. The blocks the call allocated are among those `K` selects. -/
 theorem callAt_split {p : Program} (hp : p.hostFree = true) {d : Nat} {m m₂ ms' : Mem} {f : Ident}
     {args : List Value} {v : Option Value} {K : Nat → Bool}
+    (hfr : ∀ x, m.next ≤ x → K x = true)
     (h : callAt p d (restrict m K) f args = .ok (ms', v))
-    (hg : m₂.glb = m.glb) (hn : m₂.next = m.next)
+    (hg : m₂.glb = m.glb) (hn : m₂.next = m.next) (ha : m₂.ah = m.ah) (hal : m₂.al = m.al)
     (hK : ∀ x, K x = true → m₂.hp.get? x = m.hp.get? x) :
     ∃ m', callAt p d m₂ f args = .ok (m', v) ∧ m'.glb = ms'.glb ∧ m'.next = ms'.next ∧
+      m'.ah = ms'.ah ∧ m'.al = ms'.al ∧
       (∀ x, K x = false → ms'.hp.get? x = none) ∧
       (∀ x, K x = true → m'.hp.get? x = ms'.hp.get? x) ∧
       (∀ x, K x = false → m'.hp.get? x = m₂.hp.get? x) := by
-  obtain ⟨m', hc, R⟩ := callAt_frame hp (MR.restrict_of hg hn hK) h
-  refine ⟨m', hc, R.glb, R.next, R.out, fun x hx => by rw [R.hp x, if_pos hx], fun x hx => ?_⟩
+  obtain ⟨m', hc, R⟩ := callAt_frame hp (MR.restrict_of hg hn ha hal hfr hK) h
+  refine ⟨m', hc, R.glb, R.next, R.ah, R.al, R.out, fun x hx => by rw [R.hp x, if_pos hx],
+    fun x hx => ?_⟩
   rw [R.hp x]; simp [hx, Frame.rest]
 
 end Amcc.Logic.Frame

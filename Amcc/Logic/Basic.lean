@@ -612,6 +612,8 @@ theorem execAt_mono {p : Program} {c₁ c₂ : Stmt → Store → Except Err (St
   | .ret none, _, _, h => h
   | .ret (some _), _, _, h => h
   | .host _ _ _, _, _, h => h
+  | .alloc _ _ _, _, _, h => h
+  | .free _ _, _, _, h => h
   | .seq a b, σ, r, h => by
     rw [execAt_seq'] at h ⊢
     cases h1 : execAt p c₁ a σ with

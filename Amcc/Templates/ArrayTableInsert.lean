@@ -1581,8 +1581,17 @@ theorem call_insert {m : Mem} {pk : Schema.Field} {k : Interface.Key}
       (fun fd hfd σ σ' o h => execStmt_io (fun _ => hgen) _ _ _ _ _ (fun _ => by
         simp only [Program.hostFree, List.all_eq_true] at hgen; exact hgen fd hfd) h)
       _ _ _ _ (fun _ => hins) hbody
+    have hgenA : (genC s).allocFree = true := by
+      simp [Program.allocFree, genC, hpk, findDef, insertDef, eraseDef, findLoopBody,
+        Stmt.allocFree_block, Stmt.allocFree, Stmt.when]
+    have hinsA : (insertDef s pk).body.allocFree = true := by
+      simp [insertDef, Stmt.allocFree_block, Stmt.allocFree, Stmt.when]
+    have hal := execAt_al (ha := true)
+      (fun fd hfd σ σ' o h => execStmt_al (fun _ => hgenA) _ _ _ _ _ (fun _ => by
+        simp only [Program.allocFree, List.all_eq_true] at hgenA; exact hgenA fd hfd) h)
+      _ _ _ _ (fun _ => hinsA) hbody
     have : σ'.toMem = (m.toStore (insFrame s pk k vs)).toMem := by
-      simp only [Store.toMem, hglb, hhp, hnx, Mem.toStore_glb, hio.1, hio.2 rfl]
+      simp only [Store.toMem, hglb, hhp, hnx, Mem.toStore_glb, hio.1, hio.2 rfl, hal.1, hal.2 rfl]
     rw [this, Mem.toStore_toMem]
 
 /-- **`insert` refines `Abs.insert`.**

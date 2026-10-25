@@ -8,3 +8,9 @@ name = "Amcc"
 [[lean_exe]]
 name = "amcc"
 root = "Main"
+
+# The verified allocator: its laws (Valloc.Contract) instantiate the allocator
+# oracle of Stmt.alloc (Amcc/Alloc.lean). Only Valloc.Contract is imported.
+[[require]]
+name = "valloc"
+path = "../verified-alloc"

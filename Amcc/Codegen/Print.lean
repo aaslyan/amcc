@@ -70,6 +70,9 @@ def declare : Ty → String → String
 
 def declareVal (vt : ValTy) (x : String) : String := declare vt.toTy x
 
+/-- A type name, as `sizeof` takes it: the declarator with no name. -/
+def tyName (t : Ty) : String := (declare t "").trimRight
+
 def lit : Lit → String
   -- No `uint8_t` literal suffix exists in C: an integer constant is an `int`,
   -- and the assignment or initialisation converts. `u` keeps it unsigned so
@@ -168,6 +171,13 @@ def stmt (ind : Nat) : Stmt → String
     s!"{indent ind}{f}({String.intercalate ", " (args.map expr)});\n"
   | .host (some d) f args =>
     s!"{indent ind}{d} = {f}({String.intercalate ", " (args.map expr)});\n"
+  -- Allocation goes through the runtime's `amcc_alloc.h`: a row by its size,
+  -- an array by its count and element size (`Stmt.alloc`).
+  | .alloc x (.arr e _) (some i) =>
+    s!"{indent ind}{x} = amcc_alloc_n({index i}, sizeof({tyName e}));\n"
+  | .alloc x t _ => s!"{indent ind}{x} = amcc_alloc(sizeof({tyName t}));\n"
+  | .free x (.arr _ _) => s!"{indent ind}amcc_free_n({x});\n"
+  | .free x t => s!"{indent ind}amcc_free({x}, sizeof({tyName t}));\n"
 
 /-- `typedef struct <name> { … } <name>;` — the tag is what makes a
 self-referential pointer field legal, and the typedef is kept so a
@@ -219,6 +229,20 @@ def Stmt.hasTrap : Stmt → Bool
   | .seq a b | .cond _ a b => Stmt.hasTrap a || Stmt.hasTrap b
   | .forN _ _ b | .forW _ _ _ b => Stmt.hasTrap b
   | _ => false
+
+/-- Does a statement allocate or free? -/
+def Stmt.hasAlloc : Stmt → Bool
+  | .alloc _ _ _ | .free _ _ => true
+  | .seq a b | .cond _ a b => Stmt.hasAlloc a || Stmt.hasAlloc b
+  | .forN _ _ b | .forW _ _ _ b => Stmt.hasAlloc b
+  | _ => false
+
+/-- The runtime's allocator, `amcc_alloc.h` (`amcc_alloc`, `amcc_alloc_n`,
+`amcc_free`, `amcc_free_n`), included only in a program that allocates, so
+a program without allocation prints exactly as before. The client supplies
+the header (`runtime/amcc_alloc.h` is a `calloc`-based one). -/
+def allocInclude (p : Program) : String :=
+  if p.funs.any (fun fd => Stmt.hasAlloc fd.body) then "#include \"amcc_alloc.h\"\n\n" else ""
 
 /-- The runtime's trap, declared only in a program that uses `Stmt.trap`, so
 a program without one prints exactly as before. The runtime defines it (for
@@ -287,6 +311,7 @@ def hostProtos (p : Program) : String :=
 made a topological order, so no forward declarations are needed. -/
 def program (p : Program) : String :=
   "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n"
+    ++ allocInclude p
     ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ hostProtos p
@@ -320,6 +345,7 @@ def header (name : String) (p : Program) : String :=
   banner s!"{name}_gen.h"
     ++ "#pragma once\n"
     ++ "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n"
+    ++ allocInclude p
     ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ String.join (p.globals.map (fun g => globalExtern g ++ "\n"))

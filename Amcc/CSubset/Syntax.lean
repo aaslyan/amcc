@@ -415,6 +415,23 @@ inductive Stmt where
   only the iterations that run. Local change to the vendored AMCC (see
   `README-VENDORED.md`). -/
   | forW : Ident → Index → Expr → Stmt → Stmt
+  /-- `x = amcc_alloc(sizeof(T));` — a fresh heap block for local `x : T *`
+  (a **row**), holding `T`'s zero value: a cleared row, every scalar 0, every
+  pointer `NULL`. With a count `n`, printed `x = amcc_alloc_n(n, sizeof(E));`,
+  `T` is an array type `E[k]` and the block holds `n` zeroed `E`s (an
+  **array**; `n ≤ k`, checked when it runs: the type's bound is the largest
+  block the program may allocate, as for every heap array). A count goes
+  with an array type and only with one (well-formedness), so the pointee
+  type alone tells a row from an array. The allocator (`Store.al`) decides
+  whether the request is granted; refused, `x` is `NULL`. A refusal is a
+  value: the program tests for it. -/
+  | alloc : Ident → Ty → Option Index → Stmt
+  /-- `amcc_free(x, sizeof(T));` for a row, `amcc_free_n(x);` for an array —
+  `x : T *` must point at a live block's root: freeing `NULL`, a freed block
+  or the inside of a block is an error (`Err.nullDeref`,
+  `Err.useAfterFree`, `Err.badFree`), a proof obligation on generated code.
+  `T` is `x`'s pointee type, carried for the printer. -/
+  | free : Ident → Ty → Stmt
   deriving DecidableEq, Repr, Inhabited
 
 /-- `{ s₁ s₂ … sₙ }` — sugar, not a constructor, so that statement inductions

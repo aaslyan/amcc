@@ -263,6 +263,8 @@ def Stmt.assigns : Stmt → List Ident
   | .trap _            => []
   | .host (some x) _ _ => [x]
   | .host none _ _     => []
+  | .alloc x _ _       => [x]
+  | .free _ _          => []
 
 /-- Obligation 11: does every path through this statement end in a `return`?
 
@@ -341,6 +343,22 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
           if c.local? x == some rt then [] else [s!"call to {f}: destination {x} has the wrong type"]
         | some _, none     => [s!"call to {f}: void function used as a value"]
       argChecks ++ dstChecks
+  | .alloc x t n =>
+    -- The target is a local of type `t *`; `t` has a zero value (its sizes
+    -- are positive and its structs exist); a count goes with an array type,
+    -- and an array type with a count, so the type tells a row from an array.
+    (if c.local? x == some (.ptr t) then [] else [s!"alloc: {x} is not a local of the allocated pointer type"])
+      ++ (if Ty.sizesOk t then [] else [s!"alloc into {x}: bad array size"])
+      ++ (Ty.allStructs t).flatMap (fun n =>
+          if (c.structs.map StructDef.name).contains n then [] else [s!"alloc into {x}: unknown struct {n}"])
+      ++ (match t, n with
+          | .arr _ _, some i =>
+            if indexOk c i then [] else [s!"alloc into {x}: count is not a literal or a u32 local"]
+          | .arr _ _, none => [s!"alloc into {x}: an array needs a count"]
+          | _, some _ => [s!"alloc into {x}: a count needs an array type"]
+          | _, none => [])
+  | .free x t =>
+    if c.local? x == some (.ptr t) then [] else [s!"free: {x} is not a local of the freed pointer type"]
   | .host dst f args =>
     -- Local change: a host call is checked against the host's declaration.
     match c.host? f with

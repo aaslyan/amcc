@@ -79,7 +79,8 @@ def outCfg : Outcome → Store → Cont → Config
 
 /-! ## The relation -/
 
-/-- One step. Nineteen rules (and the two local host-call rules); a configuration with no successor is stuck, and
+/-- One step. Nineteen rules (and the two local host-call rules, and three for
+allocation); a configuration with no successor is stuck, and
 stuck is what an error is. -/
 inductive Step (p : Program) : Config → Config → Prop where
   | skip {σ k} :
@@ -124,6 +125,19 @@ inductive Step (p : Program) : Config → Config → Prop where
       σ.host.reply f vs σ.tr = .ret (some v) →
       writeLoc { σ with tr := σ.tr ++ [(f, vs)] } (.lcl x) v = .ok σ' →
       Step p (.run (.host (some x) f args) σ k) (.nxt σ' k)
+  -- Allocation: the allocator grants or refuses; a granted block is fresh.
+  | allocSome {x t n σ k r v σ'} :
+      allocReq p σ t n = .ok (r, v) → σ.al.grant σ.ah r = true →
+      writeLoc { (σ.allocBlock v).1 with ah := .alloc r σ.next :: σ.ah } (.lcl x)
+        (.ptr ⟨.blk σ.next, []⟩) = .ok σ' →
+      Step p (.run (.alloc x t n) σ k) (.nxt σ' k)
+  | allocNone {x t n σ k r v σ'} :
+      allocReq p σ t n = .ok (r, v) → σ.al.grant σ.ah r = false →
+      writeLoc { σ with ah := .refuse r :: σ.ah } (.lcl x) .null = .ok σ' →
+      Step p (.run (.alloc x t n) σ k) (.nxt σ' k)
+  | free {x t σ k b v} :
+      σ.getLocal x = some (.ptr ⟨.blk b, []⟩) → σ.hp.get? b = some v →
+      Step p (.run (.free x t) σ k) (.nxt { σ.freeBlock b with ah := .free b :: σ.ah } k)
   -- Normal completion meets the continuation.
   | kseq {σ s k} :
       Step p (.nxt σ (.kseq s k)) (.run s σ k)
@@ -327,6 +341,28 @@ theorem execAt_sound {p : Program} {callee : Stmt → Store → Except Err (Stor
     simp only [execAt] at h
     cases h
     exact .single .skip
+  | alloc x t n =>
+    intro σ σ' out k h
+    simp only [execAt] at h
+    obtain ⟨⟨r, v⟩, hr, h⟩ := bindOk h
+    simp only at h
+    by_cases hg : σ.al.grant σ.ah r = true
+    · rw [if_pos hg] at h
+      obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact .single (.allocSome hr hg hw)
+    · rw [if_neg hg] at h
+      obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact .single (.allocNone hr (by simpa using hg) hw)
+  | free x =>
+    intro σ σ' out k h
+    simp only [execAt] at h
+    split at h <;> try cases h
+    rename_i b hx
+    split at h <;> cases h
+    rename_i v hv
+    exact .single (.free hx hv)
   | assign l e =>
     intro σ σ' out k h
     simp only [execAt] at h

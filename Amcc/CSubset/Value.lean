@@ -484,6 +484,37 @@ def Host.none : Host := ⟨fun _ _ _ => .stuck⟩
 instance : Inhabited Host := ⟨Host.none⟩
 instance : Repr Host := ⟨fun _ _ => "<host>"⟩
 
+/-- An allocation request (`Stmt.alloc`): a row of type `ty` (`n = none`),
+or an array of `k` objects of type `ty` in one block (`n = some k`). -/
+structure AllocReq where
+  ty : Ty
+  n  : Option Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What the allocator has been asked so far: a granted request, with the
+identity of the block it produced; a refused request (a refusal may change
+the allocator, as a failed attempt to grow does); a free of a block. -/
+inductive AllocEv where
+  | alloc  : AllocReq → Nat → AllocEv
+  | refuse : AllocReq → AllocEv
+  | free   : Nat → AllocEv
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The allocator a program runs against: whether it grants a request, given
+everything asked of it before (newest first). Block
+identities are the store's (`Store.next`), so the allocator decides only
+success; what it decides it from is its own business, which is how the
+verified pool enters (`Amcc/Alloc.lean`) without a bridge between its byte
+semantics and this one. -/
+structure Alloc where
+  grant : List AllocEv → AllocReq → Bool
+
+/-- The allocator that grants every request. -/
+def Alloc.always : Alloc := ⟨fun _ _ => true⟩
+
+instance : Inhabited Alloc := ⟨Alloc.always⟩
+instance : Repr Alloc := ⟨fun _ _ => "<alloc>"⟩
+
 /-- The whole runtime state: statically declared globals, the current frame,
 and the heap — plus the counter that supplies fresh block identities.
 
@@ -501,6 +532,11 @@ structure Store where
   tr   : List Event := []
   /-- The host the program is linked with (local change). -/
   host : Host := Host.none
+  /-- The allocator's history, newest first: what `Stmt.alloc` was granted
+  and what `Stmt.free` freed. -/
+  ah   : List AllocEv := []
+  /-- The allocator the program runs against. -/
+  al   : Alloc := Alloc.always
   deriving Repr, Inhabited
 
 def Store.getLocal (σ : Store) (x : Ident) : Option Value := σ.loc.get? x
@@ -653,13 +689,19 @@ structure Mem where
   tr   : List Event := []
   /-- The host (local change; see `Store.host`). -/
   host : Host := Host.none
+  /-- The allocator's history (see `Store.ah`). -/
+  ah   : List AllocEv := []
+  /-- The allocator (see `Store.al`). -/
+  al   : Alloc := Alloc.always
   deriving Repr, Inhabited
 
 def Mem.toStore (m : Mem) (loc : Env) : Store :=
-  { glb := m.glb, loc := loc, hp := m.hp, next := m.next, tr := m.tr, host := m.host }
+  { glb := m.glb, loc := loc, hp := m.hp, next := m.next, tr := m.tr, host := m.host,
+    ah := m.ah, al := m.al }
 
 def Store.toMem (σ : Store) : Mem :=
-  { glb := σ.glb, hp := σ.hp, next := σ.next, tr := σ.tr, host := σ.host }
+  { glb := σ.glb, hp := σ.hp, next := σ.next, tr := σ.tr, host := σ.host,
+    ah := σ.ah, al := σ.al }
 
 @[simp] theorem Mem.toStore_toMem (m : Mem) (loc : Env) :
     (m.toStore loc).toMem = m := rfl

@@ -68,6 +68,10 @@ inductive Err where
   (printed as `me_trap(k)`). Not a fault of the evaluator; which trap a run
   ends in is part of what a refinement proof states. Local change. -/
   | trap : Nat → Err
+  /-- `Stmt.free` of a pointer that is not a heap block's root (a global, or
+  the inside of a block): undefined in C, a proof obligation on generated
+  code. -/
+  | badFree
   deriving DecidableEq, Repr, Inhabited
 
 /-- Where an lvalue lands.
@@ -387,6 +391,25 @@ def forLoopW (bodyExec : Store → Except Err (Store × Outcome)) (g : Expr) (x 
       | (σ₁, .ret v)  => .ok (σ₁, .ret v)
     | _ => .error .typeErr
 
+/-- The block `Stmt.alloc _ t n` asks for, and the request: a row, one `t`
+zeroed; or, with a count `k`, an array of `k` zeroed elements of the array
+type `t = E[bound]`, `k ≤ bound`. -/
+def allocReq (p : Program) (σ : Store) (t : Ty) : Option Index → Except Err (AllocReq × Value)
+  | none =>
+    match zeroOfTy (zeroTable p.structs) t with
+    | some v => .ok (⟨t, none⟩, v)
+    | none => .error .typeErr
+  | some i => do
+    let k ← evalIndex σ i
+    match t with
+    | .arr e bound =>
+      if k ≤ bound then
+        match zeroOfTy (zeroTable p.structs) e with
+        | some z => .ok (⟨e, some k⟩, Value.arrOf k z)
+        | none => .error .typeErr
+      else .error .oob
+    | _ => .error .typeErr
+
 /-- Execute a statement at one call-depth level, given `callee` — how to run a
 called function's body one level down.
 
@@ -439,6 +462,26 @@ def execAt (p : Program) (callee : Stmt → Store → Except Err (Store × Outco
     | .ret none, some _ => .error .typeErr
     | .trap k, _ => .error (.trap k)
     | .stuck, _ => .error .unbound
+  | .alloc x t n, σ => do
+    -- The allocator decides; a granted block is fresh (`Store.allocBlock`).
+    let (r, v) ← allocReq p σ t n
+    if σ.al.grant σ.ah r then
+      let σ₁ := (σ.allocBlock v).1
+      let σ₂ ← writeLoc { σ₁ with ah := .alloc r σ.next :: σ.ah } (.lcl x) (.ptr ⟨.blk σ.next, []⟩)
+      .ok (σ₂, .normal)
+    else
+      let σ₂ ← writeLoc { σ with ah := .refuse r :: σ.ah } (.lcl x) .null
+      .ok (σ₂, .normal)
+  | .free x _, σ =>
+    match σ.getLocal x with
+    | some (.ptr ⟨.blk b, []⟩) =>
+      match σ.hp.get? b with
+      | some _ => .ok ({ σ.freeBlock b with ah := .free b :: σ.ah }, .normal)
+      | none => .error .useAfterFree
+    | some (.ptr _) => .error .badFree
+    | some .null => .error .nullDeref
+    | some _ => .error .typeErr
+    | none => .error .unbound
   | .call dst f args, σ => do
     let fd ← lookupFun p f
     let vs ← args.mapM (evalExpr σ)
@@ -689,6 +732,25 @@ theorem execAt_io {p : Program} {callee : Stmt → Store → Except Err (Store �
       obtain ⟨v, _, h⟩ := bindOk h
       cases h; exact keepsIO_refl _ _
   | trap k => intro σ σ' o _ h; cases h
+  | alloc x t n =>
+    intro σ σ' o _ h
+    simp only [execAt] at h
+    obtain ⟨⟨r, v⟩, _, h⟩ := bindOk h
+    split at h
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      obtain ⟨a, b⟩ := writeLoc_io hw
+      exact ⟨a, fun _ => b⟩
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      obtain ⟨a, b⟩ := writeLoc_io hw
+      exact ⟨a, fun _ => b⟩
+  | free x =>
+    intro σ σ' o _ h
+    simp only [execAt] at h
+    split at h <;> try cases h
+    split at h <;> cases h
+    exact ⟨rfl, fun _ => rfl⟩
   | host dst f args =>
     intro σ σ' o hs h
     have hn : hf = false := by
@@ -768,6 +830,283 @@ theorem callFun_io {p : Program} (hp : p.hostFree = true) {m m' : Mem} {f : Iden
   cases o with
   | normal => cases h; exact ⟨k.1, k.2 rfl⟩
   | ret w => cases h; exact ⟨k.1, k.2 rfl⟩
+
+/-! ## The allocator and its history
+
+Nothing a statement does changes the allocator, and only `Stmt.alloc` and
+`Stmt.free` change its history: the same facts as for the host and the
+trace, for the proofs that rebuild a memory from its parts. -/
+
+/-- What a run keeps of the allocator: the allocator always, its history
+when nothing it runs allocates or frees. -/
+def KeepsAl (ha : Bool) (σ σ' : Store) : Prop :=
+  σ'.al = σ.al ∧ (ha = true → σ'.ah = σ.ah)
+
+/-- No allocation and no free in the statement. -/
+def Stmt.allocFree : Stmt → Bool
+  | .seq a b | .cond _ a b => Stmt.allocFree a && Stmt.allocFree b
+  | .forN _ _ b | .forW _ _ _ b => Stmt.allocFree b
+  | .alloc _ _ _ | .free _ _ => false
+  | _ => true
+
+theorem Stmt.allocFree_block : ∀ ss : List Stmt, (Stmt.block ss).allocFree = ss.all Stmt.allocFree
+  | [] => rfl
+  | [s] => by simp [Stmt.block]
+  | s :: t :: ss => by
+    simp only [Stmt.block, Stmt.allocFree, List.all_cons]
+    rw [Stmt.allocFree_block (t :: ss), List.all_cons]
+
+/-- No allocation and no free in any function of the program. -/
+def Program.allocFree (p : Program) : Bool := p.funs.all (fun fd => fd.body.allocFree)
+
+theorem keepsAl_refl (ha : Bool) (σ : Store) : KeepsAl ha σ σ := ⟨rfl, fun _ => rfl⟩
+
+theorem KeepsAl.trans {ha : Bool} {a b c : Store} (h₁ : KeepsAl ha a b) (h₂ : KeepsAl ha b c) :
+    KeepsAl ha a c :=
+  ⟨h₂.1.trans h₁.1, fun h => (h₂.2 h).trans (h₁.2 h)⟩
+
+theorem setRoot_al (σ : Store) (r : Root) (v : Value) :
+    (σ.setRoot r v).al = σ.al ∧ (σ.setRoot r v).ah = σ.ah := by
+  cases r <;> exact ⟨rfl, rfl⟩
+
+theorem writePath_al {σ σ' : Store} {p : Path} {w : Value} (h : σ.writePath p w = some σ') :
+    σ'.al = σ.al ∧ σ'.ah = σ.ah := by
+  simp only [Store.writePath] at h
+  cases hr : σ.rootVal p.root with
+  | none => rw [hr] at h; cases h
+  | some rv =>
+    rw [hr] at h
+    simp only at h
+    cases hs : rv.setPath p.steps w with
+    | none => rw [hs] at h; cases h
+    | some rv' => rw [hs] at h; cases h; exact setRoot_al _ _ _
+
+theorem writeLoc_al {σ σ' : Store} {loc : Loc} {v : Value} (h : writeLoc σ loc v = .ok σ') :
+    σ'.al = σ.al ∧ σ'.ah = σ.ah := by
+  cases loc with
+  | lcl x =>
+    simp only [writeLoc] at h
+    cases hx : σ.getLocal x with
+    | none => rw [hx] at h; cases h
+    | some _ => rw [hx] at h; cases h; exact ⟨rfl, rfl⟩
+  | glb p =>
+    simp only [writeLoc] at h
+    cases hw : σ.writePath p v with
+    | none => rw [hw] at h; cases h
+    | some σ'' => rw [hw] at h; cases h; exact writePath_al hw
+
+theorem setLocal_al (σ : Store) (x : Ident) (v : Value) (ha : Bool) :
+    KeepsAl ha σ (σ.setLocal x v) := ⟨rfl, fun _ => rfl⟩
+
+theorem forLoop_al {ha : Bool} {bodyExec : Store → Except Err (Store × Outcome)} {x : Ident}
+    (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → KeepsAl ha σ σ') :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome), forLoop bodyExec x i n σ = .ok (σ', o) →
+      KeepsAl ha σ σ' := by
+  intro n
+  induction n with
+  | zero => intro i σ σ' o h; simp only [forLoop] at h; cases h; exact setLocal_al _ _ _ _
+  | succ n ih =>
+    intro i σ σ' o h
+    simp only [forLoop] at h
+    obtain ⟨r, hr, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 := (setLocal_al σ x (.u32 (UInt32.ofNat i)) ha).trans (hb _ _ _ hr)
+    cases o₁ with
+    | normal => exact k1.trans (ih _ _ _ _ h)
+    | ret v => cases h; exact k1
+
+theorem forLoopW_al {ha : Bool} {bodyExec : Store → Except Err (Store × Outcome)} {g : Expr}
+    {x : Ident} (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → KeepsAl ha σ σ') :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome), forLoopW bodyExec g x i n σ = .ok (σ', o) →
+      KeepsAl ha σ σ' := by
+  intro n
+  induction n with
+  | zero => intro i σ σ' o h; simp only [forLoopW] at h; cases h; exact setLocal_al _ _ _ _
+  | succ n ih =>
+    intro i σ σ' o h
+    simp only [forLoopW] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    have k0 := setLocal_al σ x (.u32 (UInt32.ofNat i)) ha
+    cases v with
+    | bool bb =>
+      cases bb with
+      | false => cases h; exact k0
+      | true =>
+        simp only at h
+        obtain ⟨r, hr, h⟩ := bindOk h
+        obtain ⟨σ₁, o₁⟩ := r
+        have k1 := k0.trans (hb _ _ _ hr)
+        cases o₁ with
+        | normal => exact k1.trans (ih _ _ _ _ h)
+        | ret v => cases h; exact k1
+    | _ => cases h
+
+theorem execAt_al {p : Program} {callee : Stmt → Store → Except Err (Store × Outcome)}
+    {ha : Bool}
+    (hc : ∀ fd ∈ p.funs, ∀ σ σ' o, callee fd.body σ = .ok (σ', o) → KeepsAl ha σ σ') :
+    ∀ (s : Stmt) (σ σ' : Store) (o : Outcome), (ha = true → s.allocFree = true) →
+      execAt p callee s σ = .ok (σ', o) → KeepsAl ha σ σ' := by
+  intro s
+  induction s with
+  | skip => intro σ σ' o _ h; simp only [execAt] at h; cases h; exact keepsAl_refl _ _
+  | assign l e =>
+    intro σ σ' o _ h
+    simp only [execAt] at h
+    obtain ⟨loc, _, h⟩ := bindOk h
+    obtain ⟨v, _, h⟩ := bindOk h
+    obtain ⟨σ'', hw, h⟩ := bindOk h
+    cases h
+    obtain ⟨a, b⟩ := writeLoc_al hw
+    exact ⟨a, fun _ => b⟩
+  | seq a b iha ihb =>
+    intro σ σ' o hs h
+    have hs' : ha = true → a.allocFree = true ∧ b.allocFree = true := fun e => by
+      have := hs e; simp only [Stmt.allocFree, Bool.and_eq_true] at this; exact this
+    simp only [execAt] at h
+    obtain ⟨r, h₁, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 := iha σ σ₁ o₁ (fun e => (hs' e).1) h₁
+    cases o₁ with
+    | normal => exact k1.trans (ihb σ₁ σ' o (fun e => (hs' e).2) h)
+    | ret v => cases h; exact k1
+  | cond c a b iha ihb =>
+    intro σ σ' o hs h
+    have hs' : ha = true → a.allocFree = true ∧ b.allocFree = true := fun e => by
+      have := hs e; simp only [Stmt.allocFree, Bool.and_eq_true] at this; exact this
+    simp only [execAt] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    cases v with
+    | bool bb =>
+      cases bb
+      · exact ihb σ σ' o (fun e => (hs' e).2) h
+      · exact iha σ σ' o (fun e => (hs' e).1) h
+    | _ => cases h
+  | forN x b body ih =>
+    intro σ σ' o hs h
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoop_al (fun σ σ' o hb => ih σ σ' o (fun e => by
+      have := hs e; simpa [Stmt.allocFree] using this) hb) n 0 σ σ' o h
+  | forW x b g body ih =>
+    intro σ σ' o hs h
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoopW_al (fun σ σ' o hb => ih σ σ' o (fun e => by
+      have := hs e; simpa [Stmt.allocFree] using this) hb) n 0 σ σ' o h
+  | ret oe =>
+    intro σ σ' o _ h
+    cases oe with
+    | none => simp only [execAt] at h; cases h; exact keepsAl_refl _ _
+    | some e =>
+      simp only [execAt] at h
+      obtain ⟨v, _, h⟩ := bindOk h
+      cases h; exact keepsAl_refl _ _
+  | trap k => intro σ σ' o _ h; cases h
+  | alloc x t n =>
+    intro σ σ' o hs h
+    have hn : ha = false := by
+      cases ha
+      · rfl
+      · have := hs rfl; simp [Stmt.allocFree] at this
+    subst hn
+    refine ⟨?_, fun e => by cases e⟩
+    simp only [execAt] at h
+    obtain ⟨⟨r, v⟩, _, h⟩ := bindOk h
+    split at h
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact (writeLoc_al hw).1
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact (writeLoc_al hw).1
+  | free x =>
+    intro σ σ' o hs h
+    have hn : ha = false := by
+      cases ha
+      · rfl
+      · have := hs rfl; simp [Stmt.allocFree] at this
+    subst hn
+    refine ⟨?_, fun e => by cases e⟩
+    simp only [execAt] at h
+    split at h <;> try cases h
+    split at h <;> cases h
+    rfl
+  | host dst f args =>
+    intro σ σ' o _ h
+    simp only [execAt] at h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    cases hr : σ.host.reply f vs σ.tr with
+    | ret r =>
+      rw [hr] at h
+      cases dst with
+      | none => cases h; exact keepsAl_refl _ _
+      | some x =>
+        cases r with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₂, hw, h⟩ := bindOk h
+          cases h
+          obtain ⟨a, b⟩ := writeLoc_al hw
+          exact ⟨a, fun _ => b⟩
+    | trap _ => rw [hr] at h; cases dst <;> cases h
+    | stuck => rw [hr] at h; cases dst <;> cases h
+  | call dst f args =>
+    intro σ σ' o _ h
+    simp only [execAt] at h
+    obtain ⟨fd, had, h⟩ := bindOk h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    obtain ⟨frame, _, h⟩ := bindOk h
+    obtain ⟨r, hr, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 := hc fd (lookupFun_mem had) _ _ _ hr
+    have k2 : KeepsAl ha σ (σ₁.toMem.toStore σ.loc) := ⟨k1.1, fun e => k1.2 e⟩
+    cases dst with
+    | none => cases h; exact k2
+    | some x =>
+      cases o₁ with
+      | normal => cases h
+      | ret ov =>
+        cases ov with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₃, hw, h⟩ := bindOk h
+          cases h
+          obtain ⟨a, b⟩ := writeLoc_al hw
+          exact ⟨a.trans k2.1, fun e => b.trans (k2.2 e)⟩
+
+/-- **A run keeps the allocator, and, in a program that neither allocates
+nor frees, its history.** -/
+theorem execStmt_al {p : Program} {ha : Bool} (hpa : ha = true → p.allocFree = true) :
+    ∀ (d : Nat) (s : Stmt) (σ σ' : Store) (o : Outcome), (ha = true → s.allocFree = true) →
+      execStmt p d s σ = .ok (σ', o) → KeepsAl ha σ σ' := by
+  intro d
+  induction d with
+  | zero => exact execAt_al (fun _ _ _ _ _ h => by cases h)
+  | succ d ih =>
+    refine execAt_al (fun fd had σ σ' o h => ih fd.body σ σ' o (fun e => ?_) h)
+    have := hpa e
+    simp only [Program.allocFree, List.all_eq_true] at this
+    exact this fd had
+
+/-- A call keeps the allocator, and, in a program that neither allocates nor
+frees, its history. -/
+theorem callFun_al {p : Program} (hp : p.allocFree = true) {m m' : Mem} {f : Ident}
+    {args : List Value} {v : Option Value} (h : callFun p m f args = .ok (m', v)) :
+    m'.al = m.al ∧ m'.ah = m.ah := by
+  simp only [callFun] at h
+  obtain ⟨fd, had, h⟩ := bindOk h
+  obtain ⟨frame, _, h⟩ := bindOk h
+  obtain ⟨r, hr, h⟩ := bindOk h
+  obtain ⟨σ, o⟩ := r
+  have hs : fd.body.allocFree = true := by
+    simp only [Program.allocFree, List.all_eq_true] at hp; exact hp fd (lookupFun_mem had)
+  have k := execStmt_al (ha := true) (fun _ => hp) _ _ _ _ _ (fun _ => hs) hr
+  cases o with
+  | normal => cases h; exact ⟨k.1, k.2 rfl⟩
+  | ret w => cases h; exact ⟨k.1, k.2 rfl⟩
+
 
 /-! ## Soundness of the signed-word helper functions (`cs_*`)
 
