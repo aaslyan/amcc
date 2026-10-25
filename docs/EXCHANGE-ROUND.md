@@ -146,3 +146,9 @@ Minor decisions, recorded as taken (newest last).
    accepted schema; (b) amc's other flavours (singly linked, circular,
    chained hash); (c) merge with AMCC's existing `Templates/Llist`/`Thash`
    so there is one proof per structure.
+7. **Index growth (user, 2026-10-25): double at load 1/2.** The insert grows
+   the table when `n > mask >> 1` (so after the insert the load is at most
+   1/2, as the exchange's presized table guarantees today); the first table
+   has 16 slots (`<pfx>_init`); a refused allocation traps (fail-stop).
+   `find`, `slot` and `remove` are unchanged; `insert` gains one
+   test-and-call; `<pfx>_grow` and `<pfx>_init` are new.

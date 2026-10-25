@@ -1,4 +1,5 @@
 import Amcc.Containers.HashIdx.Template
+import Amcc.Containers.HashIdx.Proof
 
 /-!
 # `HashIdx`: the exchange's order index, printed byte for byte
@@ -21,5 +22,10 @@ def orderIndex : Layout :=
    include_str "../../../scripts/exchange-gen/db_index_slot.c",
    include_str "../../../scripts/exchange-gen/db_index_insert.c",
    include_str "../../../scripts/exchange-gen/db_index_remove.c"]
+
+/-- The order index's layout is usable.
+
+checked by: `lake build` -/
+example : orderIndex.Valid := by decide
 
 end Amcc.Containers.HashIdx.Checks
