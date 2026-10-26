@@ -134,6 +134,16 @@ def ohashOps : List (String × String) :=
   , ("InsertMaybe", "Ohash.insertMaybeDef T.c T.key"), ("Find", "Ohash.findDef T.c T.key T.kt")
   , ("Remove", "Ohash.removeDef T.c"), ("N", "Ohash.nDef T.c"), ("InHashQ", "Ohash.inHashQDef T.c") ]
 
+/-- The open `Thash`'s call specifications, in `OhashC.Oh` (`!Z`: the
+program's zero slot, `SlotZero`). -/
+def ohashSpecs : List (String × String × List String) :=
+  [ ("Find", "find_spec", ["Find", "Hash"]), ("Remove", "remove_spec", ["!V", "Remove"])
+  , ("AbsReserve", "absReserve_spec", ["!V", "AbsReserve", "!Z"])
+  , ("Reserve", "reserve_spec", ["!V", "Reserve", "AbsReserve", "!Z"])
+  , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve", "!Z"])
+  , ("InsertMaybeReserved", "insertMaybe_reserved", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve", "!Z"])
+  , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"]) ]
+
 def pr {α : Type} [Repr α] (a : α) : String := (repr a).pretty 1000000
 
 /-- The generated function a stated fact is about, when its name is not the
@@ -274,16 +284,19 @@ def thashSection (pf : Proved) : String := Id.run do
   let ns := if ix.openHash then "OhashC.Oh" else "ThashC.Th"
   let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`{if ix.openHash then ", open" else ""}) -/\n\n"
   out := out ++ s!"theorem {t}_valid : {th}.Valid := by decide\n\n"
+  if ix.openHash then
+    out := out ++ s!"theorem {t}_slotApart : {th}.SlotApart := by decide\ntheorem {t}_slotZero : {th}.SlotZero program := rfl\n\n"
   out := out ++ lookups pf s!"{th}.c" ++ "\n"
   out := out ++ s!"/-- `{ix.ctx.fn "Hash"}`: `ThashC.hash_call` for this field. -/
 theorem {t}_Hash : type_of% (@ThashC.hash_call program {th}.c {th}.kt {t}_lk_Hash) :=
   @ThashC.hash_call program {th}.c {th}.kt {t}_lk_Hash
 
 "
-  for (op, thm, as) in thashSpecs do
-    let args := " ".intercalate (as.map (fun a => if a == "!V" then s!"{t}_valid" else s!"{t}_lk_{a}"))
+  let arg (a : String) : String := if a == "!V" then s!"{t}_valid" else if a == "!Z" then s!"{t}_slotZero" else s!"{t}_lk_{a}"
+  for (op, thm, as) in (if ix.openHash then ohashSpecs else thashSpecs) do
+    let args := " ".intercalate (as.map arg)
     let term := if as.head? == some "!V" then
-        s!"@{ns}.{thm} {th} {t}_valid program {" ".intercalate ((as.drop 1).map (fun a => s!"{t}_lk_{a}"))}"
+        s!"@{ns}.{thm} {th} {t}_valid program {" ".intercalate ((as.drop 1).map arg)}"
       else s!"@{ns}.{thm} {th} program {args}"
     out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `{ns}.{thm}` for this field. -/
 theorem {t}_{op} : type_of% ({term}) :=
@@ -484,7 +497,7 @@ def ixSpecTerm (ix : Indexed) (key : String) : String :=
   else if ix.field.reftype == .Bheap then
     s!"Xref.bheapIx bh_{t} program {t}_valid {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove"
   else if ix.field.reftype == .Thash && ix.openHash then
-    s!"Xref.ohashIx oh_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+    s!"Xref.ohashIx oh_{t} program {t}_valid {t}_slotApart {t}_slotZero {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else if ix.field.reftype == .Thash then
     s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"

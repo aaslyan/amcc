@@ -89,7 +89,8 @@ def main():
                 elif rt in ("Rbtree", "Bheap"):
                     attrs.append(f"dmmeta.sortfld  field:{o}.{name}  sortfld:{r}.{rnd.choice(ints(r))}")
                 elif rt == "Thash":
-                    attrs.append(f"dmmeta.thash  field:{o}.{name}  hashfld:{r}.{rnd.choice(ints(r))}  unique:Y")
+                    op = "  open:Y" if rnd.random() < 0.5 else ""
+                    attrs.append(f"dmmeta.thash  field:{o}.{name}  hashfld:{r}.{rnd.choice(ints(r))}  unique:Y{op}")
                 conds = ["true", "true"] + [f'"row.{b}"' for b in bools(r)] + [f'"!row.{b}"' for b in bools(r)] \
                     + [f'"row.{x} != 0"' for x in ints(r)]
                 cond = rnd.choice(conds)

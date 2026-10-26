@@ -130,6 +130,23 @@ static void thash(void) {
   for (unsigned long i = 0; i < N; i++) Root_ind_item_Remove(it[i]);
 }
 
+/* ---- Thash, open-addressed: Root.ind_oitem, by id, the same keys ---- */
+static void ins_ohash(Item *r) { sink += Root_ind_oitem_InsertMaybe(r); }
+static void ohash(void) {
+  fresh_rows();
+  for (unsigned long i = 0; i < N; i++) ins_ohash(it[i]);
+  rounds("ohash_Remove", Root_ind_oitem_Remove, "ohash_InsertMaybe", ins_ohash, 0);
+  unsigned long ops = ROUNDS * M;
+  uint64_t *keys = malloc(ops * sizeof *keys);
+  for (unsigned long k = 0; k < ops; k++) keys[k] = it[rnd() % N]->id;
+  double t0 = now_ns();
+  for (unsigned long k = 0; k < ops; k++) sink += (uintptr_t)Root_ind_oitem_Find(keys[k]);
+  double t1 = now_ns();
+  report("ohash_Find", t1 - t0, ops);
+  free(keys);
+  for (unsigned long i = 0; i < N; i++) Root_ind_oitem_Remove(it[i]);
+}
+
 /* ---- Bheap: Root.bh_item, by deadline ---- */
 static void bheap(void) {
   fresh_rows();
@@ -268,6 +285,7 @@ int main(int argc, char **argv) {
   llist();
   rbtree();
   thash();
+  ohash();
   bheap();
   xref();
   bare();

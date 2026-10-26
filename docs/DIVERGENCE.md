@@ -661,6 +661,32 @@ not that one. It follows the proved tree, so it differs in:
   search-tree shape alone, not the colouring (balance is a performance
   property). The proved tree had the same guards.
 
+### 4.13 `Thash open:Y`: an open-addressing hash, AMCC's own
+
+`dmmeta.thash … open:Y` is not in `amc` (whose `Thash` is chained only). A
+client measured the chained table at about 170 ns per `Find` against 83 ns
+for an open-addressed table with the same keys: walking a chain reads the
+key and the link of every row on it, scattered in memory. The variant
+(`Amcc/Gen/Ohash.lean`) keeps the API and the view (a finite map from key to
+row) and stores:
+
+* one heap array of slots `<f>_slots` of `<f>_slots_n` slots (a power of two,
+  or `0` before the first insert), linear probing from `hash & (slots_n - 1)`;
+* in each slot, a record `<Owner>_<f>_slot` of the row pointer and that row's
+  hash, next to each other, so a probe reads no row until a cached hash
+  matches the key's;
+* backward-shift deletion, no tombstones;
+* growth inside `InsertMaybe` exactly as the chained table: `Reserve(1)`, which
+  allocates when the slots are fewer than twice the rows (load at most one
+  half), reinserting every row by its cached hash; a refused allocation traps.
+
+The row keeps its stored hash and membership flag (no link). The slot's two
+fields are named `_row` and `_hash`: a leading underscore no schema name has,
+so the xref proofs can tell the slot array's fields from every row's and
+owner's (`IxSpec.auxF`). The algorithm's proofs are ported from the exchange's
+proved order index (`Amcc/Gen/OhashModel.lean`); `Find` and `InsertMaybe` share
+one probe, which stops at the key or at the first empty slot.
+
 ---
 
 ## The honest summary
