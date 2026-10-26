@@ -318,4 +318,93 @@ theorem fld_not_ptrarr {m : Mem} {b : Nat} {vs : List Value} (hb : readMem m ⟨
   rw [getPath_arr_fld hvs] at hx
   exact absurd hx (by simp)
 
+/-! ## Blocks of small records
+
+An open hash's slot array holds records of a row pointer and a hash. A
+readable field inside such a block is one of the record's own names `F`, so
+a field of any other name is outside it. `F = []` is the block of pointers
+above. -/
+
+/-- A value with nothing below it: a scalar or a pointer. -/
+def LeafV : Value → Prop
+  | .strct _ => False
+  | .arr _ => False
+  | _ => True
+
+/-- An element of an index's block: a pointer, or a record whose fields are
+named in `F` and hold leaves. -/
+def ElemV (F : List Ident) : Value → Prop
+  | .null => True
+  | .ptr _ => True
+  | .strct fs => ∀ fv ∈ fs, fv.1 ∈ F ∧ LeafV fv.2
+  | _ => False
+
+theorem IsPtrV.elemV {v : Value} (h : IsPtrV v) (F : List Ident) : ElemV F v := by
+  cases v <;> simp_all [IsPtrV, ElemV]
+
+theorem getPath_leaf {v : Value} (hv : LeafV v) (s : PathStep) (st : List PathStep) :
+    v.getPath (s :: st) = none := by
+  cases v <;> cases s <;> simp_all [LeafV, Value.getPath, Value.getStep]
+
+theorem Env.get?_mem : ∀ {fs : Env} {g : Ident} {u : Value}, Env.get? fs g = some u → (g, u) ∈ fs
+  | [], _, _, h => by simp [Env.get?] at h
+  | (k, v) :: rest, g, u, h => by
+    simp only [Env.get?] at h
+    split at h
+    · rename_i hk; subst hk; cases h; exact List.mem_cons_self ..
+    · exact List.mem_cons_of_mem _ (Env.get?_mem h)
+
+theorem getPath_elem_fld {F : List Ident} {v : Value} (hv : ElemV F v) {f : Ident} (hf : f ∉ F) :
+    ∀ st : List PathStep, v.getPath (st ++ [.fld f]) = none
+  | [] => by
+    cases v with
+    | strct fs =>
+      simp only [List.nil_append, Value.getPath, Value.getStep]
+      cases h : Env.get? fs f with
+      | none => rfl
+      | some u => exact absurd ((hv _ (Env.get?_mem h)).1) hf
+    | _ => simp_all [ElemV, Value.getPath, Value.getStep]
+  | s :: st => by
+    cases v with
+    | strct fs =>
+      cases s with
+      | fld g =>
+        simp only [List.cons_append, Value.getPath, Value.getStep]
+        cases h : Env.get? fs g with
+        | none => rfl
+        | some u =>
+          simp only
+          rw [show st ++ [PathStep.fld f] = (st ++ [.fld f]) from rfl]
+          cases hst : st ++ [PathStep.fld f] with
+          | nil => simp at hst
+          | cons s' st' => exact getPath_leaf (hv _ (Env.get?_mem h)).2 s' st'
+      | idx i => simp [Value.getPath, Value.getStep]
+    | _ => simp_all [ElemV, Value.getPath, Value.getStep]
+
+theorem getPath_arr_elem_fld {F : List Ident} {vs : List Value} (hvs : ∀ v ∈ vs, ElemV F v) {f : Ident}
+    (hf : f ∉ F) : ∀ (st : List PathStep), (Value.arr vs).getPath (st ++ [.fld f]) = none
+  | [] => by simp [Value.getPath, Value.getStep]
+  | s :: st => by
+    cases s with
+    | fld g => simp [Value.getPath, Value.getStep]
+    | idx i =>
+      simp only [List.cons_append, Value.getPath, Value.getStep]
+      cases h : vs[i]? with
+      | none => rfl
+      | some v => exact getPath_elem_fld (hvs v (List.mem_of_getElem? h)) hf st
+
+/-- **A readable field not named in `F` is not inside a block of `F`-records
+(or pointers).** -/
+theorem fld_not_elemarr {m : Mem} {b : Nat} {vs : List Value} (hb : readMem m ⟨.blk b, []⟩ = some (.arr vs))
+    {F : List Ident} (hvs : ∀ v ∈ vs, ElemV F v) {x : Path} {f : Ident} (hx : (readMem m (fldPath x f)).isSome)
+    (hf : f ∉ F) : x.root ≠ .blk b := by
+  intro e
+  have hroot : readMem m ⟨.blk b, []⟩ = m.hp.get? b := by
+    simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore]
+    cases Heap.get? m.hp b <;> rfl
+  rw [hroot] at hb
+  simp only [readMem, Store.readPath, fldPath, e, Store.rootVal, Mem.toStore, hb] at hx
+  rw [getPath_arr_elem_fld hvs hf] at hx
+  exact absurd hx (by simp)
+
 end Amcc.Logic

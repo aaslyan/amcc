@@ -39,6 +39,100 @@ open Amcc.Gen.Rbtree (SepOn)
 open Amcc.Gen.ThashC (hashV band_mask)
 open Amcc.Gen.Ohash (wrap dist slot HashOK)
 
+/-! ## The slot array's shape
+
+The xref proofs need to know that no field of a row or an owner lies inside
+an index's block. A block of pointers has no fields at all; the slot array
+has exactly the slot record's two (`slotNames`), which no index's or row's
+name is (`Amcc.Logic.fld_not_elemarr`). `Slots m b S` says block `b` is an
+array of `S` such records; each operation keeps it. -/
+
+/-- The slot record's field names. -/
+def slotNames : List Ident := [Ohash.rowF, Ohash.hcF]
+
+/-- **Block `b` is an array of `S` slot records**, each field a leaf. -/
+def Slots (m : Mem) (b S : Nat) : Prop :=
+  ∃ vs, readMem m ⟨.blk b, []⟩ = some (.arr vs) ∧ vs.length = S ∧ ∀ v ∈ vs, ElemV slotNames v
+
+theorem Slots.keep {m m' : Mem} {b S : Nat} (h : Slots m b S)
+    (he : readMem m' ⟨.blk b, []⟩ = readMem m ⟨.blk b, []⟩) : Slots m' b S := by
+  obtain ⟨vs, hvs, hl, hv⟩ := h
+  exact ⟨vs, by rw [he]; exact hvs, hl, hv⟩
+
+/-- A write elsewhere keeps the array. -/
+theorem Slots.wrP_other {m : Mem} {b S : Nat} (h : Slots m b S) {q : Path} (hq : q.root ≠ .blk b)
+    (f : Ident) (w : Value) : Slots (wrP m q f w) b S :=
+  h.keep (readMem_wrP_of (by simp [Path.overlaps, fldPath, hq]))
+
+theorem readMem_root_eq (m : Mem) (b : Nat) : readMem m ⟨.blk b, []⟩ = Heap.get? m.hp b := by
+  simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore]
+  cases Heap.get? m.hp b <;> rfl
+
+theorem env_set_mem {fs : Env} {f g : Ident} {w u : Value} (h : (g, u) ∈ Env.set fs f w) :
+    (g, u) ∈ fs ∨ (g = f ∧ u = w) := by
+  induction fs with
+  | nil => simp [Env.set] at h
+  | cons kv rest ih =>
+    obtain ⟨k, v⟩ := kv
+    simp only [Env.set] at h
+    split at h
+    · rename_i hk
+      rcases List.mem_cons.mp h with e | e
+      · cases e; exact Or.inr ⟨hk, rfl⟩
+      · exact Or.inl (List.mem_cons_of_mem _ e)
+    · rcases List.mem_cons.mp h with e | e
+      · exact Or.inl (e ▸ List.mem_cons_self ..)
+      · rcases ih e with h' | h'
+        · exact Or.inl (List.mem_cons_of_mem _ h')
+        · exact Or.inr h'
+
+/-- **Writing a slot's field** with a leaf keeps the array. -/
+theorem Slots.wrP_slot {m : Mem} {b S : Nat} (h : Slots m b S) {i : Nat} {f : Ident} (hf : f ∈ slotNames)
+    {w : Value} (hw : LeafV w) : Slots (wrP m (Tary.elemP b i) f w) b S := by
+  obtain ⟨vs, hvs, hl, hv⟩ := h
+  have hget : Heap.get? m.hp b = some (.arr vs) := by rw [← readMem_root_eq]; exact hvs
+  -- the write either fails (nothing changes) or replaces element `i`'s field `f`
+  have key : ∀ v', (Value.arr vs).setPath [.idx i, .fld f] w = some v' →
+      ∃ vs', v' = .arr vs' ∧ vs'.length = vs.length ∧ ∀ u ∈ vs', ElemV slotNames u := by
+    intro v' hsp
+    cases hi : vs[i]? with
+    | none => simp [Value.setPath, Value.getStep, hi] at hsp
+    | some v =>
+      have hvE := hv v (List.mem_of_getElem? hi)
+      have hil : i < vs.length := (List.getElem?_eq_some_iff.mp hi).1
+      cases v with
+      | strct fs =>
+        cases hfs : Env.get? fs f with
+        | none => simp [Value.setPath, Value.getStep, hi, hfs] at hsp
+        | some u =>
+          have hi' : vs[i] = .strct fs := by rw [List.getElem?_eq_getElem hil] at hi; exact Option.some.inj hi
+          simp [Value.setPath, Value.getStep, Value.setStep, hi', hfs, hil] at hsp
+          subst hsp
+          refine ⟨_, rfl, by simp, fun u' hu' => ?_⟩
+          rcases List.mem_or_eq_of_mem_set hu' with h' | rfl
+          · exact hv u' h'
+          · intro fv hfv
+            rcases env_set_mem hfv with h' | ⟨e1, e2⟩
+            · exact hvE fv h'
+            · exact ⟨e1 ▸ hf, e2 ▸ hw⟩
+      | _ => simp [Value.setPath, Value.getStep, hi] at hsp
+  unfold wrP
+  cases hwp : (m.toStore []).writePath (fldPath (Tary.elemP b i) f) w with
+  | none => exact ⟨vs, hvs, hl, hv⟩
+  | some σ =>
+    simp only
+    unfold Store.writePath at hwp
+    simp only [fldPath, Tary.elemP, Store.rootVal, Mem.toStore, hget, List.cons_append, List.nil_append] at hwp
+    cases hsp : (Value.arr vs).setPath [.idx i, .fld f] w with
+    | none => rw [hsp] at hwp; cases hwp
+    | some v' =>
+      rw [hsp] at hwp
+      simp only [Option.some.injEq] at hwp
+      subst hwp
+      obtain ⟨vs', rfl, hl', hv'⟩ := key v' hsp
+      refine ⟨vs', ?_, by rw [hl', hl], hv'⟩
+      rw [readMem_root_eq]; simp [Store.setRoot, Store.toMem, Heap.get?_set_self, hget]
+
 /-- One open-addressed `Thash` field: its context, its key (a field of the
 element) and the key's type. -/
 structure Oh where
@@ -97,7 +191,7 @@ def Rep (m : Mem) (o : Path) (rs : List Path) : Prop :=
     rdP m o t.cnt = some (.u32 (UInt32.ofNat rs.length)) ∧
     ((S = 0 ∧ rdP m o t.sE = some .null ∧ rs = []) ∨
      (ThashC.Th.IsPow S ∧ ∃ b, rdP m o t.sE = some (.ptr ⟨.blk b, []⟩) ∧ T.length = S ∧ t.Tab m b T ∧
-        o.root ≠ .blk b ∧ (∀ r ∈ rs, r.root ≠ .blk b) ∧ HashOK T rs.length (t.hvN m) rs)) ∧
+        Slots m b S ∧ o.root ≠ .blk b ∧ (∀ r ∈ rs, r.root ≠ .blk b) ∧ HashOK T rs.length (t.hvN m) rs)) ∧
     (∀ r ∈ rs, t.Row m r) ∧ rs.Pairwise (fun a b => t.keyN m a ≠ t.keyN m b) ∧ SepOn o rs ∧
     rs.length + 2 < 2 ^ 29
 
