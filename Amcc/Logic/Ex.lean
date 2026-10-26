@@ -306,4 +306,42 @@ theorem ite_bind_some {β γ : Type} {c : Prop} [Decidable c] {A B : Option β} 
   · rw [if_pos hc] at h ⊢; exact bind_some h
   · rw [if_neg hc] at h ⊢; exact bind_some h
 
+/-! ## Guarded loops -/
+
+/-- **The `forW` loop rule, by an invariant.** `I i σ` holds before
+iteration `i < N`; each iteration either leaves (the guard is false), in a
+state satisfying `E`, or runs the body normally into `I (i + 1)`; running out
+of iterations (`i = N`) also satisfies `E`. -/
+theorem forLoopW_inv {body : CSubset.Store → Except Err (CSubset.Store × Outcome)} {g : Expr} {x : Ident}
+    {N : Nat} (I : Nat → CSubset.Store → Prop) (E : CSubset.Store → Prop)
+    (hstep : ∀ i σ, i < N → I i σ →
+      (evalExpr (σ.setLocal x (.u32 (UInt32.ofNat i))) g = .ok (.bool false) ∧ E (σ.setLocal x (.u32 (UInt32.ofNat i)))) ∨
+      (evalExpr (σ.setLocal x (.u32 (UInt32.ofNat i))) g = .ok (.bool true) ∧
+        ∃ σ₁, body (σ.setLocal x (.u32 (UInt32.ofNat i))) = .ok (σ₁, .normal) ∧ I (i + 1) σ₁))
+    (hend : ∀ σ, I N σ → E (σ.setLocal x (.u32 (UInt32.ofNat N)))) :
+    ∀ rem i σ, i + rem = N → I i σ → ∃ σ', forLoopW body g x i rem σ = .ok (σ', .normal) ∧ E σ'
+  | 0, i, σ, he, h => ⟨_, rfl, by simp at he; subst he; exact hend σ h⟩
+  | rem + 1, i, σ, he, h => by
+    rcases hstep i σ (by omega) h with ⟨hg, hE⟩ | ⟨hg, σ₁, hb, h₁⟩
+    · exact ⟨_, by simp only [forLoopW, hg, bind, Except.bind], hE⟩
+    · obtain ⟨σ', hl, hE⟩ := forLoopW_inv I E hstep hend rem (i + 1) σ₁ (by omega) h₁
+      exact ⟨σ', by simp only [forLoopW, hg, hb, bind, Except.bind, hl], hE⟩
+
+/-- A `forW` statement run by an invariant, as a step of a block. -/
+theorem ex_forW_inv {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    {x : Ident} {bd : Index} {g : Expr} {ss : List Stmt} {n : Nat} (hb : evalIndex σ bd = .ok n)
+    (I : Nat → CSubset.Store → Prop) (E : CSubset.Store → Prop)
+    (hstep : ∀ i σ, i < n → I i σ →
+      (evalExpr (σ.setLocal x (.u32 (UInt32.ofNat i))) g = .ok (.bool false) ∧ E (σ.setLocal x (.u32 (UInt32.ofNat i)))) ∨
+      (evalExpr (σ.setLocal x (.u32 (UInt32.ofNat i))) g = .ok (.bool true) ∧
+        Ex prog c ss (σ.setLocal x (.u32 (UInt32.ofNat i))) (fun σ₁ o => o = .normal ∧ I (i + 1) σ₁)))
+    (hend : ∀ σ, I n σ → E (σ.setLocal x (.u32 (UInt32.ofNat n))))
+    (h0 : I 0 σ) (k : ∀ σ', E σ' → Ex prog c as σ' Q) :
+    Ex prog c (.forW x bd g (Stmt.block ss) :: as) σ Q := by
+  obtain ⟨σ', hl, he⟩ := forLoopW_inv (body := execAt prog c (Stmt.block ss)) (N := n) I E (fun i σ hi h => by
+      rcases hstep i σ hi h with h1 | ⟨hg, σ₁, o, hb', rfl, h₁⟩
+      · exact Or.inl h1
+      · exact Or.inr ⟨hg, σ₁, hb', h₁⟩) hend n 0 σ (by omega) h0
+  exact ex_cons (by simp only [execAt, hb, bind, Except.bind]; exact hl) (k σ' he)
+
 end Amcc.Exec

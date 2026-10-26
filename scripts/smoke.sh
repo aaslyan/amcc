@@ -102,7 +102,7 @@ echo "smoke: ssim   OK — the front end round-trips, and reads the proved schem
 # docs/METHODOLOGY.md §1 and §6. The generated pair must compile on its own and
 # with only the header, and the files on disk must parse back to the term the
 # generator built (the printer is trusted; this check is what shrinks that).
-for spec in scripts/ssim/round1.ssim scripts/ssim/wide.ssim; do
+for spec in scripts/ssim/round1.ssim scripts/ssim/wide.ssim scripts/ssim/many.ssim; do
   stem="$(basename "$spec" .ssim)"
   lake exe amcc --ssim "$spec" > "$tmp/$stem.rt1.ssim"
   lake exe amcc --ssim "$tmp/$stem.rt1.ssim" > "$tmp/$stem.rt2.ssim"

@@ -1,0 +1,21 @@
+dmmeta.ctype  ctype:Venue   comment:"Root: many books on one thread"
+dmmeta.ctype  ctype:Book    comment:"One instance: a book per instrument, a row of the root's pool"
+dmmeta.ctype  ctype:Ord     comment:"An order, in its book's list and tree"
+
+dmmeta.field  field:Ord.id         arg:u64    reftype:Pkey   comment:"Unique id"
+dmmeta.field  field:Ord.px         arg:u64    reftype:Val    comment:"Price: the tree's key"
+dmmeta.field  field:Ord.p_book     arg:Book   reftype:Upptr  comment:"Owning book"
+
+dmmeta.field  field:Book.id        arg:u64    reftype:Pkey   comment:"Instrument id"
+dmmeta.field  field:Book.zd_ord    arg:Ord    reftype:Llist  comment:"The book's orders, arrival order"
+dmmeta.field  field:Book.rb_ord    arg:Ord    reftype:Rbtree comment:"The book's orders by price"
+
+dmmeta.field  field:Venue.book_pool arg:Book  reftype:Tpool  comment:"Book rows"
+dmmeta.field  field:Venue.ord_pool  arg:Ord   reftype:Tpool  comment:"Order rows, shared by every book"
+
+dmmeta.sortfld  field:Book.rb_ord   sortfld:Ord.px
+dmmeta.llist    field:Book.zd_ord   havetail:Y  havecount:Y
+dmmeta.xref     field:Book.zd_ord   inscond:true  via:Ord.p_book
+dmmeta.xref     field:Book.rb_ord   inscond:true  via:Ord.p_book
+
+amcc.root  ctype:Venue  comment:""

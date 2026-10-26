@@ -10,6 +10,10 @@
 # FAULT=k runs live: the semantics drives the compiled driver step by step,
 # the driver's region source refuses every k-th call (salt: the seed), and each
 # operation is compared as it runs, under the C allocator's own decisions.
+# Many instances on one thread (PHASE-2.md addendum): scripts/ssim/many.ssim at
+# 8000 operations reaches about two thousand Book rows, each owning a list and a
+# tree, with orders interleaved across them (about 70 s, the reference semantics
+# being the cost).
 # SAN=1 replays every recorded sequence under ASan and UBSan with gcc on the
 # Linux host SAN_HOST (default: server); AddressSanitizer does not run on
 # Apple silicon.

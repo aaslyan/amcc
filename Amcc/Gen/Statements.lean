@@ -81,6 +81,16 @@ def rbtreeSpecs : List (String × String × List String) :=
   , ("InTreeQ", "rep_inTreeQ", ["InTreeQ"])
   , ("FirstGe", "rep_firstGe", ["!V", "!N", "FirstGe"]), ("Find", "rep_find", ["!V", "!N", "Find"]) ]
 
+/-- `Tpool`'s call specifications: the theorem, and its arguments after the
+field (`!Z`: `ZOk`, `!N`: `NextIn`, `!S`: the structs, else a lookup). -/
+def tpoolSpecs : List (String × String × List String) :=
+  [ ("AllocMaybe_pop", "allocMaybe_pop", ["!S", "AllocMaybe", "!Z"])
+  , ("AllocMaybe_new", "allocMaybe_new", ["!S", "AllocMaybe", "!Z"])
+  , ("AllocMaybe_refused", "allocMaybe_refused", ["!S", "AllocMaybe", "!Z"])
+  , ("Alloc_ok", "alloc_ok", ["Alloc"])
+  , ("Alloc_trap", "alloc_trap", ["Alloc"])
+  , ("Reserve", "reserve_spec", ["!S", "Reserve", "!Z", "!N"]) ]
+
 def pr {α : Type} [Repr α] (a : α) : String := (repr a).pretty 1000000
 
 /-- The reftype and operation behind a generated function. -/
@@ -108,6 +118,12 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     match ix.field.reftype with
     | .Llist => some ⟨ix, .Llist, llistOps.map (fun (op, dn) => (op, s!"Llist.{dn} ctx_{t}", false))⟩
     | .Rbtree => some ⟨ix, .Rbtree, rbtreeOps.map (fun (op, tm, i) => (op, tm.replace "T." s!"tr_{t}.", i))⟩
+    | .Tpool =>
+      let xrefs := (xrefsByElem d ixs).toOption.getD []
+      let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
+      some ⟨ix, .Tpool, [("AllocMaybe", s!"Tpool.allocMaybeDef ctx_{t} structs", false),
+        ("Alloc", s!"Tpool.allocDef ctx_{t}", false), ("Delete", s!"Tpool.deleteDef ctx_{t} ({pr unx})", false),
+        ("Reserve", s!"Tpool.reserveDef ctx_{t}", false)]⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -170,6 +186,33 @@ theorem {t}_{op} : ∀ \{m : Mem} \{o : Path} \{zs : List Path},
 theorem {t}_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp {tr} o zs) (fun m => {tr}.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+"
+  return out
+
+/-- One `Tpool` field's section. -/
+def tpoolSection (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let xrefs := (xrefsByElem d ixs).toOption.getD []
+  let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Tpool`) -/\n\n"
+  out := out ++ s!"theorem {t}_zok : Tpool.ZOk ctx_{t} structs program := by decide\n"
+  out := out ++ s!"theorem {t}_nextIn : Tpool.NextIn ctx_{t} structs := by decide\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  let arg (a : String) : String :=
+    if a == "!Z" then s!"{t}_zok" else if a == "!N" then s!"{t}_nextIn" else if a == "!S" then "structs"
+    else if a.startsWith "\"" then a else s!"{t}_lk_{a}"
+  let specs := tpoolSpecs ++ (match unx with
+    | some u => [("Delete", "delete_after", ["!S", u.quote, "Delete", "!Z", "!N"])]
+    | none => [("Delete", "delete_spec", ["!S", "Delete", "!Z", "!N"])])
+  for (nm, thm, as) in specs do
+    let term := if as.head? == some "!S" then
+        s!"@Tpool.{thm} ctx_{t} structs program {" ".intercalate ((as.drop 1).map arg)}"
+      else s!"@Tpool.{thm} ctx_{t} program {" ".intercalate (as.map arg)}"
+    out := out ++ s!"/-- `{ix.ctx.fn (nm.splitOn "_").head!}`: `Tpool.{thm}` for this field. -/
+theorem {t}_{nm} : type_of% ({term}) :=
+  {term}
 
 "
   return out
@@ -264,6 +307,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) : List (String 
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
+import Amcc.Gen.TpoolProof
 
 /-!
 # `{stem}`: the generated program
@@ -333,7 +377,7 @@ namespace Generated.{stem}
 
 open CSubset Amcc.Gen Amcc.Logic
 
-" ++ (match pf.rt with | .Rbtree => rbtreeSection pf | _ => llistSection pf) ++ s!"end Generated.{stem}
+" ++ (match pf.rt with | .Rbtree => rbtreeSection pf | .Tpool => tpoolSection d ixs pf | _ => llistSection pf) ++ s!"end Generated.{stem}
 "))
   let index := String.join (numbered.map (fun (k, _) => s!"import Amcc.Generated.{M}Spec{k + 1}\n")) ++
     s!"

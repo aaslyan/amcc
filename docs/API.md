@@ -105,7 +105,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | not proved this round (`Rbtree` is) |
 | `Rbtree` | the same as `Atree` | the rows sorted by the sort field, equal keys in insertion order | proved: `Amcc.Gen.Rbtree.rep_*`, below |
 | `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | phase 2 |
-| `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | phase 2 |
+| `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
@@ -179,3 +179,34 @@ below `2^32 - 2`. Facts 1–4 of `docs/ROUND-1.md`: insert then find is
 are `Rep`'s list (`rep_first`, `rep_next`, `rep_last`, `rep_prev`); exact
 effect is `insertBy`/`erase`. Fact 5 (frame) is `PWrites` with `rep_reads`
 and `Llist.rep_reads`, as for `Llist`.
+
+## `Tpool` (`Amcc.Gen.Tpool`, `Amcc/Gen/TpoolProof.lean`)
+
+Proved once, for every field (`c : FieldCtx`, `structs` the program's
+structs) and **any allocator** (`m.al`): which allocator runs decides only
+when a request is refused; for the verified allocator (`Amcc.Alloc.ofValloc`)
+only when the region source runs dry (`Amcc.Alloc.refuse_pool`, cited). A
+schema's Lean files state each one for each `Tpool` field, with `decide`
+for `ZOk` and `NextIn` and `rfl` lookups.
+
+`PoolRep c structs m o F L` — at owner `o`, the free list `F` (heap blocks,
+`rowP b`) is threaded from `<f>_free` through the rows' `$xfname_next`, every
+free row is clearable, and the free rows and the live rows `L` (the rows the
+client holds: a ghost list) are distinct blocks below the counter, none the
+owner's own, in a fresh memory. `Cleared … m b`: every path the clearing
+writes (`Zw`: every scalar and pointer of the row, through nested structs
+and inline arrays) holds its zero.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `allocMaybe_pop` | `AllocMaybe(o)`, `F = b :: F'` | `b`, and `b ∉ L` | `PoolRep … F' (b :: L)`, `Cleared … b` | the owner's head, `b`'s cleared paths |
+| `allocMaybe_new` | `AllocMaybe(o)`, `F = []`, the allocator grants | the block `m.next`, not in `L` | `PoolRep … [] (m.next :: L)`, `Cleared … m.next`; the grant recorded | nothing readable before |
+| `allocMaybe_refused` | `AllocMaybe(o)`, `F = []`, the allocator refuses | `NULL` | `PoolRep … [] L`; only the refusal recorded | nothing |
+| `alloc_ok` / `alloc_trap` | `Alloc(o)` | what `AllocMaybe` returns / a trap on its `NULL` | as `AllocMaybe` | as `AllocMaybe` |
+| `delete_spec` | `Delete(o, b)`, `b ∈ L` clearable, no xrefs | — | `PoolRep … (b :: F) (L.erase b)` | `b`'s link, the owner's head |
+| `delete_after` | `Delete(o, b)` with xrefs, from what its `Unxref` call left | — | the same, from there | the same, after `Unxref` |
+| `reserve_spec` | `Reserve(o, n)` | `k ≤ n` | `PoolRep … (newRows m k ++ F) L`; `k < n` only after a refusal | the owner's head, new blocks |
+
+Fact 7 of `docs/ROUND-1.md`: `Alloc` returns a fresh row distinct from every
+live row (`b ∉ L`, or a new block), or fails as a value when the allocator
+refuses (`allocMaybe_refused`); `Delete` returns the row to the free list.

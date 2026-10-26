@@ -2,6 +2,7 @@ import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
+import Amcc.Gen.TpoolProof
 
 /-!
 # `wide`: the generated program
@@ -360,22 +361,22 @@ def program : Program :=
 * `Account_Unxref` — xref: remove from every index, clear the `via`s — not covered
 * `Fill_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
 * `Fill_Unxref` — xref: remove from every index, clear the `via`s — not covered
-* `Exch_order_pool_AllocMaybe` — Tpool `Exch.order_pool`, operation `AllocMaybe` — not covered
-* `Exch_order_pool_Alloc` — Tpool `Exch.order_pool`, operation `Alloc` — not covered
-* `Exch_order_pool_Delete` — Tpool `Exch.order_pool`, operation `Delete` — not covered
-* `Exch_order_pool_Reserve` — Tpool `Exch.order_pool`, operation `Reserve` — not covered
-* `Exch_desk_pool_AllocMaybe` — Tpool `Exch.desk_pool`, operation `AllocMaybe` — not covered
-* `Exch_desk_pool_Alloc` — Tpool `Exch.desk_pool`, operation `Alloc` — not covered
-* `Exch_desk_pool_Delete` — Tpool `Exch.desk_pool`, operation `Delete` — not covered
-* `Exch_desk_pool_Reserve` — Tpool `Exch.desk_pool`, operation `Reserve` — not covered
-* `Exch_acct_pool_AllocMaybe` — Tpool `Exch.acct_pool`, operation `AllocMaybe` — not covered
-* `Exch_acct_pool_Alloc` — Tpool `Exch.acct_pool`, operation `Alloc` — not covered
-* `Exch_acct_pool_Delete` — Tpool `Exch.acct_pool`, operation `Delete` — not covered
-* `Exch_acct_pool_Reserve` — Tpool `Exch.acct_pool`, operation `Reserve` — not covered
-* `Exch_fill_pool_AllocMaybe` — Tpool `Exch.fill_pool`, operation `AllocMaybe` — not covered
-* `Exch_fill_pool_Alloc` — Tpool `Exch.fill_pool`, operation `Alloc` — not covered
-* `Exch_fill_pool_Delete` — Tpool `Exch.fill_pool`, operation `Delete` — not covered
-* `Exch_fill_pool_Reserve` — Tpool `Exch.fill_pool`, operation `Reserve` — not covered
+* `Exch_order_pool_AllocMaybe` — Tpool `Exch.order_pool`, operation `AllocMaybe` — call specification in `WideSpec9`
+* `Exch_order_pool_Alloc` — Tpool `Exch.order_pool`, operation `Alloc` — call specification in `WideSpec9`
+* `Exch_order_pool_Delete` — Tpool `Exch.order_pool`, operation `Delete` — call specification in `WideSpec9`
+* `Exch_order_pool_Reserve` — Tpool `Exch.order_pool`, operation `Reserve` — call specification in `WideSpec9`
+* `Exch_desk_pool_AllocMaybe` — Tpool `Exch.desk_pool`, operation `AllocMaybe` — call specification in `WideSpec10`
+* `Exch_desk_pool_Alloc` — Tpool `Exch.desk_pool`, operation `Alloc` — call specification in `WideSpec10`
+* `Exch_desk_pool_Delete` — Tpool `Exch.desk_pool`, operation `Delete` — call specification in `WideSpec10`
+* `Exch_desk_pool_Reserve` — Tpool `Exch.desk_pool`, operation `Reserve` — call specification in `WideSpec10`
+* `Exch_acct_pool_AllocMaybe` — Tpool `Exch.acct_pool`, operation `AllocMaybe` — call specification in `WideSpec11`
+* `Exch_acct_pool_Alloc` — Tpool `Exch.acct_pool`, operation `Alloc` — call specification in `WideSpec11`
+* `Exch_acct_pool_Delete` — Tpool `Exch.acct_pool`, operation `Delete` — call specification in `WideSpec11`
+* `Exch_acct_pool_Reserve` — Tpool `Exch.acct_pool`, operation `Reserve` — call specification in `WideSpec11`
+* `Exch_fill_pool_AllocMaybe` — Tpool `Exch.fill_pool`, operation `AllocMaybe` — call specification in `WideSpec12`
+* `Exch_fill_pool_Alloc` — Tpool `Exch.fill_pool`, operation `Alloc` — call specification in `WideSpec12`
+* `Exch_fill_pool_Delete` — Tpool `Exch.fill_pool`, operation `Delete` — call specification in `WideSpec12`
+* `Exch_fill_pool_Reserve` — Tpool `Exch.fill_pool`, operation `Reserve` — call specification in `WideSpec12`
 -/
 
 end Generated.wide

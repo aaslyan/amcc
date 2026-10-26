@@ -61,7 +61,11 @@ on `Amcc/Logic/Path.lean`, `Ex.lean`, `Loop.lean` and `Amcc/Gen/Calls.lean`;
 instantiated in both schemas' Lean files with no per-schema proof beyond
 `rfl` and `decide`; `IList`, `OrdList` and `Book` deleted.
 `scripts/statements.sh` checks the axioms and the call specifications' text
-(`docs/STATEMENTS.txt`). Next, after the check: `Tpool`, `xref`, `Thash`.
+(`docs/STATEMENTS.txt`). `Tpool` (`Amcc/Gen/TpoolProof.lean`, on
+`ZeroProof.lean`) for every field and any allocator. Many instances on one
+thread: `scripts/ssim/many.ssim` (two thousand Book rows in the fuzzer).
+Next: `xref`, `Thash`; then the acceptance check (`scripts/schema-proofs.sh`,
+random schemas); then phase 3.
 
 **Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
 `docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶

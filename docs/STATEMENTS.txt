@@ -313,3 +313,154 @@ Amcc.Gen.Rbtree.rep_remove :
                               Amcc.Logic.rdP m' q t.inl = some (CSubset.Value.bool false) ∧
                                 Amcc.Logic.PWrites (t.sideFp o zs) m m'
 
+Amcc.Gen.Tpool.allocMaybe_new :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "AllocMaybe") = Except.ok (Amcc.Gen.Tpool.allocMaybeDef c structs) →
+      Amcc.Gen.Tpool.ZOk c structs p →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {L : List Nat},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Tpool.PoolRep c structs m o [] L →
+              m.al.grant m.ah { ty := CSubset.Ty.strct c.elem, n := none } = true →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                        Except.ok (m', some (Amcc.Gen.Tpool.encR (some m.next))) ∧
+                      ¬m.next ∈ L ∧
+                        Amcc.Gen.Tpool.PoolRep c structs m' o [] (m.next :: L) ∧
+                          Amcc.Gen.Tpool.Cleared c structs m' m.next ∧
+                            Amcc.Logic.PWrites (fun x => False) m m' ∧
+                              m'.ah =
+                                CSubset.AllocEv.alloc { ty := CSubset.Ty.strct c.elem, n := none }
+                                    m.next ::
+                                  m.ah
+
+Amcc.Gen.Tpool.allocMaybe_pop :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "AllocMaybe") = Except.ok (Amcc.Gen.Tpool.allocMaybeDef c structs) →
+      Amcc.Gen.Tpool.ZOk c structs p →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {b : Nat} {F L : List Nat},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Tpool.PoolRep c structs m o (b :: F) L →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                      Except.ok (m', some (Amcc.Gen.Tpool.encR (some b))) ∧
+                    ¬b ∈ L ∧
+                      Amcc.Gen.Tpool.PoolRep c structs m' o F (b :: L) ∧
+                        Amcc.Gen.Tpool.Cleared c structs m' b ∧
+                          Amcc.Logic.PWrites
+                            (fun r =>
+                              r = CSubset.fldPath o (Amcc.Gen.Tpool.freeF c) ∨
+                                ∃ w,
+                                  w ∈ Amcc.Gen.Tpool.Zw structs c.elem ∧
+                                    r = Amcc.Gen.pathApp (Amcc.Gen.Tpool.rowP b) w.fst)
+                            m m'
+
+Amcc.Gen.Tpool.allocMaybe_refused :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "AllocMaybe") = Except.ok (Amcc.Gen.Tpool.allocMaybeDef c structs) →
+      Amcc.Gen.Tpool.ZOk c structs p →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {L : List Nat},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Tpool.PoolRep c structs m o [] L →
+              m.al.grant m.ah { ty := CSubset.Ty.strct c.elem, n := none } = false →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p d m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                      Except.ok (Amcc.Gen.Tpool.refuseRow m c.elem, some CSubset.Value.null) ∧
+                    Amcc.Gen.Tpool.PoolRep c structs (Amcc.Gen.Tpool.refuseRow m c.elem) o [] L
+
+Amcc.Gen.Tpool.alloc_ok :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tpool.allocDef c) →
+      ∀ {m m' : CSubset.Mem} {o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          (∀ (g : CSubset.Ident), c.glob = some g → ∃ v, m.glb.get? g = some v) →
+            ∀ {b d : Nat},
+              Amcc.Logic.callAt p d m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                  Except.ok (m', some (Amcc.Gen.Tpool.encR (some b))) →
+                Amcc.Logic.callAt p (d + 1) m (c.fn "Alloc") (Amcc.Gen.argsV c o) =
+                  Except.ok (m', some (Amcc.Gen.Tpool.encR (some b)))
+
+Amcc.Gen.Tpool.alloc_trap :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tpool.allocDef c) →
+      ∀ {m m' : CSubset.Mem} {o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          (∀ (g : CSubset.Ident), c.glob = some g → ∃ v, m.glb.get? g = some v) →
+            ∀ {d : Nat},
+              Amcc.Logic.callAt p d m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                  Except.ok (m', some CSubset.Value.null) →
+                Amcc.Logic.callAt p (d + 1) m (c.fn "Alloc") (Amcc.Gen.argsV c o) =
+                  Except.error (CSubset.Err.trap Amcc.Gen.trapNoMem)
+
+Amcc.Gen.Tpool.delete_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program}
+    {u : CSubset.Ident},
+    CSubset.lookupFun p (c.fn "Delete") = Except.ok (Amcc.Gen.Tpool.deleteDef c (some u)) →
+      Amcc.Gen.Tpool.ZOk c structs p →
+        Amcc.Gen.Tpool.NextIn c structs →
+          ∀ {m m1 : CSubset.Mem} {o : CSubset.Path} {b : Nat} {F L : List Nat},
+            Amcc.Gen.OwnerAt c o →
+              (∀ (g : CSubset.Ident), c.glob = some g → ∃ v, m.glb.get? g = some v) →
+                ∀ {d : Nat},
+                  Amcc.Logic.callAt p d m u [CSubset.Value.ptr (Amcc.Gen.Tpool.rowP b)] =
+                      Except.ok (m1, none) →
+                    Amcc.Gen.Tpool.PoolRep c structs m1 o F L →
+                      b ∈ L →
+                        Amcc.Gen.Tpool.Clearable c structs m1 b →
+                          ∃ m',
+                            Amcc.Logic.callAt p (d + 1) m (c.fn "Delete")
+                                  (Amcc.Gen.argsV c o ++
+                                    [CSubset.Value.ptr (Amcc.Gen.Tpool.rowP b)]) =
+                                Except.ok (m', none) ∧
+                              Amcc.Gen.Tpool.PoolRep c structs m' o (b :: F) (L.erase b) ∧
+                                Amcc.Logic.PWrites
+                                  (fun r =>
+                                    r =
+                                        CSubset.fldPath (Amcc.Gen.Tpool.rowP b)
+                                          (Amcc.Gen.Tpool.nextF c) ∨
+                                      r = CSubset.fldPath o (Amcc.Gen.Tpool.freeF c))
+                                  m1 m'
+
+Amcc.Gen.Tpool.delete_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Delete") = Except.ok (Amcc.Gen.Tpool.deleteDef c none) →
+      Amcc.Gen.Tpool.ZOk c structs p →
+        Amcc.Gen.Tpool.NextIn c structs →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {b : Nat} {F L : List Nat},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Tpool.PoolRep c structs m o F L →
+                b ∈ L →
+                  Amcc.Gen.Tpool.Clearable c structs m b →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p d m (c.fn "Delete")
+                              (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr (Amcc.Gen.Tpool.rowP b)]) =
+                            Except.ok (m', none) ∧
+                          Amcc.Gen.Tpool.PoolRep c structs m' o (b :: F) (L.erase b) ∧
+                            Amcc.Logic.PWrites
+                              (fun r =>
+                                r =
+                                    CSubset.fldPath (Amcc.Gen.Tpool.rowP b)
+                                      (Amcc.Gen.Tpool.nextF c) ∨
+                                  r = CSubset.fldPath o (Amcc.Gen.Tpool.freeF c))
+                              m m'
+
+Amcc.Gen.Tpool.reserve_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Reserve") = Except.ok (Amcc.Gen.Tpool.reserveDef c) →
+      Amcc.Gen.Tpool.ZOk c structs p →
+        Amcc.Gen.Tpool.NextIn c structs →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {F L : List Nat},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Tpool.PoolRep c structs m o F L →
+                ∀ (n : UInt32) (d : Nat),
+                  ∃ m' k,
+                    Amcc.Logic.callAt p d m (c.fn "Reserve")
+                          (Amcc.Gen.argsV c o ++ [CSubset.Value.u32 n]) =
+                        Except.ok (m', some (CSubset.Value.u32 (UInt32.ofNat k))) ∧
+                      k ≤ n.toNat ∧
+                        Amcc.Gen.Tpool.PoolRep c structs m' o (Amcc.Gen.Tpool.newRows m k ++ F) L ∧
+                          (k < n.toNat → ∃ r rest, m'.ah = CSubset.AllocEv.refuse r :: rest) ∧
+                            Amcc.Logic.PWrites (Amcc.Gen.Tpool.ReserveW c o m) m m'
+

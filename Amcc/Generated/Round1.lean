@@ -2,6 +2,7 @@ import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
+import Amcc.Gen.TpoolProof
 
 /-!
 # `round1`: the generated program
@@ -246,18 +247,18 @@ def program : Program :=
 * `Bucket_Unxref` — xref: remove from every index, clear the `via`s — not covered
 * `Owner_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
 * `Owner_Unxref` — xref: remove from every index, clear the `via`s — not covered
-* `Root_item_pool_AllocMaybe` — Tpool `Root.item_pool`, operation `AllocMaybe` — not covered
-* `Root_item_pool_Alloc` — Tpool `Root.item_pool`, operation `Alloc` — not covered
-* `Root_item_pool_Delete` — Tpool `Root.item_pool`, operation `Delete` — not covered
-* `Root_item_pool_Reserve` — Tpool `Root.item_pool`, operation `Reserve` — not covered
-* `Root_bucket_pool_AllocMaybe` — Tpool `Root.bucket_pool`, operation `AllocMaybe` — not covered
-* `Root_bucket_pool_Alloc` — Tpool `Root.bucket_pool`, operation `Alloc` — not covered
-* `Root_bucket_pool_Delete` — Tpool `Root.bucket_pool`, operation `Delete` — not covered
-* `Root_bucket_pool_Reserve` — Tpool `Root.bucket_pool`, operation `Reserve` — not covered
-* `Root_owner_pool_AllocMaybe` — Tpool `Root.owner_pool`, operation `AllocMaybe` — not covered
-* `Root_owner_pool_Alloc` — Tpool `Root.owner_pool`, operation `Alloc` — not covered
-* `Root_owner_pool_Delete` — Tpool `Root.owner_pool`, operation `Delete` — not covered
-* `Root_owner_pool_Reserve` — Tpool `Root.owner_pool`, operation `Reserve` — not covered
+* `Root_item_pool_AllocMaybe` — Tpool `Root.item_pool`, operation `AllocMaybe` — call specification in `Round1Spec6`
+* `Root_item_pool_Alloc` — Tpool `Root.item_pool`, operation `Alloc` — call specification in `Round1Spec6`
+* `Root_item_pool_Delete` — Tpool `Root.item_pool`, operation `Delete` — call specification in `Round1Spec6`
+* `Root_item_pool_Reserve` — Tpool `Root.item_pool`, operation `Reserve` — call specification in `Round1Spec6`
+* `Root_bucket_pool_AllocMaybe` — Tpool `Root.bucket_pool`, operation `AllocMaybe` — call specification in `Round1Spec7`
+* `Root_bucket_pool_Alloc` — Tpool `Root.bucket_pool`, operation `Alloc` — call specification in `Round1Spec7`
+* `Root_bucket_pool_Delete` — Tpool `Root.bucket_pool`, operation `Delete` — call specification in `Round1Spec7`
+* `Root_bucket_pool_Reserve` — Tpool `Root.bucket_pool`, operation `Reserve` — call specification in `Round1Spec7`
+* `Root_owner_pool_AllocMaybe` — Tpool `Root.owner_pool`, operation `AllocMaybe` — call specification in `Round1Spec8`
+* `Root_owner_pool_Alloc` — Tpool `Root.owner_pool`, operation `Alloc` — call specification in `Round1Spec8`
+* `Root_owner_pool_Delete` — Tpool `Root.owner_pool`, operation `Delete` — call specification in `Round1Spec8`
+* `Root_owner_pool_Reserve` — Tpool `Root.owner_pool`, operation `Reserve` — call specification in `Round1Spec8`
 -/
 
 end Generated.round1

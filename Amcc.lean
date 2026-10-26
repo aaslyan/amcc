@@ -1,6 +1,7 @@
 import Amcc.Core
 import Amcc.Generated.Round1Specs
 import Amcc.Generated.WideSpecs
+import Amcc.Generated.ManySpecs
 
 /-!
 # AMCC — a verified schema-to-C generator

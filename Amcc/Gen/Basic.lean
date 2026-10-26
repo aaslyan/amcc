@@ -193,22 +193,40 @@ def litOf : ScalarTy → Nat → Expr
   | .bool, n => .lit (.bool (n != 0))
 
 /-- The zero of a field type, as statements assigning it at `l` (scalars and
-pointers; structs field by field). -/
-partial def zeroAt (structs : List StructDef) (l : LVal) : Ty → List Stmt
-  | .scalar t => [set l (litOf t 0)]
-  | .ptr (.strct e) => [set l (nul e)]
-  | .ptr t => [set l (.null t)]
-  | .strct s => match structs.find? (fun d => d.name == s) with
-    | some d => d.fields.flatMap (fun (f, t) => zeroAt structs (.fld l f) t)
+pointers; structs field by field; inline arrays element by element, unrolled
+— every inline array has a fixed bound), at most `n` types deep. A row taken
+off a free list is cleared this way, so nothing of what it held before
+survives, inline arrays included (`amc`'s `Alloc` runs the constructor). -/
+def zeroAtF (structs : List StructDef) : Nat → LVal → Ty → List Stmt
+  | 0, _, _ => []
+  | _ + 1, l, .scalar t => [set l (litOf t 0)]
+  | _ + 1, l, .ptr (.strct e) => [set l (nul e)]
+  | _ + 1, l, .ptr t => [set l (.null t)]
+  | n + 1, l, .strct s => match structs.find? (fun d => d.name == s) with
+    | some d => d.fields.flatMap (fun (f, t) => zeroAtF structs n (.fld l f) t)
     | none => []
-  | .arr _ _ => []
+  | n + 1, l, .arr t k => (List.range k).flatMap (fun i => zeroAtF structs n (.idx l (.lit i)) t)
 
-/-- Copy a value of type `t` from `src` to `dst`, scalar by scalar. -/
-partial def copyAt (structs : List StructDef) (dst src : LVal) : Ty → List Stmt
-  | .scalar _ | .ptr _ => [set dst (.rd src)]
-  | .strct s => match structs.find? (fun d => d.name == s) with
-    | some d => d.fields.flatMap (fun (f, t) => copyAt structs (.fld dst f) (.fld src f) t)
+/-- The zero of a field type at `l`. A struct nests no deeper than there are
+structs (C has no struct containing itself by value), and each level is at
+most a struct and an array, so this depth is enough; it is a bound rather
+than `partial` recursion so that proofs can see the statements. -/
+def zeroAt (structs : List StructDef) (l : LVal) (t : Ty) : List Stmt :=
+  zeroAtF structs (2 * structs.length + 2) l t
+
+/-- Copy a value of type `t` from `src` to `dst`, scalar by scalar (inline
+arrays element by element, unrolled), at most `n` types deep. -/
+def copyAtF (structs : List StructDef) : Nat → LVal → LVal → Ty → List Stmt
+  | 0, _, _, _ => []
+  | _ + 1, dst, src, .scalar _ | _ + 1, dst, src, .ptr _ => [set dst (.rd src)]
+  | n + 1, dst, src, .strct s => match structs.find? (fun d => d.name == s) with
+    | some d => d.fields.flatMap (fun (f, t) => copyAtF structs n (.fld dst f) (.fld src f) t)
     | none => []
-  | .arr _ _ => []
+  | n + 1, dst, src, .arr t k =>
+    (List.range k).flatMap (fun i => copyAtF structs n (.idx dst (.lit i)) (.idx src (.lit i)) t)
+
+/-- Copy a value of type `t` from `src` to `dst` (`zeroAt`'s depth bound). -/
+def copyAt (structs : List StructDef) (dst src : LVal) (t : Ty) : List Stmt :=
+  copyAtF structs (2 * structs.length + 2) dst src t
 
 end Amcc.Gen

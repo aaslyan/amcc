@@ -107,11 +107,77 @@ theorem frame_fnP {m : Mem} {o : Path} (hown : OwnerAt c o)
     refine (foldlM_nulls (fun acc ld ⟨t, ht⟩ => by simp [ht]) ls _ hls).trans ?_
     simp
 
+/-- The value a constant initialiser (a literal, or `NULL`) evaluates to. -/
+def initV : Expr → Value
+  | .lit (.u8 a) => .u8 a
+  | .lit (.u32 a) => .u32 a
+  | .lit (.u64 a) => .u64 a
+  | .lit (.bool b) => .bool b
+  | _ => .null
+
+/-- A constant initialiser. -/
+def ConstInit (e : Expr) : Prop := (∃ l, e = .lit l) ∨ (∃ t, e = .null t)
+
+theorem ev_initV {σ : Store} {e : Expr} (h : ConstInit e) : evalExpr σ e = .ok (initV e) := by
+  rcases h with ⟨l, rfl⟩ | ⟨t, rfl⟩
+  · cases l <;> rfl
+  · rfl
+
+/-- The locals, each at its constant initial value. -/
+def nlv (ls : List LocalDef) : Env := ls.map (fun ld => (ld.name, initV ld.init))
+
+theorem foldlM_consts {f : Env → LocalDef → Except Err Env}
+    (hf : ∀ acc ld, ConstInit ld.init → f acc ld = .ok (acc ++ [(ld.name, initV ld.init)])) :
+    ∀ (ls : List LocalDef) (acc : Env), (∀ ld ∈ ls, ConstInit ld.init) →
+      ls.foldlM f acc = .ok (acc ++ nlv ls)
+  | [], acc, _ => by simp [nlv]; rfl
+  | ld :: ls, acc, h => by
+    simp only [List.foldlM_cons, hf acc ld (h ld (by simp)), bind, Except.bind]
+    rw [foldlM_consts hf ls _ (fun l hl => h l (by simp [hl]))]
+    simp [nlv]
+
+/-- The frame of a field function whose locals start at constants. -/
+def frameOfV (c : FieldCtx) (o : Path) (ps : List (Ident × ValTy)) (vs : List Value) (ls : List LocalDef) : Env :=
+  match c.glob with
+  | some g => bp ps vs ++ [("parent", .ptr ⟨.glob g, []⟩)] ++ nlv ls
+  | none => ("parent", .ptr o) :: (bp ps vs ++ nlv ls)
+
+/-- **The frame of any function `fnP` builds** whose body uses `parent` and
+whose locals start at constants (`frame_fnP`, for literal locals too). -/
+theorem frame_fnPV {m : Mem} {o : Path} (hown : OwnerAt c o)
+    (hg : ∀ g, c.glob = some g → ∃ v, Env.get? m.glb g = some v)
+    {op : String} {ps : List (Ident × ValTy)} {r : Option ValTy} {ls : List LocalDef} {body : List Stmt}
+    (hm : stmtMentions "parent" (blk body) = true) (hls : ∀ ld ∈ ls, ConstInit ld.init)
+    {vs : List Value} (hlen : ps.length = vs.length) :
+    buildFrame m (c.fnP op ps r ls body) (argsV c o ++ vs) = .ok (frameOfV c o ps vs ls) := by
+  unfold OwnerAt at hown
+  unfold argsV frameOfV
+  cases hc : c.glob with
+  | none =>
+    simp only [buildFrame, FieldCtx.fnP, FieldCtx.params, FieldCtx.parentL, hc, hm, if_true, List.nil_append,
+      List.singleton_append, List.cons_append]
+    rw [show bindParams (("parent", ptrT c.owner) :: ps) (.ptr o :: vs) = .ok (("parent", .ptr o) :: bp ps vs) by
+      simp only [bindParams, bindParams_ok ps vs hlen, bind, Except.bind]]
+    simp only [bind, Except.bind]
+    refine (foldlM_consts (fun acc ld h => by simp [ev_initV h]) ls _ hls).trans ?_
+    simp
+  | some g =>
+    rw [hc] at hown
+    subst hown
+    obtain ⟨v, hv⟩ := hg g hc
+    simp only [buildFrame, FieldCtx.fnP, FieldCtx.params, FieldCtx.parentL, hc, hm, if_true, List.nil_append,
+      bindParams_ok ps vs hlen, bind, Except.bind, List.singleton_append, List.foldlM_cons, ptrT]
+    rw [ev_addr_glob hv]
+    simp only
+    refine (foldlM_consts (fun acc ld h => by simp [ev_initV h]) ls _ hls).trans ?_
+    simp
+
 /-- The frame of a field function, looked up: `parent` is the owner; a
 parameter is its argument; a local is `NULL`. `simp` decides the names. -/
 macro "frame_get" hown:term : tactic => `(tactic| (
-  revert $hown; unfold OwnerAt; (try unfold frameOf); cases (FieldCtx.glob _) <;> intro hh <;> (try subst hh) <;>
-    simp [Env.get?, bp, nl, ptrL, LocalDef.zeroed]))
+  revert $hown; unfold OwnerAt; (try unfold frameOf); (try unfold frameOfV);
+    cases (FieldCtx.glob _) <;> intro hh <;> (try subst hh) <;>
+    simp [Env.get?, bp, nl, nlv, initV, ptrL, u32L, u64L, boolL, nul, LocalDef.zeroed]))
 
 /-- A function that returns `e` without writing: the call hands back the
 memory it was given. -/

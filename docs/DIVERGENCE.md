@@ -580,6 +580,18 @@ new rows on the list. Different: each row is its own block (`amc` carves rows
 from chunks it reserves), and the free link is a field `$xfname_next` (`amc`
 overlays it on the row's memory, which the subset cannot express).
 
+### 4.7a A reused row is cleared, inline arrays included
+`AllocMaybe` clears a row taken off the free list field by field
+(`zeroAt`), through nested structs and, element by element, through inline
+arrays (`Inlary`, `Smallstr`), so nothing it held survives — `amc`'s `Alloc`
+runs the row's constructor for the same effect. The generator first skipped
+arrays, which left a reused `Desk`'s `slot[i]` lists pointing at stale rows;
+the fuzzer could not see it (it compares the C with the semantics of the
+same term) and the proof did not claim it. Fixed with `Tpool`'s proof, which
+now states the whole row cleared. `Tary`'s element copy (`copyAt`) had the
+same gap and copies arrays element by element too. A freed row is never
+returned to the allocator, as in `amc`; it waits on the free list.
+
 ### 4.8 `xref`: all or nothing, through the up-pointer
 Unlike §1.1, `<E>_XrefMaybe` checks every way it can fail before writing
 anything — a parent pointer `NULL` where the condition holds, a unique hash
