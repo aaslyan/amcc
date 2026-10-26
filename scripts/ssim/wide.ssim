@@ -64,7 +64,7 @@ dmmeta.sortfld  field:Slot.rb_fill    sortfld:Fill.qty
 dmmeta.sortfld  field:Exch.rb_order   sortfld:Order.price
 dmmeta.thash    field:Exch.ind_order  hashfld:Order.id    unique:Y
 dmmeta.thash    field:Exch.ind_acct   hashfld:Account.id  unique:Y
-dmmeta.thash    field:Exch.ind_fill   hashfld:Fill.id     unique:Y
+dmmeta.thash    field:Exch.ind_fill   hashfld:Fill.id     unique:Y  open:Y
 dmmeta.llist    field:Desk.zd_order   havetail:Y  havecount:Y
 dmmeta.llist    field:Desk.zd_spare   havetail:Y  havecount:Y
 dmmeta.llist    field:Slot.zd_fill    havetail:Y  havecount:Y

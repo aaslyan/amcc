@@ -200,7 +200,7 @@ def sortKey (d : Dmmeta.Db) (ix : Indexed) : CSubset.Ident × ScalarTy :=
 /-- The key and its type of a `Thash` field. -/
 def hashKey (d : Dmmeta.Db) (ix : Indexed) : CSubset.Ident × ScalarTy :=
   match d.attr? .thash ix.ownerName ix.field.name with
-  | some (.thash ct x _) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
+  | some (.thash ct x _ _) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
   | _ => ("", .u64)
 
 def lookups (pf : Proved) (who : String) : String :=
@@ -480,7 +480,7 @@ def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   match ix.field.reftype with
   | .Llist | .Rbtree | .Bheap => true
   | .Thash => match d.attr? .thash ix.ownerName ix.field.name with
-    | some (.thash _ _ u) => u
+    | some (.thash _ _ u _) => u
     | _ => false
   | _ => false
 
@@ -591,7 +591,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   let t := tag ix
   let key (tg : Dmmeta.AttrTag) : String × ScalarTy :=
     match d.attr? tg ix.ownerName ix.field.name with
-    | some (.sortfld ct x) | some (.thash ct x _) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
+    | some (.sortfld ct x) | some (.thash ct x _ _) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
     | _ => ("", .u64)
   match ix.field.reftype with
   | .Llist => some s!"(Llist.emit ctx_{t}).funs"

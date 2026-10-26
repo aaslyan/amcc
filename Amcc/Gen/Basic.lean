@@ -181,6 +181,8 @@ structure Emit where
   ownerFields : List (Ident × Ty) := []
   /-- Fields added to the element struct. -/
   elemFields  : List (Ident × Ty) := []
+  /-- Structs of the field's own (the open `Thash`'s slot), declared first. -/
+  structs     : List StructDef := []
   funs        : List FunDef := []
 
 /-! ## Scalars -/

@@ -2,6 +2,7 @@ import Amcc.Gen.Llist
 import Amcc.Gen.Atree
 import Amcc.Gen.Rbtree
 import Amcc.Gen.Thash
+import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Templates.Layout
 
@@ -163,7 +164,7 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   let c := ix.ctx
   let keyOf (tag : AttrTag) : Except String (CSubset.Ident × ScalarTy) :=
     match d.attr? tag ix.ownerName ix.field.name with
-    | some (.sortfld ct x) | some (.thash ct x _) =>
+    | some (.sortfld ct x) | some (.thash ct x _ _) =>
       match scalarField d ct x with
       | some t => .ok (mangle x, t)
       | none => .error s!"{ix.ownerName}.{ix.field.name}: key {ct}.{x} is not a scalar field"
@@ -173,7 +174,9 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Atree.emit c k t)
   | .Rbtree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
-  | .Thash => do let (k, t) ← keyOf .thash; .ok (Thash.emit c k t)
+  | .Thash => do
+    let (k, t) ← keyOf .thash
+    if d.thashOpen ix.ownerName ix.field.name then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t)
   | .Tary => .ok (Tary.emit c structs)
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
@@ -198,7 +201,7 @@ def xrefsByElem (d : Db) (ixs : List Indexed) : Except String (List (CSubset.Ide
           | .error e => throw s!"xref {a.ctype}.{a.field}: inscond: {e}"
         let viaC := if via.isEmpty then none else (splitQual? via).map (fun p => mangle p.2)
         let uniq := match d.attr? .thash ix.ownerName ix.field.name with
-          | some (.thash _ x true) => some (mangle x)
+          | some (.thash _ x true _) => some (mangle x)
           | _ => none
         let viaTo := match (if via.isEmpty then none else splitQual? via) with
           | some (vc, vf) => ((d.field? vc vf).map (fun u => mangle u.arg)).getD ""
@@ -236,7 +239,7 @@ def genSchema (d0 : Db) : Except String Program := do
   -- pass 1: the fields every emitter adds
   let base := genStructs d
   let emits0 ← ixs.mapM (emitField full base unxrefOf)
-  let structs := (ixs.zip emits0).foldl (fun ss (ix, em) =>
+  let structs := emits0.flatMap (·.structs) ++ (ixs.zip emits0).foldl (fun ss (ix, em) =>
       Templates.Layout.addFields ix.ctx.elem em.elemFields (Templates.Layout.addFields ix.ctx.owner em.ownerFields ss)) base
   -- pass 2: the functions, against the final structs
   let emits ← ixs.mapM (emitField full structs unxrefOf)

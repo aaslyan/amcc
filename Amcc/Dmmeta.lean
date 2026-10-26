@@ -290,7 +290,8 @@ inductive AttrTag where
   | smallstr
   /-- `dmmeta.sortfld` — the field an `Atree`, `Rbtree` or `Bheap` orders by. -/
   | sortfld
-  /-- `dmmeta.thash` — the field a `Thash` hashes, and whether it is unique. -/
+  /-- `dmmeta.thash` — the field a `Thash` hashes, whether it is unique, and
+  (AMCC's own) whether it is open-addressed. -/
   | thash
   /-- `dmmeta.llist` — which of a list's optional parts are kept. -/
   | llist
@@ -355,8 +356,8 @@ inductive AttrData where
   | smallstr (length : Nat) (strtype : Strtype) (pad : String) (strict : Bool)
   /-- The sort field, as a qualified `<ctype>.<field>` split in two. -/
   | sortfld  (ctype field : Ident)
-  /-- The hash field, split, and `unique:`. -/
-  | thash    (ctype field : Ident) (unique : Bool)
+  /-- The hash field, split, `unique:`, and `open:` (AMCC's open-addressing variant). -/
+  | thash    (ctype field : Ident) (unique : Bool) (openAddr : Bool := false)
   | llist    (havetail havecount : Bool)
   | tary     (aliased : Bool)
   /-- `inscond:` as written (a condition on `row`), and `via:` — empty, or a
@@ -443,6 +444,12 @@ is what `bitfld` over a `Val` field will need. -/
 def attr? (d : Db) (tag : AttrTag) (owner f : Ident) : Option AttrData :=
   (d.attrs.find? (fun a =>
     a.ctype == owner && a.field == f && a.data.tag == tag)).map Attr.data
+
+/-- A `Thash` field is open-addressed (`dmmeta.thash … open:Y`). -/
+def thashOpen (d : Db) (owner f : Ident) : Bool :=
+  match d.attr? .thash owner f with
+  | some (.thash _ _ _ o) => o
+  | _ => false
 
 /-- A joined record belongs to the table it was asked for. Needed wherever a
 view has to rule out the wrong payload. -/
@@ -1018,7 +1025,7 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         ++ (match scalarField d c x with
             | some .bool | none => [s!"{loc}: sort field {c}.{x} is not an integer field"]
             | some _ => [])
-      | .thash c x u =>
+      | .thash c x u _ =>
         (if c == f.arg then [] else [s!"{loc}: hash field {c}.{x} is not a field of {f.arg}"])
         ++ (match scalarField d c x with
             | some .bool | none => [s!"{loc}: hash field {c}.{x} is not an integer field"]

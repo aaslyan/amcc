@@ -32,6 +32,7 @@ dmmeta.field  field:Record.b         arg:u64     reftype:Val     comment:"Payloa
 dmmeta.field  field:Root.group       arg:Group   reftype:Inlary  comment:"Exactly two groups, indexed 0 and 1"
 dmmeta.field  field:Root.ind_item    arg:Item    reftype:Thash   comment:"Item id -> item; grows"
 dmmeta.field  field:Root.ind_owner   arg:Owner   reftype:Thash   comment:"Owner id -> owner"
+dmmeta.field  field:Root.ind_oitem   arg:Item    reftype:Thash   comment:"Item id -> item, open-addressed (for the benchmark)"
 dmmeta.field  field:Root.zd_parked   arg:Item    reftype:Llist   comment:"Parked items, insertion order"
 dmmeta.field  field:Root.bh_item     arg:Item    reftype:Bheap   comment:"Items by deadline"
 dmmeta.field  field:Root.rb_item     arg:Item    reftype:Rbtree  comment:"Items by quantity; equal quantities in insertion order"
@@ -47,6 +48,7 @@ dmmeta.sortfld  field:Group.rb_bucket sortfld:Bucket.key
 dmmeta.sortfld  field:Root.rb_item    sortfld:Item.qty
 dmmeta.thash    field:Root.ind_item   hashfld:Item.id   unique:Y
 dmmeta.thash    field:Root.ind_owner  hashfld:Owner.id  unique:Y
+dmmeta.thash    field:Root.ind_oitem  hashfld:Item.id   unique:Y  open:Y
 dmmeta.llist    field:Bucket.zd_item  havetail:Y  havecount:Y
 dmmeta.llist    field:Owner.zd_item   havetail:Y  havecount:Y
 dmmeta.llist    field:Root.zd_parked  havetail:Y  havecount:Y

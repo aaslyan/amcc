@@ -71,9 +71,9 @@ dmmeta.sortfld  field:Lib.rb_due       sortfld:Loan.due
 dmmeta.sortfld  field:Lib.rb_title     sortfld:Title.year
 dmmeta.thash    field:Lib.ind_branch   hashfld:Branch.code    unique:Y
 dmmeta.thash    field:Lib.ind_title    hashfld:Title.isbn     unique:Y
-dmmeta.thash    field:Lib.ind_copy     hashfld:Copy.barcode   unique:Y
+dmmeta.thash    field:Lib.ind_copy     hashfld:Copy.barcode   unique:Y  open:Y
 dmmeta.thash    field:Lib.ind_member   hashfld:Member.card    unique:Y
-dmmeta.thash    field:Lib.ind_loan     hashfld:Loan.id        unique:Y
+dmmeta.thash    field:Lib.ind_loan     hashfld:Loan.id        unique:Y  open:Y
 dmmeta.tary     field:Lib.event        aliased:N
 
 dmmeta.xref  field:Lib.ind_branch      inscond:true             via:""

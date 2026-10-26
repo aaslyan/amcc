@@ -189,9 +189,13 @@ def attrHeads : List AttrHead :=
   , { head := "dmmeta.thash", tag := .thash
     , read := fun t => do
         let (c, f) ← splitQual (← need t "hashfld")
-        .ok (.thash c f (← readBool (← need t "unique")))
+        let o ← match t.get? "open" with
+          | some v => readBool v
+          | none => pure false
+        .ok (.thash c f (← readBool (← need t "unique")) o)
     , write := fun a => match a with
-        | .thash c f u => [⟨"hashfld", qual c f⟩, ⟨"unique", if u then "Y" else "N"⟩]
+        | .thash c f u o => [⟨"hashfld", qual c f⟩, ⟨"unique", if u then "Y" else "N"⟩] ++
+            (if o then [⟨"open", "Y"⟩] else [])
         | _ => [] }
   , { head := "dmmeta.llist", tag := .llist
     , read := fun t => do
