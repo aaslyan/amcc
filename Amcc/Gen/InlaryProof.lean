@@ -155,13 +155,15 @@ open Xref
 
 variable {p : Program} {ci : FieldCtx} (S : IxSpec p ci)
 
-/-- A readable field is not in a block of pointers, as paths. -/
-theorem fld_blk_disj {m : Mem} {w ww : Path} (hs : (readMem m w).isSome) (hw : ∃ x f, w = fldPath x f)
-    (hb : ∃ b vs, ww = ⟨.blk b, []⟩ ∧ readMem m ww = some (.arr vs) ∧ ∀ y ∈ vs, IsPtrV y) :
+/-- A readable field is not in a block of pointers, or of records of other
+names, as paths. -/
+theorem fld_blk_disj {m : Mem} {F : List Ident} {w ww : Path} (hs : (readMem m w).isSome)
+    (hw : ∃ x f, w = fldPath x f ∧ f ∉ F)
+    (hb : ∃ b vs, ww = ⟨.blk b, []⟩ ∧ readMem m ww = some (.arr vs) ∧ ∀ y ∈ vs, ElemV F y) :
     w.overlaps ww = false := by
-  obtain ⟨x, f, rfl⟩ := hw
+  obtain ⟨x, f, rfl, hf⟩ := hw
   obtain ⟨b, vs, rfl, hb, hp⟩ := hb
-  exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_ptrarr hb hp hs)
+  exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_elemarr hb hp hs hf)
 
 /-- **The frame law between elements.** A change of memory that writes only
 what an operation of the index at element `i` writes — its names on the
@@ -176,7 +178,7 @@ theorem frame_elems {O : Path} {f : Ident} {i j : Nat} (hij : i ≠ j) {m m' : M
     (hrep : S.Rep m (elemP O f j) vj)
     (hwR : ∀ w, NameFp (· = elemP O f i) S.on w ∨ NameFp Ri S.wn w → (readMem m w).isSome)
     (hAi : ∀ w, S.aux m (elemP O f i) w →
-      ∃ b vs, w = ⟨.blk b, []⟩ ∧ readMem m w = some (.arr vs) ∧ ∀ x ∈ vs, IsPtrV x)
+      ∃ b vs, w = ⟨.blk b, []⟩ ∧ readMem m w = some (.arr vs) ∧ ∀ x ∈ vs, ElemV S.auxF x)
     (hrows : ∀ x y, Ri x → S.rows vj y → x.overlaps y = false)
     (hRo : ∀ x, Ri x → x.overlaps (elemP O f j) = false)
     (hro : ∀ y, S.rows vj y → (elemP O f i).overlaps y = false)
@@ -194,12 +196,15 @@ theorem frame_elems {O : Path} {f : Ident} {i j : Nat} (hij : i ≠ j) {m m' : M
     rcases hr with ⟨y, h, rfl, hh, rfl⟩ | ⟨y, h, hy, hh, rfl⟩ | hr
   · exact elem_fld_disj hij
   · exact fldPath_disjoint (hro y hy)
-  · exact fld_blk_disj (hwR _ (Or.inl ⟨_, g, rfl, hg, rfl⟩)) ⟨_, _, rfl⟩ (hAj r hr)
+  · exact fld_blk_disj (hwR _ (Or.inl ⟨_, g, rfl, hg, rfl⟩)) ⟨_, _, rfl, S.auxOwn g (Or.inl hg)⟩ (hAj r hr)
   · exact fldPath_disjoint (hRo x hx)
   · exact fldPath_disjoint (hrows x y hx hy)
-  · exact fld_blk_disj (hwR _ (Or.inr ⟨x, g, hx, hg, rfl⟩)) ⟨_, _, rfl⟩ (hAj r hr)
-  · rw [overlaps_symm]; exact fld_blk_disj (hrd _ (Or.inl ⟨_, h, rfl, hh, rfl⟩)) ⟨_, _, rfl⟩ (hAi w hww)
-  · rw [overlaps_symm]; exact fld_blk_disj (hrd _ (Or.inr (Or.inl ⟨y, h, hy, hh, rfl⟩))) ⟨_, _, rfl⟩ (hAi w hww)
+  · exact fld_blk_disj (hwR _ (Or.inr ⟨x, g, hx, hg, rfl⟩)) ⟨_, _, rfl, S.auxOwn g (Or.inr (Or.inr hg))⟩ (hAj r hr)
+  · rw [overlaps_symm]
+    exact fld_blk_disj (hrd _ (Or.inl ⟨_, h, rfl, hh, rfl⟩)) ⟨_, _, rfl, S.auxOwn h (Or.inl hh)⟩ (hAi w hww)
+  · rw [overlaps_symm]
+    exact fld_blk_disj (hrd _ (Or.inr (Or.inl ⟨y, h, hy, hh, rfl⟩))) ⟨_, _, rfl, S.auxOwn h (Or.inr (Or.inl hh))⟩
+      (hAi w hww)
   · obtain ⟨b, -, rfl, -⟩ := hAi w hww
     obtain ⟨b', -, rfl, -⟩ := hAj r hr
     by_cases e : b = b'

@@ -104,7 +104,7 @@ def deepHead : List PathStep → List Ident
   | _ => []
 
 /-- **The static check of a `Delete` composition**: the pool's names are none
-of the indexes' nor the `via`s; and no leaf of the row lies below a field an
+of the indexes' nor the `via`s, nor a field of an index's block records; and no leaf of the row lies below a field an
 index or a `via` names (those are scalars), so writing them loses nothing
 below. Decidable, so a schema proves it by `decide`. -/
 def DelOk (c : FieldCtx) (structs : List StructDef) (is : List (Ix p)) : Prop :=
@@ -112,7 +112,8 @@ def DelOk (c : FieldCtx) (structs : List StructDef) (is : List (Ix p)) : Prop :=
     nextF c ∉ i.S.on ∧ nextF c ∉ i.S.rn ∧ nextF c ∉ i.S.wn) ∧
   (∀ i ∈ is, ∀ v ∈ i.x.via.toList, v ≠ freeF c ∧ v ≠ nextF c) ∧
   (∀ w ∈ Zw structs c.elem, ∀ f ∈ deepHead w.1,
-    (∀ i ∈ is, f ∉ i.S.on ∧ f ∉ i.S.rn ∧ f ∉ i.S.wn) ∧ ∀ i ∈ is, i.x.via ≠ some f)
+    (∀ i ∈ is, f ∉ i.S.on ∧ f ∉ i.S.rn ∧ f ∉ i.S.wn) ∧ ∀ i ∈ is, i.x.via ≠ some f) ∧
+  (∀ i ∈ is, freeF c ∉ i.S.auxF ∧ nextF c ∉ i.S.auxF)
 
 instance (c : FieldCtx) (structs : List StructDef) (is : List (Ix p)) : Decidable (DelOk c structs is) := by
   unfold DelOk; exact inferInstance
@@ -126,7 +127,7 @@ theorem DelOk.deep {c : FieldCtx} {structs : List StructDef} {is : List (Ix p)} 
     {w : List PathStep × Expr × Value} (hw : w ∈ Zw structs c.elem) {f : Ident} {x : PathStep} {rest : List PathStep}
     (hf : w.1 = .fld f :: x :: rest) :
     (∀ i ∈ is, f ∉ i.S.on ∧ f ∉ i.S.rn ∧ f ∉ i.S.wn) ∧ ∀ i ∈ is, i.x.via ≠ some f :=
-  h.2.2 w hw f (by rw [hf]; simp [deepHead])
+  h.2.2.1 w hw f (by rw [hf]; simp [deepHead])
 
 /-! ## What `Unxref` writes -/
 
@@ -137,13 +138,13 @@ theorem w1_cases {is : List (Ix p)} {q : Path} {m : Mem} (hrep : ∀ i ∈ is, i
     (hw : insW is q m w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) :
     (∃ i ∈ is, i.Live ∧ ∃ g ∈ i.S.on, w = fldPath i.o g) ∨
     (∃ i ∈ is, i.Live ∧ i.b = true ∧ ∃ x g, (x = q ∨ i.S.rows i.v x) ∧ g ∈ i.S.wn ∧ w = fldPath x g) ∨
-    (∃ a vs, w = ⟨.blk a, []⟩ ∧ readMem m w = some (.arr vs) ∧ ∀ y ∈ vs, IsPtrV y) ∨
+    (∃ i ∈ is, ∃ a vs, w = ⟨.blk a, []⟩ ∧ readMem m w = some (.arr vs) ∧ ∀ y ∈ vs, ElemV i.S.auxF y) ∨
     (∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) := by
   rcases hw with ⟨i, hi, hb, h | ⟨x, g, hx, hg, rfl⟩ | h⟩ | hv
   · obtain ⟨x, g, hx, hg, rfl⟩ := h
     exact Or.inl ⟨i, hi, hL i hi hb, g, hg, by rw [show x = i.o from hx]⟩
   · exact Or.inr (Or.inl ⟨i, hi, hL i hi hb, hb, x, g, hx, hg, rfl⟩)
-  · exact Or.inr (Or.inr (Or.inl (i.S.auxPtr (hrep i hi (hL i hi hb)) w h)))
+  · exact Or.inr (Or.inr (Or.inl ⟨i, hi, i.S.auxPtr (hrep i hi (hL i hi hb)) w h⟩))
   · exact Or.inr (Or.inr (Or.inr hv))
 
 /-! ## The composition -/
@@ -196,7 +197,7 @@ theorem delete_spec {elem : Ident} {is : List (Ix p)} {D : Nat} {m : Mem} {o : P
     intro r hro hrf hrs
     refine hpw1.2 r (fun w hw => ?_) hrs
     rcases w1_cases hrep hL hw with ⟨i, hi, hiL, g, -, rfl⟩ | ⟨i, hi, hiL, -, x, g, hx, -, rfl⟩ |
-      ⟨a, vs, rfl, ha, hp⟩ | ⟨i, hi, v, -, rfl⟩
+      ⟨-, -, a, vs, rfl, ha, hp⟩ | ⟨i, hi, v, -, rfl⟩
     · exact overlaps_of_root_ne (by simpa [fldPath] using hro _ (hObjO i hi hiL))
     · exact overlaps_of_root_ne (by simpa [fldPath] using hro x (hObjR i hi hiL x hx))
     · obtain ⟨f, s, hs⟩ := hrf
@@ -206,7 +207,7 @@ theorem delete_spec {elem : Ident} {is : List (Ix p)} {D : Nat} {m : Mem} {o : P
   have hhead : rdP m1 o (freeF c) = rdP m o (freeF c) := by
     refine rd_keep hpw1 (fun w hw => ?_) (by rw [hpool.head]; rfl)
     rcases w1_cases hrep hL hw with ⟨i, hi, hiL, g, hg, rfl⟩ | ⟨i, hi, hiL, -, x, g, hx, hg, rfl⟩ |
-      ⟨a, vs, rfl, ha, hp⟩ | ⟨i, hi, v, hv, rfl⟩
+      ⟨i, hi, a, vs, rfl, ha, hp⟩ | ⟨i, hi, v, hv, rfl⟩
     · rcases hpo _ (hObjO i hi hiL) with e | h
       · rw [← e]; exact fldPath_ne_disjoint (fun e' => (hok.1 i hi).1 (e' ▸ hg))
       · rw [overlaps_symm]; exact fldPath_disjoint h
@@ -214,8 +215,8 @@ theorem delete_spec {elem : Ident} {is : List (Ix p)} {D : Nat} {m : Mem} {o : P
       · rw [← e]; exact fldPath_ne_disjoint (fun e' => (hok.1 i hi).2.2.1 (e' ▸ hg))
       · rw [overlaps_symm]; exact fldPath_disjoint h
     · rw [overlaps_symm]
-      exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_ptrarr ha hp (by
-        rw [show readMem m (fldPath o (freeF c)) = rdP m o (freeF c) from rfl, hpool.head]; rfl))
+      exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_elemarr ha hp (by
+        rw [show readMem m (fldPath o (freeF c)) = rdP m o (freeF c) from rfl, hpool.head]; rfl) (hok.2.2.2 i hi).1)
     · exact overlaps_of_root_ne (by simpa [fldPath, rowP] using Ne.symm hoq)
   have hfreeRoot : ∀ b' ∈ F, ∀ x, Objs is (rowP b) x → x.root ≠ (rowP b').root := fun b' hb' x hx =>
     hpf x hx b' hb'
@@ -258,7 +259,7 @@ theorem delete_spec {elem : Ident} {is : List (Ix p)} {D : Nat} {m : Mem} {o : P
           · exact absurd hgi (h1 i hi).2.2
           · exact absurd hv (h2 i hi)
       rcases w1_cases hrep hL hw0 with ⟨i, hi, hiL, g, hg, rfl⟩ | ⟨i, hi, hiL, hbi, x, g, hx, hg, rfl⟩ |
-        ⟨a, vs, rfl, ha, hp⟩ | ⟨i, hi, v, hv, rfl⟩
+        ⟨-, -, a, vs, rfl, ha, hp⟩ | ⟨i, hi, v, hv, rfl⟩
       · obtain ⟨hxo, hfg⟩ := hrowf _ g (hObjO i hi hiL) rfl
         have := hshape g hfg (Or.inl ⟨i, hi, Or.inl hg⟩)
         subst this; rw [hl, hfg]
@@ -305,7 +306,7 @@ theorem delete_spec {elem : Ident} {is : List (Ix p)} {D : Nat} {m : Mem} {o : P
       · rw [← e]; exact fldPath_ne_disjoint (fun e' => (hok.1 i hi).2.2.2.2.1 (e' ▸ hg))
       · exact fldPath_disjoint h
     · obtain ⟨a, vs, rfl, ha, hp⟩ := i.S.auxPtr (hrep1 i hi hiL) rr hrr
-      exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_ptrarr ha hp hnxR)
+      exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_elemarr ha hp hnxR (hok.2.2.2 i hi).2)
     · rw [show x = i.o from hx]
       rcases hpo _ (hObjO i hi hiL) with e | h
       · rw [← e]; exact fldPath_ne_disjoint (fun e' => (hok.1 i hi).1 (e' ▸ hg))
@@ -314,7 +315,7 @@ theorem delete_spec {elem : Ident} {is : List (Ix p)} {D : Nat} {m : Mem} {o : P
       · rw [← e]; exact fldPath_ne_disjoint (fun e' => (hok.1 i hi).2.1 (e' ▸ hg))
       · exact fldPath_disjoint h
     · obtain ⟨a, vs, rfl, ha, hp⟩ := i.S.auxPtr (hrep1 i hi hiL) rr hrr
-      exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_ptrarr ha hp hfrR)
+      exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_elemarr ha hp hfrR (hok.2.2.2 i hi).1)
   have hrowkeep : ∀ g, g ≠ nextF c → (rdP m1 (rowP b) g).isSome → rdP m' (rowP b) g = rdP m1 (rowP b) g := by
     intro g hg hs'
     refine rd_keep hw2 (fun w hw => ?_) hs'
