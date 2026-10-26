@@ -1061,7 +1061,8 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t)
     {m : Mem} {o l : Path} {zs : List Path}
     (hr : t.Rep m o zs) (hl : l ∈ zs) (hc : zs.length + 1 < 2 ^ 32) (dd : Nat) :
     ∃ m', callAt prog (dd + 3) m (t.c.fn "RemoveImpl") [encPtr (some o), encPtr (some l)] = .ok (m', none) ∧
-      t.Rep m' o (zs.erase l) ∧ rdP m' l t.inl = some (.bool false) ∧ PWrites (t.sideFp o zs) m m' := by
+      t.Rep m' o (zs.erase l) ∧ rdP m' l t.inl = some (.bool false) ∧ PWrites (t.sideFp o zs) m m' ∧
+      (∃ n, node t m' l = some n) ∧ rdP m' l t.next = some .null ∧ rdP m' l t.prev = some .null := by
   have hd := hv.distinct
   let L := hd.lens
   obtain ⟨hS, hok0, hsep, hfl⟩ := hr
@@ -1082,8 +1083,14 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t)
   have hc0' : (t.sproj m o zs).tree.cnt + 1 < 2 ^ 32 := by rw [hSt]; simp only [Lens.heapOf]; omega
   obtain ⟨m1, hcall1, hs1⟩ := remove_sim L (lk_rot hok) (lk_delFix hok) (lk_transplant hok) (lk_min hok)
     (lk_remove hok) hs0 hc0' htr dd
+  -- the removed node stays a node, its links cleared
+  obtain ⟨T', htr', -, -, nl, hnl, -⟩ := Rbtree.Tree.treeRemoveF_shape (z := l) hsh (by simpa using hl)
+    (by simp [hcnt])
+  rw [htr] at htr'
+  cases htr'
   refine callAt_none (P := fun m' => t.Rep m' o (zs.erase l) ∧ rdP m' l t.inl = some (.bool false) ∧
-      PWrites (t.sideFp o zs) m m') hlk (remove_frame m o l) rfl ?_
+      PWrites (t.sideFp o zs) m m' ∧ (∃ n, node t m' l = some n) ∧ rdP m' l t.next = some .null ∧
+      rdP m' l t.prev = some .null) hlk (remove_frame m o l) rfl ?_
   have hw1 : PWrites (t.sideFp o zs) m m1 := hs1.writes.mono (treeFp_le rfl rfl)
   unfold_body
   refine ex_call (d := dd + 2) (args2 (ev_var rfl) (ev_var rfl)) hcall1 ?_
@@ -1169,6 +1176,10 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t)
         rw [sproj_wrTail hd hsep hok2.tail.isSome, hS2, hq]; rfl
       · wclose hw2
   obtain ⟨rfl, hok3, hS3, hwr3⟩ := hP
+  have hnode3 : node t m3 l = some nl := by
+    have := congrArg (fun S : SideHeap Path => S.tree.nodes l) hS3
+    simp only [Tr.sproj, setPrevOrTail_tree, setNextOrHead_tree, Lens.heapOf, hl, if_true, S1] at this
+    rw [this]; exact hnl
   -- l->next = NULL; l->prev = NULL; l->in = false; parent->n = parent->n - 1;
   obtain ⟨c3, hc3⟩ := hok3.cnt
   have hc3T : c3.toNat = T.cnt := by
@@ -1208,7 +1219,7 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t)
     simp only [Side.unlinkF, S1, hsub, hc3T, SideHeap.setNext, SideHeap.setPrev, SideHeap.setIn,
       setPrevOrTail_tree, setNextOrHead_tree]
   refine ex_nil ⟨rfl, ⟨?_, ok7.mono hmemE, fun a b ha hb => hsep a b
-    (ha.imp id (hmemE a)) (hb.imp id (hmemE b)), fun a ha => ?_⟩, ?_, ?_⟩
+    (ha.imp id (hmemE a)) (hb.imp id (hmemE b)), fun a ha => ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [Mem.toStore_toMem, ← encPtr_none]
     rw [← hr2, ← hfin, erase_eq] at hokS
     exact sideOK_restrict hokS hmemE (fun a ha => ha)
@@ -1223,6 +1234,29 @@ theorem remove_callAt {prog : Program} (hv : t.Valid) (hok : TreeNamesOk prog t)
   · rw [Mem.toStore_toMem, Lens.rdP_keep (hso l (Or.inr hl)) (fun _ => hd.inl_cnt)]
     exact rdP_wrP_self (Option.isSome_iff_exists.mpr ⟨_, hw3⟩) _
   · wclose hwr3
+  · -- `l` still decodes: its five node fields are none of the four written
+    have hso' := hso l (Or.inr hl)
+    have hll := hsl l (Or.inr hl)
+    refine ⟨nl, ?_⟩
+    rw [Mem.toStore_toMem, ← hnode3]
+    unfold node
+    rw [Lens.rdP_keep hso' (fun _ => hd.key_cnt), Lens.rdP_keep hll (fun _ => hd.key_inl),
+      Lens.rdP_keep hll (fun _ => hd.key_prev), Lens.rdP_keep hll (fun _ => hd.key_next),
+      Lens.rdP_keep hso' (fun _ => hd.left_cnt), Lens.rdP_keep hll (fun _ => hd.left_inl),
+      Lens.rdP_keep hll (fun _ => hd.left_prev), Lens.rdP_keep hll (fun _ => hd.left_next),
+      Lens.rdP_keep hso' (fun _ => hd.right_cnt), Lens.rdP_keep hll (fun _ => hd.right_inl),
+      Lens.rdP_keep hll (fun _ => hd.right_prev), Lens.rdP_keep hll (fun _ => hd.right_next),
+      Lens.rdP_keep hso' (fun _ => hd.parent_cnt), Lens.rdP_keep hll (fun _ => hd.parent_inl),
+      Lens.rdP_keep hll (fun _ => hd.parent_prev), Lens.rdP_keep hll (fun _ => hd.parent_next),
+      Lens.rdP_keep hso' (fun _ => hd.red_cnt), Lens.rdP_keep hll (fun _ => hd.red_inl),
+      Lens.rdP_keep hll (fun _ => hd.red_prev), Lens.rdP_keep hll (fun _ => hd.red_next)]
+  · rw [Mem.toStore_toMem, Lens.rdP_keep (hso l (Or.inr hl)) (fun _ => hd.next_cnt),
+      Lens.rdP_keep (hsl l (Or.inr hl)) (fun _ => hd.next_inl),
+      Lens.rdP_keep (hsl l (Or.inr hl)) (fun _ => hd.next_prev)]
+    exact rdP_wrP_self (Option.isSome_iff_exists.mpr ⟨_, hw1'⟩) _
+  · rw [Mem.toStore_toMem, Lens.rdP_keep (hso l (Or.inr hl)) (fun _ => hd.prev_cnt),
+      Lens.rdP_keep (hsl l (Or.inr hl)) (fun _ => hd.prev_inl)]
+    exact rdP_wrP_self (Option.isSome_iff_exists.mpr ⟨_, hw2'⟩) _
 
 
 /-! ## Reading the list -/
@@ -1422,14 +1456,17 @@ theorem rep_insert (hv : t.Valid) (hok : TreeNamesOk p t)
   exact ⟨_, h1, hr', hw⟩
 
 /-- **`Remove(row)`, on the list.** A listed row: the list loses exactly it,
-and its flag is clear. Only the side's fields of `zs` and the owner change. -/
+and its flag is clear; it is still a node (its links cleared), and its list
+links are `NULL`, so it can go in again. Only the side's fields of `zs` and
+the owner change. -/
 theorem rep_remove (hv : t.Valid) (hok : TreeNamesOk p t)
     (hlkR : lookupFun p (t.c.fn "RemoveImpl") = .ok (removeImplDef t.c))
     (hlk : lookupFun p (t.c.fn "Remove") = .ok (removeDef t.c))
     (hown : OwnerAt t.c o) (hr : t.Rep m o zs) {q : Path} (hq : q ∈ zs) (hc : zs.length + 1 < 2 ^ 32)
     (d : Nat) :
     ∃ m', callAt p (d + 4) m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧
-      t.Rep m' o (zs.erase q) ∧ rdP m' q t.inl = some (.bool false) ∧ PWrites (t.sideFp o zs) m m' := by
+      t.Rep m' o (zs.erase q) ∧ rdP m' q t.inl = some (.bool false) ∧ PWrites (t.sideFp o zs) m m' ∧
+      (∃ n, node t m' q = some n) ∧ rdP m' q t.next = some .null ∧ rdP m' q t.prev = some .null := by
   have hI := hr.flag hq
   obtain ⟨m', hcall, hr', hfl', hw⟩ := remove_callAt hv hok hlkR hr hq hc d
   have hfr := frame_fnP (ps := [("row", t.c.eT)]) (vs := [.ptr q]) (ls := []) (op := "Remove") (r := none)

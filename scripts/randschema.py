@@ -5,9 +5,10 @@
 
 Drawn from the in-scope reftypes and records: a root holding a pool per row
 ctype; row ctypes with a key, scalar fields, up-pointers to earlier row
-ctypes, plain pointers (Ptr) and struct-valued fields; index fields (Llist,
-Rbtree, Thash, Bheap, Tary) on the root or on a row ctype an element points
-up to; an xref for every index field,
+ctypes, plain pointers (Ptr) and struct-valued fields; an inline array of
+two elements (Inlary of a ctype) whose elements own indexes; index fields
+(Llist, Rbtree, Thash, Bheap, Tary) on the root or on a ctype an element
+points up to; an xref for every index field,
 with a random insertion condition and the up-pointer as its via. Field names
 repeat across owners on purpose (amc names owner fields by field name).
 """
@@ -32,11 +33,18 @@ def main():
         out.append(f'dmmeta.ctype  ctype:{r}  comment:"A row ctype"')
     out.append('dmmeta.ctype  ctype:Root  comment:"The root"')
     out.append('dmmeta.ctype  ctype:Pt  comment:"A struct held by value"')
+    half = rnd.random() < 0.5
+    if half:
+        out.append('dmmeta.ctype  ctype:Half  comment:"An element of an inline array of two"')
 
     fields.append(("Rec", "a", "u64", "Val"))
     fields.append(("Rec", "b", "u32", "Val"))
     fields.append(("Pt", "x", "u64", "Val"))
     fields.append(("Pt", "y", "u8", "Val"))
+    if half:
+        fields.append(("Half", "w", "u32", "Val"))
+        fields.append((rows[0], "half", "Half", "Inlary"))
+        attrs.append(f"dmmeta.inlary  field:{rows[0]}.half  min:2  max:2")
     for i, r in enumerate(rows):
         fields.append((r, "id", "u64", "Pkey"))
         scal[r] = [("id", "u64")]
@@ -53,6 +61,9 @@ def main():
             if rnd.random() < 0.6:
                 fields.append((r, f"p_{rows[j].lower()}", rows[j], "Upptr"))
                 ups[r].append((f"p_{rows[j].lower()}", rows[j]))
+        if half and i > 0 and rnd.random() < 0.6:
+            fields.append((r, "p_half", "Half", "Upptr"))
+            ups[r].append(("p_half", "Half"))
 
     def ints(r):
         return [f for f, t in scal[r] if t != "bool"]

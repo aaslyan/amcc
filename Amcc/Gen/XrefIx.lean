@@ -107,8 +107,8 @@ def llistIx (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .
         · exact Or.inr (List.mem_of_getLast? hx)), fun _ h => h.elim⟩
   remove := by
     intro m o v q d hown hr hq
-    obtain ⟨m', hcall, hr', ⟨-, -, hfl⟩, hw⟩ := rep_remove hv hlkR hown hr hq (d + 0)
-    exact ⟨m', hcall, hr', hfl, hw.mono (fun w h => by
+    obtain ⟨m', hcall, hr', henc, hw⟩ := rep_remove hv hlkR hown hr hq (d + 0)
+    exact ⟨m', hcall, hr', ⟨_, henc, rfl⟩, henc.2.2, hw.mono (fun w h => by
       rcases fp_nameFp c h with h | ⟨x, f, hx, hf, e⟩
       · exact Or.inl h
       · refine Or.inr (Or.inl ⟨x, f, ?_, hf, e⟩)
@@ -320,10 +320,24 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
     · exact hkeys a ha'
   remove := by
     intro m o v q d hown ⟨hr, hkeys, hc⟩ hq
-    obtain ⟨m', hcall, hr', hfl, hw⟩ := rep_remove hv hok hlkRI hlkR hown hr hq hc d
+    obtain ⟨m', hcall, hr', hfl, hw, ⟨nq, hnq⟩, hnx, hpv⟩ := rep_remove hv hok hlkRI hlkR hown hr hq hc d
     have hsep := hr.2.2.1
+    have hsepq : SepOn o (q :: v) := fun x y hx hy => hsep x y
+      (by rcases hx with hx | hx
+          · exact Or.inl hx
+          · rcases List.mem_cons.mp hx with rfl | hx
+            · exact Or.inr hq
+            · exact Or.inr hx)
+      (by rcases hy with hy | hy
+          · exact Or.inl hy
+          · rcases List.mem_cons.mp hy with rfl | hy
+            · exact Or.inr hq
+            · exact Or.inr hy)
+    have hn0q := Tr.Rep.node hr hq
     refine ⟨m', hcall, ⟨hr', fun a ha => ?_, by
-        have := List.length_erase_le (l := v) (a := q); omega⟩, hfl,
+        have := List.length_erase_le (l := v) (a := q); omega⟩,
+      ⟨⟨nq, hnq⟩, ⟨none, hnx⟩, ⟨none, hpv⟩, hfl, by
+        rw [keyOf_keep t hn0q ⟨nq, hnq⟩ (key_keep t hv hw hsepq (isSome_node_key t hn0q))]; exact hkeys q hq⟩, hfl,
       hw.mono (fun w h => by
         rcases sideFp_nameFp t h with h | h
         · exact Or.inl h
@@ -495,8 +509,11 @@ def thashIx (p : Program) (hv : t.Valid)
       · exact Or.inr ⟨b, h, rfl⟩
   remove := by
     intro m o v q d hown hr hq
-    obtain ⟨m', hc, hr', hfl, hpw, hbE⟩ := t.remove_spec hv hlkD hown hr hq (d + 0)
-    exact ⟨m', hc, hr', hfl, hpw.mono (fun w h => thash_opW t h), fun w ⟨b, hb, e⟩ => ⟨b, by rw [← hbE]; exact hb, e⟩⟩
+    obtain ⟨m', hc, hr', hfl, hpw, hbE, hnx, hhv, hkey⟩ := t.remove_spec hv hlkD hown hr hq (d + 0)
+    obtain ⟨kv, hk, hdk⟩ := t.rep_key hr q hq
+    have hready : t.Ready m' q :=
+      ⟨hfl, by rw [hnx]; rfl, by rw [hhv]; exact t.rep_hv hr q hq, kv, by rw [hkey]; exact hk, hdk⟩
+    exact ⟨m', hc, hr', hready, hfl, hpw.mono (fun w h => thash_opW t h), fun w ⟨b, hb, e⟩ => ⟨b, by rw [← hbE]; exact hb, e⟩⟩
   repReads := by
     intro m m' o v hr hag
     exact t.rep_frame hr (fun r hrfp => hag r (by

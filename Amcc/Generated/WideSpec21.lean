@@ -1,5 +1,7 @@
 import Amcc.Generated.WideSpec9
+import Amcc.Generated.WideSpec17
 import Amcc.Gen.XrefIx
+import Amcc.Gen.DeleteProof
 
 /-!
 # `wide`: `Account`'s cross-references (`xref`), stated
@@ -36,5 +38,12 @@ theorem Account_XrefMaybe (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Op
 theorem Account_Unxref (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (q : Path) (m : Mem) :
     type_of% (@Xref.unxref_spec program "Account" (Account_ix o_0 v_0 b_0 pv_0) q 2 m Account_lk_Unxref (Account_static o_0 v_0 b_0 pv_0)) :=
   @Xref.unxref_spec program "Account" (Account_ix o_0 v_0 b_0 pv_0) q 2 m Account_lk_Unxref (Account_static o_0 v_0 b_0 pv_0)
+
+/-- The pool's names are apart from `Account`'s indexes, and the row's written fields are scalars. -/
+theorem Exch_acct_pool_delOk (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) : Delete.DelOk ctx_Exch_acct_pool structs (Account_ix o_0 v_0 b_0 pv_0) := of_decide_eq_true rfl
+
+/-- `Exch_acct_pool_Delete` for this element: `Unxref`, then back on the free list (`Delete.delete_spec`). -/
+theorem Exch_acct_pool_DeleteX (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) : type_of% (fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Exch_acct_pool structs "Account" (Account_ix o_0 v_0 b_0 pv_0) 2 m o b F L Account_lk_Unxref Exch_acct_pool_lk_Delete Exch_acct_pool_zok Exch_acct_pool_nextIn (Exch_acct_pool_delOk o_0 v_0 b_0 pv_0) (Account_static o_0 v_0 b_0 pv_0)) :=
+  fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Exch_acct_pool structs "Account" (Account_ix o_0 v_0 b_0 pv_0) 2 m o b F L Account_lk_Unxref Exch_acct_pool_lk_Delete Exch_acct_pool_zok Exch_acct_pool_nextIn (Exch_acct_pool_delOk o_0 v_0 b_0 pv_0) (Account_static o_0 v_0 b_0 pv_0)
 
 end Generated.wide

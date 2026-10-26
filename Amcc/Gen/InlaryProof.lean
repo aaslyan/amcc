@@ -245,7 +245,7 @@ theorem remove_keeps {O : Path} {f : Ident} {i j : Nat} (hij : i ≠ j) {m : Mem
     (haux : ∀ w, S.aux m (elemP O f i) w → S.aux m (elemP O f j) w → False) :
     ∃ m', callAt p (d + S.kRem) m (ci.fn "Remove") (argsV ci (elemP O f i) ++ [.ptr q]) = .ok (m', none) ∧
       S.Rep m' (elemP O f i) (S.del vi q) ∧ S.Rep m' (elemP O f j) vj := by
-  obtain ⟨m', hc, hr', -, hw, -⟩ := S.remove d hown hrepi hq
+  obtain ⟨m', hc, hr', -, -, hw, -⟩ := S.remove d hown hrepi hq
   refine ⟨m', hc, hr', frame_elems S hij hw hrepj (fun w hw' => ?_) (S.auxPtr hrepi) hrows hRo hro haux⟩
   rcases hw' with hw' | ⟨x, g, hx, hg, rfl⟩
   · exact own_readable S hrepi w hw'

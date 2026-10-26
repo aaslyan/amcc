@@ -455,14 +455,15 @@ def parseArg (i : Nat) : ValTy → String
 
 def printRes (call : String) : Option ValTy → String
   | none => s!"{call}; puts(\"ok\");"
-  | some (.ptr _) => s!"put_ptr({call});"
+  | some (.ptr (.strct u)) => s!"put_ptr({call}, \"{u}\");"
+  | some (.ptr _) => s!"put_ptr({call}, \"\");"
   | some (.scalar .bool) => s!"printf(\"%d\\n\", (int)({call}));"
   | some _ => s!"printf(\"%llu\\n\", (unsigned long long)({call}));"
 
 def fieldCase (s f : Ident) (t : Ty) : String :=
   let lhs := s!"((struct {s} *)H[k])->{f}"
   let (setv, getp) := match t with
-    | .ptr (.strct u) => (s!"(struct {u} *)arg_ptr(tok[4])", s!"put_ptr({lhs});")
+    | .ptr (.strct u) => (s!"(struct {u} *)arg_ptr(tok[4])", s!"put_ptr({lhs}, \"{u}\");")
     | .scalar .bool => ("(bool)(strtoull(tok[4], NULL, 10) != 0)", s!"printf(\"%d\\n\", (int){lhs});")
     | .scalar t => (s!"({cTy (.scalar t)})strtoull(tok[4], NULL, 10)",
                     s!"printf(\"%llu\\n\", (unsigned long long){lhs});")
@@ -498,14 +499,17 @@ void amcc_trace_alloc(int granted) \{ printf(\"#a %d\\n\", granted); }
 
 #define MAXH (1 << 22)
 static void *H[MAXH];
+static const char *T[MAXH];
 static char L[MAXH];
 static int HN;
 
 static void *arg_ptr(const char *t) \{ return t[0] == 'h' ? H[atoi(t + 1)] : NULL; }
-static void put_ptr(const void *p) \{
+/* A handle is an address and the struct it points at: a row and its first
+   field (an inline array's element, say) share an address. */
+static void put_ptr(const void *p, const char *t) \{
   if (!p) \{ puts(\"null\"); return; }
-  for (int i = HN - 1; i >= 0; i--) if (L[i] && H[i] == p) \{ printf(\"h%d\\n\", i); return; }
-  H[HN] = (void *)p; L[HN] = 1; printf(\"h%d\\n\", HN); HN++;
+  for (int i = HN - 1; i >= 0; i--) if (L[i] && H[i] == p && !strcmp(T[i], t)) \{ printf(\"h%d\\n\", i); return; }
+  H[HN] = (void *)p; T[HN] = t; L[HN] = 1; printf(\"h%d\\n\", HN); HN++;
 }
 
 int main(int argc, char **argv) \{

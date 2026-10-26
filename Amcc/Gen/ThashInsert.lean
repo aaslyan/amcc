@@ -254,6 +254,17 @@ theorem rep_key {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) :
   · obtain ⟨kv, h1, h2, -⟩ := (hchs i hi).2 x hxi
     exact ⟨kv, h1, h2⟩
 
+/-- A row's stored hash can be read. -/
+theorem rep_hv {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) :
+    ∀ x ∈ rs, (rdP m x t.hv).isSome := by
+  intro x hx
+  obtain ⟨nb, chs, -, -, hcase, hperm, -⟩ := hr
+  obtain ⟨i, hi, hxi⟩ := mem_chain hperm hx
+  rcases hcase with ⟨-, -, rfl⟩ | ⟨-, b, -, ⟨-, -, hchs⟩, -⟩
+  · simp at hi
+  · obtain ⟨kv, -, -, h3, -⟩ := (hchs i hi).2 x hxi
+    rw [h3]; rfl
+
 /-- The rows are outside the bucket block. -/
 theorem rep_rows_blk {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) {b : Nat}
     (hb : rdP m o t.bE = some (.ptr ⟨.blk b, []⟩)) : ∀ x ∈ rs, x.root ≠ .blk b := by

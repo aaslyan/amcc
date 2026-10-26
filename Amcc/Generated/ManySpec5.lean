@@ -1,6 +1,8 @@
 import Amcc.Generated.ManySpec3
 import Amcc.Generated.ManySpec4
+import Amcc.Generated.ManySpec2
 import Amcc.Gen.XrefIx
+import Amcc.Gen.DeleteProof
 
 /-!
 # `many`: `Ord`'s cross-references (`xref`), stated
@@ -38,5 +40,12 @@ theorem Ord_XrefMaybe (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option
 theorem Ord_Unxref (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (key_1 : Path → Nat) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) (q : Path) (m : Mem) :
     type_of% (@Xref.unxref_spec program "Ord" (Ord_ix o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1) q 4 m Ord_lk_Unxref (Ord_static o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1)) :=
   @Xref.unxref_spec program "Ord" (Ord_ix o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1) q 4 m Ord_lk_Unxref (Ord_static o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1)
+
+/-- The pool's names are apart from `Ord`'s indexes, and the row's written fields are scalars. -/
+theorem Venue_ord_pool_delOk (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (key_1 : Path → Nat) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) : Delete.DelOk ctx_Venue_ord_pool structs (Ord_ix o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1) := of_decide_eq_true rfl
+
+/-- `Venue_ord_pool_Delete` for this element: `Unxref`, then back on the free list (`Delete.delete_spec`). -/
+theorem Venue_ord_pool_DeleteX (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (key_1 : Path → Nat) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) : type_of% (fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Venue_ord_pool structs "Ord" (Ord_ix o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1) 4 m o b F L Ord_lk_Unxref Venue_ord_pool_lk_Delete Venue_ord_pool_zok Venue_ord_pool_nextIn (Venue_ord_pool_delOk o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1) (Ord_static o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1)) :=
+  fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Venue_ord_pool structs "Ord" (Ord_ix o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1) 4 m o b F L Ord_lk_Unxref Venue_ord_pool_lk_Delete Venue_ord_pool_zok Venue_ord_pool_nextIn (Venue_ord_pool_delOk o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1) (Ord_static o_0 v_0 b_0 pv_0 key_1 o_1 v_1 b_1 pv_1)
 
 end Generated.many

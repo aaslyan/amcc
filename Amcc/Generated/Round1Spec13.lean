@@ -1,5 +1,7 @@
 import Amcc.Generated.Round1Spec6
+import Amcc.Generated.Round1Spec12
 import Amcc.Gen.XrefIx
+import Amcc.Gen.DeleteProof
 
 /-!
 # `round1`: `Owner`'s cross-references (`xref`), stated
@@ -36,5 +38,12 @@ theorem Owner_XrefMaybe (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Opti
 theorem Owner_Unxref (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (q : Path) (m : Mem) :
     type_of% (@Xref.unxref_spec program "Owner" (Owner_ix o_0 v_0 b_0 pv_0) q 2 m Owner_lk_Unxref (Owner_static o_0 v_0 b_0 pv_0)) :=
   @Xref.unxref_spec program "Owner" (Owner_ix o_0 v_0 b_0 pv_0) q 2 m Owner_lk_Unxref (Owner_static o_0 v_0 b_0 pv_0)
+
+/-- The pool's names are apart from `Owner`'s indexes, and the row's written fields are scalars. -/
+theorem Root_owner_pool_delOk (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) : Delete.DelOk ctx_Root_owner_pool structs (Owner_ix o_0 v_0 b_0 pv_0) := of_decide_eq_true rfl
+
+/-- `Root_owner_pool_Delete` for this element: `Unxref`, then back on the free list (`Delete.delete_spec`). -/
+theorem Root_owner_pool_DeleteX (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) : type_of% (fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Root_owner_pool structs "Owner" (Owner_ix o_0 v_0 b_0 pv_0) 2 m o b F L Owner_lk_Unxref Root_owner_pool_lk_Delete Root_owner_pool_zok Root_owner_pool_nextIn (Root_owner_pool_delOk o_0 v_0 b_0 pv_0) (Owner_static o_0 v_0 b_0 pv_0)) :=
+  fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Root_owner_pool structs "Owner" (Owner_ix o_0 v_0 b_0 pv_0) 2 m o b F L Owner_lk_Unxref Root_owner_pool_lk_Delete Root_owner_pool_zok Root_owner_pool_nextIn (Root_owner_pool_delOk o_0 v_0 b_0 pv_0) (Owner_static o_0 v_0 b_0 pv_0)
 
 end Generated.round1

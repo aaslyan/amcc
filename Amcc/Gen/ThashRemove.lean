@@ -377,7 +377,8 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) {q : Path} (hq : q ∈ rs)
     (d : Nat) :
     ∃ m', callAt p d m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧ t.Rep m' o (rs.erase q) ∧
-      rdP m' q t.inl = some (.bool false) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.bE = rdP m o t.bE := by
+      rdP m' q t.inl = some (.bool false) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.bE = rdP m o t.bE ∧
+      rdP m' q t.nx = some .null ∧ rdP m' q t.hv = rdP m q t.hv ∧ rdP m' q t.key = rdP m q t.key := by
   have hd := hv.distinct
   have hg := t.rep_glob hr hown
   obtain ⟨nb, chs, hbN, hcnt, hcase, hperm, hnd, hfl, hkeys, hsep, hlen⟩ := hr
@@ -606,7 +607,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
   refine ⟨⟨2 ^ j, chs', ?_, ?_, Or.inr ⟨⟨j, hj2, hj30, rfl⟩, b, ?_, ⟨hblkM, hchl', hchs'⟩, hob,
       fun r hr => hrb r (List.mem_of_mem_erase hr)⟩, ?_, hnd.erase q, ?_, ?_,
       sepOn_mono hsep (fun x hx => List.mem_of_mem_erase hx), by omega⟩, ?_, ?_,
-      hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl)⟩
+      hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl), ?_, ?_, ?_⟩
   · rw [hown' t.bN (Or.inl rfl) (by rw [hbN]; rfl)]; exact hbN
   · rw [hMc, hlenE, ofNat_sub_one hpos (by omega)]
   · rw [hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl)]; exact hbE
@@ -627,6 +628,17 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     · exact Or.inr (Or.inl ⟨q, t.nx, hq, by simp [wFields], rfl⟩)
     · exact Or.inr (Or.inl ⟨q, t.inl, hq, by simp [wFields], rfl⟩)
     · exact Or.inl ⟨t.cnt, by simp [parFields], rfl⟩
+  · -- the removed row's link is `NULL`; its stored hash and key stay
+    rw [← hM]; unfold removed
+    have h2 : rdP (wrP (wrP (t.unlink m b (chs.map (fun ch => encPtr ch.head?)) i pre post) q t.nx .null) q t.inl
+        (.bool false)) q t.nx = some .null := by
+      rw [rdP_wrP_fld _ _ hd.nx_in]
+      exact rdP_wrP_self (by rw [hm1q]; exact hchain0.readable q (by simp)) _
+    rcases hSo q hq with e | hs
+    · subst e; rw [rdP_wrP_fld _ _ hd.cnt_nx.symm]; exact h2
+    · rw [rdP_wrP_sep _ hs]; exact h2
+  · exact hrowk q hq t.hv (Or.inr rfl) (by rw [hhq]; rfl)
+  · exact hrowk q hq t.key (Or.inl rfl) (by rw [hkq]; rfl)
 
 end Th
 

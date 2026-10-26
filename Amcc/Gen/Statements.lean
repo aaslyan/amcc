@@ -410,7 +410,7 @@ theorem {t}_{tj}_{nm}{kb} : type_of% ({term}) :=
 /-- One covered element's section: the lookups, its indexes as `Xref.Ix`
 terms over the call's state, the static check (`rfl`), and the two call
 specifications. -/
-def xrefSection (e : Ident) (xs : List XrefIx) : String := Id.run do
+def xrefSection (e : Ident) (xs : List XrefIx) (pools : List String := []) : String := Id.run do
   let ks := xs.zipIdx
   let D := (xs.map (fun x => (ixDepth x.ix.field.reftype).getD 0)).foldl max 0
   let binders := String.join (ks.map (fun (x, k) =>
@@ -441,6 +441,16 @@ theorem {e}_XrefMaybe{binders} (q : Path) (m : Mem) :
 theorem {e}_Unxref{binders} (q : Path) (m : Mem) :
     type_of% (@Xref.unxref_spec program \"{e}\" ({e}_ix{args}) q {D} m {e}_lk_Unxref ({e}_static{args})) :=
   @Xref.unxref_spec program \"{e}\" ({e}_ix{args}) q {D} m {e}_lk_Unxref ({e}_static{args})
+
+"
+  for pt in pools do
+    let term := s!"fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_{pt} structs \"{e}\" ({e}_ix{args}) {D} m o b F L {e}_lk_Unxref {pt}_lk_Delete {pt}_zok {pt}_nextIn ({pt}_delOk{args}) ({e}_static{args})"
+    out := out ++ s!"/-- The pool's names are apart from `{e}`'s indexes, and the row's written fields are scalars. -/
+theorem {pt}_delOk{binders} : Delete.DelOk ctx_{pt} structs ({e}_ix{args}) := of_decide_eq_true rfl
+
+/-- `{pt}_Delete` for this element: `Unxref`, then back on the free list (`Delete.delete_spec`). -/
+theorem {pt}_DeleteX{binders} : type_of% ({term}) :=
+  {term}
 
 "
   return out
@@ -641,9 +651,12 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ sectionOf d ixs pf ++ s!"end Generated.{stem}
 "))
+  let poolsOf (e : Ident) : List (Nat × String) := numbered.filterMap (fun (k, pf) =>
+    if pf.rt == .Tpool && pf.ix.ctx.elem == e then some (k + 1, tag pf.ix) else none)
   let xspecs := xcov.map (fun (e, xs, k) =>
-    (s!"{M}Spec{k}.lean", String.join ((xs.filterMap fieldSpec).eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
+    (s!"{M}Spec{k}.lean", String.join (((xs.filterMap fieldSpec) ++ (poolsOf e).map (·.1)).eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
       s!"import Amcc.Gen.XrefIx
+import Amcc.Gen.DeleteProof
 
 /-!
 # `{stem}`: `{e}`'s cross-references (`xref`), stated
@@ -657,7 +670,7 @@ namespace Generated.{stem}
 
 open CSubset Amcc.Gen Amcc.Logic
 
-" ++ xrefSection e xs ++ s!"end Generated.{stem}
+" ++ xrefSection e xs ((poolsOf e).map (·.2)) ++ s!"end Generated.{stem}
 "))
   let index := String.join ((List.range (ps.length + xcov.length)).map (fun k => s!"import Amcc.Generated.{M}Spec{k + 1}\n")) ++
     s!"

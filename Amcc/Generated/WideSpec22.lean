@@ -1,6 +1,8 @@
 import Amcc.Generated.WideSpec10
 import Amcc.Generated.WideSpec1
+import Amcc.Generated.WideSpec18
 import Amcc.Gen.XrefIx
+import Amcc.Gen.DeleteProof
 
 /-!
 # `wide`: `Fill`'s cross-references (`xref`), stated
@@ -38,5 +40,12 @@ theorem Fill_XrefMaybe (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Optio
 theorem Fill_Unxref (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) (q : Path) (m : Mem) :
     type_of% (@Xref.unxref_spec program "Fill" (Fill_ix o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1) q 2 m Fill_lk_Unxref (Fill_static o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1)) :=
   @Xref.unxref_spec program "Fill" (Fill_ix o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1) q 2 m Fill_lk_Unxref (Fill_static o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1)
+
+/-- The pool's names are apart from `Fill`'s indexes, and the row's written fields are scalars. -/
+theorem Exch_fill_pool_delOk (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) : Delete.DelOk ctx_Exch_fill_pool structs (Fill_ix o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1) := of_decide_eq_true rfl
+
+/-- `Exch_fill_pool_Delete` for this element: `Unxref`, then back on the free list (`Delete.delete_spec`). -/
+theorem Exch_fill_pool_DeleteX (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) : type_of% (fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Exch_fill_pool structs "Fill" (Fill_ix o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1) 2 m o b F L Fill_lk_Unxref Exch_fill_pool_lk_Delete Exch_fill_pool_zok Exch_fill_pool_nextIn (Exch_fill_pool_delOk o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1) (Fill_static o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1)) :=
+  fun (m : Mem) (o : Path) (b : Nat) (F L : List Nat) => @Delete.delete_spec program ctx_Exch_fill_pool structs "Fill" (Fill_ix o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1) 2 m o b F L Fill_lk_Unxref Exch_fill_pool_lk_Delete Exch_fill_pool_zok Exch_fill_pool_nextIn (Exch_fill_pool_delOk o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1) (Fill_static o_0 v_0 b_0 pv_0 o_1 v_1 b_1 pv_1)
 
 end Generated.wide

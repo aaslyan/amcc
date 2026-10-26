@@ -325,7 +325,7 @@ structure IxSpec (p : Program) (c : FieldCtx) where
     ∃ k, callAt p (d + kIns) m (c.fn insOp) (argsV c o ++ [.ptr q]) = .error (.trap k)
   remove : ∀ {m o v q} (d : Nat), OwnerAt c o → Rep m o v → mem v q →
     ∃ m', callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) ∧
-      Rep m' o (del v q) ∧ rdP m' q (c.xfN "in") = some (.bool false) ∧
+      Rep m' o (del v q) ∧ Ready m' o (del v q) q ∧ rdP m' q (c.xfN "in") = some (.bool false) ∧
       PWrites (fun w => NameFp (· = o) on w ∨ NameFp (rows v) wn w ∨ aux m o w) m m' ∧
       ∀ w, aux m' o w → aux m o w
   repReads : ∀ {m m' o v}, Rep m o v →
@@ -1516,6 +1516,7 @@ theorem rem_one {prog : Program} {Q : CSubset.Store → Outcome → Prop} {tail 
     (hrep : r.1.Live → r.1.S.Rep m r.1.o r.1.v)
     (hflag : rdP m q (r.1.x.ix.ctx.xfN "in") = some (.bool r.1.b)) (hmem : r.1.b = true → r.1.S.mem r.1.v q)
     (k : ∀ m1 loc1, (r.1.Live → r.1.S.Rep m1 r.1.o (r.1.dl q)) →
+      (r.1.b = true → r.1.S.Ready m1 r.1.o (r.1.dl q) q) →
       rdP m1 q (r.1.x.ix.ctx.xfN "in") = some (.bool false) → PWrites (r.1.rmW q m) m m1 →
       (r.1.Live → ∀ w, r.1.S.aux m1 r.1.o w → r.1.S.aux m r.1.o w) →
       (∀ y, y ≠ xk r.2 "p" → loc1.get? y = loc.get? y) → Ex prog (cl prog (D + 1)) tail (m1.toStore loc1) Q) :
@@ -1529,10 +1530,10 @@ theorem rem_one {prog : Program} {Q : CSubset.Store → Outcome → Prop} {tail 
     intro loc1 hrow1 hp1 hfr1 hb
     have hrL := hL hb
     have hown := hco.own r.1 hrA hrL
-    obtain ⟨m1, hcall, hrep1, hfl1, hpw1, haux1⟩ := r.1.S.remove (D - r.1.S.kRem) hown (hrep hrL) (hmem hb)
+    obtain ⟨m1, hcall, hrep1, hrdy1, hfl1, hpw1, haux1⟩ := r.1.S.remove (D - r.1.S.kRem) hown (hrep hrL) (hmem hb)
     rw [Nat.sub_add_cancel hdep] at hcall
     refine ex_call (d := D) (parArgs_eval hown hp1 hrow1) hcall ?_
-    refine k m1 loc1 (fun _ => by simpa [Ix.dl, hb] using hrep1) hfl1
+    refine k m1 loc1 (fun _ => by simpa [Ix.dl, hb] using hrep1) (fun _ => by simpa [Ix.dl, hb] using hrdy1) hfl1
       (hpw1.mono (fun w h => ⟨hb, by
         rcases h with h | h | h
         · exact Or.inl h
@@ -1541,7 +1542,7 @@ theorem rem_one {prog : Program} {Q : CSubset.Store → Outcome → Prop} {tail 
   -- the row was not in: nothing happens
   have hskip : ∀ loc1, (∀ y, y ≠ xk r.2 "p" → loc1.get? y = loc.get? y) → r.1.b = false →
       Ex prog (cl prog (D + 1)) tail (m.toStore loc1) Q := fun loc1 hfr1 hb =>
-    k m loc1 (fun hl => by simpa [Ix.dl, hb] using hrep hl) (by rw [hflag, hb])
+    k m loc1 (fun hl => by simpa [Ix.dl, hb] using hrep hl) (fun h => by rw [hb] at h; cases h) (by rw [hflag, hb])
       (PWrites.refl _ _) (fun _ _ h => h) hfr1
   unfold remStmt
   split
@@ -1629,6 +1630,7 @@ theorem ex_removes {prog : Program} {Q : CSubset.Store → Outcome → Prop} {as
       (∀ r ∈ rs, r.1.x.ix.ctx.glob = none → (loc.get? (xk r.2 "p")).isSome) →
       AuxApart all m →
       (∀ i ∈ done, i.Live → i.S.Rep m i.o (i.dl q)) →
+      (∀ i ∈ done, i.b = true → i.S.Ready m i.o (i.dl q) q) →
       (∀ i ∈ done, rdP m q (i.x.ix.ctx.xfN "in") = some (.bool false)) →
       (∀ r ∈ rs, r.1.Live → r.1.S.Rep m r.1.o r.1.v) →
       (∀ r ∈ rs, rdP m q (r.1.x.ix.ctx.xfN "in") = some (.bool r.1.b)) →
@@ -1637,14 +1639,15 @@ theorem ex_removes {prog : Program} {Q : CSubset.Store → Outcome → Prop} {as
       (∀ i ∈ all, ∀ v, i.x.via = some v → rdP m q v = rdP m0 q v) →
       PWrites (insW all q m0) m0 m →
       (∀ m' loc', (∀ i ∈ done ++ rs.map (·.1), i.Live → i.S.Rep m' i.o (i.dl q)) →
+        (∀ i ∈ done ++ rs.map (·.1), i.b = true → i.S.Ready m' i.o (i.dl q) q) →
         (∀ i ∈ done ++ rs.map (·.1), rdP m' q (i.x.ix.ctx.xfN "in") = some (.bool false)) →
         (∀ i ∈ all, ∀ v, i.x.via = some v → rdP m' q v = rdP m0 q v) →
         PWrites (insW all q m0) m0 m' → loc'.get? "row" = some (.ptr q) →
         Ex prog (cl prog (D + 1)) as (m'.toStore loc') Q) →
       Ex prog (cl prog (D + 1)) (rs.flatMap (fun r => remStmt r.1.x r.2) ++ as) (m.toStore loc) Q
-  | done, [], m, loc, _, _, _, hrow, _, _, hd, hdf, _, _, _, _, hvk, hw, k => by
-    simpa using k m loc (by simpa using hd) (by simpa using hdf) hvk hw hrow
-  | done, r :: rs, m, loc, hsub, hnd, hnk, hrow, hs, haux, hd, hdf, hr, hrf, hrm, hax0, hvk, hw, k => by
+  | done, [], m, loc, _, _, _, hrow, _, _, hd, hdy, hdf, _, _, _, _, hvk, hw, k => by
+    simpa using k m loc (by simpa using hd) (by simpa using hdy) (by simpa using hdf) hvk hw hrow
+  | done, r :: rs, m, loc, hsub, hnd, hnk, hrow, hs, haux, hd, hdy, hdf, hr, hrf, hrm, hax0, hvk, hw, k => by
     have hrA : r.1 ∈ all := (hsub r.1).mpr (by simp)
     have hctx := ctx_ne_of hnd rfl
     have hin : ∀ i ∈ done ++ rs.map (·.1), i ∈ all := fun i hi => (hsub i).mpr (by
@@ -1664,7 +1667,7 @@ theorem ex_removes {prog : Program} {Q : CSubset.Store → Outcome → Prop} {as
         obtain ⟨v, hv⟩ := hvia r.1 hrA hg
         exact ⟨v, hv, by rw [hvk r.1 hrA v hv]; exact (hvr r.1 hrA v hv).1⟩)
       (hpv r.1 hrA) hrow (hs r (by simp)) (hr r (by simp)) (hrf r (by simp)) (hrm r (by simp)) ?_
-    intro m1 loc1 hrep1 hfl1 hpw1 haux1 hfr1
+    intro m1 loc1 hrep1 hrdy1 hfl1 hpw1 haux1 hfr1
     have hmemD : ∀ i ∈ done, i ∈ done ++ rs.map (·.1) := fun i hi => List.mem_append_left _ hi
     have hmemR : ∀ r' ∈ rs, r'.1 ∈ done ++ rs.map (·.1) := fun r' hr' =>
       List.mem_append_right _ (List.mem_map_of_mem hr')
@@ -1727,6 +1730,27 @@ theorem ex_removes {prog : Program} {Q : CSubset.Store → Outcome → Prop} {as
         · exact Ix.rep_keep hpw1 (hd i hi hiL) (fun w rr hw' hrr =>
             hdisj i (hmemD i hi) hiL (i.dl q) (fun x hx => Ix.dl_rows hx) (hd i hi hiL) w rr hw' hrr)
         · simp at hi; subst hi; exact hrep1 hiL)
+      (fun i hi hb => by
+        rcases List.mem_append.mp hi with hi | hi
+        · -- a done index's readiness: what `r`'s remove writes misses what it reads
+          have hiL := hL i (hin i (hmemD i hi)) hb
+          have hap := hco.apart r.1 hrA i (hin i (hmemD i hi)) (hctx i (hmemD i hi))
+          have hRi := hd i hi hiL
+          have hRdy := hdy i hi hb
+          refine i.S.readyReads hRi hRdy (fun rr hrr => hpw1.2 rr (fun w hw' => ?_) ?_)
+          · rcases hrr with ⟨x, f, hx, hf, rfl⟩ | hrr | hrr | hrr
+            · rw [show x = q from hx]
+              exact hfld f ⟨fun he h => hap.1.2.1 f h he hf, fun h => hap.1.2.2.2 f h hf⟩
+                (i.S.readyReadable hRdy _ ⟨q, f, rfl, hf, rfl⟩) w hw'
+            · exact hdisj i (hmemD i hi) hiL (i.dl q) (fun x hx => Ix.dl_rows hx) hRi w _ hw' (Or.inl hrr)
+            · exact hdisj i (hmemD i hi) hiL (i.dl q) (fun x hx => Ix.dl_rows hx) hRi w _ hw' (Or.inr (Or.inl hrr))
+            · exact hdisj i (hmemD i hi) hiL (i.dl q) (fun x hx => Ix.dl_rows hx) hRi w _ hw' (Or.inr (Or.inr hrr))
+          · rcases hrr with hrr | hrr | hrr | hrr
+            · exact i.S.readyReadable hRdy _ hrr
+            · exact i.S.repReadable hRi _ (Or.inl hrr)
+            · exact i.S.repReadable hRi _ (Or.inr hrr)
+            · obtain ⟨b, vs, -, hb', -⟩ := i.S.auxPtr hRi _ hrr; rw [hb']; rfl
+        · simp at hi; subst hi; exact hrdy1 hb)
       (fun i hi => by
         rcases List.mem_append.mp hi with hi | hi
         · rw [rd_keep hpw1 (hfld _ (hflag_out i (hmemD i hi)) (by
@@ -1752,8 +1776,8 @@ theorem ex_removes {prog : Program} {Q : CSubset.Store → Outcome → Prop} {as
         · exact Or.inl h
         · exact Or.inr (Or.inl h)
         · exact Or.inr (Or.inr ((hax0 r (by simp) (hL r.1 hrA hb) w).mp h))⟩)))
-      (fun m' loc' h1 h2 h3 h4 h5 => k m' loc' (fun i hi => h1 i ((hset i).mpr hi))
-        (fun i hi => h2 i ((hset i).mpr hi)) h3 h4 h5)
+      (fun m' loc' h1 h1' h2 h3 h4 h5 => k m' loc' (fun i hi => h1 i ((hset i).mpr hi))
+        (fun i hi => h1' i ((hset i).mpr hi)) (fun i hi => h2 i ((hset i).mpr hi)) h3 h4 h5)
 
 theorem mem_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (as bs : List α) (a : α), a ∈ as ∨ a ∈ bs → a ∈ List.eraseDupsBy.loop (· == ·) as bs
@@ -1884,7 +1908,8 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
       (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.dl q)) ∧
       (∀ i ∈ is, rdP m' q (i.x.ix.ctx.xfN "in") = some (.bool false)) ∧
       (∀ i ∈ is, ∀ v, i.x.via = some v → rdP m' q v = some .null) ∧
-      PWrites (fun w => insW is q m w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m' := by
+      PWrites (fun w => insW is q m w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m' ∧
+      (∀ i ∈ is, i.b = true → i.S.Ready m' i.o (i.dl q) q) := by
   have hco := staticOk_callOk hst hsep hown htyp
   have hfa := (staticOk_facts hst).2.2
   have hdep : ∀ i ∈ is, i.S.kRem ≤ D := fun i hi => (hfa i hi).2.2.2.1
@@ -1911,7 +1936,8 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
   let P : Mem → Prop := fun m' => (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.dl q)) ∧
       (∀ i ∈ is, rdP m' q (i.x.ix.ctx.xfN "in") = some (.bool false)) ∧
       (∀ i ∈ is, ∀ v, i.x.via = some v → rdP m' q v = some .null) ∧
-      PWrites (fun w => insW is q m w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m'
+      PWrites (fun w => insW is q m w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m' ∧
+      (∀ i ∈ is, i.b = true → i.S.Ready m' i.o (i.dl q) q)
   obtain ⟨m', hcall, hP⟩ := callAt_none (d := D + 1) (P := P) hlk hfr (unxref_body elem is) (by
     have hrow0 : Env.get? ([("row", Value.ptr q)] ++ nlv ls) "row" = some (.ptr q) := rfl
     rw [← List.append_nil (List.map (fun w => set (fx "row" w.1) (nul w.2)) (viasOf (is.map (·.x))))]
@@ -1919,10 +1945,10 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
       (fun i => by rw [List.nil_append, hfst, List.mem_reverse])
       (by rw [List.nil_append, hfst, List.map_reverse]; exact (List.reverse_perm _).nodup_iff.mpr hco.ctx) hnk hrow0
       (fun r hr hg => get?_append_isSome _ _ (nlv_isSome ls (np _ _ (hzx r hr) hg))) haux
-      (fun _ h => by simp at h) (fun _ h => by simp at h)
+      (fun _ h => by simp at h) (fun _ h => by simp at h) (fun _ h => by simp at h)
       (fun r hr hl => hrep r.1 (hmem' r hr) hl) (fun r hr => hflag r.1 (hmem' r hr))
       (fun r hr hb => hmem r.1 (hmem' r hr) hb) (fun _ _ _ _ => Iff.rfl) (fun _ _ _ _ => rfl) (PWrites.refl _ _) ?_
-    intro m1 loc1 hrep1 hfl1 hv1 hw1 hrow1
+    intro m1 loc1 hrep1 hrdy1 hfl1 hv1 hw1 hrow1
     have hin : ∀ i, i ∈ [] ++ is.zipIdx.reverse.map (·.1) ↔ i ∈ is := fun i => by
       rw [List.nil_append, hfst, List.mem_reverse]
     have hvn : ∀ w ∈ viasOf (is.map (·.x)), ∃ i ∈ is, i.x.via = some w.1 := fun w hw => by
@@ -1961,7 +1987,7 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
               · exact hq
               · exact Or.inr ⟨i, hi, hiL, Or.inr hy⟩))
           (fun f hf hf' => by simp at hf; subst hf; exact hnot (List.mem_append_right _ hf')) w rr hfp hrr
-    refine ex_nil ⟨rfl, fun i hi hiL => ?_, fun i hi => ?_, fun i hi v hv => ?_, ?_⟩
+    refine ex_nil ⟨rfl, fun i hi hiL => ?_, fun i hi => ?_, fun i hi v hv => ?_, ?_, fun i hi hb => ?_⟩
     · exact Ix.rep_keep hw2 (hrep1 i ((hin i).mpr hi) hiL) (fun w rr hw' hrr => hd2 i hi hiL w rr hw' (by
         rcases hrr with h | h | h
         · exact Or.inl h
@@ -1977,7 +2003,22 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
     · exact hnull _ (mem_viasOf (List.mem_map_of_mem hi) hv)
     · exact (hw1.mono (fun w h => Or.inl h)).trans (hw2.mono (fun w ⟨w', hw', e⟩ => by
         obtain ⟨j, hj, hv⟩ := hvn w' hw'
-        exact Or.inr ⟨j, hj, w'.1, hv, e⟩)))
+        exact Or.inr ⟨j, hj, w'.1, hv, e⟩))
+    · -- still ready: clearing the `via`s writes none of what readiness reads
+      have hiL := hL i hi hb
+      have hRi := hrep1 i ((hin i).mpr hi) hiL
+      have hRdy := hrdy1 i ((hin i).mpr hi) hb
+      refine i.S.readyReads hRi hRdy (fun rr hrr => hw2.2 rr (fun w hw' => hd2 i hi hiL w rr hw' ?_) ?_)
+      · rcases hrr with ⟨x, f, hx, hf, rfl⟩ | hrr | hrr | hrr
+        · exact Or.inr (Or.inl ⟨x, f, Or.inl hx, hf, rfl⟩)
+        · exact Or.inl hrr
+        · exact Or.inr (Or.inl (NameFp.mono (fun x hx => Or.inr hx) (fun f hf => hf) rr hrr))
+        · exact Or.inr (Or.inr hrr)
+      · rcases hrr with hrr | hrr | hrr | hrr
+        · exact i.S.readyReadable hRdy _ hrr
+        · exact i.S.repReadable hRi _ (Or.inl hrr)
+        · exact i.S.repReadable hRi _ (Or.inr hrr)
+        · obtain ⟨b, vs, -, hb', -⟩ := i.S.auxPtr hRi _ hrr; rw [hb']; rfl)
   exact ⟨m', hcall, hP⟩
 
 end Amcc.Gen.Xref
