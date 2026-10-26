@@ -5,6 +5,7 @@ import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
+import Amcc.Gen.BheapProof
 
 /-!
 # `many`: the generated program

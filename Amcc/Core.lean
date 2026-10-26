@@ -70,6 +70,15 @@ import Amcc.Gen.ThashRemove
 import Amcc.Gen.ThashGrow
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
+import Amcc.Gen.BheapModel
+import Amcc.Gen.BheapC
+import Amcc.Gen.BheapUp
+import Amcc.Gen.BheapDown
+import Amcc.Gen.BheapGrow
+import Amcc.Gen.BheapIns
+import Amcc.Gen.BheapRem
+import Amcc.Gen.BheapProof
+import Amcc.Gen.XrefBheap
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeModel
 import Amcc.Gen.RbtreeSide

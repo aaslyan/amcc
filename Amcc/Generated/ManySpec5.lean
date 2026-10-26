@@ -1,6 +1,6 @@
 import Amcc.Generated.ManySpec3
 import Amcc.Generated.ManySpec4
-import Amcc.Gen.XrefIx
+import Amcc.Gen.XrefBheap
 
 /-!
 # `many`: `Ord`'s cross-references (`xref`), stated
