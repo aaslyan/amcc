@@ -17,6 +17,11 @@ def nextAfter {α : Type} [DecidableEq α] : List α → α → Option α
   | [], _ => none
   | x :: rest, a => if x = a then rest.head? else nextAfter rest a
 
+/-- The element before `q` in `qs` (`b` before the first). -/
+def prevB {α : Type} [DecidableEq α] : Option α → List α → α → Option α
+  | _, [], _ => none
+  | b, a :: r, q => if a = q then b else prevB (some a) r q
+
 theorem nextAfter_app {α : Type} [DecidableEq α] {r : α} :
     ∀ {A : List α} (B : List α), r ∉ A → nextAfter (A ++ r :: B) r = B.head?
   | [], B, _ => by simp [nextAfter]

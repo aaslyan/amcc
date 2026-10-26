@@ -118,6 +118,12 @@ structure FieldCtx where
   fld   : Ident
   /-- `some g` when the owner is the root, whose instance is the global `g`. -/
   glob  : Option Ident
+  /-- `amc`'s `$xfname`, the prefix of the fields added to the element:
+  `<field>` under the root, `<owner>_<field>` (owner lowercased) otherwise
+  (`xfnameOf`). Computed once, when the field is resolved, so that a
+  schema's Lean file holds it as a literal and `decide` can compare names
+  (`String.map` does not reduce in the kernel). -/
+  xf    : String
   deriving Repr, Inhabited
 
 namespace FieldCtx
@@ -131,9 +137,7 @@ def fn (op : String) : Ident := s!"{c.owner}_{c.fld}_{op}"
 /-- A field added to the owner. -/
 def pfN (x : String) : Ident := s!"{c.fld}_{x}"
 /-- `amc`'s `$xfname`. -/
-def xfname : String := match c.glob with
-  | some _ => c.fld
-  | none   => s!"{lower c.owner}_{c.fld}"
+def xfname : String := c.xf
 /-- A field added to the element. -/
 def xfN (x : String) : Ident := s!"{c.xfname}_{x}"
 /-- The owner's field `x`: always `parent->x`. Under the root, `parent` is a

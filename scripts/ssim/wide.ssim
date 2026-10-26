@@ -24,6 +24,7 @@ dmmeta.field  field:Desk.p_best     arg:Order    reftype:Ptr    comment:"The des
 dmmeta.field  field:Slot.n_fill     arg:u32      reftype:Val    comment:"Payload"
 dmmeta.field  field:Slot.zd_fill    arg:Fill     reftype:Llist  comment:"Fills under this slot"
 dmmeta.field  field:Slot.tr_fill    arg:Fill     reftype:Atree  comment:"No via: kept by the client"
+dmmeta.field  field:Slot.rb_fill    arg:Fill     reftype:Rbtree comment:"No via: kept by the client"
 
 dmmeta.field  field:Fill.id         arg:u64      reftype:Pkey   comment:"Unique id"
 dmmeta.field  field:Fill.qty        arg:u64      reftype:Val    comment:"Sort key"
@@ -40,6 +41,7 @@ dmmeta.field  field:Exch.ind_acct   arg:Account  reftype:Thash  comment:"Account
 dmmeta.field  field:Exch.ind_fill   arg:Fill     reftype:Thash  comment:"Fill id -> fill"
 dmmeta.field  field:Exch.zd_live    arg:Order    reftype:Llist  comment:"Live orders"
 dmmeta.field  field:Exch.tr_order   arg:Order    reftype:Atree  comment:"Orders by price"
+dmmeta.field  field:Exch.rb_order   arg:Order    reftype:Rbtree comment:"Orders by price, in the proved tree"
 dmmeta.field  field:Exch.bh_order   arg:Order    reftype:Bheap  comment:"Orders by due time"
 dmmeta.field  field:Exch.tick       arg:Tick     reftype:Tary   comment:"Appended ticks"
 dmmeta.field  field:Exch.p_last     arg:Order    reftype:Ptr    comment:"The last order seen"
@@ -53,6 +55,8 @@ dmmeta.sortfld  field:Exch.tr_order   sortfld:Order.price
 dmmeta.sortfld  field:Exch.bh_order   sortfld:Order.due
 dmmeta.sortfld  field:Desk.bh_spare   sortfld:Order.due
 dmmeta.sortfld  field:Slot.tr_fill    sortfld:Fill.qty
+dmmeta.sortfld  field:Slot.rb_fill    sortfld:Fill.qty
+dmmeta.sortfld  field:Exch.rb_order   sortfld:Order.price
 dmmeta.thash    field:Exch.ind_order  hashfld:Order.id    unique:Y
 dmmeta.thash    field:Exch.ind_acct   hashfld:Account.id  unique:Y
 dmmeta.thash    field:Exch.ind_fill   hashfld:Fill.id     unique:Y
@@ -77,5 +81,7 @@ dmmeta.xref  field:Exch.ind_acct      inscond:true              via:""
 dmmeta.xref  field:Exch.ind_fill      inscond:true              via:""
 dmmeta.xref  field:Slot.zd_fill       inscond:true              via:Fill.p_slot
 dmmeta.xref  field:Slot.tr_fill       inscond:"row.qty != 0"    via:""
+dmmeta.xref  field:Slot.rb_fill       inscond:"row.qty != 0"    via:""
+dmmeta.xref  field:Exch.rb_order      inscond:true              via:""
 
 amcc.root  ctype:Exch  comment:""

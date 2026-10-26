@@ -183,7 +183,9 @@ def Rng.next (r : Rng) (n : Nat) : Rng × Nat :=
 /-- Helpers callers do not call directly. -/
 def helperOps : List String :=
   ["Connect", "Disconnect", "UpdateDepth", "TallerChild", "Turn", "Rebalance", "Propagate",
-   "FirstImpl", "LastImpl", "InsertImpl", "Upheap", "Downheap"]
+   "FirstImpl", "LastImpl", "InsertImpl", "Upheap", "Downheap",
+   "RotateLeft", "RotateRight", "InsertFixup", "Place", "Transplant", "RemoveFixup", "TreeRemove",
+   "LowerBound", "RemoveImpl"]
 
 def endsWithOp (f op : String) : Bool := f.endsWith ("_" ++ op)
 

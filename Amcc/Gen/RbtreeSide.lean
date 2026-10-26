@@ -1,4 +1,4 @@
-import Amcc.Containers.OrdList.Tree
+import Amcc.Gen.RbtreeModel
 
 /-!
 # `OrdList`: a tree threaded by a sorted list, as a model
@@ -25,9 +25,9 @@ part); its contract's `ahead`/`insertBy` are restated here on `Nat` keys.
 
 set_option linter.unusedSectionVars false
 
-namespace Amcc.Containers.Side
+namespace Amcc.Gen.Rbtree.Side
 
-open Amcc.Containers.Tree
+open Amcc.Gen.Rbtree.Tree
 open Amcc.Containers (upd upd_same upd_other)
 
 variable {α : Type} [DecidableEq α]
@@ -107,7 +107,7 @@ def sideRemoveF (S : SideHeap α) (l : α) : Option (SideHeap α) := do
   pure { S with tree := { S.tree with cnt := S.tree.cnt - 1 } }
 
 /-- `db_{nm}_find(k)`: the tree's search. -/
-def sideFindF (S : SideHeap α) (k : Nat) : Option (Option α) := findF S.tree k
+def sideLbF (S : SideHeap α) (k : Nat) : Option (Option α) := lbF S.tree k
 
 /-! ## The threaded list -/
 
@@ -469,17 +469,15 @@ theorem reverse_reverse_if (ws : Bool) (xs : List α) :
     (if ws then (if ws then xs else xs.reverse) else (if ws then xs else xs.reverse).reverse) =
       xs := by cases ws <;> simp
 
-/-- **Side insert.** On a good side, inserting a fresh level (resolved, not on
-the side, key not on the side) splices it into the list exactly where the
-tree puts it: the in-order list `pre ++ post` becomes `pre ++ l :: post`
-(smaller keys before, larger after), and the list follows (reversed for
-bids). -/
+/-- **Side insert.** On a good side, inserting a fresh row (resolved, not on
+the side) splices it into the list exactly where the tree puts it: the
+in-order list `pre ++ post` becomes `pre ++ l :: post` (keys at most its
+before, larger after), and the list follows (reversed when descending). -/
 theorem sideInsertF_spec (ws : Bool) {S : SideHeap α} {zs : List α} {l : α} {nl : Node α}
-    (hS : SideOK ws S zs) (hl : S.tree.nodes l = some nl) (hlz : l ∉ zs)
-    (hk : ∀ a ∈ zs, keyOf S.tree.nodes a ≠ nl.key) :
+    (hS : SideOK ws S zs) (hl : S.tree.nodes l = some nl) (hlz : l ∉ zs) :
     ∃ S' pre post, sideInsertF ws S l = some S' ∧
       (if ws then zs else zs.reverse) = pre ++ post ∧
-      (∀ a ∈ pre, keyOf S.tree.nodes a < nl.key) ∧ (∀ a ∈ post, nl.key < keyOf S.tree.nodes a) ∧
+      (∀ a ∈ pre, keyOf S.tree.nodes a ≤ nl.key) ∧ (∀ a ∈ post, nl.key < keyOf S.tree.nodes a) ∧
       SideOK ws S' (if ws then pre ++ l :: post else (pre ++ l :: post).reverse) ∧
       (S'.link l).inS = true ∧ KeysEq S.tree S'.tree ∧
       (∀ a, a ∉ l :: zs → S'.tree.nodes a = S.tree.nodes a) := by
@@ -490,7 +488,7 @@ theorem sideInsertF_spec (ws : Bool) {S : SideHeap α} {zs : List α} {l : α} {
   have hlen : (if ws then zs else zs.reverse).length = zs.length := by cases ws <;> simp
   obtain ⟨H', nb, h1, pre, post, e, hs', hp, hq, hnb, hf⟩ :=
     insertF_shape ws (H := T) (shape_cnt _ hsh) hl (fun h => hlz ((hmem l).mp h))
-      (fun a ha => hk a ((hmem a).mp ha)) (by simp [T, hlen, hcnt])
+      (by simp [T, hlen, hcnt])
   have hT' : Threaded { S with tree := H' } zs := threaded_tree H' hT
   have hspl : Threaded (spliceF { S with tree := H' } l nb)
       (if ws then pre ++ l :: post else (pre ++ l :: post).reverse) := by
@@ -585,37 +583,12 @@ theorem sideRemoveF_spec (ws : Bool) {S : SideHeap α} {zs : List α} {l : α}
   · simp only [unlinkF_tree]; exact hf1.keys
   · intro a ha; simp only [unlinkF_tree]; exact hf1.out a (fun h => ha ((hmem a).mp h))
 
-/-- **Side find.** On a good side the tree's search finds the level of key
-`k` on the side's list. -/
-theorem sideFindF_eq (ws : Bool) {S : SideHeap α} {zs : List α} (hS : SideOK ws S zs) (k : Nat) :
-    sideFindF S k = some (zs.find? (fun a => keyOf S.tree.nodes a == k)) := by
-  obtain ⟨hsh, hT, hcnt⟩ := hS
-  have hlen : (if ws then zs else zs.reverse).length = zs.length := by cases ws <;> simp
-  rw [sideFindF, findF_eq hsh (by simp [hlen, hcnt]) k]
-  cases ws with
-  | true => rfl
-  | false =>
-    simp only [Bool.false_eq_true, if_false]
-    congr 1
-    -- keys are distinct, so at most one level matches
-    obtain ⟨t, ht, e⟩ := hsh
-    have hs := ht.sorted
-    rw [e] at hs
-    simp only [Bool.false_eq_true, if_false] at hs
-    unfold Sorted at hs
-    rw [List.pairwise_reverse] at hs
-    clear e ht hT hcnt hlen
-    induction zs with
-    | nil => rfl
-    | cons a zs ih =>
-      rw [List.pairwise_cons] at hs
-      rw [List.reverse_cons, List.find?_append, ih hs.2, List.find?_cons]
-      cases ha : (keyOf S.tree.nodes a == k)
-      · simp [List.find?_cons, ha]
-      · have hnone : zs.find? (fun a => keyOf S.tree.nodes a == k) = none := by
-          rw [List.find?_eq_none]; intro b hb
-          have := hs.1 b hb; simp at ha ⊢; omega
-        simp [hnone, ha]
+/-- **Side lower bound.** On a good ascending side the tree's lower-bound walk
+finds the first row of the list whose key is at least `k`. -/
+theorem sideLbF_eq {S : SideHeap α} {zs : List α} (hS : SideOK true S zs) (k : Nat) :
+    sideLbF S k = some (zs.find? (Ge S.tree k)) := by
+  obtain ⟨hsh, -, hcnt⟩ := hS
+  exact lbF_eq hsh (by simp [hcnt]) k
 
 /-! ## The ordered list's view
 
@@ -650,35 +623,24 @@ theorem insertBy_split (key : α → Nat) (ws : Bool) (l : α) :
     simp only [List.cons_append, insertBy, hp a (by simp), if_false]
     rw [insertBy_split key ws l pre post (fun b hb => hp b (by simp [hb])) hq]
 
-/-- **Insert, on the view.** The side insert leaves the list `insertBy`
-makes, keyed by the tree's keys. -/
-theorem sideInsertF_insertBy (ws : Bool) {S : SideHeap α} {zs : List α} {l : α}
-    {nl : Node α} (hS : SideOK ws S zs) (hl : S.tree.nodes l = some nl) (hlz : l ∉ zs)
-    (hk : ∀ a ∈ zs, keyOf S.tree.nodes a ≠ nl.key) :
-    ∃ S', sideInsertF ws S l = some S' ∧ SideOK ws S' (insertBy (keyOf S.tree.nodes) ws l zs) ∧
+/-- **Insert, on the view.** The ascending side insert leaves the list
+`insertBy` makes, keyed by the tree's keys: the new row goes after every row
+of key at most its own, so equal keys keep insertion order. (Descending, the
+reversed in-order list would put it before its equals; `Rbtree` ascends.) -/
+theorem sideInsertF_insertBy {S : SideHeap α} {zs : List α} {l : α}
+    {nl : Node α} (hS : SideOK true S zs) (hl : S.tree.nodes l = some nl) (hlz : l ∉ zs) :
+    ∃ S', sideInsertF true S l = some S' ∧ SideOK true S' (insertBy (keyOf S.tree.nodes) true l zs) ∧
       (S'.link l).inS = true ∧ KeysEq S.tree S'.tree ∧
       (∀ a, a ∉ l :: zs → S'.tree.nodes a = S.tree.nodes a) := by
-  obtain ⟨S', pre, post, h, e, hp, hq, hok, hin, hkeys, hout⟩ := sideInsertF_spec ws hS hl hlz hk
+  obtain ⟨S', pre, post, h, e, hp, hq, hok, hin, hkeys, hout⟩ := sideInsertF_spec true hS hl hlz
   have hkl : keyOf S.tree.nodes l = nl.key := by simp [keyOf, hl]
   refine ⟨S', h, ?_, hin, hkeys, hout⟩
-  cases ws with
-  | true =>
-    simp only [if_true] at e hok
-    have := insertBy_split (keyOf S.tree.nodes) true l pre post
-      (fun b hb => by have := hp b hb; simp only [ahead, if_true, hkl]; omega)
-      (fun b hb => by
-        have := hq b (List.mem_of_head? hb); simp only [ahead, if_true, hkl]; omega)
-    rw [e, this]; exact hok
-  | false =>
-    simp only [Bool.false_eq_true, if_false] at e hok
-    have hz : zs = post.reverse ++ pre.reverse := by rw [← List.reverse_reverse zs, e]; simp
-    have := insertBy_split (keyOf S.tree.nodes) false l post.reverse pre.reverse
-      (fun b hb => by
-        have := hq b (by simpa using hb); simp only [ahead, Bool.false_eq_true, if_false, hkl]; omega)
-      (fun b hb => by
-        have hb' : b ∈ pre := by have := List.mem_of_head? hb; simpa using this
-        have := hp b hb'; simp only [ahead, Bool.false_eq_true, if_false, hkl]; omega)
-    rw [hz, this]; simpa using hok
+  simp only [if_true] at e hok
+  have := insertBy_split (keyOf S.tree.nodes) true l pre post
+    (fun b hb => by have := hp b hb; simp only [ahead, if_true, hkl]; omega)
+    (fun b hb => by
+      have := hq b (List.mem_of_head? hb); simp only [ahead, if_true, hkl]; omega)
+  rw [e, this]; exact hok
 
 theorem find?_congr {p q : α → Bool} : ∀ {l : List α}, (∀ a ∈ l, p a = q a) →
     l.find? p = l.find? q
@@ -687,4 +649,4 @@ theorem find?_congr {p q : α → Bool} : ∀ {l : List α}, (∀ a ∈ l, p a =
     rw [List.find?_cons, List.find?_cons, h a (by simp),
       find?_congr (fun b hb => h b (by simp [hb]))]
 
-end Amcc.Containers.Side
+end Amcc.Gen.Rbtree.Side

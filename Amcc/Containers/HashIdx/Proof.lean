@@ -1,6 +1,7 @@
 import Amcc.Containers.HashIdx.Model
 import Amcc.Containers.HashIdx.Template
-import Amcc.Containers.OrdList.TreeC
+import Amcc.Containers.HashIdx.Ptr
+import Amcc.Lens
 
 /-!
 # `HashIdx`: the template meets the model
@@ -28,11 +29,11 @@ set_option linter.unusedSimpArgs false
 namespace Amcc.Containers.HashIdx
 
 open CSubset Amcc.Logic Amcc.Lens Amcc.Containers
-open Amcc.Containers.OrdList.TreeC (Ptr encPtr DB Cl Ex ex_nil ex_cons ex_ret ex_forN_sim callAt_val
-  callAt_none callAt_ex ex_call_to s_var ex_whenNull ex_whenB args2 bin_eq_encPtr bin_eq_encPtr_null outV)
+open Amcc.Containers.HashPtr (Ptr encPtr DB ex_whenNull bin_eq_encPtr bin_eq_encPtr_null)
+open Amcc.Exec (Cl Ex ex_nil ex_cons ex_ret ex_forN_sim callAt_val callAt_none callAt_ex ex_call_to s_var ex_whenB args2 outV)
 open Amcc.Containers.Hash (wrap dist slot HashOK findF slotF emptyF shiftF findBody slotBody emptyBody
   shiftBody home)
-open Amcc.Containers.Tree (Ctl loopN)
+open Amcc.Exec (Ctl loopN)
 
 variable {prog : Program}
 
@@ -569,7 +570,7 @@ theorem remove_sim {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "re
         subst hm
         refine ex_cons (x_set_idx rfl (by rfl) hb (by simp [hlen, hhl]) (ev_var (by rfl))) ?_
         refine s_var (by rfl) (ev_var (by rfl)) ?_
-        refine OrdList.TreeC.ex_nil ⟨rfl, _, _, it, .u32 (rq &&& mk), encPtr (some q), hjv, hjv, ?_,
+        refine Exec.ex_nil ⟨rfl, _, _, it, .u32 (rq &&& mk), encPtr (some q), hjv, hjv, ?_,
           by simp [hlen], ?_, hj'l, hj'l⟩
         · rw [wrA_withTab]; rfl
         · intro y a hy
@@ -581,7 +582,7 @@ theorem remove_sim {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "re
           sub_toNat hs.pow hs.maskv hjv'S hhS, hjv, hhm] at hk
         rw [if_neg hk, Option.some.injEq] at hm
         subst hm
-        exact OrdList.TreeC.ex_nil ⟨rfl, _, _, _, _, _, rfl, hjv, rfl, hlen, hrows, hhl, hj'l⟩
+        exact Exec.ex_nil ⟨rfl, _, _, _, _, _, rfl, hjv, rfl, hlen, hrows, hhl, hj'l⟩
 
 /-! ## The index a memory holds -/
 
@@ -831,6 +832,6 @@ theorem put_sim {L : Layout} (hlk : lookupFun prog (L.f "put") = .ok L.putFn)
         subst hm
         refine s_var (by rfl) (ev_bin_ok (by decide) (by decide)
           (ev_bin_ok (by decide) (by decide) (ev_var (by rfl)) (ev_lit_u32 _) rfl) (ev_var (by rfl)) rfl) ?_
-        exact OrdList.TreeC.ex_nil ⟨rfl, _, _, by rw [step_toNat hs.pow hs.maskv hil, hs.len], rfl⟩
+        exact Exec.ex_nil ⟨rfl, _, _, by rw [step_toNat hs.pow hs.maskv hil, hs.len], rfl⟩
 
 end Amcc.Containers.HashIdx

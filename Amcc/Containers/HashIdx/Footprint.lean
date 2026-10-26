@@ -28,7 +28,7 @@ set_option linter.unusedSectionVars false
 namespace Amcc.Containers.HashIdx
 
 open CSubset Amcc.Logic Amcc.Lens Amcc.Containers
-open Amcc.Containers.OrdList.TreeC (Ptr encPtr)
+open Amcc.Containers.HashPtr (Ptr encPtr)
 open Amcc.Containers.Hash (HashOK)
 
 variable {prog : Program}

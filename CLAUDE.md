@@ -29,7 +29,7 @@ Use the Lean toolchain pinned in `lean-toolchain` (`leanprover/lean4:v4.26.0`).
 
 ## The build closure — critical
 
-`Amcc.lean` is the library root and the **build closure**: a module not imported there is silently not proof-checked by `lake build`. When adding any module, add its import to `Amcc.lean`. (The companion repo had an incident where a dropped import made a proof file silently stop being checked.) Note the phase-status section of `Amcc.lean`'s docstring can lag the actual files — trust the imports and the modules themselves.
+`Amcc.lean` is the library root and the **build closure**: a module not imported there is silently not proof-checked by `lake build`. It imports `Amcc/Core.lean` (everything but the schemas' generated Lean files, and what the `amcc` executable is built from, so the tool builds while those files are stale) and `Amcc/Generated/*`. When adding any module, add its import to `Amcc/Core.lean`. (The companion repo had an incident where a dropped import made a proof file silently stop being checked.) Note the phase-status section of `Amcc.lean`'s docstring can lag the actual files — trust the imports and the modules themselves.
 
 ## Architecture
 

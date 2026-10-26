@@ -437,11 +437,6 @@ theorem Chain.next_eq {L : ListLens H σ} {s : σ} {qs : List H} (h : L.Chain s 
     ∀ q ∈ qs, (L.elem s q).next = nextAfter qs q :=
   seg_next h.nodup h.fwd
 
-/-- The element before `q` in `qs` (`b` before the first). -/
-def prevB : Option H → List H → H → Option H
-  | _, [], _ => none
-  | b, a :: r, q => if a = q then b else prevB (some a) r q
-
 theorem bwd_prev {pv : H → Option H} :
     ∀ {qs : List H} {b : Option H}, qs.Nodup → Bwd pv b qs → ∀ q ∈ qs, pv q = prevB b qs q
   | [], _, _, _, q, hq => by cases hq

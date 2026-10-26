@@ -1,5 +1,6 @@
 import Amcc.Gen.Llist
 import Amcc.Gen.Atree
+import Amcc.Gen.Rbtree
 import Amcc.Gen.Thash
 import Amcc.Gen.Seq
 import Amcc.Templates.Layout
@@ -10,7 +11,7 @@ import Amcc.Templates.Layout
 `genSchema` is the generator `amcc --ssim <spec> --out <dir>` runs. It sorts
 the ctypes into layout order (`Dmmeta.Db.layoutSorted`), checks the schema,
 lowers every record ctype to a struct, and dispatches each field on its
-reftype — `Llist`, `Atree`, `Thash`, `Bheap`, `Tary`, `Inlary` of a ctype,
+reftype — `Llist`, `Atree`, `Rbtree`, `Thash`, `Bheap`, `Tary`, `Inlary` of a ctype,
 `Tpool`; `Val`, `Pkey` and `Upptr` are plain struct fields — collecting the
 fields each emitter adds to the owner and to the element. Then come the
 cross-references of every element ctype (`<E>_XrefMaybe`, `<E>_Unxref`)
@@ -56,6 +57,7 @@ def memberFlag (ix : Indexed) : CSubset.Ident := ix.ctx.xfN "in"
 def insertOp : Reftype → Option (String × Bool)
   | .Llist => some ("Insert", false)
   | .Atree => some ("Insert", false)
+  | .Rbtree => some ("Insert", false)
   | .Bheap => some ("Insert", false)
   | .Thash => some ("InsertMaybe", true)
   | _ => none
@@ -139,7 +141,7 @@ def rootGlobal (r : CSubset.Ident) : CSubset.Ident := "g_" ++ mangle r
 
 /-- The reftypes generated this round. -/
 def generated : Reftype → Bool
-  | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Thash | .Bheap | .Tary | .Inlary | .Tpool => true
+  | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Rbtree | .Thash | .Bheap | .Tary | .Inlary | .Tpool => true
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -148,7 +150,9 @@ def indexedFields (d : Db) : List Indexed :=
     if f.reftype == .Val || f.reftype == .Pkey || f.reftype == .Upptr then none
     else some
       { ctx := { owner := mangle o.name, elem := mangle f.arg, fld := mangle f.name
-               , glob := if d.root == some o.name then some (rootGlobal o.name) else none }
+               , glob := if d.root == some o.name then some (rootGlobal o.name) else none
+               , xf := if d.root == some o.name then mangle f.name
+                       else s!"{FieldCtx.lower (mangle o.name)}_{mangle f.name}" }
       , ownerName := o.name, field := f }))
 
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
@@ -165,6 +169,7 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   match ix.field.reftype with
   | .Llist => .ok (Llist.emit c)
   | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Atree.emit c k t)
+  | .Rbtree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
   | .Thash => do let (k, t) ← keyOf .thash; .ok (Thash.emit c k t)
   | .Tary => .ok (Tary.emit c structs)

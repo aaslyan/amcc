@@ -1,16 +1,25 @@
 import Amcc.Containers.Basic
+import Amcc.Logic.Loop
 
 /-!
-# The generic tree of the data layer: functional model and correctness
+# `Rbtree`: the red-black tree, as a functional model
 
-`gen/DataLayer.lean` keeps three binary search trees — one per side, keyed by
-price, and the order index, keyed by id — with one generic program
-(`Mae.Gen.Store.Tree`): rotations, `place`, `ins_fix`, `transplant`, `min`,
-`del_fix`, `tree_remove`, `find`. This file is level (ii) of work package
-WP3 (`docs/phase6/PLAN-6a.md`): a functional model of those C functions over
-an abstract node heap, and the algorithmic proofs about the model. Level (i)
-(`TreeC.lean`, later) proves that `callFun dataLayer` on each tree function
-computes the model.
+The tree half of the generated `Rbtree` (`Amcc/Gen/Rbtree.lean`): rotations,
+`place`, `ins_fix`, `transplant`, `min`, `del_fix`, `tree_remove` and the
+lower-bound walk behind `FirstGe` and `Find`, as functions over an abstract
+node heap, with the algorithmic proofs. `Amcc/Gen/RbtreeC.lean` proves that
+AMCC's evaluator, run on the generated functions, computes them.
+
+Ported from `Containers/OrdList/Tree.lean` (itself the multi-asset
+exchange's `Store/C/Tree.lean`). What changed in the port:
+* **equal keys**: `Sorted` is `≤`, not `<`. `place` already sent an equal key
+  right, so a new row goes after the rows with its key (`placeF_shape`:
+  keys of `pre` `≤`, of `post` `>`), and the hypothesis that the key is
+  fresh is gone. Rotations, removal and the fix-ups never looked at keys.
+* **lookup**: the exact-match `find` is replaced by the lower-bound walk
+  (`lbF`, `lbF_eq`): the first node whose key is at least `k`. With equal
+  keys an exact-match walk may stop at any of them; the lower bound is the
+  first, and `find_eq_of_lb` makes `Find` from it.
 
 ## The node heap
 
@@ -37,9 +46,9 @@ loop state. Where C writes `ifte c A [when d B, rest]` the model may write the
 equivalent `if c then A else if d then (B; rest) else rest` with `rest` a
 shared helper (`insFixFinish`, `delFixEnd`, `removeTwo`, `removeTail`).
 
-`del_fix` is modelled **with the null guards** of PLAN-6a F2 (option A):
+`del_fix` is modelled **with the null guards** (the exchange's option A):
 `when (w == NULL) return x` right after the first load `w = xp->far` and right
-after the red-sibling block (`delFixHand`, `delFixGuard`), exactly as in
+after the red-sibling block (`delFixHand`, `delFixGuard`), as the exchange had them in
 `gen/DataLayer.lean`. The third load (after the rotation at `w`) needs
 no guard: its result is the old near nephew, proved non-null.
 
@@ -47,14 +56,14 @@ no guard: its result is the old near nephew, proved non-null.
 
 `Shape H xs`: the heap holds a binary tree `t : Bt α` hanging from `H.root`,
 with parent pointers consistent (`Rep`), whose in-order list is `xs`, with no
-node twice and keys strictly increasing along `xs`. Colours are not part of
+node twice and keys non-decreasing along `xs`. Colours are not part of
 `Shape`: correctness does not depend on them (red-black balance is a
 performance property only, once `del_fix` is guarded).
 
 ## Main theorems
 
 All are proved, with no hypotheses beyond the stated ones (axiom audit:
-`scripts/axioms.lean`). `Frame H H' xs`: `H'` differs from `H` only on the
+`scripts/statements.sh`). `Frame H H' xs`: `H'` differs from `H` only on the
 nodes `xs`, keeps every key and `cnt`. `IsTree H t`: the heap holds the
 abstract tree `t` (`Shape H xs = ∃ t, IsTree H t ∧ t.toList = xs`).
 
@@ -63,9 +72,9 @@ abstract tree `t` (`Shape H xs = ∃ t, IsTree H t ∧ t.toList = xs`).
   — a rotation at `x` (its `!d`-hand child `y` exists) rebuilds the tree in
   place with the same in-order list; nothing outside it changes.
 * `placeF_shape ws : Shape H xs → H.nodes x = some nx → x ∉ xs →
-    (∀ a ∈ xs, keyOf H.nodes a ≠ nx.key) → xs.length ≤ H.cnt →
+    xs.length ≤ H.cnt →
     ∃ H' nb, placeF ws H (some x) = some (H', nb) ∧ ∃ pre post, xs = pre ++ post ∧
-      Shape H' (pre ++ x :: post) ∧ (keys of pre < nx.key < keys of post) ∧
+      Shape H' (pre ++ x :: post) ∧ (keys of pre ≤ nx.key < keys of post) ∧
       nb = (if ws then post.head? else pre.getLast?) ∧ Frame H H' (x :: xs)`
   — `place` links the fresh node at its sorted position and returns its
   in-order successor (`ws`) or predecessor, within `cnt + 1` iterations.
@@ -73,8 +82,8 @@ abstract tree `t` (`Shape H xs = ∃ t, IsTree H t ∧ t.toList = xs`).
     Shape H' xs ∧ Frame H H' xs` (any fuel).
 * `insertF_shape ws` — the whole insert of `Tree.insertStmts` (`place`;
   `ins_fix`; root black), with the conclusion of `placeF_shape`.
-* `transplantF_spec`, `minF_spec`, `findF_eq : Shape H xs → xs.length ≤ H.cnt →
-    findF H k = some (xs.find? (fun b => keyOf H.nodes b == k))`.
+* `transplantF_spec`, `minF_spec`, `lbF_eq : Shape H xs → xs.length ≤ H.cnt →
+    lbF H k = some (xs.find? (Ge H k))`.
 * `delFixF_shape : Shape H xs → OptMem x xs → OptMem xp xs →
     ∃ H' r, delFixF H x xp = some (H', r) ∧ Shape H' xs ∧ OptMem r xs ∧ Frame H H' xs`
   — the guarded fix-up (any fuel); `OptMem p xs`: `p` is `NULL` or in `xs`.
@@ -91,7 +100,7 @@ the C code dereferences is non-`NULL` and resolves. The sides
 ## For level (i)
 
 Each `…F` is a straight transcription of its `FunDef`; the loop bodies are
-`placeBody`, `insFixBody`, `minBody`, `delFixBody`, `findBody`, run by
+`placeBody`, `insFixBody`, `minBody`, `delFixBody`, `lbBody`, run by
 `loopN body fin (cnt + 1)`. Shared blocks are factored as functions, in the
 order the C runs them: `relinkF` (the parent-slot update of `rot` and
 `transplant`), `insFixHand`/`insFixFinish`, `delFixHand`/`delFixGuard`/
@@ -103,9 +112,10 @@ exactly where `callFun` traps.
 
 set_option linter.unusedSectionVars false
 
-namespace Amcc.Containers.Tree
+namespace Amcc.Gen.Rbtree.Tree
 
 open Amcc.Containers (upd upd_same upd_other)
+open Amcc.Exec (Ctl loopN loopN_inv loopN_measure loopN_bound)
 
 variable {α : Type} [DecidableEq α]
 
@@ -203,55 +213,6 @@ end Heap
 
 `forN i bound body`, leaving the function by `return` from the body, then
 running the statements after the loop. -/
-
-/-- What one iteration does: leave with a result, or go on with a state. -/
-inductive Ctl (σ ρ : Type) where
-  | ret : ρ → Ctl σ ρ
-  | next : σ → Ctl σ ρ
-
-/-- At most `n` iterations of `body`, then `fin`. -/
-def loopN {σ ρ : Type} (body : σ → Option (Ctl σ ρ)) (fin : σ → Option ρ) : Nat → σ → Option ρ
-  | 0, s => fin s
-  | n + 1, s =>
-    match body s with
-    | none => none
-    | some (.ret r) => some r
-    | some (.next s') => loopN body fin n s'
-
-/-- The loop rule: an invariant every iteration keeps (or leaves with the
-postcondition), and `fin` establishes the postcondition. -/
-theorem loopN_inv {σ ρ : Type} (body : σ → Option (Ctl σ ρ)) (fin : σ → Option ρ)
-    (Inv : σ → Prop) (Post : ρ → Prop)
-    (hb : ∀ s, Inv s → (∃ r, body s = some (.ret r) ∧ Post r) ∨
-      (∃ s', body s = some (.next s') ∧ Inv s'))
-    (hf : ∀ s, Inv s → ∃ r, fin s = some r ∧ Post r) :
-    ∀ n s, Inv s → ∃ r, loopN body fin n s = some r ∧ Post r := by
-  intro n
-  induction n with
-  | zero => intro s hs; exact hf s hs
-  | succ n ih =>
-    intro s hs
-    rcases hb s hs with ⟨r, h, hr⟩ | ⟨s', h, hs'⟩
-    · exact ⟨r, by simp [loopN, h], hr⟩
-    · obtain ⟨r, h', hr⟩ := ih s' hs'
-      exact ⟨r, by simp [loopN, h, h'], hr⟩
-
-/-- The loop rule with a measure: when every continuing iteration decreases
-`μ` and the fuel exceeds `μ`, the loop leaves by `return`. -/
-theorem loopN_measure {σ ρ : Type} (body : σ → Option (Ctl σ ρ)) (fin : σ → Option ρ)
-    (Inv : σ → Prop) (Post : ρ → Prop) (μ : σ → Nat)
-    (hb : ∀ s, Inv s → (∃ r, body s = some (.ret r) ∧ Post r) ∨
-      (∃ s', body s = some (.next s') ∧ Inv s' ∧ μ s' < μ s)) :
-    ∀ n s, Inv s → μ s < n → ∃ r, loopN body fin n s = some r ∧ Post r := by
-  intro n
-  induction n with
-  | zero => intro s _ h; omega
-  | succ n ih =>
-    intro s hs hn
-    rcases hb s hs with ⟨r, h, hr⟩ | ⟨s', h, hs', hμ⟩
-    · exact ⟨r, by simp [loopN, h], hr⟩
-    · obtain ⟨r, h', hr⟩ := ih s' hs' (by omega)
-      exact ⟨r, by simp [loopN, h, h'], hr⟩
 
 /-! ## The model of the C functions -/
 
@@ -403,14 +364,14 @@ def delFixRest (d : Bool) (H : Heap α) (xp w : Option α) :
     delFixEnd d H xp w wf
   else delFixEnd d H xp w wf
 
-/-- The second guard of `del_fix` (PLAN-6a F2):
+/-- The second guard of `del_fix` :
 `when (w == NULL) return x`, then the rest of the hand. -/
 def delFixGuard (d : Bool) (H : Heap α) (x xp w : Option α) :
     Option (Ctl (Heap α × Option α × Option α) (Heap α × Option α)) :=
   if w = none then pure (.ret (H, x)) else delFixRest d H xp w
 
 /-- One hand of `del_fix`, `x` the `d`-hand child of `xp`, with the two null
-guards on the sibling (PLAN-6a F2): one right after the first load of `w`, one
+guards on the sibling : one right after the first load of `w`, one
 after the red-sibling block. -/
 def delFixHand (d : Bool) (H : Heap α) (x xp : Option α) :
     Option (Ctl (Heap α × Option α × Option α) (Heap α × Option α)) := do
@@ -488,22 +449,23 @@ def treeRemoveF (H : Heap α) (z : Option α) : Option (Heap α) := do
       let H ← H.wr zr .parent y
       removeTwo H z zl y x yp yred
 
-/-- One iteration of `find`. -/
-def findBody (H : Heap α) (k : Nat) (cur : Option α) : Option (Ctl (Option α) (Option α)) :=
-  if cur = none then pure (.ret none) else do
-  let kc ← H.rdKey cur
-  if kc = k then pure (.ret cur) else do
-  let kc ← H.rdKey cur
-  if k < kc then do
-    let c ← H.rd cur .left
-    pure (.next c)
-  else do
-    let c ← H.rd cur .right
-    pure (.next c)
+/-- One iteration of `FirstGe`: `cur` walks down, `best` is the last node
+whose key was at least `k`. -/
+def lbBody (H : Heap α) (k : Nat) :
+    Option α × Option α → Option (Ctl (Option α × Option α) (Option α))
+  | (cur, best) =>
+    if cur = none then pure (.ret best) else do
+    let kc ← H.rdKey cur
+    if kc < k then do
+      let c ← H.rd cur .right
+      pure (.next (c, best))
+    else do
+      let c ← H.rd cur .left
+      pure (.next (c, cur))
 
-/-- `find(k)`. -/
-def findF (H : Heap α) (k : Nat) : Option (Option α) :=
-  loopN (findBody H k) (fun _ => some none) (H.cnt + 1) H.root
+/-- `FirstGe(k)`: the first node, in order, whose key is at least `k`. -/
+def lbF (H : Heap α) (k : Nat) : Option (Option α) :=
+  loopN (lbBody H k) (fun s => some s.2) (H.cnt + 1) (H.root, none)
 
 /-- The insert of `Tree.insertStmts`: `place`, `ins_fix`, root black;
 returns `place`'s neighbour. The caller has counted `x` in `cnt`. -/
@@ -845,9 +807,10 @@ theorem crep_mem {N : α → Option (Node α)} {q0 : Option α} :
 /-- The key of a row (`0` if unresolved; only read on tree nodes). -/
 def keyOf (N : α → Option (Node α)) (a : α) : Nat := ((N a).map (·.key)).getD 0
 
-/-- Keys strictly increase along `xs`. -/
+/-- Keys never decrease along `xs` (equal keys allowed: an `Rbtree` keeps
+rows with equal sort keys, in insertion order). -/
 def Sorted (N : α → Option (Node α)) (xs : List α) : Prop :=
-  xs.Pairwise (fun a b => keyOf N a < keyOf N b)
+  xs.Pairwise (fun a b => keyOf N a ≤ keyOf N b)
 
 /-- The heap holds the abstract tree `t`. -/
 structure IsTree (H : Heap α) (t : Bt α) : Prop where
@@ -857,7 +820,7 @@ structure IsTree (H : Heap α) (t : Bt α) : Prop where
   sorted : Sorted H.nodes t.toList
 
 /-- **Shape.** The heap holds a parent-consistent binary tree with no node
-twice, keys strictly increasing in-order, and in-order list `xs`. -/
+twice, keys non-decreasing in-order, and in-order list `xs`. -/
 def Shape (H : Heap α) (xs : List α) : Prop := ∃ t, IsTree H t ∧ t.toList = xs
 
 theorem keyOf_congr {N N' : α → Option (Node α)} {a : α}
@@ -1504,22 +1467,6 @@ theorem insFixF_shape {H : Heap α} {xs : List α} {z : α} (hs : Shape H xs) (h
 
 /-! ## Place -/
 
-/-- The loop rule with a decreasing bound carried by the invariant. -/
-theorem loopN_bound {σ ρ : Type} (body : σ → Option (Ctl σ ρ)) (fin : σ → Option ρ)
-    (Inv : Nat → σ → Prop) (Post : ρ → Prop)
-    (hb : ∀ m s, Inv m s → (∃ r, body s = some (.ret r) ∧ Post r) ∨
-      (∃ s' m', body s = some (.next s') ∧ m' < m ∧ Inv m' s')) :
-    ∀ n m s, Inv m s → m < n → ∃ r, loopN body fin n s = some r ∧ Post r := by
-  intro n
-  induction n with
-  | zero => intro m s _ h; omega
-  | succ n ih =>
-    intro m s hs hn
-    rcases hb m s hs with ⟨r, h, hr⟩ | ⟨s', m', h, hm, hs'⟩
-    · exact ⟨r, by simp [loopN, h], hr⟩
-    · obtain ⟨r, h', hr⟩ := ih m' s' hs' (by omega)
-      exact ⟨r, by simp [loopN, h, h'], hr⟩
-
 theorem ptr_fill_same (c : Ctx α) {s s' : Bt α} (h : s.ptr = s'.ptr) :
     (c.fill s).ptr = (c.fill s').ptr := by
   by_cases hc : c = .top
@@ -1528,7 +1475,7 @@ theorem ptr_fill_same (c : Ctx α) {s s' : Bt α} (h : s.ptr = s'.ptr) :
 
 theorem sorted_node_fill {N : α → Option (Node α)} {c : Ctx α} {l r : Bt α} {a : α}
     (h : Sorted N (c.fill (.node l a r)).toList) :
-    (∀ b ∈ l.toList, keyOf N b < keyOf N a) ∧ (∀ b ∈ r.toList, keyOf N a < keyOf N b) := by
+    (∀ b ∈ l.toList, keyOf N b ≤ keyOf N a) ∧ (∀ b ∈ r.toList, keyOf N a ≤ keyOf N b) := by
   unfold Sorted at h
   rw [Ctx.toList_fill, List.pairwise_append, List.pairwise_append] at h
   obtain ⟨⟨-, h2, -⟩, -⟩ := h
@@ -1537,8 +1484,8 @@ theorem sorted_node_fill {N : α → Option (Node α)} {c : Ctx α} {l r : Bt α
   exact ⟨fun b hb => hx b hb a (by simp), ha⟩
 
 theorem sorted_insert {N : α → Option (Node α)} {pre post : List α} {x : α}
-    (h : Sorted N (pre ++ post)) (hp : ∀ b ∈ pre, keyOf N b < keyOf N x)
-    (hq : ∀ b ∈ post, keyOf N x < keyOf N b) : Sorted N (pre ++ x :: post) := by
+    (h : Sorted N (pre ++ post)) (hp : ∀ b ∈ pre, keyOf N b ≤ keyOf N x)
+    (hq : ∀ b ∈ post, keyOf N x ≤ keyOf N b) : Sorted N (pre ++ x :: post) := by
   unfold Sorted at *
   rw [List.pairwise_append] at h ⊢
   refine ⟨h.1, List.pairwise_cons.mpr ⟨hq, h.2.1⟩, fun a ha b hb => ?_⟩
@@ -1599,7 +1546,7 @@ def PlaceInv (ws : Bool) (H4 : Heap α) (t : Bt α) (kx : Nat) (m : Nat)
     (s : Heap α × Option α × Option α) : Prop :=
   s.1 = H4 ∧ ∃ (c : Ctx α) (l : Bt α) (a : α) (r : Bt α), t = c.fill (.node l a r) ∧
     s.2.1 = some a ∧
-    (∀ b ∈ c.pre, keyOf H4.nodes b < kx) ∧ (∀ b ∈ c.post, kx < keyOf H4.nodes b) ∧
+    (∀ b ∈ c.pre, keyOf H4.nodes b ≤ kx) ∧ (∀ b ∈ c.post, kx < keyOf H4.nodes b) ∧
     s.2.2 = (if ws then c.post.head? else c.pre.getLast?) ∧ (Bt.node l a r).size ≤ m
 
 /-- What `place` returns: the new tree's in-order list is `xs` with `x`
@@ -1608,12 +1555,12 @@ neighbour is the first of `post` (successor) or the last of `pre`. -/
 def PlacePost (ws : Bool) (H4 : Heap α) (t : Bt α) (x : α) (kx : Nat)
     (r : Heap α × Option α) : Prop :=
   ∃ pre post, t.toList = pre ++ post ∧ Shape r.1 (pre ++ x :: post) ∧
-    (∀ b ∈ pre, keyOf H4.nodes b < kx) ∧ (∀ b ∈ post, kx < keyOf H4.nodes b) ∧
+    (∀ b ∈ pre, keyOf H4.nodes b ≤ kx) ∧ (∀ b ∈ post, kx < keyOf H4.nodes b) ∧
     r.2 = (if ws then post.head? else pre.getLast?) ∧ Frame H4 r.1 (x :: t.toList)
 
 theorem placeBody_spec (ws : Bool) {H4 : Heap α} {t : Bt α} {x : α} {n : Node α}
     (ht : IsTree H4 t) (hx : H4.nodes x = some n) (hxl : n.left = none) (hxr : n.right = none)
-    (hxt : x ∉ t.toList) (hk : ∀ a ∈ t.toList, keyOf H4.nodes a ≠ n.key) :
+    (hxt : x ∉ t.toList) :
     ∀ m s, PlaceInv ws H4 t n.key m s →
       (∃ r, placeBody ws (some x) s = some (.ret r) ∧ PlacePost ws H4 t x n.key r) ∨
       (∃ s' m', placeBody ws (some x) s = some (.next s') ∧ m' < m ∧
@@ -1644,7 +1591,7 @@ theorem placeBody_spec (ws : Bool) {H4 : Heap α} {t : Bt α} {x : α} {n : Node
           (by rw [hkx]; intro b hb; simp at hb; rcases hb with e | hb | hb
               · subst e; omega
               · have := hrk b hb; omega
-              · exact hpost b hb)
+              · exact Nat.le_of_lt (hpost b hb))
         simpa [Bt.mk] using this
       obtain ⟨H1, H2, h1, h2, ht2, hf2⟩ := link_spec true ht hx hxl hxr hxt hsort'
       refine ⟨(H2, if ws then some a else nb), ?_, c.pre, a :: r.toList ++ c.post, ?_,
@@ -1675,9 +1622,8 @@ theorem placeBody_spec (ws : Bool) {H4 : Heap α} {t : Bt α} {x : α} {n : Node
         · have := hrk b' hb; omega
         · exact hpost b' hb
       · cases ws <;> simp at hnb ⊢ <;> simp [hnb]
-  · -- go right: the key is fresh, so it is larger
-    have hgt : na.key < n.key := by
-      have := hk a ham; rw [hka] at this; omega
+  · -- go right: the key is at least the node's
+    have hgt : na.key ≤ n.key := by omega
     cases r with
     | leaf =>
       left
@@ -1691,7 +1637,7 @@ theorem placeBody_spec (ws : Bool) {H4 : Heap α} {t : Bt α} {x : α} {n : Node
               · exact hpre b hb
               · have := hlk b hb; omega
               · subst e; omega)
-          (by rw [hkx]; exact hpost)
+          (by rw [hkx]; exact fun b hb => Nat.le_of_lt (hpost b hb))
         simpa [Bt.mk] using this
       have ht' : IsTree H4 (c.fill (Bt.mk false .leaf a l)) := ht
       obtain ⟨H1, H2, h1, h2, ht2, hf2⟩ := link_spec false ht' hx hxl hxr hxt hsort'
@@ -1757,11 +1703,10 @@ smaller keys, and `post`, those with larger — and returns its in-order
 successor (`ws = true`) or predecessor, `NULL` if none. The descent leaves
 within `cnt + 1` iterations when `cnt` counts at least the tree. -/
 theorem placeF_shape (ws : Bool) {H : Heap α} {xs : List α} {x : α} {nx : Node α}
-    (hs : Shape H xs) (hx : H.nodes x = some nx) (hxs : x ∉ xs)
-    (hk : ∀ a ∈ xs, keyOf H.nodes a ≠ nx.key) (hcnt : xs.length ≤ H.cnt) :
+    (hs : Shape H xs) (hx : H.nodes x = some nx) (hxs : x ∉ xs) (hcnt : xs.length ≤ H.cnt) :
     ∃ H' nb, placeF ws H (some x) = some (H', nb) ∧
       ∃ pre post, xs = pre ++ post ∧ Shape H' (pre ++ x :: post) ∧
-        (∀ a ∈ pre, keyOf H.nodes a < nx.key) ∧ (∀ a ∈ post, nx.key < keyOf H.nodes a) ∧
+        (∀ a ∈ pre, keyOf H.nodes a ≤ nx.key) ∧ (∀ a ∈ post, nx.key < keyOf H.nodes a) ∧
         nb = (if ws then post.head? else pre.getLast?) ∧ Frame H H' (x :: xs) := by
   obtain ⟨t, ht, rfl⟩ := hs
   obtain ⟨H1, H2, H3, H4, e1, e2, e3, e4, hx4, hfr4, hr4, hk4, hc4⟩ := placeInit hx
@@ -1785,8 +1730,7 @@ theorem placeF_shape (ws : Bool) {H : Heap α} {xs : List α} {x : α} {nx : Nod
     obtain ⟨res, hres, pre, post, e, hsh, hp, hq, hnb, hf⟩ :=
       loopN_bound (placeBody ws (some x)) (fun s => some (s.1, s.2.2))
         (PlaceInv ws H4 (.node l a r) n4.key) (PlacePost ws H4 (.node l a r) x n4.key)
-        (placeBody_spec ws ht4 hx4 rfl rfl hxs
-          (fun b hb => by rw [hkeys]; exact hk b hb))
+        (placeBody_spec ws ht4 hx4 rfl rfl hxs)
         (H4.cnt + 1) (Bt.node l a r).size (H4, some a, none)
         ⟨rfl, .top, l, a, r, rfl, rfl, by simp, by simp, by cases ws <;> rfl, Nat.le_refl _⟩
         (by rw [hc4, Bt.size_eq_length]; omega)
@@ -1809,13 +1753,12 @@ theorem isTree_root_mem {H : Heap α} {t : Bt α} (ht : IsTree H t) (hne : t.toL
 after holds `xs` with `x` at its sorted position, and the returned neighbour
 is `place`'s. -/
 theorem insertF_shape (ws : Bool) {H : Heap α} {xs : List α} {x : α} {nx : Node α}
-    (hs : Shape H xs) (hx : H.nodes x = some nx) (hxs : x ∉ xs)
-    (hk : ∀ a ∈ xs, keyOf H.nodes a ≠ nx.key) (hcnt : xs.length ≤ H.cnt) :
+    (hs : Shape H xs) (hx : H.nodes x = some nx) (hxs : x ∉ xs) (hcnt : xs.length ≤ H.cnt) :
     ∃ H' nb, insertF ws H (some x) = some (H', nb) ∧
       ∃ pre post, xs = pre ++ post ∧ Shape H' (pre ++ x :: post) ∧
-        (∀ a ∈ pre, keyOf H.nodes a < nx.key) ∧ (∀ a ∈ post, nx.key < keyOf H.nodes a) ∧
+        (∀ a ∈ pre, keyOf H.nodes a ≤ nx.key) ∧ (∀ a ∈ post, nx.key < keyOf H.nodes a) ∧
         nb = (if ws then post.head? else pre.getLast?) ∧ Frame H H' (x :: xs) := by
-  obtain ⟨H1, nb, h1, pre, post, e, hs1, hp, hq, hnb, hf1⟩ := placeF_shape ws hs hx hxs hk hcnt
+  obtain ⟨H1, nb, h1, pre, post, e, hs1, hp, hq, hnb, hf1⟩ := placeF_shape ws hs hx hxs hcnt
   obtain ⟨H2, h2, ⟨t2, ht2, e2⟩, hf2⟩ := insFixF_shape (z := x) hs1 (by simp)
   obtain ⟨r0, hr0, hr0m⟩ := isTree_root_mem ht2 (by rw [e2]; simp)
   obtain ⟨H3, h3, ht3, hf3, -⟩ := wrRed_tree false ht2 hr0m
@@ -1852,61 +1795,67 @@ theorem find_cons_append {p : α → Bool} {l r : List α} {a : α} (hl : ∀ b 
   rw [List.find?_append, List.find?_eq_none.mpr (by simpa using hl)]
   cases h : p a <;> simp [List.find?_cons, h]
 
-theorem findBody_spec {H : Heap α} {t : Bt α} (ht : IsTree H t) (k : Nat) :
-    ∀ m (cur : Option α), (∃ (c : Ctx α) (s : Bt α), t = c.fill s ∧ cur = s.ptr ∧ s.size ≤ m ∧
-        t.toList.find? (fun b => keyOf H.nodes b == k) =
-          s.toList.find? (fun b => keyOf H.nodes b == k)) →
-      (∃ r, findBody H k cur = some (.ret r) ∧
-        r = t.toList.find? (fun b => keyOf H.nodes b == k)) ∨
-      (∃ cur' m', findBody H k cur = some (.next cur') ∧ m' < m ∧
-        ∃ (c : Ctx α) (s : Bt α), t = c.fill s ∧ cur' = s.ptr ∧ s.size ≤ m' ∧
-          t.toList.find? (fun b => keyOf H.nodes b == k) =
-            s.toList.find? (fun b => keyOf H.nodes b == k)) := by
-  rintro m cur ⟨c, s, rfl, rfl, hm, hf⟩
+/-- The lower-bound walk's predicate: key at least `k`. -/
+abbrev Ge (H : Heap α) (k : Nat) (b : α) : Bool := decide (k ≤ keyOf H.nodes b)
+
+def LbInv (H : Heap α) (t : Bt α) (k : Nat) (m : Nat) (s0 : Option α × Option α) : Prop :=
+  ∃ (c : Ctx α) (s : Bt α), t = c.fill s ∧ s0.1 = s.ptr ∧ s.size ≤ m ∧
+    t.toList.find? (Ge H k) = (s.toList.find? (Ge H k)).or s0.2
+
+theorem lbBody_spec {H : Heap α} {t : Bt α} (ht : IsTree H t) (k : Nat) :
+    ∀ m s0, LbInv H t k m s0 →
+      (∃ r, lbBody H k s0 = some (.ret r) ∧ r = t.toList.find? (Ge H k)) ∨
+      (∃ s0' m', lbBody H k s0 = some (.next s0') ∧ m' < m ∧ LbInv H t k m' s0') := by
+  rintro m ⟨cur, best⟩ ⟨c, s, rfl, hcur, hm, hf⟩
+  simp only at hcur hf
+  subst hcur
   cases s with
-  | leaf => left; exact ⟨none, by simp [findBody], by rw [hf]; rfl⟩
+  | leaf => left; exact ⟨best, by simp [lbBody], by rw [hf]; rfl⟩
   | node l a r =>
     obtain ⟨n, hn, -, hl, hr⟩ := node_of_fill ht
-    obtain ⟨hlk, hrk⟩ := sorted_node_fill ht.sorted
+    obtain ⟨hlk, -⟩ := sorted_node_fill ht.sorted
     have hka : keyOf H.nodes a = n.key := by simp [keyOf, hn]
-    by_cases he : n.key = k
-    · left
-      refine ⟨some a, by simp [findBody, Heap.rdKey_some hn, he], ?_⟩
-      rw [hf, Bt.toList_node, find_cons_append (fun b hb => by
-        have := hlk b hb; simp; omega)]
-      simp [hka, he]
-    · right
-      by_cases hlt : k < n.key
-      · refine ⟨l.ptr, l.size, by simp [findBody, Heap.rdKey_some hn, he, hlt,
-          Heap.rd_some hn, hl], by simp [Bt.size] at hm; omega, .L c a r, l, rfl, rfl,
-          Nat.le_refl _, ?_⟩
-        rw [hf, Bt.toList_node, List.find?_append]
-        have : (a :: r.toList).find? (fun b => keyOf H.nodes b == k) = none := by
-          rw [List.find?_eq_none]; intro b hb; simp at hb ⊢
-          rcases hb with e | hb
-          · subst e; omega
-          · have := hrk b hb; omega
-        rw [this]; simp
-      · refine ⟨r.ptr, r.size, by simp [findBody, Heap.rdKey_some hn, he, hlt,
-          Heap.rd_some hn, hr], by simp [Bt.size] at hm; omega, .R l a c, r, rfl, rfl,
-          Nat.le_refl _, ?_⟩
-        rw [hf, Bt.toList_node, find_cons_append (fun b hb => by
-          have := hlk b hb; simp; omega)]
-        simp [hka, he]
+    right
+    by_cases hlt : n.key < k
+    · refine ⟨(r.ptr, best), r.size, by simp [lbBody, Heap.rdKey_some hn, hlt, Heap.rd_some hn, hr],
+        by simp [Bt.size] at hm; omega, .R l a c, r, rfl, rfl, Nat.le_refl _, ?_⟩
+      rw [hf, Bt.toList_node, find_cons_append (fun b hb => by have := hlk b hb; simp; omega)]
+      have : Ge H k a = false := by simp [Ge, hka]; omega
+      simp [this]
+    · refine ⟨(l.ptr, some a), l.size, by simp [lbBody, Heap.rdKey_some hn, hlt, Heap.rd_some hn, hl],
+        by simp [Bt.size] at hm; omega, .L c a r, l, rfl, rfl, Nat.le_refl _, ?_⟩
+      have : Ge H k a = true := by simp [Ge, hka]; omega
+      rw [hf, Bt.toList_node, List.find?_append, List.find?_cons, this]
+      cases l.toList.find? (Ge H k) <;> rfl
 
-/-- **Find.** On a tree whose size `cnt` counts, `find k` returns the node of
-key `k`, i.e. the first (only) node of `xs` with that key. -/
-theorem findF_eq {H : Heap α} {xs : List α} (hs : Shape H xs) (hcnt : xs.length ≤ H.cnt)
-    (k : Nat) : findF H k = some (xs.find? (fun b => keyOf H.nodes b == k)) := by
+/-- **FirstGe.** On a tree whose size `cnt` counts, the lower-bound walk
+returns the first node of `xs` whose key is at least `k`. -/
+theorem lbF_eq {H : Heap α} {xs : List α} (hs : Shape H xs) (hcnt : xs.length ≤ H.cnt)
+    (k : Nat) : lbF H k = some (xs.find? (Ge H k)) := by
   obtain ⟨t, ht, rfl⟩ := hs
-  obtain ⟨r, h, rfl⟩ := loopN_bound (findBody H k) (fun _ => some none)
-    (fun m cur => ∃ (c : Ctx α) (s : Bt α), t = c.fill s ∧ cur = s.ptr ∧ s.size ≤ m ∧
-        t.toList.find? (fun b => keyOf H.nodes b == k) =
-          s.toList.find? (fun b => keyOf H.nodes b == k))
-    (fun r => r = t.toList.find? (fun b => keyOf H.nodes b == k))
-    (findBody_spec ht k) (H.cnt + 1) t.size H.root
-    ⟨.top, t, rfl, ht.root, Nat.le_refl _, rfl⟩ (by rw [Bt.size_eq_length]; omega)
+  obtain ⟨r, h, rfl⟩ := loopN_bound (lbBody H k) (fun s => some s.2) (LbInv H t k)
+    (fun r => r = t.toList.find? (Ge H k)) (lbBody_spec ht k) (H.cnt + 1) t.size (H.root, none)
+    ⟨.top, t, rfl, ht.root, Nat.le_refl _, by simp⟩ (by rw [Bt.size_eq_length]; omega)
   exact h
+
+/-- On a sorted list, the first element whose key is at least `k`, if its key
+is `k`, is the first element of key `k`; otherwise there is none. -/
+theorem find_eq_of_lb {N : α → Option (Node α)} {xs : List α} (hs : Sorted N xs) (k : Nat) :
+    ((xs.find? (fun b => decide (k ≤ keyOf N b))).filter (fun b => keyOf N b == k)) =
+      xs.find? (fun b => keyOf N b == k) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    unfold Sorted at hs
+    rw [List.pairwise_cons] at hs
+    by_cases h1 : k ≤ keyOf N a
+    · by_cases h2 : keyOf N a = k
+      · simp [List.find?_cons, h1, h2]
+      · have hnone : xs.find? (fun b => keyOf N b == k) = none := by
+          rw [List.find?_eq_none]; intro b hb; have := hs.1 b hb; simp; omega
+        simp [List.find?_cons, h1, h2, hnone]
+    · have h2 : ¬ keyOf N a = k := by omega
+      simp [List.find?_cons, h1, h2, ih hs.2]
 
 /-- **Min.** From the root of a non-empty subtree, `min` walks left to its
 leftmost node `y` (the subtree is `c'.fill (y (leaf, C))` with `c'` all left
@@ -2707,4 +2656,4 @@ theorem treeRemoveF_shape {H : Heap α} {xs : List α} {z : α} (hs : Shape H xs
       have hBne : B ≠ .leaf := by rw [hBl]; simp
       exact removeTwoChildren ht hc hnz hzp hzl hzr hA hB hAne hBne hcnt herase
 
-end Amcc.Containers.Tree
+end Amcc.Gen.Rbtree.Tree

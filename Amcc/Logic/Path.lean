@@ -259,4 +259,16 @@ theorem pframe {W R : Path → Prop} {P : Mem → Prop} {m m' : Mem} (hw : PWrit
     (hs : ∀ r, R r → (readMem m r).isSome) (hP : P m) : P m' :=
   hr m m' (fun r hrr => hw.2 r (fun w hww => hd r w hrr hww) (hs r hrr)) hP
 
+/-- `List.erase` on paths under the two `BEq` instances in play (the model's,
+from `DecidableEq`, and `Path`'s own) is the same. -/
+theorem erase_eq (qs : List Path) (q : Path) :
+    @List.erase Path instBEqOfDecidableEq qs q = qs.erase q := by
+  induction qs with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.erase_cons]
+    by_cases h : a = q
+    · subst h; simp
+    · simp [h, ih]
+
 end Amcc.Logic

@@ -21,6 +21,7 @@ dmmeta.field  field:Bucket.p_group   arg:Group   reftype:Upptr   comment:"Owning
 
 dmmeta.field  field:Group.mask       arg:u64     reftype:Val     comment:"Per-group constant"
 dmmeta.field  field:Group.tr_bucket  arg:Bucket  reftype:Atree   comment:"Buckets ascending by key"
+dmmeta.field  field:Group.rb_bucket  arg:Bucket  reftype:Rbtree  comment:"The same buckets, in the proved tree"
 
 dmmeta.field  field:Owner.id         arg:u64     reftype:Pkey    comment:"Unique id"
 dmmeta.field  field:Owner.zd_item    arg:Item    reftype:Llist   comment:"The owner's items"
@@ -33,6 +34,7 @@ dmmeta.field  field:Root.ind_item    arg:Item    reftype:Thash   comment:"Item i
 dmmeta.field  field:Root.ind_owner   arg:Owner   reftype:Thash   comment:"Owner id -> owner"
 dmmeta.field  field:Root.zd_parked   arg:Item    reftype:Llist   comment:"Parked items, insertion order"
 dmmeta.field  field:Root.bh_item     arg:Item    reftype:Bheap   comment:"Items by deadline"
+dmmeta.field  field:Root.rb_item     arg:Item    reftype:Rbtree  comment:"Items by quantity; equal quantities in insertion order"
 dmmeta.field  field:Root.record      arg:Record  reftype:Tary    comment:"Appended records"
 dmmeta.field  field:Root.item_pool   arg:Item    reftype:Tpool   comment:"Item rows"
 dmmeta.field  field:Root.bucket_pool arg:Bucket  reftype:Tpool   comment:"Bucket rows"
@@ -41,6 +43,8 @@ dmmeta.field  field:Root.owner_pool  arg:Owner   reftype:Tpool   comment:"Owner 
 dmmeta.inlary   field:Root.group      min:2  max:2   comment:"Exactly two"
 dmmeta.sortfld  field:Group.tr_bucket sortfld:Bucket.key
 dmmeta.sortfld  field:Root.bh_item    sortfld:Item.deadline
+dmmeta.sortfld  field:Group.rb_bucket sortfld:Bucket.key
+dmmeta.sortfld  field:Root.rb_item    sortfld:Item.qty
 dmmeta.thash    field:Root.ind_item   hashfld:Item.id   unique:Y
 dmmeta.thash    field:Root.ind_owner  hashfld:Owner.id  unique:Y
 dmmeta.llist    field:Bucket.zd_item  havetail:Y  havecount:Y
@@ -53,6 +57,8 @@ dmmeta.xref  field:Root.zd_parked     inscond:"row.parked"        via:""
 dmmeta.xref  field:Owner.zd_item      inscond:true                via:Item.p_owner
 dmmeta.xref  field:Root.bh_item       inscond:"row.deadline != 0" via:""
 dmmeta.xref  field:Group.tr_bucket    inscond:true                via:Bucket.p_group
+dmmeta.xref  field:Group.rb_bucket    inscond:true                via:Bucket.p_group
+dmmeta.xref  field:Root.rb_item       inscond:true                via:""
 dmmeta.xref  field:Root.ind_owner     inscond:true                via:""
 
 amcc.root  ctype:Root  comment:""

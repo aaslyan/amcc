@@ -55,11 +55,13 @@ empty-`via` xrefs compile cleanly on every schema, `Ptr` is generated, and
 `HashIdx` work (`Amcc/Containers/`) into these and delete the copies.
 Publish the theorems in `docs/API.md`.
 
-Done: `Llist` (`Amcc/Gen/LlistProof.lean`, on `Amcc/Logic/Path.lean`), every
-operation for every field, instantiated in both schemas' Lean files with no
-per-schema proof; `IList` and `Book` deleted. `scripts/statements.sh` checks
-the axioms and the call specifications' text (`docs/STATEMENTS.txt`). Next:
-`Rbtree`.
+Done: `Llist` (`Amcc/Gen/LlistProof.lean`) and `Rbtree` (`RbtreeModel`,
+`RbtreeSide`, `RbtreeC`, `RbtreeProof`), every API operation for every field,
+on `Amcc/Logic/Path.lean`, `Ex.lean`, `Loop.lean` and `Amcc/Gen/Calls.lean`;
+instantiated in both schemas' Lean files with no per-schema proof beyond
+`rfl` and `decide`; `IList`, `OrdList` and `Book` deleted.
+`scripts/statements.sh` checks the axioms and the call specifications' text
+(`docs/STATEMENTS.txt`). Next, after the check: `Tpool`, `xref`, `Thash`.
 
 **Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
 `docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶

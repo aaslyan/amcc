@@ -8,5 +8,6 @@ shipped `engine/store_gen.c`.
 The checks of the earlier exchange round's copies (`Amcc/Containers/*/Checks.lean`)
 `include_str` them. That round's direction is retired (`docs/ROUND-1.md`): the
 exchange will take amc's generated code, so byte-identity with these files is
-no longer a requirement. They go with the copies when round 1, phase 2 folds
-`IList`, `OrdList` and `HashIdx` into `Llist`, `Atree` and `Thash`.
+no longer a requirement. `IList` and `OrdList` are folded into `Llist` and `Rbtree` and their goldens
+are gone; the four `db_index_*` files remain for `Containers/HashIdx/Checks.lean`
+and go with it when `Thash` is ported.

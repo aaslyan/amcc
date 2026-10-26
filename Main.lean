@@ -1,4 +1,4 @@
-import Amcc
+import Amcc.Core
 
 /-!
 The `amcc` executable: emit the generated C for an example schema.

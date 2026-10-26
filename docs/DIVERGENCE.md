@@ -605,7 +605,9 @@ the root), with no xref and no ownership.
 One kind exists once (`docs/METHODOLOGY.md` §7). The fixed-bucket `Thash` and
 the `zdl` `Llist` templates, with their proofs and `MiniDb`, and the unproved
 example templates for `Atree`, `Bheap`, `Tpool` and `Rbtree`
-(`Amcc/Templates/`), were deleted when the round-1 generator replaced them.
+(`Amcc/Templates/`), were deleted when the round-1 generator replaced them,
+and the exchange round's `Containers/IList` and `Containers/OrdList` when
+`Llist` and `Rbtree` were proved from them.
 §2.4 and §3.2 describe those templates and stay as history.
 
 ### 4.11 `inscond` is a small language
@@ -613,6 +615,39 @@ example templates for `Atree`, `Bheap`, `Tpool` and `Rbtree`
 meaning in the semantics, so it reads `true`, `false`, `row.f` (a `bool`
 field), `row.f == n`, `row.f != n`, `!`, `&&`, `||` and parentheses, and
 rejects anything else by name.
+
+### 4.12 `Rbtree` is AMCC's proved sorted index
+Decided for this round (`PHASE-2.md`): the sorted index that is proved is an
+`Rbtree`, the generated form of the red-black tree threaded by a sorted list
+proved earlier in `Containers/OrdList`, with `Atree`'s API (`Insert`,
+`Remove`, `First`, `Last`, `Next`, `Prev`, `Find`, `FirstGe`, `InTreeQ`,
+`N`, `EmptyQ`), ordered by `dmmeta.sortfld`. `Atree` stays generated, as
+`amc`'s AVL tree, and unproved this round.
+
+Upstream `amc` (`~/openacr` at `2b7fd42`) has only `Atree`. The fork
+`~/openacr-mine-uts` adds an `amc` `Rbtree` (`cpp/amc/rbtree.cpp`); AMCC's is
+not that one. It follows the proved tree, so it differs in:
+* **a threaded list.** `First`/`Last`/`Next`/`Prev` follow `$xfname_next`/
+  `_prev` and the owner's `<f>_head`/`_tail` in O(1), as `Llist`'s do; the
+  fork walks parent pointers. The field names that both have are the fork's:
+  `$xfname_left`, `_right`, `_up`, `_is_red`, `<f>_root`, `<f>_n` (`u32`: the
+  subset has no signed integers).
+* **internal functions take the owner.** `RotateLeft`, `RotateRight`,
+  `InsertFixup`, `Place`, `Transplant`, `FirstImpl`, `RemoveFixup`,
+  `TreeRemove`, `LowerBound`, `InsertImpl` and `RemoveImpl` take `parent`
+  first even under the root (the API functions do not, as everywhere), so a
+  function's frame is the same for every owner and one simulation proof
+  covers them all. The API functions call them.
+* **equal keys.** As in `Atree`, a row goes left of a node only when its key is
+  strictly less, so equal keys keep insertion order. The proved tree assumed
+  distinct keys; the port drops that (the order is `≤`, and `place` already
+  sent an equal key right). `Find(key)` is the first row of that key in
+  order, through `LowerBound` (`FirstGe`), not an exact-match walk, which
+  could stop at any equal key.
+* **the fix-up's null guards.** `RemoveFixup` stops if the sibling is `NULL`,
+  which cannot happen in a red-black tree: the proof rests on the
+  search-tree shape alone, not the colouring (balance is a performance
+  property). The proved tree had the same guards.
 
 ---
 

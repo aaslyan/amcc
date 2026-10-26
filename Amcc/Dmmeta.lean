@@ -288,7 +288,7 @@ inductive AttrTag where
   | inlary
   /-- `dmmeta.smallstr` — the length and padding of an inline string. -/
   | smallstr
-  /-- `dmmeta.sortfld` — the field an `Atree` or `Bheap` orders by. -/
+  /-- `dmmeta.sortfld` — the field an `Atree`, `Rbtree` or `Bheap` orders by. -/
   | sortfld
   /-- `dmmeta.thash` — the field a `Thash` hashes, and whether it is unique. -/
   | thash
@@ -388,6 +388,7 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Inlary   => some .inlary
   | .Smallstr => some .smallstr
   | .Atree    => some .sortfld
+  | .Rbtree   => some .sortfld
   | .Bheap    => some .sortfld
   | .Thash    => some .thash
   | _         => none
@@ -988,7 +989,7 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   -- count from an `inlary` record. It goes when that template is retired.
   | .inlary, r => r == .Inlary || r == .Thash
   | .smallstr, r => r == .Smallstr
-  | .sortfld, r => r == .Atree || r == .Bheap
+  | .sortfld, r => r == .Atree || r == .Rbtree || r == .Bheap
   | .thash, r => r == .Thash
   | .llist, r => r == .Llist
   | .tary, r => r == .Tary

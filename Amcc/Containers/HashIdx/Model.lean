@@ -1,4 +1,4 @@
-import Amcc.Containers.OrdList.Tree
+import Amcc.Logic.Loop
 
 /-!
 # `HashIdx`: an open-addressing hash index, as a model
@@ -29,7 +29,7 @@ set_option linter.unusedSectionVars false
 
 namespace Amcc.Containers.Hash
 
-open Amcc.Containers.Tree (Ctl loopN loopN_inv loopN_measure)
+open Amcc.Exec (Ctl loopN loopN_inv loopN_measure)
 
 /-! ## Cyclic positions -/
 

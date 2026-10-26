@@ -102,7 +102,8 @@ layouts are `docs/DIVERGENCE.md` §4.
 | Reftype | Operations (`O_f_<Op>`) | Meant to do | Theorem |
 | --- | --- | --- | --- |
 | `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | proved: `Amcc.Gen.Llist.rep_*`, below |
-| `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | phase 2 |
+| `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | not proved this round (`Rbtree` is) |
+| `Rbtree` | the same as `Atree` | the rows sorted by the sort field, equal keys in insertion order | proved: `Amcc.Gen.Rbtree.rep_*`, below |
 | `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | phase 2 |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | phase 2 |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
@@ -139,3 +140,42 @@ each name is the template's (`lookupFun`), `OwnerAt c o`, `Rep c m o qs`.
 `PWrites F m m'`: `m'` differs from `m` only at the fields `F`; with
 `rep_reads` this is the frame law: an operation on one field keeps every
 other field's `Rep` whose footprint it does not touch.
+
+## `Rbtree` (`Amcc.Gen.Rbtree`, `Amcc/Gen/RbtreeProof.lean`)
+
+Proved once, for every field (`t : RbtreeC.Tr`: its `FieldCtx`, sort key
+`t.key` and key type `t.kt`, `u8`/`u32`/`u64`); a schema's Lean file states
+each one for each of its `Rbtree` fields, as `Generated.<stem>.<O>_<f>_<Op>`,
+with no proof beyond `rfl` lookups and `decide` (`t.Valid`: the field's
+twelve names are distinct, the sort key among them).
+
+`t.Rep m o zs` — memory `m` holds the ordered list `zs` (row paths, ascending
+by key, equal keys in insertion order) at owner path `o`: a red-black tree
+of the rows (left, right, up, colour; `<f>_root`, `<f>_n`) whose in-order
+list is `zs`, threaded by `next`/`prev` from `<f>_head` to `<f>_tail`, every
+row's flag set, the owner and rows pairwise the same object or disjoint.
+`keyOf (node t m) q`: row `q`'s key. `insertBy key true q zs`: `zs` with `q`
+after every row of key at most `q`'s. `t.sideFp o S`: the owner's four fields
+and the side's seven fields of the rows `S` (not the key).
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `rep_insert` | `Insert(o, q)`, `q ∉ zs`, `q`'s flag clear, `q` separated, its node encoded | — | `Rep … (insertBy key true q zs)` | `sideFp o (q :: zs)` |
+| `rep_remove` | `Remove(o, q)`, `q ∈ zs` | — | `Rep … (zs.erase q)`, `q`'s flag clear | `sideFp o zs` |
+| `rep_first` / `rep_last` | `First(o)` / `Last(o)` | `zs.head?` / `zs.getLast?` | unchanged | nothing |
+| `rep_n` / `rep_emptyQ` | `N(o)` / `EmptyQ(o)` | `zs.length` (as `u32`) / `zs.isEmpty` | unchanged | nothing |
+| `rep_next` / `rep_prev` | `Next(q)` / `Prev(q)`, `q ∈ zs` | the row after / before `q`, or `NULL` | unchanged | nothing |
+| `rep_inTreeQ` | `InTreeQ(q)`, `q ∈ zs` | `true` | unchanged | nothing |
+| `rep_firstGe` | `FirstGe(o, kv)`, `kv` a key of value `k` | first row of key `≥ k`, or `NULL` | unchanged | nothing |
+| `rep_find` | `Find(o, kv)` | first row of key `= k`, or `NULL` | unchanged | nothing |
+| `rep_reads` | — | — | `Rep t · o zs` depends only on `repFp t o zs` | — |
+
+Hypotheses: `t.Valid`; the program's functions under the field's names are
+the generated ones (`lookupFun`, and `TreeNamesOk` for the nine internal
+tree functions, `treeNamesOk` from their lookups); `OwnerAt t.c o`;
+`t.Rep m o zs`; for `Insert`, `Remove`, `FirstGe`, `Find` the size stays
+below `2^32 - 2`. Facts 1–4 of `docs/ROUND-1.md`: insert then find is
+`rep_insert` then `rep_find` on `insertBy`; no phantom rows and walk order
+are `Rep`'s list (`rep_first`, `rep_next`, `rep_last`, `rep_prev`); exact
+effect is `insertBy`/`erase`. Fact 5 (frame) is `PWrites` with `rep_reads`
+and `Llist.rep_reads`, as for `Llist`.

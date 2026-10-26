@@ -33,10 +33,10 @@ set_option linter.unusedSimpArgs false
 namespace Amcc.Containers.HashIdx
 
 open CSubset Amcc.Logic Amcc.Lens Amcc.Containers
-open Amcc.Containers.OrdList.TreeC (Ptr encPtr DB Cl Ex ex_cons ex_ret callAt_none ex_call s_var
-  ex_whenSome ex_whenB args2 outV cl)
+open Amcc.Containers.HashPtr (Ptr encPtr DB ex_whenSome)
+open Amcc.Exec (Cl Ex ex_cons ex_ret callAt_none ex_call s_var ex_whenB args2 outV cl)
 open Amcc.Containers.Hash (HashOK emptyF rehashF rehashBody)
-open Amcc.Containers.Tree (Ctl loopN)
+open Amcc.Exec (Ctl loopN)
 
 variable {prog : Program}
 
@@ -70,7 +70,7 @@ theorem grow_refused {L : Layout} (hlk : lookupFun prog (L.f "grow") = .ok L.gro
   have hbody : execStmt prog d L.growFn.body
       (m.toStore (frGrow (encPtr (some db)) .null .null (.u32 0) (.u32 0) (.u32 0) .null)) =
       .error (.trap L.trapCode) := by
-    rw [OrdList.TreeC.execStmt_cl]
+    rw [Exec.execStmt_cl]
     simp only [Layout.growFn, Layout.fnD, Layout.blk, Layout.set, Layout.var, Layout.rd, Layout.g,
       Layout.pf, Layout.parVar, Layout.rvx, Layout.when, Layout.eq, Layout.nullTab, Layout.lu32]
     rw [x_block_cons (x_set_var (by rfl) (ev_g hs.tab)),
@@ -204,7 +204,7 @@ theorem rehash_loop {L : Layout} (hlkP : lookupFun prog (L.f "put") = .ok L.putF
     have hset : (((withTab M nb Tj).toStore ((loc.set "i" ival).set "p" pval)).setLocal "i"
         (.u32 (UInt32.ofNat j))) = (withTab M nb Tj).toStore ((loc.set "i" (.u32 (UInt32.ofNat j))).set "p" pval) := by
       simp only [Store.setLocal, Mem.toStore]
-      rw [env_set_comm _ (by decide : ("p" : Ident) ≠ "i"), OrdList.TreeC.Env.set_set]
+      rw [env_set_comm _ (by decide : ("p" : Ident) ≠ "i"), Exec.Env.set_set]
     rw [hset]
     -- the model's step
     obtain ⟨rest, hrest⟩ : ∃ r, T.length - j = r + 1 := ⟨T.length - j - 1, by omega⟩
@@ -232,7 +232,7 @@ theorem rehash_loop {L : Layout} (hlkP : lookupFun prog (L.f "put") = .ok L.putF
           some (encPtr (some db)) := by
         rw [Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact hdb
       have hloc2 : (((loc.set "i" (.u32 (UInt32.ofNat j))).set "p" pval).set "p" (encPtr T[j])) =
-          (loc.set "i" (.u32 (UInt32.ofNat j))).set "p" (encPtr T[j]) := OrdList.TreeC.Env.set_set _ _ _ _
+          (loc.set "i" (.u32 (UInt32.ofNat j))).set "p" (encPtr T[j]) := Exec.Env.set_set _ _ _ _
       refine ex_whenSome (x := "p") (p := T[j]) hgp2 (fun a ha => ?_) (fun hn => ?_)
       · rw [ha] at hloop
         simp only at hloop
@@ -246,12 +246,12 @@ theorem rehash_loop {L : Layout} (hlkP : lookupFun prog (L.f "put") = .ok L.putF
           rw [hhv] at he
           obtain ⟨m', hcall, rfl⟩ := put_sim hlkP (hs.withTab hlen) (by rw [hrd]; exact hh) he dd
           refine ex_call (d := dd) (args2 (ev_var hgdb) (ev_var (by rw [hgp2, ha]))) hcall ?_
-          refine OrdList.TreeC.ex_nil ⟨rfl, Tj.set ps (some a), .u32 (UInt32.ofNat j), encPtr (some a), ?_,
+          refine Exec.ex_nil ⟨rfl, Tj.set ps (some a), .u32 (UInt32.ofNat j), encPtr (some a), ?_,
             by rw [List.length_set, hlen], by omega, by rw [hrest']; exact hloop⟩
           rw [wrA_withTab, hloc2, ha]
       · rw [hn] at hloop
         simp only at hloop
-        refine OrdList.TreeC.ex_nil ⟨rfl, Tj, .u32 (UInt32.ofNat j), encPtr none, ?_, hlen, by omega,
+        refine Exec.ex_nil ⟨rfl, Tj, .u32 (UInt32.ofNat j), encPtr none, ?_, hlen, by omega,
           by rw [hrest']; exact hloop⟩
         rw [hloc2, hn]
     exact ⟨σ', o, hB, fun _ => hQ.2, fun v hv => by rw [hQ.1] at hv; cases hv⟩
@@ -263,7 +263,7 @@ theorem rehash_loop {L : Layout} (hlkP : lookupFun prog (L.f "put") = .ok L.putF
     subst hloop
     refine ⟨rfl, .u32 (UInt32.ofNat (0 + T.length)), pval, ?_⟩
     simp only [Store.setLocal, Mem.toStore]
-    rw [env_set_comm _ (by decide : ("p" : Ident) ≠ "i"), OrdList.TreeC.Env.set_set]
+    rw [env_set_comm _ (by decide : ("p" : Ident) ≠ "i"), Exec.Env.set_set]
   obtain ⟨r, hr, hq⟩ := forLoop_inv B "i" I Qf T.length 0 (M.toStore loc) hstep hfin
     ⟨List.replicate S' none, iv0, pv0,
       by rw [withTab_self hS'blk, env_set_get hi0, env_set_get hp0], by simp, Nat.zero_le _,
@@ -346,7 +346,7 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
       exact rdB_wrB_self ((hg0 _).trans hs.tab) _
     · simp only [gSet]
       refine get?_wrB_arr (get?_wrB_arr ?_)
-      simp [gAlloc, Heap.get?, Value.arrOf, List.map_replicate, OrdList.TreeC.encPtr]
+      simp [gAlloc, Heap.get?, Value.arrOf, List.map_replicate, HashPtr.encPtr]
     · rw [hrd6 _ _ hnbdb hd.tab_n.symm hd.mask_n.symm]; exact hs.cnt
   have htb6 : (gSet L m db S (mk + Nat.toUInt32 1 + (mk + Nat.toUInt32 1) - Nat.toUInt32 1)).hp.get? tb =
       some (.arr (T.map encPtr)) := by
@@ -388,7 +388,7 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
       L.TabIs (gFree (withTab G m.next T') tb) db m.next ∧
       Writes (L.parFp m db) m (gFree (withTab G m.next T') tb) ∧
       Owns (L.parFp m db) m (gFree (withTab G m.next T') tb) from
-    OrdList.TreeC.ex_nil ⟨rfl, hP _ rfl⟩
+    Exec.ex_nil ⟨rfl, hP _ rfl⟩
   intro G hG
   have hwG : Writes (L.parFp m db) m G := by
     rw [← hG]
@@ -434,7 +434,7 @@ theorem grow_granted {L : Layout} (hd : L.Distinct) (hlk : lookupFun prog (L.f "
     have : (withTab G m.next T').hp.get? x = none := by
       show (Heap.set _ m.next _).get? x = _
       rw [Heap.get?_set_ne _ (by omega), ← hG]; simp only [gSet]
-      refine OrdList.TreeC.Lens.wrB_none (OrdList.TreeC.Lens.wrB_none ?_)
+      refine HashPtr.wrB_none (HashPtr.wrB_none ?_)
       simp only [gAlloc, Heap.get?]; rw [if_neg (by omega)]; exact hfr x (by omega)
     simp [this]
   · intro a ha hadb harr
@@ -524,9 +524,9 @@ theorem insertGrow_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
       (by obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hoh; rw [hfl1 _ _ _ hw hd.hash_tab hd.hash_mask]; rfl)
       (by obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hol; rw [hfl1 _ _ _ hw hd.inl_tab hd.inl_mask]; rfl)
       (by have := hs.nlt; omega) (dd + 1)
-    refine ex_call (d := dd + 1) (OrdList.TreeC.args1 (ev_var (by rfl))) hcG ?_
-    refine ex_call (d := dd + 1) (OrdList.TreeC.args3 (ev_var (by rfl)) (ev_var (by rfl)) (ev_var (by rfl))) hcP ?_
-    refine OrdList.TreeC.ex_nil ⟨rfl, ?_⟩
+    refine ex_call (d := dd + 1) (Exec.args1 (ev_var (by rfl))) hcG ?_
+    refine ex_call (d := dd + 1) (Exec.args3 (ev_var (by rfl)) (ev_var (by rfl)) (ev_var (by rfl))) hcP ?_
+    refine Exec.ex_nil ⟨rfl, ?_⟩
     rw [if_pos hc, Mem.toStore_toMem]
     have hoh1 : (rdB m1 o L.hash).isSome := by
       obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hoh; rw [hfl1 _ _ _ hw hd.hash_tab hd.hash_mask]; rfl
@@ -578,8 +578,8 @@ theorem insertGrow_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
     have hc : ¬ (S - 1) / 2 < idx.length := by
       have h1 := hb; rw [shr1_lt] at h1; have h2 := hs.maskv; simp only [decide_eq_true_eq, decide_eq_false_iff_not] at h1; omega
     obtain ⟨m2, hcP, hr2, hfr2⟩ := insert_spec hd hlkC' hr hoi hko hoh hol (by omega) (dd + 1)
-    refine ex_call (d := dd + 1) (OrdList.TreeC.args3 (ev_var (by rfl)) (ev_var (by rfl)) (ev_var (by rfl))) hcP ?_
-    refine OrdList.TreeC.ex_nil ⟨rfl, ?_⟩
+    refine ex_call (d := dd + 1) (Exec.args3 (ev_var (by rfl)) (ev_var (by rfl)) (ev_var (by rfl))) hcP ?_
+    refine Exec.ex_nil ⟨rfl, ?_⟩
     rw [if_neg hc, Mem.toStore_toMem]
     obtain ⟨hw2, ho2⟩ := insert_writes hd hlkC' hr hoi hoh hol (by omega) hcP
     exact ⟨hr2, fun a f _ hao hadb harr => hfr2 a f hao hadb harr, hw2, ho2⟩
@@ -642,7 +642,7 @@ theorem init_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
       = some w3 := by
     rw [rdB_wrB_ne_fld _ _ _ hd.mask_n.symm, rdB_wrB_ne_fld _ _ _ hd.tab_n.symm, hAdb]; exact h3
   refine ex_cons (x_set_pf (by rfl) hn1 (ev_lit_u32 _)) ?_
-  refine OrdList.TreeC.ex_nil ⟨rfl, ?_⟩
+  refine Exec.ex_nil ⟨rfl, ?_⟩
   rw [Mem.toStore_toMem]
   have hne : db ≠ m.next := Nat.ne_of_lt hdbn
   refine ⟨⟨m.next, List.replicate 16 none, Nat.toUInt32 15, Nat.toUInt32 0,
@@ -651,7 +651,7 @@ theorem init_spec {L : Layout} {hf : UInt64 → UInt32} (hd : L.Distinct)
   · rw [rdB_wrB_ne_fld _ _ _ hd.tab_n, rdB_wrB_ne_fld _ _ _ hd.tab_mask]
     exact rdB_wrB_self ((hAdb _).trans h1) _
   · refine get?_wrB_arr (get?_wrB_arr (get?_wrB_arr ?_))
-    rw [hAnb]; simp [Value.arrOf, List.map_replicate, OrdList.TreeC.encPtr]
+    rw [hAnb]; simp [Value.arrOf, List.map_replicate, HashPtr.encPtr]
   · rw [rdB_wrB_ne_fld _ _ _ hd.mask_n]; exact rdB_wrB_self hm1 _
   · exact rdB_wrB_self hn1 _
   · intro a ha hadb

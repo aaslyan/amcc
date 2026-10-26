@@ -20,7 +20,7 @@ set_option linter.unusedSectionVars false
 
 namespace Amcc.Containers.Hash
 
-open Amcc.Containers.Tree (Ctl loopN)
+open Amcc.Exec (Ctl loopN)
 
 /-- A loop that returned (its final step gives nothing) returns the same
 with more iterations. -/

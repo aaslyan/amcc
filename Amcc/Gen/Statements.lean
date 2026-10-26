@@ -49,6 +49,38 @@ def llistSpecs : List (String × String × Bool × List String) :=
   , ("Prev", "rep_prev", false, ["Prev"])
   , ("InLlistQ", "rep_inQ", false, ["InLlistQ"]) ]
 
+/-- `Rbtree`'s functions: the operation, the term that builds it from the
+field's `tr` (written `T`), and whether it is internal (proved through the
+API functions that call it). -/
+def rbtreeOps : List (String × String × Bool) :=
+  [ ("RotateLeft", "T.rotFn true", true), ("RotateRight", "T.rotFn false", true)
+  , ("InsertFixup", "T.insFixFn", true), ("Place", "T.placeFn", true), ("Transplant", "T.transplantFn", true)
+  , ("FirstImpl", "T.minFn", true), ("RemoveFixup", "T.delFixFn", true), ("TreeRemove", "T.removeFn", true)
+  , ("LowerBound", "T.lbFn", true)
+  , ("InsertImpl", "Rbtree.insertImplDef T.c", true), ("RemoveImpl", "Rbtree.removeImplDef T.c", true)
+  , ("Insert", "Rbtree.insertDef T.c", false), ("Remove", "Rbtree.removeDef T.c", false)
+  , ("First", "Rbtree.firstDef T.c", false), ("Last", "Rbtree.lastDef T.c", false)
+  , ("Next", "Rbtree.nextDef T.c", false), ("Prev", "Rbtree.prevDef T.c", false)
+  , ("InTreeQ", "Rbtree.inTreeQDef T.c", false), ("N", "Rbtree.nDef T.c", false)
+  , ("EmptyQ", "Rbtree.emptyQDef T.c", false), ("FirstGe", "Rbtree.firstGeDef T.c T.kt", false)
+  , ("Find", "Rbtree.findDef T.c T.key T.kt", false) ]
+
+/-- The tree functions `Rbtree.treeNamesOk` takes, in its order. -/
+def rbtreeTree : List String :=
+  ["RotateLeft", "RotateRight", "InsertFixup", "Place", "Transplant", "FirstImpl", "RemoveFixup",
+   "TreeRemove", "LowerBound"]
+
+/-- `Rbtree`'s call specifications: the operation, the theorem, and its
+arguments after the field (`!V`: `Valid`, `!N`: the tree functions, else a
+lookup). -/
+def rbtreeSpecs : List (String × String × List String) :=
+  [ ("Insert", "rep_insert", ["!V", "!N", "InsertImpl", "Insert"])
+  , ("Remove", "rep_remove", ["!V", "!N", "RemoveImpl", "Remove"])
+  , ("First", "rep_first", ["First"]), ("Last", "rep_last", ["Last"]), ("N", "rep_n", ["N"])
+  , ("EmptyQ", "rep_emptyQ", ["EmptyQ"]), ("Next", "rep_next", ["Next"]), ("Prev", "rep_prev", ["Prev"])
+  , ("InTreeQ", "rep_inTreeQ", ["InTreeQ"])
+  , ("FirstGe", "rep_firstGe", ["!V", "!N", "FirstGe"]), ("Find", "rep_find", ["!V", "!N", "Find"]) ]
+
 def pr {α : Type} [Repr α] (a : α) : String := (repr a).pretty 1000000
 
 /-- The reftype and operation behind a generated function. -/
@@ -63,18 +95,43 @@ def origin (ixs : List Indexed) (f : Ident) : String :=
 /-- A field's prefix in the file. -/
 def tag (ix : Indexed) : String := s!"{ix.ctx.owner}_{ix.ctx.fld}"
 
-/-- The template a function of a proved field is, if it is one. -/
-def template (lls : List Indexed) (f : Ident) : Option (Indexed × String × String) :=
-  lls.findSome? (fun ix => (llistOps.find? (fun (op, _) => f == ix.ctx.fn op)).map (fun (op, dn) => (ix, op, dn)))
+/-- A proved field: its reftype and, per generated function, the operation,
+the term the program holds, and whether it is internal. -/
+structure Proved where
+  ix : Indexed
+  rt : Dmmeta.Reftype
+  ops : List (String × String × Bool)
 
-/-- One field's section. -/
-def llistSection (ix : Indexed) : String := Id.run do
+def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
+  ixs.filterMap fun ix =>
+    let t := tag ix
+    match ix.field.reftype with
+    | .Llist => some ⟨ix, .Llist, llistOps.map (fun (op, dn) => (op, s!"Llist.{dn} ctx_{t}", false))⟩
+    | .Rbtree => some ⟨ix, .Rbtree, rbtreeOps.map (fun (op, tm, i) => (op, tm.replace "T." s!"tr_{t}.", i))⟩
+    | _ => none
+
+/-- The proved field and operation a generated function is, if it is one. -/
+def template (ps : List Proved) (f : Ident) : Option (Proved × String × String × Bool) :=
+  ps.findSome? (fun pf => (pf.ops.find? (fun (op, _, _) => f == pf.ix.ctx.fn op)).map
+    (fun (op, tm, i) => (pf, op, tm, i)))
+
+/-- The sort key and its type of an `Rbtree` field. -/
+def sortKey (d : Dmmeta.Db) (ix : Indexed) : CSubset.Ident × ScalarTy :=
+  match d.attr? .sortfld ix.ownerName ix.field.name with
+  | some (.sortfld ct x) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
+  | _ => ("", .u64)
+
+def lookups (pf : Proved) (who : String) : String :=
+  String.join (pf.ops.map (fun (op, tm, _) =>
+    s!"theorem {tag pf.ix}_lk_{op} : lookupFun program ({who}.fn {op.quote}) = .ok ({tm}) := by rfl\n"))
+
+/-- One `Llist` field's section. -/
+def llistSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
   let t := tag ix
   let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Llist`) -/\n\n"
   out := out ++ s!"theorem {t}_valid : Llist.Valid ctx_{t} := Llist.valid _\n\n"
-  for (op, dn) in llistOps do
-    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program (ctx_{t}.fn {op.quote}) = .ok (Llist.{dn} ctx_{t}) := by rfl\n"
-  out := out ++ "\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
   for (op, thm, needsValid, lks) in llistSpecs do
     let args := " ".intercalate ((if needsValid then [s!"{t}_valid"] else []) ++ lks.map (fun l => s!"{t}_lk_{l}"))
     out := out ++ s!"/-- `{ix.ctx.fn op}`: `Llist.{thm}` for this field. -/
@@ -91,17 +148,53 @@ theorem {t}_reads (o : Path) (qs : List Path) :
 "
   return out
 
+/-- One `Rbtree` field's section. -/
+def rbtreeSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let tr := s!"tr_{t}"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Rbtree`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {tr}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{tr}.c" ++ "\n"
+  out := out ++ s!"theorem {t}_names : RbtreeC.TreeNamesOk program {tr} :=\n  Rbtree.treeNamesOk {" ".intercalate (rbtreeTree.map (fun op => s!"{t}_lk_{op}"))}\n\n"
+  for (op, thm, as) in rbtreeSpecs do
+    let args := " ".intercalate (as.map (fun a =>
+      if a == "!V" then s!"{t}_valid" else if a == "!N" then s!"{t}_names" else s!"{t}_lk_{a}"))
+    out := out ++ s!"/-- `{ix.ctx.fn op}`: `Rbtree.{thm}` for this field. -/
+theorem {t}_{op} : ∀ \{m : Mem} \{o : Path} \{zs : List Path},
+    type_of% (Rbtree.{thm} (t := {tr}) (m := m) (o := o) (zs := zs) (p := program) {args}) :=
+  Rbtree.{thm} {args}
+
+"
+  out := out ++ s!"/-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
+theorem {t}_reads (o : Path) (zs : List Path) :
+    PReads (Rbtree.repFp {tr} o zs) (fun m => {tr}.Rep m o zs) :=
+  Rbtree.rep_reads o zs
+
+"
+  return out
+
 /-- The file's text. -/
-def emit (stem specText : String) (d : Dmmeta.Db) (p : Program) : String :=
-  let ixs := indexedFields d.layoutSorted.withBuiltins
-  let lls := ixs.filter (fun ix => ix.field.reftype == .Llist)
+def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) : String :=
+  let d := d0.layoutSorted.withBuiltins
+  let ixs := indexedFields d
+  let ps := proved d ixs
   let names := p.funs.map (·.name)
-  let funText := p.funs.map (fun fd => match template lls fd.name with
-    | some (ix, _, dn) => s!"Llist.{dn} ctx_{tag ix}"
+  let funText := p.funs.map (fun fd => match template ps fd.name with
+    | some (_, _, tm, _) => tm
     | none => s!"({pr fd})")
+  let decls := String.join (ps.map (fun pf => match pf.rt with
+    | .Rbtree =>
+      let (k, kt) := sortKey d pf.ix
+      s!"/-- `{pf.ix.ownerName}.{pf.ix.field.name}`, an `Rbtree`. -/\ndef tr_{tag pf.ix} : RbtreeC.Tr := \{ c := {pr pf.ix.ctx}, key := {k.quote}, kt := {pr kt} }\n\n"
+    | _ => s!"/-- `{pf.ix.ownerName}.{pf.ix.field.name}`, a `Llist`. -/\ndef ctx_{tag pf.ix} : FieldCtx := {pr pf.ix.ctx}\n\n"))
+  let sections := String.join (ps.map (fun pf => match pf.rt with
+    | .Rbtree => rbtreeSection pf
+    | _ => llistSection pf))
   s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
+import Amcc.Gen.RbtreeProof
 
 /-!
 # `{stem}`: the generated functions, stated
@@ -113,7 +206,8 @@ Do not edit.
 reftype written as its template applied to its field. Each call
 specification below is the reftype's theorem, proved once for every field,
 applied to the field and to `program`; the lookups it takes are checked here
-by `rfl`. The list at the end says which functions are not proved
+by `rfl`, and an `Rbtree` field's names (its sort key against the generated
+fields) by `decide`. The list at the end says which functions are not proved
 yet.
 -/
 
@@ -129,8 +223,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ String.join (lls.map (fun ix =>
-    s!"/-- `{ix.ownerName}.{ix.field.name}`, a `Llist`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n")) ++
+" ++ decls ++
 s!"/-- The program the C was printed from. -/
 def program : Program :=
   \{ structs := {pr p.structs}
@@ -148,11 +241,15 @@ def program : Program :=
 -- The generated functions, in the order of the C. checked by: `lake build`
 #guard program.funs.map (·.name) == {repr names}
 
-" ++ String.join (lls.map llistSection) ++
+" ++ sections ++
 "/-! ## Every generated function
 
 " ++ String.join (names.map (fun f =>
-    s!"* `{f}` — {origin ixs f}{if (template lls f).isSome then " — call specification above" else " — not proved yet"}\n")) ++
+    let st := match template ps f with
+      | some (_, _, _, false) => " — call specification above"
+      | some (_, _, _, true) => " — internal; proved inside the call specifications that call it"
+      | none => " — not proved yet"
+    s!"* `{f}` — {origin ixs f}{st}\n")) ++
 s!"-/
 
 end Generated.{stem}
