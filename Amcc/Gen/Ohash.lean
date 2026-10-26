@@ -41,10 +41,13 @@ variable (c : FieldCtx) (key : Ident) (kt : ScalarTy)
 def hashF := c.xfN "hashval"
 def inF := c.xfN "in"
 
-/-- The slot struct: a row pointer and its hash. -/
+/-- The slot struct: a row pointer and its hash. Its two field names begin
+with `_`, which no schema name does (`Dmmeta.check`), so they are none of
+an index's or a row's names — what the xref proofs need of a block of
+records (`IxSpec.auxF`). -/
 def slotS : Ident := s!"{c.owner}_{c.fld}_slot"
-def rowF : Ident := "row"
-def hcF : Ident := "hash"
+def rowF : Ident := "_row"
+def hcF : Ident := "_hash"
 
 def slotDef : StructDef := { name := slotS c, fields := [(rowF, .ptr (.strct c.elem)), (hcF, .scalar .u32)] }
 

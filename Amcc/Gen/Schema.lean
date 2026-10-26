@@ -50,6 +50,8 @@ structure Indexed where
   /-- The schema's owner and field, for the attribute records. -/
   ownerName : CSubset.Ident
   field : Field
+  /-- A `Thash` with `open:Y`: the open-addressing variant (`Amcc/Gen/Ohash.lean`). -/
+  openHash : Bool := false
   deriving Repr
 
 /-- The membership flag an index keeps on the element. -/
@@ -156,7 +158,8 @@ def indexedFields (d : Db) : List Indexed :=
                , glob := if d.root == some o.name then some (rootGlobal o.name) else none
                , xf := if d.root == some o.name then mangle f.name
                        else s!"{FieldCtx.lower (mangle o.name)}_{mangle f.name}" }
-      , ownerName := o.name, field := f }))
+      , ownerName := o.name, field := f
+      , openHash := f.reftype == .Thash && d.thashOpen o.name f.name }))
 
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
@@ -176,7 +179,7 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
   | .Thash => do
     let (k, t) ← keyOf .thash
-    if d.thashOpen ix.ownerName ix.field.name then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t)
+    if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t)
   | .Tary => .ok (Tary.emit c structs)
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
