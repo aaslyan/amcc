@@ -377,7 +377,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) {q : Path} (hq : q ∈ rs)
     (d : Nat) :
     ∃ m', callAt p d m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧ t.Rep m' o (rs.erase q) ∧
-      rdP m' q t.inl = some (.bool false) ∧ PWrites (t.opW m o (· ∈ rs)) m m' := by
+      rdP m' q t.inl = some (.bool false) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.bE = rdP m o t.bE := by
   have hd := hv.distinct
   have hg := t.rep_glob hr hown
   obtain ⟨nb, chs, hbN, hcnt, hcase, hperm, hnd, hfl, hkeys, hsep, hlen⟩ := hr
@@ -605,7 +605,8 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
   have hpos : 1 ≤ rs.length := List.length_pos_of_mem hq
   refine ⟨⟨2 ^ j, chs', ?_, ?_, Or.inr ⟨⟨j, hj2, hj30, rfl⟩, b, ?_, ⟨hblkM, hchl', hchs'⟩, hob,
       fun r hr => hrb r (List.mem_of_mem_erase hr)⟩, ?_, hnd.erase q, ?_, ?_,
-      sepOn_mono hsep (fun x hx => List.mem_of_mem_erase hx), by omega⟩, ?_, ?_⟩
+      sepOn_mono hsep (fun x hx => List.mem_of_mem_erase hx), by omega⟩, ?_, ?_,
+      hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl)⟩
   · rw [hown' t.bN (Or.inl rfl) (by rw [hbN]; rfl)]; exact hbN
   · rw [hMc, hlenE, ofNat_sub_one hpos (by omega)]
   · rw [hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl)]; exact hbE
@@ -630,37 +631,6 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
 end Th
 
 /-! ## What the representation reads -/
-
-/-- A pointer or `NULL`. -/
-def IsPtrV : Value → Prop
-  | .null => True
-  | .ptr _ => True
-  | _ => False
-
-theorem getPath_ptrv_fld {v : Value} (hv : IsPtrV v) : ∀ (st : List PathStep) (f : Ident), v.getPath (st ++ [.fld f]) = none
-  | [], f => by cases v <;> simp_all [IsPtrV, Value.getPath, Value.getStep]
-  | s :: st, f => by cases v <;> simp_all [IsPtrV, Value.getPath, Value.getStep]
-
-theorem getPath_arr_fld {vs : List Value} (hvs : ∀ v ∈ vs, IsPtrV v) :
-    ∀ (st : List PathStep) (f : Ident), (Value.arr vs).getPath (st ++ [.fld f]) = none
-  | [], f => by simp [Value.getPath, Value.getStep]
-  | s :: st, f => by
-    cases s with
-    | fld g => simp [Value.getPath, Value.getStep]
-    | idx i =>
-      simp only [List.cons_append, Value.getPath, Value.getStep]
-      cases h : vs[i]? with
-      | none => rfl
-      | some v => exact getPath_ptrv_fld (hvs v (List.mem_of_getElem? h)) st f
-
-/-- **A readable field is not inside a block of pointers.** -/
-theorem fld_not_ptrarr {m : Mem} {b : Nat} {vs : List Value} (hb : readMem m ⟨.blk b, []⟩ = some (.arr vs))
-    (hvs : ∀ v ∈ vs, IsPtrV v) {x : Path} {f : Ident} (hx : (readMem m (fldPath x f)).isSome) : x.root ≠ .blk b := by
-  intro e
-  rw [readMem_root] at hb
-  simp only [readMem, Store.readPath, fldPath, e, Store.rootVal, Mem.toStore, hb] at hx
-  rw [getPath_arr_fld hvs] at hx
-  exact absurd hx (by simp)
 
 theorem isPtrV_encPtr (p : RbtreeC.Ptr) : IsPtrV (encPtr p) := by cases p <;> trivial
 

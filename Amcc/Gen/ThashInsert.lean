@@ -417,7 +417,8 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
     ∃ m' w, callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o ++ [.ptr q]) = .ok (m', some (.bool w)) ∧
       (w = true ↔ ∀ r ∈ rs, t.keyN m r ≠ t.keyN m q) ∧
       (w = true → t.Rep m' o (q :: rs)) ∧ (w = false → t.Rep m' o rs) ∧
-      PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m m' := by
+      PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m m' ∧
+      ∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b' := by
   have hd := hv.distinct
   have hg := t.rep_glob hr hown
   obtain ⟨hinl, hnxS, hhvS, kvq, hkvq, hdq⟩ := hrdy
@@ -587,9 +588,17 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
       have hrr := chain_mem hperm hkk hr
       rw [hkey2 r hrr] at e
       exact h r hrr (e.trans hkeyq.symm)
+  -- the block, after `Reserve`, is the old one or a fresh one
+  have hblkM : ∀ b', rdP m2 o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b' :=
+    fun b' hb' => by
+      rcases hblk2 b' hb' with ⟨b'', hb'', e⟩ | h
+      · exact Or.inl ⟨b'', by rw [← hbE1]; exact hb'', e⟩
+      · have : m1.next = m.next := by rw [← hm1]; exact wrP_next _ _ _ _
+        exact Or.inr (by omega)
   obtain ⟨m', v, hc, w, rfl, hP⟩ := callAt_some (P := fun m' v => ∃ w, v = .bool w ∧
       (w = true ↔ ∀ r ∈ rs, t.keyN m r ≠ t.keyN m q) ∧ (w = true → t.Rep m' o (q :: rs)) ∧ (w = false → t.Rep m' o rs) ∧
-      PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m m') hlkI hfr t.insertMaybe_body (by
+      PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m m' ∧
+      ∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') hlkI hfr t.insertMaybe_body (by
     simp only [insertSS]
     refine ex_cons hx1 (ex_when hflag ?_)
     simp only [if_true, insSS, List.cons_append]
@@ -651,11 +660,12 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
     cases w with
     | false =>
       simp only [Bool.false_eq_true, if_false, List.nil_append]
-      refine ex_ret (x_ret_some (ev_var hret')) ⟨_, rfl, false, rfl, hiffw, (fun h => nomatch h), ?_, ?_⟩
+      refine ex_ret (x_ret_some (ev_var hret')) ⟨_, rfl, false, rfl, hiffw, (fun h => nomatch h), ?_, ?_, ?_⟩
       · intro _
         exact ⟨_, chs, hbN2, hcnt2, Or.inr ⟨⟨j, hj2, hj30, rfl⟩, b2, hbE2,
           ⟨hblk, hchl, hchs⟩, hob2, hrb2⟩, hperm, hnd, hfl, hkeys, hsep', hlen'⟩
       · exact hpw02
+      · exact hblkM
     | true =>
       simp only [if_true, List.cons_append, List.nil_append]
       obtain ⟨wnx, hwnx⟩ := Option.isSome_iff_exists.mp hq2nx
@@ -692,7 +702,7 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
       have hnodup : ∀ r ∈ rs, t.keyN m2 r ≠ some kq := fun r hr e => by
         rw [hkey2 r hr] at e
         exact hiffw.mp rfl r hr (e.trans hkeyq.symm)
-      refine ex_ret (x_ret_some (ev_var hret')) ⟨_, rfl, true, rfl, hiffw, fun _ => ?_, (fun h => nomatch h), ?_⟩
+      refine ex_ret (x_ret_some (ev_var hret')) ⟨_, rfl, true, rfl, hiffw, fun _ => ?_, (fun h => nomatch h), ?_, ?_⟩
       · exact t.insert_final hd hj30 hj2 hbN2 hcnt2 hbE2 ⟨hblk, hchl, hchs⟩ hob2 hrb2 hperm hnd hfl hkeys hq hsq hqb2
           hq2key hkq hq2hv hq2in hq2nx hnodup hcap
       · have hpwP : PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m (pushM m2 t.nx b2 chs kk q) := by
@@ -706,7 +716,18 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
           · have : m1.next = m.next := by rw [← hm1]; exact wrP_next _ _ _ _
             exact PWrites.wrA_fresh' h1' hfresh (by omega) _ _ _
         exact (hpwP.wrP (Or.inr (Or.inl ⟨q, t.inl, Or.inl rfl, by simp [wFields], rfl⟩)) _).wrP
-          (Or.inl ⟨t.cnt, by simp [parFields], rfl⟩) _)
+          (Or.inl ⟨t.cnt, by simp [parFields], rfl⟩) _
+      · intro b' hb'
+        refine hblkM b' ?_
+        simp only [Store.toMem, Mem.toStore] at hb'
+        rw [rdP_wrP_fld _ _ hd.cnt_bE.symm, rdP_wrP_sep' hSoq.symm (fun _ => hd.bE_in)] at hb'
+        unfold pushM at hb'
+        rw [show rdP (wrA _ b2 _ kk (.ptr q)) o t.bE = readMem (wrA (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?))
+          b2 (chs.map (fun ch => encPtr ch.head?)) kk (.ptr q)) (fldPath o t.bE) from rfl,
+          readMem_wrA_ne (by simpa [fldPath] using hob2)] at hb'
+        rw [show readMem (wrP m2 q t.nx _) (fldPath o t.bE) = rdP (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?)) o t.bE
+          from rfl, rdP_wrP_sep' hSoq.symm (fun _ => hd.bE_nx)] at hb'
+        exact hb')
   exact ⟨m', w, hc, hP⟩
 
 

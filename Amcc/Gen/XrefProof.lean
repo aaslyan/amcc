@@ -2,6 +2,7 @@ import Amcc.Gen.Schema
 import Amcc.Gen.Calls
 import Amcc.Logic.Ex
 import Amcc.Gen.RbtreeC
+import Amcc.Logic.Fresh
 
 /-!
 # `xref`: inserting a row into every index, all or nothing
@@ -284,11 +285,13 @@ theorem keep_across {W R : Path → Prop} {P : Mem → Prop} {m m' : Mem} (hw : 
 /-! ## One index, as the xref theorems see it -/
 
 /-- **What an index offers the xref theorems**: its view and
-representation, what its insert and remove do to them, and the field names
-it touches — `on` on its owner, `wn` written on rows, `rn` read on rows (the
-names `Rep` and `Ready` depend on). -/
+representation, what its insert and remove do to them, and what it touches —
+the names `on` on its owner, `wn` written on rows, `rn` read on rows, and
+`aux`, the blocks it owns besides (a hash's buckets: the block its owner
+points at, read in the memory at hand). A unique index also offers its
+`Find`, by which `XrefMaybe` checks that no other row has the key (`Fit`). -/
 structure IxSpec (p : Program) (c : FieldCtx) where
-  /-- The view: the rows in order, a map, … -/
+  /-- The view: the rows in order, a set, … -/
   V : Type
   Rep : Mem → Path → V → Prop
   mem : V → Path → Prop
@@ -299,38 +302,65 @@ structure IxSpec (p : Program) (c : FieldCtx) where
   on : List Ident
   wn : List Ident
   rn : List Ident
+  /-- The block roots the index owns at owner `o` in memory `m`. -/
+  aux : Mem → Path → Path → Prop
   /-- Row `q`, not in the index, ready to go in. -/
-  Ready : Mem → Path → Prop
+  Ready : Mem → Path → V → Path → Prop
+  /-- No row of the index stops `q` going in (for a unique index: none has its key). -/
+  Fit : Mem → Path → V → Path → Prop
   /-- The separation and size an insert needs. -/
   Ok : Path → V → Path → Prop
   /-- The insert's name, and what it returns when it succeeds. -/
   insOp : String
   insRet : Option Value
-  /-- The call depth the insert and remove need. -/
+  /-- The call depth the insert, the remove and the find need. -/
   kIns : Nat
   kRem : Nat
-  insert : ∀ {m o v q} (d : Nat), OwnerAt c o → Rep m o v → Ready m q → Ok o v q →
-    ∃ m', callAt p (d + kIns) m (c.fn insOp) (argsV c o ++ [.ptr q]) = .ok (m', insRet) ∧
+  kFind : Nat
+  insert : ∀ {m o v q} (d : Nat), m.Fresh → OwnerAt c o → Rep m o v → Ready m o v q → Fit m o v q → Ok o v q →
+    (∃ m', callAt p (d + kIns) m (c.fn insOp) (argsV c o ++ [.ptr q]) = .ok (m', insRet) ∧
       Rep m' o (ins v q) ∧ mem (ins v q) q ∧
-      PWrites (fun w => NameFp (· = o) on w ∨ NameFp (fun x => x = q ∨ rows v x) wn w) m m'
+      PWrites (fun w => NameFp (· = o) on w ∨ NameFp (fun x => x = q ∨ rows v x) wn w ∨ aux m o w) m m' ∧
+      ∀ w, aux m' o w → aux m o w ∨ ∃ b, m.next ≤ b ∧ w = ⟨.blk b, []⟩) ∨
+    ∃ k, callAt p (d + kIns) m (c.fn insOp) (argsV c o ++ [.ptr q]) = .error (.trap k)
   remove : ∀ {m o v q} (d : Nat), OwnerAt c o → Rep m o v → mem v q →
     ∃ m', callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) ∧
       Rep m' o (del v q) ∧ rdP m' q (c.xfN "in") = some (.bool false) ∧
-      PWrites (fun w => NameFp (· = o) on w ∨ NameFp (rows v) wn w) m m'
-  repReads : ∀ o v, PReads (fun w => NameFp (· = o) on w ∨ NameFp (rows v) rn w) (fun m => Rep m o v)
-  readyReads : ∀ q, PReads (NameFp (· = q) rn) (fun m => Ready m q)
-  /-- What `Rep` reads can be read. -/
+      PWrites (fun w => NameFp (· = o) on w ∨ NameFp (rows v) wn w ∨ aux m o w) m m' ∧
+      ∀ w, aux m' o w → aux m o w
+  repReads : ∀ {m m' o v}, Rep m o v →
+    (∀ r, NameFp (· = o) on r ∨ NameFp (rows v) rn r ∨ aux m o r → readMem m' r = readMem m r) → Rep m' o v
+  readyReads : ∀ {m m' o v q}, Rep m o v → Ready m o v q →
+    (∀ r, NameFp (· = q) rn r ∨ NameFp (· = o) on r ∨ NameFp (rows v) rn r ∨ aux m o r →
+      readMem m' r = readMem m r) → Ready m' o v q
+  fitReads : ∀ {m m' o v q}, Rep m o v → Ready m o v q → Fit m o v q →
+    (∀ r, NameFp (· = q) rn r ∨ NameFp (· = o) on r ∨ NameFp (rows v) rn r ∨ aux m o r →
+      readMem m' r = readMem m r) → Fit m' o v q
+  /-- The blocks are found through the owner's names. -/
+  auxReads : ∀ {m m' o}, (∀ r, NameFp (· = o) on r → readMem m' r = readMem m r) → ∀ w, aux m' o w ↔ aux m o w
+  /-- Each block holds an array of pointers, so no field of an object is in it. -/
+  auxPtr : ∀ {m o v}, Rep m o v → ∀ w, aux m o w →
+    ∃ b vs, w = ⟨.blk b, []⟩ ∧ readMem m w = some (.arr vs) ∧ ∀ x ∈ vs, IsPtrV x
+  /-- What `Rep` and `Ready` read by name can be read. -/
   repReadable : ∀ {m o v}, Rep m o v → ∀ r, (NameFp (· = o) on r ∨ NameFp (rows v) rn r) → (readMem m r).isSome
-  readyReadable : ∀ {m q}, Ready m q → ∀ r, NameFp (· = q) rn r → (readMem m r).isSome
+  readyReadable : ∀ {m o v q}, Ready m o v q → ∀ r, NameFp (· = q) rn r → (readMem m r).isSome
   /-- A member's flag is set; a ready row's is clear. -/
   memFlag : ∀ {m o v q}, Rep m o v → mem v q → rdP m q (c.xfN "in") = some (.bool true)
-  readyFlag : ∀ {m q}, Ready m q → rdP m q (c.xfN "in") = some (.bool false)
+  readyFlag : ∀ {m o v q}, Ready m o v q → rdP m q (c.xfN "in") = some (.bool false)
   memRows : ∀ {v q}, mem v q → rows v q
   insRows : ∀ {v q x}, rows (ins v q) x → x = q ∨ rows v x
   delRows : ∀ {v q x}, rows (del v q) x → rows v x
   /-- The flag is one of the names it writes and reads. -/
   inW : c.xfN "in" ∈ wn
   wnR : ∀ f ∈ wn, f ∈ rn
+  /-- For a unique index, the key's field on the row. -/
+  uniqKey : Option Ident
+  /-- `Find(key)` says whether `q` fits: `NULL` or `q` itself exactly when it does. -/
+  find : ∀ {m o v q key} (d : Nat), uniqKey = some key → OwnerAt c o → Rep m o v → Ready m o v q →
+    ∃ kv w, rdP m q key = some kv ∧ callAt p (d + kFind) m (c.fn "Find") (argsV c o ++ [kv]) = .ok (m, some w) ∧
+      ((w = .null ∨ w = .ptr q) ↔ Fit m o v q) ∧ (w = .null ∨ ∃ r, w = .ptr r)
+  /-- An index that is not unique stops no row. -/
+  fitTriv : uniqKey = none → ∀ {m o v q}, Fit m o v q
 
 /-! ## One index's state in an xref call -/
 
@@ -348,17 +378,21 @@ structure Ix (p : Program) where
 /-- The view after the call: the row is in it when the condition held. -/
 def Ix.upd {p : Program} (i : Ix p) (q : Path) : i.S.V := if i.b then i.S.ins i.v q else i.v
 
-/-- The footprint an index's insert writes. -/
-def Ix.wfp {p : Program} (i : Ix p) (q : Path) : Path → Prop := fun w =>
-  NameFp (· = i.o) i.S.on w ∨ NameFp (fun x => x = q ∨ i.S.rows i.v x) i.S.wn w
+/-- What an index's insert or remove writes, its blocks read in `m`. -/
+def Ix.wfp {p : Program} (i : Ix p) (q : Path) (m : Mem) : Path → Prop := fun w =>
+  NameFp (· = i.o) i.S.on w ∨ NameFp (fun x => x = q ∨ i.S.rows i.v x) i.S.wn w ∨ i.S.aux m i.o w
 
-/-- The footprint an index's representation and readiness read. -/
-def Ix.rfp {p : Program} (i : Ix p) (v : i.S.V) (q : Path) : Path → Prop := fun r =>
-  NameFp (· = i.o) i.S.on r ∨ NameFp (fun x => x = q ∨ i.S.rows v x) i.S.rn r
+/-- What index `i` writes, by name, misses what `j` reads, wherever the two
+fields can be on one object: two owners only when their ctypes are one, an
+owner and a row only when the owner is of the element's ctype; rows always. -/
+def NamesHalf {p : Program} (i j : Ix p) : Prop :=
+  (∀ f ∈ i.S.on, i.x.ix.ctx.owner = j.x.ix.ctx.owner → f ∉ j.S.on) ∧
+  (∀ f ∈ i.S.on, i.x.ix.ctx.owner = i.x.ix.ctx.elem → f ∉ j.S.rn) ∧
+  (∀ f ∈ i.S.wn, j.x.ix.ctx.owner = j.x.ix.ctx.elem → f ∉ j.S.on) ∧
+  (∀ f ∈ i.S.wn, f ∉ j.S.rn)
 
-/-- Two indexes touch different names: each writes none that the other reads. -/
-def NamesApart {p : Program} (i j : Ix p) : Prop :=
-  (∀ f ∈ i.S.on ++ i.S.wn, f ∉ j.S.on ++ j.S.rn) ∧ (∀ f ∈ j.S.on ++ j.S.wn, f ∉ i.S.on ++ i.S.rn)
+/-- Two indexes touch different names, each way. -/
+def NamesApart {p : Program} (i j : Ix p) : Prop := NamesHalf i j ∧ NamesHalf j i
 
 /-- An index the row can reach: under the root, or through a `via` that is
 set. An index behind a `NULL` `via` has no owner; the row may still be
@@ -368,6 +402,10 @@ def Ix.Live {p : Program} (i : Ix p) : Prop := i.x.ix.ctx.glob.isSome = true ∨
 /-- The objects an xref call touches: the row, and every reachable index's owner and rows. -/
 def Objs {p : Program} (is : List (Ix p)) (q : Path) : Path → Prop := fun x =>
   x = q ∨ ∃ i ∈ is, i.Live ∧ (x = i.o ∨ i.S.rows i.v x)
+
+/-- The indexes' blocks at `m` are pairwise distinct. -/
+def AuxApart {p : Program} (is : List (Ix p)) (m : Mem) : Prop :=
+  ∀ i ∈ is, ∀ j ∈ is, i.x.ix.ctx ≠ j.x.ix.ctx → i.Live → j.Live → ∀ w, i.S.aux m i.o w → j.S.aux m j.o w → False
 
 /-! ## The inserts -/
 
@@ -400,6 +438,9 @@ structure CallOk {p : Program} (all : List (Ix p)) (q : Path) (D : Nat) : Prop w
   ret : ∀ i ∈ all, i.S.insRet = none ∨ i.S.insRet = some (.bool true)
   own : ∀ i ∈ all, i.Live → OwnerAt i.x.ix.ctx i.o
   depth : ∀ i ∈ all, i.S.kIns ≤ D
+  /-- Objects of different ctypes are different objects. -/
+  typed : ∀ i ∈ all, i.Live → (∀ j ∈ all, j.Live → i.o = j.o → i.x.ix.ctx.owner = j.x.ix.ctx.owner) ∧
+    ∀ x, (x = q ∨ ∃ j ∈ all, j.Live ∧ j.S.rows j.v x) → i.o = x → i.x.ix.ctx.owner = i.x.ix.ctx.elem
 
 /-- An insert's result the composition accepts: none, or `true`. -/
 def retOk : Option Value → Bool
@@ -412,18 +453,39 @@ theorem retOk_eq {r : Option Value} (h : retOk r = true) : r = none ∨ r = some
   | none, _ => exact Or.inl rfl
   | some (.bool true), _ => exact Or.inr rfl
 
+/-- `NamesHalf`, decided. -/
+def halfB {p : Program} (i j : Ix p) : Bool :=
+  i.S.on.all (fun f => !decide (i.x.ix.ctx.owner = j.x.ix.ctx.owner) || !j.S.on.contains f) &&
+  i.S.on.all (fun f => !decide (i.x.ix.ctx.owner = i.x.ix.ctx.elem) || !j.S.rn.contains f) &&
+  i.S.wn.all (fun f => !decide (j.x.ix.ctx.owner = j.x.ix.ctx.elem) || !j.S.on.contains f) &&
+  i.S.wn.all (fun f => !j.S.rn.contains f)
+
+theorem halfB_sound {p : Program} {i j : Ix p} (h : halfB i j = true) : NamesHalf i j := by
+  simp only [halfB, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  refine ⟨fun f hf he hf' => ?_, fun f hf he hf' => ?_, fun f hf he hf' => ?_, fun f hf hf' => ?_⟩
+  · rcases h1 f hf with h | h
+    · exact h he
+    · simp_all
+  · rcases h2 f hf with h | h
+    · exact h he
+    · simp_all
+  · rcases h3 f hf with h | h
+    · exact h he
+    · simp_all
+  · have := h4 f hf; simp_all
+
 /-- **What an xref call needs of its indexes that does not depend on the
 call**: the fields are distinct and touch names apart, each insert is the
-one the generator calls, the call depths fit, no unique hash, a non-root
-index has a `via`, and no index reads or writes a `via`'s name. A Boolean,
-so a schema's file proves it by `rfl`. -/
+one the generator calls, the call depths fit, the unique key is the spec's,
+a non-root index has a `via`, and no index reads or writes a `via`'s name.
+A Boolean, so a schema's file proves it by `rfl`. -/
 def staticOkB {p : Program} (is : List (Ix p)) (D : Nat) : Bool :=
   decide ((is.map (·.x.ix.ctx)).Nodup) &&
-  is.all (fun i => is.all (fun j => decide (i.x.ix.ctx = j.x.ix.ctx) ||
-    ((i.S.on ++ i.S.wn).all (fun f => !(j.S.on ++ j.S.rn).contains f) &&
-     (j.S.on ++ j.S.wn).all (fun f => !(i.S.on ++ i.S.rn).contains f)))) &&
+  is.all (fun i => is.all (fun j => decide (i.x.ix.ctx = j.x.ix.ctx) || (halfB i j && halfB j i))) &&
   is.all (fun i => decide (insertOp i.x.ix.field.reftype = some (i.S.insOp, i.S.insRet.isSome)) &&
-    retOk i.S.insRet && decide (i.S.kIns ≤ D) && decide (i.S.kRem ≤ D) && i.x.uniq.isNone &&
+    retOk i.S.insRet && decide (i.S.kIns ≤ D) && decide (i.S.kRem ≤ D) && decide (i.S.kFind ≤ D) &&
+    decide (i.x.uniq = i.S.uniqKey) &&
     (i.x.ix.ctx.glob.isSome || i.x.via.isSome) &&
     (match i.x.via with
      | none => true
@@ -432,95 +494,160 @@ def staticOkB {p : Program} (is : List (Ix p)) (D : Nat) : Bool :=
 theorem staticOk_facts {p : Program} {is : List (Ix p)} {D : Nat} (h : staticOkB is D = true) :
     (is.map (·.x.ix.ctx)).Nodup ∧ (∀ i ∈ is, ∀ j ∈ is, i.x.ix.ctx ≠ j.x.ix.ctx → NamesApart i j) ∧
     ∀ i ∈ is, insertOp i.x.ix.field.reftype = some (i.S.insOp, i.S.insRet.isSome) ∧
-      (i.S.insRet = none ∨ i.S.insRet = some (.bool true)) ∧ i.S.kIns ≤ D ∧ i.S.kRem ≤ D ∧
-      i.x.uniq = none ∧ (i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v) ∧
+      (i.S.insRet = none ∨ i.S.insRet = some (.bool true)) ∧ i.S.kIns ≤ D ∧ i.S.kRem ≤ D ∧ i.S.kFind ≤ D ∧
+      i.x.uniq = i.S.uniqKey ∧ (i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v) ∧
       ∀ v, i.x.via = some v → ∀ j ∈ is, v ∉ j.S.on ++ j.S.rn := by
   simp only [staticOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨hnd, hap⟩, hi⟩ := h
   refine ⟨hnd, fun i hi' j hj hne => ?_, fun i hi' => ?_⟩
   · have := hap i hi' j hj
-    simp only [Bool.or_eq_true, decide_eq_true_eq, hne, false_or, Bool.and_eq_true, List.all_eq_true,
-      Bool.not_eq_true'] at this
-    exact ⟨fun f hf hf' => by have := this.1 f hf; simp_all, fun f hf hf' => by have := this.2 f hf; simp_all⟩
-  · obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := hi i hi'
-    refine ⟨h1, retOk_eq h2, h3, h4, by simpa using h5, fun hg => ?_, fun v hv j hj => ?_⟩
-    · rw [hg] at h6; simp at h6
-      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h6; exact ⟨v, hv⟩
-    · rw [hv] at h7
-      simp only [List.all_eq_true] at h7
-      have := h7 j hj
+    simp only [Bool.or_eq_true, decide_eq_true_eq, hne, false_or, Bool.and_eq_true] at this
+    exact ⟨halfB_sound this.1, halfB_sound this.2⟩
+  · obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := hi i hi'
+    refine ⟨h1, retOk_eq h2, h3, h4, h5, h6, fun hg => ?_, fun v hv j hj => ?_⟩
+    · rw [hg] at h7; simp at h7
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h7; exact ⟨v, hv⟩
+    · rw [hv] at h8
+      simp only [List.all_eq_true] at h8
+      have := h8 j hj
       simp_all
 
-/-- The call's names, from the static check, with the call's separation and owners. -/
+/-- Objects of different ctypes are different objects: an owner is one of
+its ctype only, a row one of the element's. -/
+def Typed {p : Program} (is : List (Ix p)) (q : Path) : Prop :=
+  ∀ i ∈ is, i.Live → (∀ j ∈ is, j.Live → i.o = j.o → i.x.ix.ctx.owner = j.x.ix.ctx.owner) ∧
+    ∀ x, (x = q ∨ ∃ j ∈ is, j.Live ∧ j.S.rows j.v x) → i.o = x → i.x.ix.ctx.owner = i.x.ix.ctx.elem
+
+/-- The call's names, from the static check, with the call's separation, owners and types. -/
 theorem staticOk_callOk {p : Program} {is : List (Ix p)} {q : Path} {D : Nat} (h : staticOkB is D = true)
-    (hsep : ∀ a b, Objs is q a → Objs is q b → Sep a b) (hown : ∀ i ∈ is, i.Live → OwnerAt i.x.ix.ctx i.o) :
-    CallOk is q D :=
+    (hsep : ∀ a b, Objs is q a → Objs is q b → Sep a b) (hown : ∀ i ∈ is, i.Live → OwnerAt i.x.ix.ctx i.o)
+    (htyp : Typed is q) : CallOk is q D :=
   have ⟨hnd, hap, hi⟩ := staticOk_facts h
-  ⟨hsep, hap, hnd, fun i h' => (hi i h').1, fun i h' => (hi i h').2.1, hown, fun i h' => (hi i h').2.2.1⟩
+  ⟨hsep, hap, hnd, fun i h' => (hi i h').1, fun i h' => (hi i h').2.1, hown, fun i h' => (hi i h').2.2.1, htyp⟩
 
-/-- An index's state with its view updated. -/
-def Ix.after {p : Program} (i : Ix p) (q : Path) : Ix p := { i with v := i.upd q }
+/-! ## The frame law across indexes -/
 
-theorem Ix.after_rows {p : Program} {i : Ix p} {q x : Path} (h : (i.after q).S.rows (i.after q).v x) :
-    x = q ∨ i.S.rows i.v x := by
-  simp only [Ix.after, Ix.upd] at h
-  split at h
-  · exact i.S.insRows h
-  · exact Or.inr h
-
-/-- **The frame law across indexes**, for one insert: what index `r`'s insert
-writes overlaps nothing index `i`'s representation or readiness reads, for
-any view of `i` within the call's objects. -/
-theorem wfp_disj {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D)
-    {r i : Ix p} (hr : r ∈ all) (hi : i ∈ all) (hrL : r.Live) (hiL : i.Live) (hne : r.x.ix.ctx ≠ i.x.ix.ctx)
-    (v' : i.S.V) (hv' : ∀ x, i.S.rows v' x → x = q ∨ i.S.rows i.v x) :
-    ∀ w rr, r.wfp q w → i.rfp v' q rr → w.overlaps rr = false := by
-  have hap := hco.apart r hr i hi hne
-  have hO : ∀ x, (x = q ∨ r.S.rows r.v x) → Objs all q x := fun x hx => by
+/-- **What one index writes misses what another reads**, at memory `M`:
+two fields of the call's objects whose names are apart; a readable field and
+a block of pointers; two different blocks. `Sr`, `Si`: the rows (and maybe
+the row `q`) whose fields each touches. -/
+theorem cross_disj {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D)
+    {M : Mem} {r i : Ix p} (hr : r ∈ all) (hi : i ∈ all) (hrL : r.Live) (hiL : i.Live)
+    (hne : r.x.ix.ctx ≠ i.x.ix.ctx)
+    {Sr Si : Path → Prop} (hSr : ∀ x, Sr x → x = q ∨ r.S.rows r.v x) (hSi : ∀ x, Si x → x = q ∨ i.S.rows i.v x)
+    (hwR : ∀ w, (NameFp (· = r.o) r.S.on w ∨ NameFp Sr r.S.wn w) → (readMem M w).isSome)
+    (hrR : ∀ rr, (NameFp (· = i.o) i.S.on rr ∨ NameFp Si i.S.rn rr) → (readMem M rr).isSome)
+    (hAr : ∀ w, r.S.aux M r.o w → ∃ b vs, w = ⟨.blk b, []⟩ ∧ readMem M w = some (.arr vs) ∧ ∀ x ∈ vs, IsPtrV x)
+    (hAi : ∀ w, i.S.aux M i.o w → ∃ b vs, w = ⟨.blk b, []⟩ ∧ readMem M w = some (.arr vs) ∧ ∀ x ∈ vs, IsPtrV x)
+    (haux : ∀ w, r.S.aux M r.o w → i.S.aux M i.o w → False) :
+    ∀ w rr, (NameFp (· = r.o) r.S.on w ∨ NameFp Sr r.S.wn w ∨ r.S.aux M r.o w) →
+      (NameFp (· = i.o) i.S.on rr ∨ NameFp Si i.S.rn rr ∨ i.S.aux M i.o rr) → w.overlaps rr = false := by
+  have hap := (hco.apart r hr i hi hne).1
+  have hOr : ∀ x, (x = r.o ∨ Sr x) → Objs all q x := fun x hx => by
     rcases hx with rfl | hx
-    · exact Or.inl rfl
-    · exact Or.inr ⟨r, hr, hrL, Or.inr hx⟩
-  have hOo : Objs all q r.o := Or.inr ⟨r, hr, hrL, Or.inl rfl⟩
-  have hIo : Objs all q i.o := Or.inr ⟨i, hi, hiL, Or.inl rfl⟩
-  have hI : ∀ x, (x = q ∨ i.S.rows v' x) → Objs all q x := fun x hx => by
+    · exact Or.inr ⟨r, hr, hrL, Or.inl rfl⟩
+    · rcases hSr x hx with rfl | hx
+      · exact Or.inl rfl
+      · exact Or.inr ⟨r, hr, hrL, Or.inr hx⟩
+  have hOi : ∀ x, (x = i.o ∨ Si x) → Objs all q x := fun x hx => by
     rcases hx with rfl | hx
-    · exact Or.inl rfl
-    · rcases hv' x hx with rfl | hx
+    · exact Or.inr ⟨i, hi, hiL, Or.inl rfl⟩
+    · rcases hSi x hx with rfl | hx
       · exact Or.inl rfl
       · exact Or.inr ⟨i, hi, hiL, Or.inr hx⟩
-  have hnames : ∀ f, f ∈ r.S.on ++ r.S.wn → f ∉ i.S.on ++ i.S.rn := hap.1
+  have hrowR : ∀ x, Sr x → x = q ∨ ∃ j ∈ all, j.Live ∧ j.S.rows j.v x := fun x hx => by
+    rcases hSr x hx with h | h
+    · exact Or.inl h
+    · exact Or.inr ⟨r, hr, hrL, h⟩
+  have hrowI : ∀ x, Si x → x = q ∨ ∃ j ∈ all, j.Live ∧ j.S.rows j.v x := fun x hx => by
+    rcases hSi x hx with h | h
+    · exact Or.inl h
+    · exact Or.inr ⟨i, hi, hiL, h⟩
+  -- two fields of the call's objects: on one object, their names differ
+  have hnn : ∀ (S T : Path → Prop) (ns ts : List Ident) (w rr : Path), NameFp S ns w → NameFp T ts rr →
+      (∀ x, S x → x = r.o ∨ Sr x) → (∀ y, T y → y = i.o ∨ Si y) →
+      (∀ x y f g, S x → T y → f ∈ ns → g ∈ ts → x = y → f ≠ g) → w.overlaps rr = false := by
+    rintro S T ns ts w rr ⟨x, f, hx, hf, rfl⟩ ⟨y, g, hy, hg, rfl⟩ hS hT hne'
+    rcases hco.sep x y (hOr x (hS x hx)) (hOi y (hT y hy)) with e | h
+    · subst e; exact fldPath_ne_disjoint (hne' x x f g hx hy hf hg rfl)
+    · exact fldPath_disjoint h
+  -- a readable field is not in a block of pointers
+  have hfb : ∀ (S : Path → Prop) (ns : List Ident) (w ww : Path), NameFp S ns w → (readMem M w).isSome →
+      (∃ b vs, ww = ⟨.blk b, []⟩ ∧ readMem M ww = some (.arr vs) ∧ ∀ y ∈ vs, IsPtrV y) →
+      w.overlaps ww = false := by
+    rintro S ns w ww ⟨x, f, -, -, rfl⟩ hs ⟨b, vs, rfl, hb, hp⟩
+    exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_ptrarr hb hp hs)
   rintro w rr hw hrr
-  rcases hw with hw | hw <;> rcases hrr with hrr | hrr
-  · exact nameFp_disj (S := (· = r.o)) (T := (· = i.o))
-      (fun x y (hx : x = r.o) (hy : y = i.o) => hco.sep x y (hx ▸ hOo) (hy ▸ hIo))
-      (fun f hf hf' => hnames f (List.mem_append_left _ hf) (List.mem_append_left _ hf')) w rr hw hrr
-  · exact nameFp_disj (S := (· = r.o)) (T := fun x => x = q ∨ i.S.rows v' x)
-      (fun x y (hx : x = r.o) hy => hco.sep x y (hx ▸ hOo) (hI y hy))
-      (fun f hf hf' => hnames f (List.mem_append_left _ hf) (List.mem_append_right _ hf')) w rr hw hrr
-  · exact nameFp_disj (S := fun x => x = q ∨ r.S.rows r.v x) (T := (· = i.o))
-      (fun x y hx (hy : y = i.o) => hco.sep x y (hO x hx) (hy ▸ hIo))
-      (fun f hf hf' => hnames f (List.mem_append_right _ hf) (List.mem_append_left _ hf')) w rr hw hrr
-  · exact nameFp_disj (S := fun x => x = q ∨ r.S.rows r.v x) (T := fun x => x = q ∨ i.S.rows v' x)
-      (fun x y hx hy => hco.sep x y (hO x hx) (hI y hy))
-      (fun f hf hf' => hnames f (List.mem_append_right _ hf) (List.mem_append_right _ hf')) w rr hw hrr
+  rcases hw with hw | hw | hw <;> rcases hrr with hrr | hrr | hrr
+  · exact hnn _ _ _ _ w rr hw hrr (fun x hx => Or.inl hx) (fun y hy => Or.inl hy)
+      (fun x y f g (hx : x = r.o) (hy : y = i.o) hf hg e hfg => by
+        subst hx hy hfg
+        exact hap.1 f hf ((hco.typed r hr hrL).1 i hi hiL e) hg)
+  · exact hnn _ _ _ _ w rr hw hrr (fun x hx => Or.inl hx) (fun y hy => Or.inr hy)
+      (fun x y f g (hx : x = r.o) hy hf hg e hfg => by
+        subst hx hfg
+        exact hap.2.1 f hf ((hco.typed r hr hrL).2 y (hrowI y hy) e) hg)
+  · exact hfb _ _ w rr hw (hwR _ (Or.inl hw)) (hAi rr hrr)
+  · exact hnn _ _ _ _ w rr hw hrr (fun x hx => Or.inr hx) (fun y hy => Or.inl hy)
+      (fun x y f g hx (hy : y = i.o) hf hg e hfg => by
+        subst hy hfg
+        exact hap.2.2.1 f hf ((hco.typed i hi hiL).2 x (hrowR x hx) e.symm) hg)
+  · exact hnn _ _ _ _ w rr hw hrr (fun x hx => Or.inr hx) (fun y hy => Or.inr hy)
+      (fun x y f g hx hy hf hg e hfg => by
+        subst hfg
+        exact hap.2.2.2 f hf hg)
+  · exact hfb _ _ w rr hw (hwR _ (Or.inr hw)) (hAi rr hrr)
+  · rw [overlaps_symm]; exact hfb _ _ rr w hrr (hrR _ (Or.inl hrr)) (hAr w hw)
+  · rw [overlaps_symm]; exact hfb _ _ rr w hrr (hrR _ (Or.inr hrr)) (hAr w hw)
+  · obtain ⟨b, -, rfl, -⟩ := hAr w hw
+    obtain ⟨b', -, rfl, -⟩ := hAi rr hrr
+    by_cases e : b = b'
+    · subst e; exact absurd (haux _ hw hrr) id
+    · exact overlaps_of_root_ne (by simp [e])
 
-/-- An index's representation, kept by a write that overlaps nothing of
-what it reads. -/
-theorem Ix.rep_keep {p : Program} {i : Ix p} {v' : i.S.V} {q : Path} {W : Path → Prop} {m m' : Mem}
-    (hw : PWrites W m m') (hd : ∀ w rr, W w → i.rfp v' q rr → w.overlaps rr = false)
-    (hr : i.S.Rep m i.o v') : i.S.Rep m' i.o v' :=
-  keep_across hw (i.S.repReads i.o v') (fun w rr hw' hrr => hd w rr hw' (by
-      rcases hrr with h | h
-      · exact Or.inl h
-      · exact Or.inr (NameFp.mono (fun x hx => Or.inr hx) (fun f hf => hf) rr h)))
-    (i.S.repReadable hr) hr
+/-! ## Keeping one index across another's call -/
 
-theorem Ix.ready_keep {p : Program} {i : Ix p} {q : Path} {W : Path → Prop} {m m' : Mem}
-    (hw : PWrites W m m') (hd : ∀ w rr, W w → i.rfp i.v q rr → w.overlaps rr = false)
-    (hr : i.S.Ready m q) : i.S.Ready m' q :=
-  keep_across hw (i.S.readyReads q) (fun w rr hw' hrr => hd w rr hw'
-      (Or.inr (NameFp.mono (fun x hx => Or.inl hx) (fun f hf => hf) rr hrr)))
-    (i.S.readyReadable hr) hr
+theorem Ix.rep_keep {p : Program} {i : Ix p} {v' : i.S.V} {W : Path → Prop} {M M' : Mem} (hw : PWrites W M M')
+    (hrep : i.S.Rep M i.o v')
+    (hd : ∀ w rr, W w → (NameFp (· = i.o) i.S.on rr ∨ NameFp (i.S.rows v') i.S.rn rr ∨ i.S.aux M i.o rr) →
+      w.overlaps rr = false) : i.S.Rep M' i.o v' :=
+  i.S.repReads hrep (fun r hr => hw.2 r (fun w hw' => hd w r hw' hr) (by
+    rcases hr with hr | hr | hr
+    · exact i.S.repReadable hrep r (Or.inl hr)
+    · exact i.S.repReadable hrep r (Or.inr hr)
+    · obtain ⟨b, vs, -, hb, -⟩ := i.S.auxPtr hrep r hr; rw [hb]; rfl))
+
+/-- What an index's readiness and fit read, at owner `o`, view `v`, row `q`. -/
+def Ix.qfp {p : Program} (i : Ix p) (M : Mem) (q : Path) : Path → Prop := fun r =>
+  NameFp (· = q) i.S.rn r ∨ NameFp (· = i.o) i.S.on r ∨ NameFp (i.S.rows i.v) i.S.rn r ∨ i.S.aux M i.o r
+
+theorem Ix.qfp_readable {p : Program} {i : Ix p} {M : Mem} {q : Path} (hrep : i.S.Rep M i.o i.v)
+    (hrdy : i.S.Ready M i.o i.v q) : ∀ r, i.qfp M q r → (readMem M r).isSome := by
+  rintro r (hr | hr | hr | hr)
+  · exact i.S.readyReadable hrdy r hr
+  · exact i.S.repReadable hrep r (Or.inl hr)
+  · exact i.S.repReadable hrep r (Or.inr hr)
+  · obtain ⟨b, vs, -, hb, -⟩ := i.S.auxPtr hrep r hr; rw [hb]; rfl
+
+theorem Ix.ready_keep {p : Program} {i : Ix p} {q : Path} {W : Path → Prop} {M M' : Mem} (hw : PWrites W M M')
+    (hrep : i.S.Rep M i.o i.v) (hrdy : i.S.Ready M i.o i.v q)
+    (hd : ∀ w rr, W w → i.qfp M q rr → w.overlaps rr = false) : i.S.Ready M' i.o i.v q :=
+  i.S.readyReads hrep hrdy (fun r hr => hw.2 r (fun w hw' => hd w r hw' hr) (i.qfp_readable hrep hrdy r hr))
+
+theorem Ix.fit_keep {p : Program} {i : Ix p} {q : Path} {W : Path → Prop} {M M' : Mem} (hw : PWrites W M M')
+    (hrep : i.S.Rep M i.o i.v) (hrdy : i.S.Ready M i.o i.v q) (hfit : i.S.Fit M i.o i.v q)
+    (hd : ∀ w rr, W w → i.qfp M q rr → w.overlaps rr = false) : i.S.Fit M' i.o i.v q :=
+  i.S.fitReads hrep hrdy hfit (fun r hr => hw.2 r (fun w hw' => hd w r hw' hr) (i.qfp_readable hrep hrdy r hr))
+
+/-- An index's blocks are kept by a write that misses its owner's names. -/
+theorem Ix.aux_keep {p : Program} {i : Ix p} {W : Path → Prop} {M M' : Mem} (hw : PWrites W M M')
+    (hrep : i.S.Rep M i.o i.v ∨ ∃ v', i.S.Rep M i.o v')
+    (hd : ∀ w rr, W w → NameFp (· = i.o) i.S.on rr → w.overlaps rr = false) :
+    ∀ w, i.S.aux M' i.o w ↔ i.S.aux M i.o w :=
+  i.S.auxReads (fun r hr => hw.2 r (fun w hw' => hd w r hw' hr) (by
+    rcases hrep with h | ⟨v', h⟩
+    · exact i.S.repReadable h r (Or.inl hr)
+    · exact i.S.repReadable h r (Or.inl hr)))
 
 /-- The locals the inserts read. -/
 structure InsLocs {p : Program} (loc : Env) (q : Path) (rs : List (Ix p × Nat)) : Prop where
@@ -563,7 +690,8 @@ theorem InsLocs.setOk {p : Program} {loc : Env} {q : Path} {rs : List (Ix p × N
     fun r hr hi => by rw [Env.get?_set_ne _ (by decide)]; exact h.t r hr hi⟩
 
 /-- The total footprint of the inserts. -/
-def insW {p : Program} (all : List (Ix p)) (q : Path) : Path → Prop := fun w => ∃ i ∈ all, i.b = true ∧ i.wfp q w
+def insW {p : Program} (all : List (Ix p)) (q : Path) (m0 : Mem) : Path → Prop := fun w =>
+  ∃ i ∈ all, i.b = true ∧ i.wfp q m0 w
 
 theorem Ix.upd_rows {p : Program} {i : Ix p} {q x : Path} (h : i.S.rows (i.upd q) x) : x = q ∨ i.S.rows i.v x := by
   simp only [Ix.upd] at h
@@ -587,92 +715,249 @@ theorem ctx_ne_of {p : Program} {all done : List (Ix p)} {r : Ix p} {rs : List (
   rw [List.map_cons, List.nodup_cons] at hn'
   exact hn'.1 (e ▸ List.mem_map_of_mem hi)
 
-/-- **The inserts**: each index whose condition holds gets the row; every
+/-! ## The inserts, in order -/
+
+/-- Two indexes of a call with one field are one index. -/
+theorem eq_of_ctx {p : Program} : ∀ {all : List (Ix p)}, (all.map (·.x.ix.ctx)).Nodup →
+    ∀ {i j : Ix p}, i ∈ all → j ∈ all → i.x.ix.ctx = j.x.ix.ctx → i = j
+  | [], _, _, _, hi, _, _ => by cases hi
+  | a :: all, hn, i, j, hi, hj, e => by
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.mp hi with h1 | h1 <;> rcases List.mem_cons.mp hj with h2 | h2
+    · rw [h1, h2]
+    · subst h1; exact absurd (by rw [e]; exact List.mem_map_of_mem h2) hn.1
+    · subst h2; exact absurd (by rw [← e]; exact List.mem_map_of_mem h1) hn.1
+    · exact eq_of_ctx hn.2 h1 h2 e
+
+theorem nameFp_or {S T : Path → Prop} {ns : List Ident} {r : Path} (h : NameFp S ns r ∨ NameFp T ns r) :
+    NameFp (fun x => S x ∨ T x) ns r := by
+  rcases h with ⟨x, f, hx, hf, e⟩ | ⟨x, f, hx, hf, e⟩
+  · exact ⟨x, f, Or.inl hx, hf, e⟩
+  · exact ⟨x, f, Or.inr hx, hf, e⟩
+
+/-- What index `r`'s insert of `q` writes at `M`, against what index `i`
+reads: its representation (view `v'`) and, if it inserts too, its readiness. -/
+theorem ins_disj {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D) {M : Mem}
+    {r i : Ix p} (hr : r ∈ all) (hi : i ∈ all) (hrL : r.Live) (hiL : i.Live) (hne : r.x.ix.ctx ≠ i.x.ix.ctx)
+    (hRr : r.S.Rep M r.o r.v) (hQr : r.S.Ready M r.o r.v q) (haux : AuxApart all M) :
+    (∀ v' : i.S.V, (∀ x, i.S.rows v' x → x = q ∨ i.S.rows i.v x) → i.S.Rep M i.o v' →
+      ∀ w rr, r.wfp q M w → (NameFp (· = i.o) i.S.on rr ∨ NameFp (i.S.rows v') i.S.rn rr ∨ i.S.aux M i.o rr) →
+        w.overlaps rr = false) ∧
+    (i.S.Rep M i.o i.v → i.S.Ready M i.o i.v q → ∀ w rr, r.wfp q M w → i.qfp M q rr → w.overlaps rr = false) := by
+  have hwR : ∀ w, (NameFp (· = r.o) r.S.on w ∨ NameFp (fun x => x = q ∨ r.S.rows r.v x) r.S.wn w) →
+      (readMem M w).isSome := by
+    rintro w (hw | ⟨x, f, hx, hf, rfl⟩)
+    · exact r.S.repReadable hRr w (Or.inl hw)
+    · rcases hx with rfl | hx
+      · exact r.S.readyReadable hQr _ ⟨x, f, rfl, r.S.wnR f hf, rfl⟩
+      · exact r.S.repReadable hRr _ (Or.inr ⟨x, f, hx, r.S.wnR f hf, rfl⟩)
+  have hAr := r.S.auxPtr hRr
+  have hax : ∀ w, r.S.aux M r.o w → i.S.aux M i.o w → False := haux r hr i hi hne hrL hiL
+  refine ⟨fun v' hv' hRi w rr hw hrr => ?_, fun hRi hQi w rr hw hrr => ?_⟩
+  · exact cross_disj hco hr hi hrL hiL hne (Sr := fun x => x = q ∨ r.S.rows r.v x) (Si := i.S.rows v')
+      (fun x hx => hx) (fun x hx => hv' x hx) hwR
+      (fun rr hrr => i.S.repReadable hRi rr hrr) hAr (i.S.auxPtr hRi) hax w rr hw hrr
+  · refine cross_disj hco hr hi hrL hiL hne (Sr := fun x => x = q ∨ r.S.rows r.v x)
+      (Si := fun x => x = q ∨ i.S.rows i.v x) (fun x hx => hx) (fun x hx => hx) hwR
+      (fun rr hrr => ?_) hAr (i.S.auxPtr hRi) hax w rr hw ?_
+    · rcases hrr with hrr | ⟨x, f, hx, hf, rfl⟩
+      · exact i.S.repReadable hRi rr (Or.inl hrr)
+      · rcases hx with rfl | hx
+        · exact i.S.readyReadable hQi _ ⟨x, f, rfl, hf, rfl⟩
+        · exact i.S.repReadable hRi _ (Or.inr ⟨x, f, hx, hf, rfl⟩)
+    · rcases hrr with hrr | hrr | hrr | hrr
+      · exact Or.inr (Or.inl (nameFp_or (Or.inl hrr)))
+      · exact Or.inl hrr
+      · exact Or.inr (Or.inl (nameFp_or (Or.inr hrr)))
+      · exact Or.inr (Or.inr hrr)
+
+/-- **The inserts**: each index whose condition holds gets the row (or the
+call stops at a trap, when an index must allocate and is refused); every
 other index keeps its representation; only the inserts' footprints are
-written. -/
+written; the blocks stay distinct. -/
 theorem ex_inserts {prog : Program} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt} {q : Path} {D : Nat}
     (all : List (Ix prog)) (hco : CallOk all q D) (m0 : Mem) :
     ∀ (done : List (Ix prog)) (rs : List (Ix prog × Nat)) (m : Mem) (loc : Env),
-      all = done ++ rs.map (·.1) →
+      all = done ++ rs.map (·.1) → m.Fresh → AuxApart all m →
       (∀ i ∈ done, i.Live → i.S.Rep m i.o (i.upd q)) →
       (∀ r ∈ rs, r.1.Live → r.1.S.Rep m r.1.o r.1.v) →
-      (∀ r ∈ rs, r.1.b = true → r.1.Live ∧ r.1.S.Ready m q ∧ r.1.S.Ok r.1.o r.1.v q) →
+      (∀ r ∈ rs, r.1.b = true →
+        r.1.Live ∧ r.1.S.Ready m r.1.o r.1.v q ∧ r.1.S.Fit m r.1.o r.1.v q ∧ r.1.S.Ok r.1.o r.1.v q) →
+      (∀ r ∈ rs, r.1.Live → ∀ w, r.1.S.aux m r.1.o w ↔ r.1.S.aux m0 r.1.o w) →
       InsLocs loc q rs →
-      PWrites (insW all q) m0 m →
-      (∀ m' loc', (∀ i ∈ all, i.Live → i.S.Rep m' i.o (i.upd q)) → PWrites (insW all q) m0 m' →
-        loc'.get? "_ok" = some (.bool true) → Ex prog (cl prog (D + 1)) as (m'.toStore loc') Q) →
-      Ex prog (cl prog (D + 1)) (rs.flatMap (fun r => insStmt r.1.x r.2) ++ as) (m.toStore loc) Q
-  | done, [], m, loc, hall, hd, _, _, hl, hw, k => by
+      PWrites (insW all q m0) m0 m →
+      (∀ m' loc', m'.Fresh → (∀ i ∈ all, i.Live → i.S.Rep m' i.o (i.upd q)) → PWrites (insW all q m0) m0 m' →
+        loc'.get? "_ok" = some (.bool true) → ExT prog (cl prog (D + 1)) as (m'.toStore loc') Q) →
+      ExT prog (cl prog (D + 1)) (rs.flatMap (fun r => insStmt r.1.x r.2) ++ as) (m.toStore loc) Q
+  | done, [], m, loc, hall, hf, _, hd, _, _, _, hl, hw, k => by
     simp only [List.flatMap_nil, List.nil_append]
-    exact k m loc (fun i hi => by rw [hall] at hi; simp at hi; exact hd i hi) hw hl.ok
-  | done, r :: rs, m, loc, hall, hd, hr, hrdy, hl, hw, k => by
+    exact k m loc hf (fun i hi => by rw [hall] at hi; simp at hi; exact hd i hi) hw hl.ok
+  | done, r :: rs, m, loc, hall, hf, haux, hd, hr, hrdy, hax0, hl, hw, k => by
     have hall1 : all = done ++ r.1 :: rs.map (·.1) := by rw [hall]; simp
     have hrA : r.1 ∈ all := by rw [hall1]; simp
     have hctx := ctx_ne_of hco.ctx hall1
     have hall' : all = (done ++ [r.1]) ++ rs.map (·.1) := by rw [hall1]; simp
     have hcr := hl.c r (by simp)
     have hop := hco.op r.1 hrA
+    have hmemD : ∀ i ∈ done, i ∈ all := fun i hi => by rw [hall1]; simp [hi]
+    have hmemR : ∀ r' ∈ rs, r'.1 ∈ all := fun r' hr' => by rw [hall1]; simp; exact Or.inr (Or.inr ⟨_, hr'⟩)
     simp only [List.flatMap_cons, List.append_assoc]
     rw [insStmt_eq hop]
     cases hb : r.1.b with
     | false =>
       rw [hb] at hcr
-      have hskip : ∀ (ss : List Stmt) (tail : List Stmt),
-          Ex prog (cl prog (D + 1)) tail (m.toStore loc) Q →
-          Ex prog (cl prog (D + 1)) (when (rv (xk r.2 "c")) ss :: tail) (m.toStore loc) Q :=
-        fun ss tail kk => ex_when (ev_var hcr) (by simpa using kk)
-      have hrest := ex_inserts all hco m0 (done ++ [r.1]) rs m loc hall'
-        (fun i hi => by
+      have hrest := ex_inserts all hco m0 (done ++ [r.1]) rs m loc hall' hf haux
+        (fun i hi hiL => by
           rcases List.mem_append.mp hi with hi | hi
-          · exact hd i hi
-          · simp at hi; subst hi; simpa [Ix.upd, hb] using hr r (by simp))
-        (fun r' hr' => hr r' (by simp [hr'])) (fun r' hr' => hrdy r' (by simp [hr'])) hl.tail hw k
-      split <;> exact hskip _ _ hrest
+          · exact hd i hi hiL
+          · simp at hi; subst hi; simpa [Ix.upd, hb] using hr r (by simp) hiL)
+        (fun r' hr' => hr r' (by simp [hr'])) (fun r' hr' => hrdy r' (by simp [hr']))
+        (fun r' hr' => hax0 r' (by simp [hr'])) hl.tail hw k
+      split <;> exact ext_when (ev_var hcr) (by simpa using hrest)
     | true =>
-      obtain ⟨hrL, hready, hok⟩ := hrdy r (by simp) hb
+      obtain ⟨hrL, hready, hfit, hok⟩ := hrdy r (by simp) hb
       have hown := hco.own r.1 hrA hrL
-      obtain ⟨m1, hcall, hrep1, -, hpw1⟩ := r.1.S.insert (D - r.1.S.kIns) hown (hr r (by simp) hrL) hready hok
-      rw [Nat.sub_add_cancel (hco.depth r.1 hrA)] at hcall
+      have hRr := hr r (by simp) hrL
       have hargs := parArgs_eval (m := m) hown (fun hg => hl.pp r (by simp) hb hg) hl.row
-      have hpw1' : PWrites (r.1.wfp q) m m1 := hpw1
+      rcases r.1.S.insert (D - r.1.S.kIns) hf hown hRr hready hfit hok with hsucc | ⟨kt, hcall⟩
+      rotate_left
+      · -- the insert stops at a trap: so does the call
+        rw [Nat.sub_add_cancel (hco.depth r.1 hrA)] at hcall
+        right
+        rcases hco.ret r.1 hrA with hret | hret <;>
+          simp only [hret, Option.isSome_none, Option.isSome_some, if_true, if_false, Bool.false_eq_true] <;>
+          refine tp_when (ev_var hcr) ?_ <;>
+          simp only [hb, if_true, List.cons_append, List.nil_append] <;>
+          exact tp_call hargs hcall
+      obtain ⟨m1, hcall, hrep1, -, hpw1, haux1⟩ := hsucc
+      rw [Nat.sub_add_cancel (hco.depth r.1 hrA)] at hcall
+      have hdj := fun (i : Ix prog) (hi : i ∈ all) (hiL : i.Live) (hne : r.1.x.ix.ctx ≠ i.x.ix.ctx) =>
+        ins_disj hco hrA hi hrL hiL hne hRr hready haux
+      have hpw1' : PWrites (r.1.wfp q m) m m1 := hpw1
+      have hf1 : m1.Fresh := (callAt_fresh hcall).2 hf
+      -- the others keep their representations, readiness, fit and blocks
       have hd1 : ∀ i ∈ done ++ [r.1], i.Live → i.S.Rep m1 i.o (i.upd q) := fun i hi hiL => by
         rcases List.mem_append.mp hi with hi | hi
-        · have hiA : i ∈ all := by rw [hall1]; simp [hi]
-          exact Ix.rep_keep hpw1'
-            (wfp_disj hco hrA hiA hrL hiL (hctx i (by simp [hi])) _ (fun x hx => Ix.upd_rows hx)) (hd i hi hiL)
+        · exact Ix.rep_keep hpw1' (hd i hi hiL) ((hdj i (hmemD i hi) hiL (hctx i (by simp [hi]))).1 (i.upd q)
+            (fun x hx => Ix.upd_rows hx) (hd i hi hiL))
         · simp at hi; subst hi; simpa [Ix.upd, hb] using hrep1
-      have hr1 : ∀ r' ∈ rs, r'.1.Live → r'.1.S.Rep m1 r'.1.o r'.1.v := fun r' hr' hiL => by
-        have hiA : r'.1 ∈ all := by rw [hall1]; simp; exact Or.inr (Or.inr ⟨_, hr'⟩)
-        exact Ix.rep_keep hpw1' (wfp_disj hco hrA hiA hrL hiL (hctx r'.1 (by simp; exact Or.inr ⟨_, hr'⟩)) _
-          (fun x hx => Or.inr hx)) (hr r' (by simp [hr']) hiL)
-      have hrdy1 : ∀ r' ∈ rs, r'.1.b = true → r'.1.Live ∧ r'.1.S.Ready m1 q ∧ r'.1.S.Ok r'.1.o r'.1.v q :=
+      have hr1 : ∀ r' ∈ rs, r'.1.Live → r'.1.S.Rep m1 r'.1.o r'.1.v := fun r' hr' hiL =>
+        Ix.rep_keep hpw1' (hr r' (by simp [hr']) hiL)
+          ((hdj r'.1 (hmemR r' hr') hiL (hctx r'.1 (by simp; exact Or.inr ⟨_, hr'⟩))).1 r'.1.v (fun x hx => Or.inr hx)
+            (hr r' (by simp [hr']) hiL))
+      have hrdy1 : ∀ r' ∈ rs, r'.1.b = true →
+          r'.1.Live ∧ r'.1.S.Ready m1 r'.1.o r'.1.v q ∧ r'.1.S.Fit m1 r'.1.o r'.1.v q ∧ r'.1.S.Ok r'.1.o r'.1.v q :=
           fun r' hr' hb' => by
-        have hiA : r'.1 ∈ all := by rw [hall1]; simp; exact Or.inr (Or.inr ⟨_, hr'⟩)
-        obtain ⟨hiL, h1, h2⟩ := hrdy r' (by simp [hr']) hb'
-        exact ⟨hiL, Ix.ready_keep hpw1' (wfp_disj hco hrA hiA hrL hiL (hctx r'.1 (by simp; exact Or.inr ⟨_, hr'⟩)) _
-          (fun x hx => Or.inr hx)) h1, h2⟩
-      have hw1 : PWrites (insW all q) m0 m1 := hw.trans (hpw1'.mono (fun w h => ⟨r.1, hrA, hb, h⟩))
+        obtain ⟨hiL, h1, h2, h3⟩ := hrdy r' (by simp [hr']) hb'
+        have hR := hr r' (by simp [hr']) hiL
+        have hq := (hdj r'.1 (hmemR r' hr') hiL (hctx r'.1 (by simp; exact Or.inr ⟨_, hr'⟩))).2 hR h1
+        exact ⟨hiL, Ix.ready_keep hpw1' hR h1 hq, Ix.fit_keep hpw1' hR h1 h2 hq, h3⟩
+      -- an index other than `r` keeps its blocks
+      have hkeepA : ∀ i ∈ all, i.Live → r.1.x.ix.ctx ≠ i.x.ix.ctx → ∀ w, i.S.aux m1 i.o w ↔ i.S.aux m i.o w := by
+        intro i hi hiL hne
+        rw [hall1] at hi
+        rcases List.mem_append.mp hi with hi | hi
+        · exact Ix.aux_keep hpw1' (Or.inr ⟨_, hd i hi hiL⟩) (fun w rr hw' hrr =>
+            (hdj i (hmemD i hi) hiL hne).1 (i.upd q) (fun x hx => Ix.upd_rows hx) (hd i hi hiL) w rr hw' (Or.inl hrr))
+        · rcases List.mem_cons.mp hi with rfl | hi
+          · exact absurd rfl hne
+          · obtain ⟨r', hr', rfl⟩ := List.mem_map.mp hi
+            exact Ix.aux_keep hpw1' (Or.inl (hr r' (by simp [hr']) hiL)) (fun w rr hw' hrr =>
+              (hdj r'.1 (hmemR r' hr') hiL hne).1 r'.1.v (fun x hx => Or.inr hx) (hr r' (by simp [hr']) hiL) w rr hw'
+                (Or.inl hrr))
+      have hax1 : ∀ r' ∈ rs, r'.1.Live → ∀ w, r'.1.S.aux m1 r'.1.o w ↔ r'.1.S.aux m0 r'.1.o w := fun r' hr' hiL w =>
+        (hkeepA r'.1 (hmemR r' hr') hiL (hctx r'.1 (by simp; exact Or.inr ⟨_, hr'⟩)) w).trans (hax0 r' (by simp [hr']) hiL w)
+      -- a fresh block is no index's yet
+      have hold : ∀ i ∈ all, i.Live → r.1.x.ix.ctx ≠ i.x.ix.ctx → ∀ w, i.S.aux m i.o w →
+          ∀ b, w = ⟨.blk b, []⟩ → b < m.next := by
+        intro i hi hiL hne w hw b hb
+        have hR : ∃ v', i.S.Rep m i.o v' := by
+          rw [hall1] at hi
+          rcases List.mem_append.mp hi with hi | hi
+          · exact ⟨_, hd i hi hiL⟩
+          · rcases List.mem_cons.mp hi with rfl | hi
+            · exact absurd rfl hne
+            · obtain ⟨r', hr', rfl⟩ := List.mem_map.mp hi
+              exact ⟨_, hr r' (by simp [hr']) hiL⟩
+        obtain ⟨v', hR⟩ := hR
+        obtain ⟨b', vs, e, hb', -⟩ := i.S.auxPtr hR w hw
+        subst hb; cases e
+        exact hf.lt (by rw [← readMem_blk_root, hb']; rfl)
+      have haux1' : AuxApart all m1 := by
+        intro i hi j hj hne hiL hjL w hwi hwj
+        by_cases hir : r.1.x.ix.ctx = i.x.ix.ctx
+        · have hjr : r.1.x.ix.ctx ≠ j.x.ix.ctx := fun e => hne (hir ▸ e)
+          have hi' : i = r.1 := (eq_of_ctx hco.ctx hi hrA hir.symm)
+          subst hi'
+          have hwj' := (hkeepA j hj hjL hjr w).mp hwj
+          rcases haux1 w hwi with hwo | ⟨b, hb, rfl⟩
+          · exact haux _ hrA j hj hne hrL hjL w hwo hwj'
+          · have := hold j hj hjL hjr _ hwj' b rfl; omega
+        · by_cases hjr : r.1.x.ix.ctx = j.x.ix.ctx
+          · have hj' : j = r.1 := (eq_of_ctx hco.ctx hj hrA hjr.symm)
+            subst hj'
+            have hwi' := (hkeepA i hi hiL hir w).mp hwi
+            rcases haux1 w hwj with hwo | ⟨b, hb, rfl⟩
+            · exact haux i hi _ hrA hne hiL hrL w hwi' hwo
+            · have := hold i hi hiL hir _ hwi' b rfl; omega
+          · exact haux i hi j hj hne hiL hjL w ((hkeepA i hi hiL hir w).mp hwi) ((hkeepA j hj hjL hjr w).mp hwj)
+      have hw1 : PWrites (insW all q m0) m0 m1 := hw.trans (hpw1'.mono (fun w h => ⟨r.1, hrA, hb, by
+        rcases h with h | h | h
+        · exact Or.inl h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inr (Or.inr ((hax0 r (by simp) hrL w).mp h))⟩))
       rcases hco.ret r.1 hrA with hret | hret
       · rw [hret] at hcall
         simp only [hret, Option.isSome_none, Bool.false_eq_true, if_false]
-        refine ex_when (ev_var hcr) ?_
+        refine ext_when (ev_var hcr) ?_
         simp only [hb, if_true, List.cons_append, List.nil_append, List.append_eq]
-        refine ex_call (d := D) hargs hcall ?_
-        exact ex_inserts all hco m0 (done ++ [r.1]) rs m1 loc hall' hd1 hr1 hrdy1 hl.tail hw1 k
+        refine ext_cons (x_call_none hargs hcall) ?_
+        exact ex_inserts all hco m0 (done ++ [r.1]) rs m1 loc hall' hf1 haux1' hd1 hr1 hrdy1 hax1 hl.tail hw1 k
       · rw [hret] at hcall
         simp only [hret, Option.isSome_some, if_true]
-        refine ex_when (ev_var hcr) ?_
+        refine ext_when (ev_var hcr) ?_
         simp only [hb, if_true, List.cons_append, List.nil_append, List.append_eq]
-        refine ex_call_to (d := D) (hl.t r (by simp) (by simp [hret])) hargs hcall ?_
+        obtain ⟨t0, ht0⟩ := Option.isSome_iff_exists.mp (hl.t r (by simp) (by simp [hret]))
+        refine ext_cons (x_call_some ht0 hargs hcall) ?_
         have hl1 := hl.tail.setT (.bool true)
         have hok1 : (loc.set "_t" (.bool true)).get? "_ok" = some (.bool true) := hl1.ok
         have ht1 : (loc.set "_t" (.bool true)).get? "_t" = some (.bool true) := by
-          rw [Env.get?_set_self]
-          obtain ⟨w, hw'⟩ := Option.isSome_iff_exists.mp (hl.t r (by simp) (by simp [hret]))
-          rw [hw']; rfl
-        refine s_var (w := .bool true) (by simp [hok1]) (show evalExpr _ (.bin .land (.rd (.var "_ok")) (.rd (.var "_t"))) = _ from by
+          rw [Env.get?_set_self, ht0]; rfl
+        refine ext_svar (w := .bool true) (by simp [hok1]) (show evalExpr _ (.bin .land (.rd (.var "_ok")) (.rd (.var "_t"))) = _ from by
           simp only [evalExpr, readLoc, resolve, Store.getLocal, Mem.toStore, hok1, ht1, bind, Except.bind]) ?_
-        exact ex_inserts all hco m0 (done ++ [r.1]) rs m1 _ hall' hd1 hr1 hrdy1 hl1.setOk hw1 k
+        exact ex_inserts all hco m0 (done ++ [r.1]) rs m1 _ hall' hf1 haux1' hd1 hr1 hrdy1 hax1 hl1.setOk hw1 k
+
+/-! ## Running a block: to a value, or to a value or a trap
+
+The conditions, `via`s and unique keys are run by rules that hold for both
+`Ex` and `ExT`; they are stated once over `Runner`. -/
+
+/-- A predicate on blocks closed under a normal step, a `when`, and a return
+satisfying `Qr`. -/
+structure Runner (prog : Program) (c : Cl) (R : List Stmt → CSubset.Store → Prop)
+    (Qr : CSubset.Store → Option Value → Prop) : Prop where
+  cons : ∀ {a : Stmt} {as : List Stmt} {σ σ₁ : CSubset.Store}, execAt prog c a σ = .ok (σ₁, .normal) → R as σ₁ →
+    R (a :: as) σ
+  when : ∀ {e : Expr} {ss as : List Stmt} {σ : CSubset.Store} {β : Bool}, evalExpr σ e = .ok (.bool β) →
+    R ((if β then ss else []) ++ as) σ → R (Stmt.when e (Stmt.block ss) :: as) σ
+  ret : ∀ {a : Stmt} {as : List Stmt} {σ σ₁ : CSubset.Store} {v : Option Value},
+    execAt prog c a σ = .ok (σ₁, .ret v) → Qr σ₁ v → R (a :: as) σ
+
+theorem runner_ex (prog : Program) (c : Cl) (Q : CSubset.Store → Outcome → Prop) :
+    Runner prog c (fun ss σ => Ex prog c ss σ Q) (fun σ v => Q σ (.ret v)) :=
+  ⟨fun h k => ex_cons h k, fun he k => ex_when he k, fun h q => ex_ret h q⟩
+
+theorem runner_ext (prog : Program) (c : Cl) (Q : CSubset.Store → Outcome → Prop) :
+    Runner prog c (fun ss σ => ExT prog c ss σ Q) (fun σ v => Q σ (.ret v)) :=
+  ⟨fun h k => ext_cons h k, fun he k => ext_when he k, fun h q => ext_ret h q⟩
+
+theorem Runner.svar {prog : Program} {c : Cl} {R : List Stmt → CSubset.Store → Prop}
+    {Qr : CSubset.Store → Option Value → Prop} (hR : Runner prog c R Qr) {m : Mem} {loc : Env} {x : Ident}
+    {e : Expr} {w : Value} {as : List Stmt} (hx : (loc.get? x).isSome)
+    (he : evalExpr (m.toStore loc) e = .ok w) (k : R as (m.toStore (loc.set x w))) :
+    R (.assign (.var x) e :: as) (m.toStore loc) := by
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact hR.cons (x_set_var hv0 he) k
 
 /-! ## The conditions and the `via`s -/
 
@@ -690,21 +975,22 @@ theorem nodup_tail_ne {p : Program} {r : Ix p × Nat} {rs : List (Ix p × Nat)} 
 
 /-- `_c<k> = <inscond>` for every index: the conditions are evaluated on the
 row and nothing else changes. -/
-theorem ex_conds {prog : Program} {cc : Cl} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt}
+theorem ex_conds {prog : Program} {cc : Cl} {R : List Stmt → CSubset.Store → Prop}
+    {Qr : CSubset.Store → Option Value → Prop} (hR : Runner prog cc R Qr) {as : List Stmt}
     {m : Mem} {q : Path} :
     ∀ (rs : List (Ix prog × Nat)) (loc : Env), (rs.map (·.2)).Nodup →
       loc.get? "row" = some (.ptr q) →
       (∀ r ∈ rs, condV m q r.1.x.cond = some r.1.b) →
       (∀ r ∈ rs, (loc.get? (xk r.2 "c")).isSome) →
       (∀ loc', (∀ y, (∀ r ∈ rs, y ≠ xk r.2 "c") → loc'.get? y = loc.get? y) →
-        (∀ r ∈ rs, loc'.get? (xk r.2 "c") = some (.bool r.1.b)) → Ex prog cc as (m.toStore loc') Q) →
-      Ex prog cc (rs.map (fun r => set (lv (xk r.2 "c")) r.1.x.cond) ++ as) (m.toStore loc) Q
+        (∀ r ∈ rs, loc'.get? (xk r.2 "c") = some (.bool r.1.b)) → R as (m.toStore loc')) →
+      R (rs.map (fun r => set (lv (xk r.2 "c")) r.1.x.cond) ++ as) (m.toStore loc)
   | [], loc, _, _, _, _, k => k loc (fun _ _ => rfl) (fun _ h => by simp at h)
   | r :: rs, loc, hnd, hrow, hc, hs, k => by
     simp only [List.map_cons, List.cons_append]
-    refine s_var (hs r (by simp)) (ev_condV hrow _ (hc r (by simp))) ?_
+    refine hR.svar (hs r (by simp)) (ev_condV hrow _ (hc r (by simp))) ?_
     have hnd' : (rs.map (·.2)).Nodup := (List.nodup_cons.mp (by simpa using hnd)).2
-    refine ex_conds rs _ hnd' (by rw [Env.get?_set_ne _ (xc_ne_row r.2).symm]; exact hrow)
+    refine ex_conds hR rs _ hnd' (by rw [Env.get?_set_ne _ (xc_ne_row r.2).symm]; exact hrow)
       (fun r' h => hc r' (by simp [h])) (fun r' h => by rw [Env.isSome_get?_set]; exact hs r' (by simp [h])) ?_
     intro loc' hfr hv
     refine k loc' (fun y hy => ?_) (fun r' hr' => ?_)
@@ -731,10 +1017,11 @@ def Blocked {p : Program} (rs : List (Ix p)) : Prop :=
 /-- **The `via`s**: `_p<k> = row->via`; if some index's condition holds and
 its `via` is `NULL`, return `false` with nothing written; otherwise continue
 with every `_p<k>` holding its `via`. -/
-theorem ex_vias {prog : Program} {cc : Cl} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt}
+theorem ex_vias {prog : Program} {cc : Cl} {R : List Stmt → CSubset.Store → Prop}
+    {Qr : CSubset.Store → Option Value → Prop} (hR : Runner prog cc R Qr) {as : List Stmt}
     {m : Mem} {q : Path} :
     ∀ (rs : List (Ix prog × Nat)) (loc : Env), (rs.map (·.2)).Nodup →
-      (Blocked (rs.map (·.1)) → ∀ loc', Q (m.toStore loc') (.ret (some (.bool false)))) →
+      (Blocked (rs.map (·.1)) → ∀ loc', Qr (m.toStore loc') (some (.bool false))) →
       loc.get? "row" = some (.ptr q) →
       (∀ r ∈ rs, loc.get? (xk r.2 "c") = some (.bool r.1.b)) →
       (∀ r ∈ rs, r.1.x.ix.ctx.glob = none →
@@ -742,8 +1029,8 @@ theorem ex_vias {prog : Program} {cc : Cl} {Q : CSubset.Store → Outcome → Pr
       (∀ r ∈ rs, r.1.x.ix.ctx.glob = none → (loc.get? (xk r.2 "p")).isSome) →
       (¬ Blocked (rs.map (·.1)) → ∀ loc', (∀ y, (∀ r ∈ rs, y ≠ xk r.2 "p") → loc'.get? y = loc.get? y) →
         (∀ r ∈ rs, r.1.x.ix.ctx.glob = none → loc'.get? (xk r.2 "p") = some (RbtreeC.encPtr r.1.pv)) →
-        Ex prog cc as (m.toStore loc') Q) →
-      Ex prog cc (rs.flatMap (fun r => viaStmt r.1.x r.2) ++ as) (m.toStore loc) Q
+        R as (m.toStore loc')) →
+      R (rs.flatMap (fun r => viaStmt r.1.x r.2) ++ as) (m.toStore loc)
   | [], loc, _, _, _, _, _, _, k =>
     k (fun ⟨_, h, _⟩ => by simp at h) loc (fun _ _ => rfl) (fun _ h => by simp at h)
   | r :: rs, loc, hnd, hQ, hrow, hc, hv, hs, k => by
@@ -752,9 +1039,9 @@ theorem ex_vias {prog : Program} {cc : Cl} {Q : CSubset.Store → Outcome → Pr
     have rest : ∀ loc1, (∀ y, y ≠ xk r.2 "p" → loc1.get? y = loc.get? y) →
         (r.1.x.ix.ctx.glob = none → loc1.get? (xk r.2 "p") = some (RbtreeC.encPtr r.1.pv)) →
         (r.1.b = true → r.1.x.ix.ctx.glob = none → r.1.pv ≠ none) →
-        Ex prog cc (rs.flatMap (fun r => viaStmt r.1.x r.2) ++ as) (m.toStore loc1) Q := by
+        R (rs.flatMap (fun r => viaStmt r.1.x r.2) ++ as) (m.toStore loc1) := by
       intro loc1 hfr1 hp1 hnb
-      refine ex_vias rs loc1 hnd'
+      refine ex_vias hR rs loc1 hnd'
         (fun ⟨i, hi, hb⟩ => hQ ⟨i, List.mem_cons_of_mem _ hi, hb⟩) (by rw [hfr1 _ (xp_ne_row r.2).symm]; exact hrow)
         (fun r' h => by rw [hfr1 _ (xk_ne_cp r'.2 r.2)]; exact hc r' (by simp [h]))
         (fun r' h => hv r' (by simp [h]))
@@ -778,7 +1065,7 @@ theorem ex_vias {prog : Program} {cc : Cl} {Q : CSubset.Store → Outcome → Pr
       obtain ⟨v', hv', hrd⟩ := hv r (by simp) hg
       rw [hvia] at hv'; cases hv'
       simp only [List.cons_append, List.nil_append]
-      refine s_var (hs r (by simp) hg) (ev_pq hrow hrd) ?_
+      refine hR.svar (hs r (by simp) hg) (ev_pq hrow hrd) ?_
       have hc1 : (loc.set (xk r.2 "p") (RbtreeC.encPtr r.1.pv)).get? (xk r.2 "c") = some (.bool r.1.b) := by
         rw [Env.get?_set_ne _ (xk_ne_cp r.2 r.2)]; exact hc r (by simp)
       have hp1 : (loc.set (xk r.2 "p") (RbtreeC.encPtr r.1.pv)).get? (xk r.2 "p") = some (RbtreeC.encPtr r.1.pv) := by
@@ -789,14 +1076,14 @@ theorem ex_vias {prog : Program} {cc : Cl} {Q : CSubset.Store → Outcome → Pr
         cases hb : r.1.b
         · exact ev_land_false (ev_var (hb ▸ hc1))
         · exact ev_land_true (ev_var (hb ▸ hc1)) (RbtreeC.ev_eq_null_ptr hp1 _)
-      refine ex_when hg' ?_
+      refine hR.when hg' ?_
       cases hbl : (r.1.b && r.1.pv.isNone)
       · simp only [Bool.false_eq_true, if_false, List.nil_append]
         refine rest _ (fun y hy => Env.get?_set_ne _ hy _) (fun _ => hp1) (fun hb _ hpv => ?_)
         simp [hb, hpv] at hbl
       · simp only [if_true, List.cons_append]
         simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hbl
-        exact ex_ret (x_ret_some rfl) (hQ ⟨r.1, by simp, hbl.1, hg, hbl.2⟩ _)
+        exact hR.ret (x_ret_some rfl) (hQ ⟨r.1, by simp, hbl.1, hg, hbl.2⟩ _)
     · rename_i hn
       refine rest loc (fun _ _ => rfl) (fun hg => ?_) (fun _ hg hpv => ?_)
       · obtain ⟨v, hv', -⟩ := hv r (by simp) hg
@@ -872,8 +1159,10 @@ theorem xrefMaybe_names (elem : Ident) (xs : List XrefIx) :
     "_ok" ∈ (xrefMaybeDef elem xs).locals.map (·.name) ∧
     (∀ x k, (x, k) ∈ xs.zipIdx → xk k "c" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
     (∀ x k, (x, k) ∈ xs.zipIdx → x.ix.ctx.glob = none → xk k "p" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
-    (∀ x ∈ xs, x.ix.field.reftype = .Thash → "_t" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) := by
-  refine ⟨by simp [xrefMaybeDef, boolL, LocalDef.zeroed], fun x k h => ?_, fun x k h hg => ?_, fun x hx ht => ?_⟩
+    (∀ x ∈ xs, x.ix.field.reftype = .Thash → "_t" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
+    (∀ x k, (x, k) ∈ xs.zipIdx → x.uniq.isSome → xk k "f" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) := by
+  refine ⟨by simp [xrefMaybeDef, boolL, LocalDef.zeroed], fun x k h => ?_, fun x k h hg => ?_, fun x hx ht => ?_,
+    fun x k h hu => ?_⟩
   · simp only [xrefMaybeDef, List.map_append, List.mem_append, List.map_flatMap, List.mem_flatMap]
     exact Or.inl (Or.inl ⟨(x, k), h, by simp [boolL, LocalDef.zeroed]⟩)
   · simp only [xrefMaybeDef, List.map_append, List.mem_append, List.map_flatMap, List.mem_flatMap]
@@ -881,6 +1170,8 @@ theorem xrefMaybe_names (elem : Ident) (xs : List XrefIx) :
   · have : (xs.any fun x => x.ix.field.reftype == Dmmeta.Reftype.Thash) = true :=
       List.any_eq_true.mpr ⟨x, hx, by simp [ht]⟩
     simp [xrefMaybeDef, this, boolL, LocalDef.zeroed]
+  · simp only [xrefMaybeDef, List.map_append, List.mem_append, List.map_flatMap, List.mem_flatMap]
+    exact Or.inl (Or.inl ⟨(x, k), h, by simp [hu, ptrL]⟩)
 
 theorem thash_of_ret {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D) {i : Ix p}
     (hi : i ∈ all) (h : i.S.insRet.isSome) : i.x.ix.field.reftype = .Thash := by
@@ -888,11 +1179,229 @@ theorem thash_of_ret {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco
   rw [h] at this
   revert this; cases i.x.ix.field.reftype <;> simp [insertOp]
 
-/-- **`XrefMaybe(row)`**, no index a unique hash. If an index's condition
-holds and its `via` is `NULL`, it returns `false` and memory is unchanged.
-Otherwise it returns `true`; every index whose condition holds now has the
-row, every other keeps its view, and only the inserts' footprints were
-written. -/
+/-! ## The unique keys -/
+
+/-- Some reachable index whose condition holds has another row with `q`'s key. -/
+def Dup {p : Program} (rs : List (Ix p)) (m : Mem) (q : Path) : Prop :=
+  ∃ i ∈ rs, i.b = true ∧ i.Live ∧ ¬ i.S.Fit m i.o i.v q
+
+/-- The owner and a key as `Find`'s arguments. -/
+theorem parArgs_eval_e {m : Mem} {loc : Env} {x : XrefIx} {k : Nat} {o : Path}
+    (hown : OwnerAt x.ix.ctx o) (hp : x.ix.ctx.glob = none → loc.get? (xk k "p") = some (.ptr o))
+    {e : Expr} {v : Value} (he : evalExpr (m.toStore loc) e = .ok v) :
+    (parArgs x k ++ [e]).mapM (evalExpr (m.toStore loc)) = .ok (argsV x.ix.ctx o ++ [v]) := by
+  unfold parArgs argsV
+  cases hc : x.ix.ctx.glob with
+  | none => exact mapM_evalExpr_cons (ev_var (hp hc)) (mapM_evalExpr_cons he rfl)
+  | some _ => exact mapM_evalExpr_cons he rfl
+
+theorem xf_ne_row (k : Nat) : xk k "f" ≠ "row" := xk_ne (by decide) (by decide)
+theorem xf_ne_c (k j : Nat) : xk k "f" ≠ xk j "c" := fun h => by
+  have := (xk_inj (by decide) (by decide) h).2; simp at this
+theorem xf_ne_p (k j : Nat) : xk k "f" ≠ xk j "p" := fun h => by
+  have := (xk_inj (by decide) (by decide) h).2; simp at this
+
+/-- **The unique keys**: for each unique index whose condition holds, `Find`
+the row's key; another row with it returns `false`, nothing written;
+otherwise continue. -/
+theorem ex_uniqs {prog : Program} {R : List Stmt → CSubset.Store → Prop}
+    {Qr : CSubset.Store → Option Value → Prop} {D : Nat} (hR : Runner prog (cl prog (D + 1)) R Qr)
+    {as : List Stmt} {q : Path} (elem : Ident) {m : Mem} :
+    ∀ (rs : List (Ix prog × Nat)) (loc : Env), (rs.map (·.2)).Nodup →
+      (Dup (rs.map (·.1)) m q → ∀ loc', Qr (m.toStore loc') (some (.bool false))) →
+      loc.get? "row" = some (.ptr q) →
+      (∀ r ∈ rs, loc.get? (xk r.2 "c") = some (.bool r.1.b)) →
+      (∀ r ∈ rs, r.1.b = true → r.1.x.ix.ctx.glob = none → loc.get? (xk r.2 "p") = some (.ptr r.1.o)) →
+      (∀ r ∈ rs, r.1.x.uniq.isSome → (loc.get? (xk r.2 "f")).isSome) →
+      (∀ r ∈ rs, r.1.x.uniq = r.1.S.uniqKey ∧ r.1.S.kFind ≤ D) →
+      (∀ r ∈ rs, r.1.b = true →
+        r.1.Live ∧ OwnerAt r.1.x.ix.ctx r.1.o ∧ r.1.S.Rep m r.1.o r.1.v ∧ r.1.S.Ready m r.1.o r.1.v q) →
+      (¬ Dup (rs.map (·.1)) m q → ∀ loc', (∀ y, (∀ r ∈ rs, y ≠ xk r.2 "f") → loc'.get? y = loc.get? y) →
+        R as (m.toStore loc')) →
+      R (rs.flatMap (fun r => uniqStmt elem r.1.x r.2) ++ as) (m.toStore loc)
+  | [], loc, _, _, _, _, _, _, _, _, k => k (fun ⟨_, h, _⟩ => by simp at h) loc (fun _ _ => rfl)
+  | r :: rs, loc, hnd, hQ, hrow, hc, hp, hf, hu, hrdy, k => by
+    have hnd' : (rs.map (·.2)).Nodup := (List.nodup_cons.mp (by simpa using hnd)).2
+    have hQ' : Dup (rs.map (·.1)) m q → ∀ loc', Qr (m.toStore loc') (some (.bool false)) :=
+      fun ⟨i, hi, h⟩ => hQ ⟨i, List.mem_cons_of_mem _ hi, h⟩
+    -- the rest, from a frame that changed only `_f<r.2>`, knowing `r` fits
+    have rest : ∀ loc1, (∀ y, y ≠ xk r.2 "f" → loc1.get? y = loc.get? y) →
+        (r.1.b = true → r.1.Live → r.1.S.Fit m r.1.o r.1.v q) →
+        R (rs.flatMap (fun r => uniqStmt elem r.1.x r.2) ++ as) (m.toStore loc1) := by
+      intro loc1 hfr1 hfit
+      have hg : ∀ y, y ≠ xk r.2 "f" → loc1.get? y = loc.get? y := hfr1
+      refine ex_uniqs hR elem rs loc1 hnd' hQ' (by rw [hg _ (xf_ne_row r.2).symm]; exact hrow)
+        (fun r' h => by rw [hg _ (xf_ne_c r.2 r'.2).symm]; exact hc r' (by simp [h]))
+        (fun r' h hb hgl => by rw [hg _ (xf_ne_p r.2 r'.2).symm]; exact hp r' (by simp [h]) hb hgl)
+        (fun r' h hu' => by
+          by_cases e : xk r'.2 "f" = xk r.2 "f"
+          · exact absurd e.symm (xk_ne_of (nodup_tail_ne hnd r' h))
+          · rw [hg _ e]; exact hf r' (by simp [h]) hu')
+        (fun r' h => hu r' (by simp [h])) (fun r' h => hrdy r' (by simp [h])) ?_
+      intro hnot loc' hfr'
+      refine k (fun ⟨i, hi, hb, hiL, hnf⟩ => ?_) loc' (fun y hy => ?_)
+      · obtain ⟨r0, hr0, rfl⟩ := List.mem_map.mp hi
+        rcases List.mem_cons.mp hr0 with rfl | hr0
+        · exact hnf (hfit hb hiL)
+        · exact hnot ⟨r0.1, List.mem_map_of_mem hr0, hb, hiL, hnf⟩
+      · rw [hfr' y (fun r' h => hy r' (by simp [h])), hg y (hy r (by simp))]
+    simp only [List.flatMap_cons, List.append_assoc]
+    unfold uniqStmt
+    split
+    · rename_i key hkey
+      have hcr := hc r (by simp)
+      cases hb : r.1.b with
+      | false =>
+        rw [hb] at hcr
+        refine hR.when (ev_var hcr) ?_
+        simp only [Bool.false_eq_true, if_false, List.nil_append]
+        exact rest loc (fun _ _ => rfl) (fun h => by simp [hb] at h)
+      | true =>
+        rw [hb] at hcr
+        obtain ⟨hrL, hown, hRep, hRdy⟩ := hrdy r (by simp) hb
+        obtain ⟨huk, hkd⟩ := hu r (by simp)
+        rw [hkey] at huk
+        obtain ⟨kv, w, hkv, hcall, hiff, hw⟩ := r.1.S.find (D - r.1.S.kFind) huk.symm hown hRep hRdy
+        rw [Nat.sub_add_cancel hkd] at hcall
+        obtain ⟨f0, hf0⟩ := Option.isSome_iff_exists.mp (hf r (by simp) (by rw [hkey]; rfl))
+        have hargs := parArgs_eval_e (m := m) hown (hp r (by simp) hb) (ev_pq hrow hkv)
+        refine hR.when (ev_var hcr) ?_
+        simp only [if_true, List.cons_append, List.nil_append]
+        refine hR.cons (x_call_some hf0 hargs hcall) ?_
+        have hf1 : (loc.set (xk r.2 "f") w).get? (xk r.2 "f") = some w := by rw [Env.get?_set_self, hf0]; rfl
+        have hrow1 : (loc.set (xk r.2 "f") w).get? "row" = some (.ptr q) := by
+          rw [Env.get?_set_ne _ (xf_ne_row r.2).symm]; exact hrow
+        have hfr1 : ∀ y, y ≠ xk r.2 "f" → (loc.set (xk r.2 "f") w).get? y = loc.get? y :=
+          fun y hy => Env.get?_set_ne _ hy _
+        rcases hw with rfl | ⟨r', rfl⟩
+        · refine hR.when (ev_land_false ((ev_ne_null hf1 _).trans rfl)) ?_
+          simp only [Bool.false_eq_true, if_false, List.nil_append]
+          exact rest _ hfr1 (fun _ _ => hiff.mp (Or.inl rfl))
+        · have hg : evalExpr (m.toStore (loc.set (xk r.2 "f") (.ptr r'))) (land (notNull (xk r.2 "f") elem)
+              (ne (rv (xk r.2 "f")) (rv "row"))) = .ok (.bool (decide (r' ≠ q))) := by
+            refine ev_land_true ((ev_ne_null hf1 _).trans rfl) ?_
+            refine (ev_bin_ok (by decide) (by decide) (ev_var hf1) (ev_var hrow1) rfl).trans ?_
+            by_cases e : r' = q <;> simp [evalBin, e]
+          by_cases e : r' = q
+          · subst e
+            refine hR.when hg ?_
+            simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, if_false, List.nil_append]
+            exact rest _ hfr1 (fun _ _ => hiff.mp (Or.inr rfl))
+          · refine hR.when hg ?_
+            simp only [ne_eq, e, not_false_eq_true, decide_true, if_true, List.cons_append, List.nil_append]
+            refine hR.ret (x_ret_some rfl) (hQ ⟨r.1, by simp, hb, hrL, fun hfit => ?_⟩ _)
+            rcases hiff.mpr hfit with h | h
+            · cases h
+            · cases h; exact e rfl
+    · rename_i hn
+      exact rest loc (fun _ _ => rfl) (fun _ _ => r.1.S.fitTriv (by rw [← (hu r (by simp)).1]; exact hn))
+
+theorem xf_ne_ok (k : Nat) : xk k "f" ≠ "_ok" := xk_ne (by decide) (by decide)
+theorem xf_ne_t (k : Nat) : xk k "f" ≠ "_t" := xk_ne (by decide) (by decide)
+
+/-- **`XrefMaybe`'s run up to the inserts**, by any runner: `_ok = true`, the
+conditions, the `via`s (a needed one `NULL`: return `false`), the unique keys
+(another row with the key: return `false`); then, if neither, the inserts
+from the frame they leave. -/
+theorem xm_prefix {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {D : Nat} {m : Mem}
+    {R : List Stmt → CSubset.Store → Prop} {Qr : CSubset.Store → Option Value → Prop}
+    (hR : Runner p (cl p (D + 1)) R Qr) (hst : staticOkB is D = true) (hco : CallOk is q D)
+    (hcond : ∀ i ∈ is, condV m q i.x.cond = some i.b)
+    (hvr : ∀ i ∈ is, ∀ v, i.x.via = some v → rdP m q v = some (RbtreeC.encPtr i.pv))
+    (hpv : ∀ i ∈ is, ∀ o, i.pv = some o → o = i.o)
+    (hrep : ∀ i ∈ is, i.Live → i.S.Rep m i.o i.v)
+    (hrdy : ∀ i ∈ is, i.b = true → i.Live → i.S.Ready m i.o i.v q ∧ i.S.Ok i.o i.v q)
+    (hB : Blocked is → ∀ loc, Qr (m.toStore loc) (some (.bool false)))
+    (hD : ¬ Blocked is → Dup is m q → ∀ loc, Qr (m.toStore loc) (some (.bool false)))
+    (k : ¬ Blocked is → ¬ Dup is m q → ∀ loc, InsLocs loc q is.zipIdx →
+      R (is.zipIdx.flatMap (fun r => insStmt r.1.x r.2) ++ [ret (rv "_ok")]) (m.toStore loc)) :
+    R ([set (lv "_ok") (bl true)] ++ is.zipIdx.map (fun r => set (lv (xk r.2 "c")) r.1.x.cond) ++
+        is.zipIdx.flatMap (fun r => viaStmt r.1.x r.2) ++ is.zipIdx.flatMap (fun r => uniqStmt elem r.1.x r.2) ++
+        is.zipIdx.flatMap (fun r => insStmt r.1.x r.2) ++ [ret (rv "_ok")])
+      (m.toStore ([("row", Value.ptr q)] ++ nlv (xrefMaybeDef elem (is.map (·.x))).locals)) := by
+  have hfa := (staticOk_facts hst).2.2
+  have hvia : ∀ i ∈ is, i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v ∧ rdP m q v = some (RbtreeC.encPtr i.pv) :=
+    fun i hi hg => by
+      obtain ⟨v, hv⟩ := (hfa i hi).2.2.2.2.2.2.1 hg
+      exact ⟨v, hv, hvr i hi v hv⟩
+  have hfst : is.zipIdx.map (·.1) = is := List.zipIdx_map_fst 0 is
+  have hmem : ∀ r ∈ is.zipIdx, r.1 ∈ is := fun r hr => hfst ▸ List.mem_map_of_mem hr
+  have hnd : (is.zipIdx.map (·.2)).Nodup := by simp [List.nodup_range']
+  have hzx : ∀ r ∈ is.zipIdx, (r.1.x, r.2) ∈ (is.map (·.x)).zipIdx := fun r hr => by
+    rw [List.zipIdx_map]; exact List.mem_map_of_mem (f := Prod.map (·.x) id) hr
+  obtain ⟨nok, nc, np, nt, nf⟩ := xrefMaybe_names elem (is.map (·.x))
+  generalize hL : (xrefMaybeDef elem (is.map (·.x))).locals = ls at nok nc np nt nf
+  have hget : ∀ y, y ∈ ls.map (·.name) → (Env.get? ([("row", Value.ptr q)] ++ nlv ls) y).isSome :=
+    fun y hy => get?_append_isSome _ _ (nlv_isSome ls hy)
+  simp only [List.append_assoc, List.singleton_append]
+  refine hR.svar (hget _ nok) (ev_lit _) ?_
+  generalize hl1 : Env.set (("row", Value.ptr q) :: nlv ls) "_ok" (litValue (.bool true)) = loc1
+  have h1 : ∀ y, y ≠ "_ok" → loc1.get? y = Env.get? ([("row", Value.ptr q)] ++ nlv ls) y := fun y hy => by
+    rw [← hl1, Env.get?_set_ne _ hy]; rfl
+  have hrow1 : loc1.get? "row" = some (.ptr q) := by rw [h1 _ (by decide)]; rfl
+  have hok1 : loc1.get? "_ok" = some (.bool true) := by
+    rw [← hl1, Env.get?_set_self]
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hget _ nok)
+    rw [show Env.get? (("row", Value.ptr q) :: nlv ls) "_ok" = some w from hw]; rfl
+  refine ex_conds hR is.zipIdx loc1 hnd hrow1 (fun r hr => hcond r.1 (hmem r hr))
+    (fun r hr => by rw [h1 _ (xc_ne_ok r.2)]; exact hget _ (nc _ _ (hzx r hr))) ?_
+  intro loc2 hfr2 hc2
+  refine ex_vias hR is.zipIdx loc2 hnd (fun hbl => hB (by rw [hfst] at hbl; exact hbl))
+    (by rw [hfr2 _ (fun r _ => (xc_ne_row r.2).symm)]; exact hrow1) hc2
+    (fun r hr => hvia r.1 (hmem r hr))
+    (fun r hr hg => by
+      rw [hfr2 _ (fun r' _ => (xc_ne_xp r'.2 r.2).symm), h1 _ (xp_ne_ok r.2)]
+      exact hget _ (np _ _ (hzx r hr) hg)) ?_
+  intro hnb loc3 hfr3 hp3
+  rw [hfst] at hnb
+  have hLive : ∀ i ∈ is, i.b = true → i.Live := fun i hi hb => by
+    cases hg : i.x.ix.ctx.glob with
+    | some _ => exact Or.inl (by simp [hg])
+    | none =>
+      cases hpv' : i.pv with
+      | none => exact absurd ⟨i, hi, hb, hg, hpv'⟩ hnb
+      | some _ => exact Or.inr (by rw [hpv']; rfl)
+  have hpp3 : ∀ r ∈ is.zipIdx, r.1.b = true → r.1.x.ix.ctx.glob = none → loc3.get? (xk r.2 "p") = some (.ptr r.1.o) :=
+    fun r hr hb hg => by
+      rw [hp3 r hr hg]
+      cases hpv' : r.1.pv with
+      | none => exact absurd ⟨r.1, hmem r hr, hb, hg, hpv'⟩ hnb
+      | some o => rw [hpv r.1 (hmem r hr) o hpv']; rfl
+  have hrow3 : loc3.get? "row" = some (.ptr q) := by
+    rw [hfr3 _ (fun r _ => (xp_ne_row r.2).symm), hfr2 _ (fun r _ => (xc_ne_row r.2).symm)]; exact hrow1
+  have hc3 : ∀ r ∈ is.zipIdx, loc3.get? (xk r.2 "c") = some (.bool r.1.b) := fun r hr => by
+    rw [hfr3 _ (fun r' _ => xc_ne_xp r.2 r'.2)]; exact hc2 r hr
+  have hkeep3 : ∀ y, y ≠ "_ok" → (∀ k, y ≠ xk k "c") → (∀ k, y ≠ xk k "p") →
+      loc3.get? y = Env.get? ([("row", Value.ptr q)] ++ nlv ls) y := fun y h0 hc hp => by
+    rw [hfr3 y (fun r _ => hp r.2), hfr2 y (fun r _ => hc r.2), h1 y h0]
+  refine ex_uniqs hR elem is.zipIdx loc3 hnd (fun hdup => hD hnb (by rw [hfst] at hdup; exact hdup)) hrow3 hc3 hpp3
+    (fun r hr hu => by
+      rw [hkeep3 _ (xf_ne_ok r.2) (fun k => xf_ne_c r.2 k) (fun k => xf_ne_p r.2 k)]
+      exact hget _ (nf _ _ (hzx r hr) hu))
+    (fun r hr => ⟨(hfa r.1 (hmem r hr)).2.2.2.2.2.1, (hfa r.1 (hmem r hr)).2.2.2.2.1⟩)
+    (fun r hr hb => ⟨hLive r.1 (hmem r hr) hb, hco.own r.1 (hmem r hr) (hLive r.1 (hmem r hr) hb),
+      hrep r.1 (hmem r hr) (hLive r.1 (hmem r hr) hb), (hrdy r.1 (hmem r hr) hb (hLive r.1 (hmem r hr) hb)).1⟩) ?_
+  intro hnd' loc4 hfr4
+  rw [hfst] at hnd'
+  have hkeep4 : ∀ y, (∀ k, y ≠ xk k "f") → loc4.get? y = loc3.get? y := fun y hy => hfr4 y (fun r _ => hy r.2)
+  refine k hnb hnd' loc4
+    { row := by rw [hkeep4 _ (fun k => (xf_ne_row k).symm)]; exact hrow3
+      c := fun r hr => by rw [hkeep4 _ (fun k => (xf_ne_c k r.2).symm)]; exact hc3 r hr
+      pp := fun r hr hb hg => by rw [hkeep4 _ (fun k => (xf_ne_p k r.2).symm)]; exact hpp3 r hr hb hg
+      ok := by
+        rw [hkeep4 _ (fun k => (xf_ne_ok k).symm), hfr3 _ (fun r _ => (xp_ne_ok r.2).symm),
+          hfr2 _ (fun r _ => (xc_ne_ok r.2).symm)]; exact hok1
+      t := fun r hr ht => by
+        rw [hkeep4 _ (fun k => (xf_ne_t k).symm), hkeep3 _ (by decide) (fun k => (xc_ne_t k).symm)
+          (fun k => (xp_ne_t k).symm)]
+        exact hget _ (nt r.1.x (List.mem_map_of_mem (hmem r hr)) (thash_of_ret hco (hmem r hr) ht)) }
+
+/-- **`XrefMaybe(row)`.** If an index's condition holds and its `via` is
+`NULL`, or a unique index holds another row with the row's key, it returns
+`false` and memory is unchanged. Otherwise it returns `true` — every index
+whose condition holds now has the row, every other keeps its view, only the
+inserts' footprints were written — or stops at a trap, when an index had to
+allocate and the allocator refused. -/
 theorem xrefMaybe_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {D : Nat} {m : Mem}
     (hlk : lookupFun p s!"{elem}_XrefMaybe" = .ok (xrefMaybeDef elem (is.map (·.x))))
     (hst : staticOkB is D = true) (hsep : ∀ a b, Objs is q a → Objs is q b → Sep a b)
@@ -901,87 +1410,48 @@ theorem xrefMaybe_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path
     (hvr : ∀ i ∈ is, ∀ v, i.x.via = some v → rdP m q v = some (RbtreeC.encPtr i.pv))
     (hpv : ∀ i ∈ is, ∀ o, i.pv = some o → o = i.o)
     (hrep : ∀ i ∈ is, i.Live → i.S.Rep m i.o i.v)
-    (hrdy : ∀ i ∈ is, i.b = true → i.Live → i.S.Ready m q ∧ i.S.Ok i.o i.v q) :
-    ∃ m' w, callAt p (D + 1) m s!"{elem}_XrefMaybe" [.ptr q] = .ok (m', some w) ∧
-      (Blocked is → m' = m ∧ w = .bool false) ∧
-      (¬ Blocked is → w = .bool true ∧ (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.upd q)) ∧
-        PWrites (insW is q) m m') := by
-  have hco := staticOk_callOk hst hsep hown
-  have hfa := (staticOk_facts hst).2.2
-  have huniq : ∀ i ∈ is, i.x.uniq = none := fun i hi => (hfa i hi).2.2.2.2.1
-  have hvia : ∀ i ∈ is, i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v ∧ rdP m q v = some (RbtreeC.encPtr i.pv) :=
-    fun i hi hg => by
-      obtain ⟨v, hv⟩ := (hfa i hi).2.2.2.2.2.1 hg
-      exact ⟨v, hv, hvr i hi v hv⟩
-  have hfst : is.zipIdx.map (·.1) = is := List.zipIdx_map_fst 0 is
-  have hmem : ∀ r ∈ is.zipIdx, r.1 ∈ is := fun r hr => hfst ▸ List.mem_map_of_mem hr
-  have hnd : (is.zipIdx.map (·.2)).Nodup := by simp [List.nodup_range']
-  have hzx : ∀ r ∈ is.zipIdx, (r.1.x, r.2) ∈ (is.map (·.x)).zipIdx := fun r hr => by
-    rw [List.zipIdx_map]; exact List.mem_map_of_mem (f := Prod.map (·.x) id) hr
-  obtain ⟨nok, nc, np, nt⟩ := xrefMaybe_names elem (is.map (·.x))
-  generalize hL : (xrefMaybeDef elem (is.map (·.x))).locals = ls at nok nc np nt
-  have hget : ∀ y, y ∈ ls.map (·.name) → (Env.get? ([("row", Value.ptr q)] ++ nlv ls) y).isSome :=
-    fun y hy => get?_append_isSome _ _ (nlv_isSome ls hy)
+    (hrdy : ∀ i ∈ is, i.b = true → i.Live → i.S.Ready m i.o i.v q ∧ i.S.Ok i.o i.v q)
+    (hfresh : m.Fresh) (haux : AuxApart is m) (htyp : Typed is q) :
+    ((Blocked is ∨ Dup is m q) → callAt p (D + 1) m s!"{elem}_XrefMaybe" [.ptr q] = .ok (m, some (.bool false))) ∧
+    (¬ (Blocked is ∨ Dup is m q) →
+      (∃ m', callAt p (D + 1) m s!"{elem}_XrefMaybe" [.ptr q] = .ok (m', some (.bool true)) ∧
+        (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.upd q)) ∧ PWrites (insW is q m) m m') ∨
+      ∃ kt, callAt p (D + 1) m s!"{elem}_XrefMaybe" [.ptr q] = .error (.trap kt)) := by
+  have hco := staticOk_callOk hst hsep hown htyp
   have hfr := xrefMaybe_frame (m := m) (q := q) elem (is.map (·.x))
-  rw [hL] at hfr
-  let P : Mem → Value → Prop := fun m' w => (Blocked is → m' = m ∧ w = .bool false) ∧
-      (¬ Blocked is → w = .bool true ∧ (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.upd q)) ∧ PWrites (insW is q) m m')
-  obtain ⟨m', w, hcall, hP⟩ := callAt_some (d := D + 1) (P := P) hlk hfr (xrefMaybe_body elem is) (by
-    rw [uniq_nil elem (fun r hr => huniq r.1 (hmem r hr)), List.append_nil]
-    simp only [List.append_assoc, List.singleton_append]
-    refine s_var (hget _ nok) (ev_lit _) ?_
-    generalize hl1 : Env.set (("row", Value.ptr q) :: nlv ls) "_ok" (litValue (.bool true)) = loc1
-    have h1 : ∀ y, y ≠ "_ok" → loc1.get? y = Env.get? ([("row", Value.ptr q)] ++ nlv ls) y := fun y hy => by
-      rw [← hl1, Env.get?_set_ne _ hy]; rfl
-    have hrow1 : loc1.get? "row" = some (.ptr q) := by rw [h1 _ (by decide)]; rfl
-    have hok1 : loc1.get? "_ok" = some (.bool true) := by
-      rw [← hl1, Env.get?_set_self]
-      obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hget _ nok)
-      rw [show Env.get? (("row", Value.ptr q) :: nlv ls) "_ok" = some w from hw]; rfl
-    refine ex_conds is.zipIdx loc1 hnd hrow1 (fun r hr => hcond r.1 (hmem r hr))
-      (fun r hr => by rw [h1 _ (xc_ne_ok r.2)]; exact hget _ (nc _ _ (hzx r hr))) ?_
-    intro loc2 hfr2 hc2
-    refine ex_vias is.zipIdx loc2 hnd ?_ (by rw [hfr2 _ (fun r _ => (xc_ne_row r.2).symm)]; exact hrow1) hc2
-      (fun r hr => hvia r.1 (hmem r hr))
-      (fun r hr hg => by
-        rw [hfr2 _ (fun r' _ => (xc_ne_xp r'.2 r.2).symm), h1 _ (xp_ne_ok r.2)]
-        exact hget _ (np _ _ (hzx r hr) hg)) ?_
-    · intro hbl loc'
-      rw [hfst] at hbl
-      exact ⟨_, rfl, fun _ => ⟨rfl, rfl⟩, fun h => absurd hbl h⟩
-    · intro hnb loc3 hfr3 hp3
-      rw [hfst] at hnb
-      have hkeep : ∀ y, y ≠ "_ok" → (∀ k, y ≠ xk k "c") → (∀ k, y ≠ xk k "p") →
-          loc3.get? y = Env.get? ([("row", Value.ptr q)] ++ nlv ls) y := fun y h0 hc hp => by
-        rw [hfr3 y (fun r _ => hp r.2), hfr2 y (fun r _ => hc r.2), h1 y h0]
-      have hloc : InsLocs loc3 q is.zipIdx :=
-        { row := by
-            rw [hfr3 _ (fun r _ => (xp_ne_row r.2).symm), hfr2 _ (fun r _ => (xc_ne_row r.2).symm)]; exact hrow1
-          c := fun r hr => by rw [hfr3 _ (fun r' _ => xc_ne_xp r.2 r'.2)]; exact hc2 r hr
-          pp := fun r hr hb hg => by
-            rw [hp3 r hr hg]
-            cases hpv' : r.1.pv with
-            | none => exact absurd ⟨r.1, hmem r hr, hb, hg, hpv'⟩ hnb
-            | some o => rw [hpv r.1 (hmem r hr) o hpv']; rfl
-          ok := by
-            rw [hfr3 _ (fun r _ => (xp_ne_ok r.2).symm), hfr2 _ (fun r _ => (xc_ne_ok r.2).symm)]; exact hok1
-          t := fun r hr ht => by
-            rw [hkeep _ (by decide) (fun k => (xc_ne_t k).symm) (fun k => (xp_ne_t k).symm)]
-            exact hget _ (nt r.1.x (List.mem_map_of_mem (hmem r hr)) (thash_of_ret hco (hmem r hr) ht)) }
-      have hLive : ∀ i ∈ is, i.b = true → i.Live := fun i hi hb => by
-        cases hg : i.x.ix.ctx.glob with
-        | some _ => exact Or.inl (by simp [hg])
-        | none =>
-          cases hpv' : i.pv with
-          | none => exact absurd ⟨i, hi, hb, hg, hpv'⟩ hnb
-          | some _ => exact Or.inr (by rw [hpv']; rfl)
-      refine ex_inserts is hco m [] is.zipIdx m loc3 (by simp [hfst]) (fun _ h => by simp at h)
-        (fun r hr hl => hrep r.1 (hmem r hr) hl)
-        (fun r hr hb => ⟨hLive r.1 (hmem r hr) hb, hrdy r.1 (hmem r hr) hb (hLive r.1 (hmem r hr) hb)⟩)
-        hloc (PWrites.refl _ _) ?_
-      intro m' loc' hrep' hw' hok'
-      exact ex_ret (x_ret_some (ev_var hok')) ⟨_, rfl, fun h => absurd h hnb, fun _ => ⟨rfl, hrep', hw'⟩⟩)
-  exact ⟨m', w, hcall, hP⟩
+  refine ⟨fun hBD => ?_, fun hnBD => ?_⟩
+  · -- returns `false`, writing nothing
+    obtain ⟨m', w, hc, rfl, rfl⟩ := callAt_some (d := D + 1) (P := fun m' w => m' = m ∧ w = .bool false) hlk hfr
+      (xrefMaybe_body elem is)
+      (xm_prefix (runner_ex p _ _) hst hco hcond hvr hpv hrep hrdy (fun _ loc => ⟨_, rfl, rfl, rfl⟩)
+        (fun _ _ loc => ⟨_, rfl, rfl, rfl⟩)
+        (fun hb hd => absurd (hBD.resolve_left hb) hd))
+    exact hc
+  · have hnb : ¬ Blocked is := fun h => hnBD (Or.inl h)
+    have hnd : ¬ Dup is m q := fun h => hnBD (Or.inr h)
+    have hfst : is.zipIdx.map (·.1) = is := List.zipIdx_map_fst 0 is
+    have hmem : ∀ r ∈ is.zipIdx, r.1 ∈ is := fun r hr => hfst ▸ List.mem_map_of_mem hr
+    have hLive : ∀ i ∈ is, i.b = true → i.Live := fun i hi hb => by
+      cases hg : i.x.ix.ctx.glob with
+      | some _ => exact Or.inl (by simp [hg])
+      | none =>
+        cases hpv' : i.pv with
+        | none => exact absurd ⟨i, hi, hb, hg, hpv'⟩ hnb
+        | some _ => exact Or.inr (by rw [hpv']; rfl)
+    have hfit : ∀ i ∈ is, i.b = true → i.S.Fit m i.o i.v q := fun i hi hb =>
+      Classical.byContradiction (fun h => hnd ⟨i, hi, hb, hLive i hi hb, h⟩)
+    rcases callAt_ext (d := D + 1) (P := fun m' w => w = .bool true ∧ (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.upd q)) ∧
+        PWrites (insW is q m) m m') hlk hfr (xrefMaybe_body elem is)
+      (xm_prefix (runner_ext p _ _) hst hco hcond hvr hpv hrep hrdy (fun h => absurd h hnb) (fun _ h => absurd h hnd)
+        (fun _ _ loc hloc => ex_inserts is hco m [] is.zipIdx m loc (by simp [hfst]) hfresh haux
+          (fun _ h => by simp at h) (fun r hr hl => hrep r.1 (hmem r hr) hl)
+          (fun r hr hb => ⟨hLive r.1 (hmem r hr) hb, (hrdy r.1 (hmem r hr) hb (hLive r.1 (hmem r hr) hb)).1,
+            hfit r.1 (hmem r hr) hb, (hrdy r.1 (hmem r hr) hb (hLive r.1 (hmem r hr) hb)).2⟩)
+          (fun _ _ _ _ => Iff.rfl) hloc (PWrites.refl _ _)
+          (fun m' loc' _ hrep' hw' hok' => ext_ret (x_ret_some (ev_var hok')) ⟨_, rfl, rfl, hrep', hw'⟩))) with
+      ⟨m', w, hc, rfl, hrep', hw'⟩ | ⟨kt, hc⟩
+    · exact Or.inl ⟨m', hc, hrep', hw'⟩
+    · exact Or.inr ⟨kt, hc⟩
 
 /-! ## `Unxref` -/
 
@@ -996,46 +1466,34 @@ theorem Ix.dl_rows {p : Program} {i : Ix p} {q x : Path} (h : i.S.rows (i.dl q) 
   · exact Or.inr h
 
 /-- What an index's remove writes, when the row is in it. -/
-def Ix.rmW {p : Program} (i : Ix p) (q : Path) : Path → Prop := fun w => i.b = true ∧ i.wfp q w
+def Ix.rmW {p : Program} (i : Ix p) (q : Path) (m : Mem) : Path → Prop := fun w => i.b = true ∧ i.wfp q m w
 
-/-- A field of the row whose name an index neither owns nor writes is not
-in its insert's or remove's footprint. -/
+/-- A readable field of one of the call's objects, whose name an index
+neither owns nor writes, is not in what its remove writes. -/
 theorem wfp_fld_disj {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D)
-    {r : Ix p} (hr : r ∈ all) (hrL : r.Live) {f : Ident} (hf : f ∉ r.S.on ++ r.S.wn) :
-    ∀ w, r.wfp q w → w.overlaps (fldPath q f) = false := by
-  have hq : Objs all q q := Or.inl rfl
-  have hfp : NameFp (· = q) [f] (fldPath q f) := ⟨q, f, rfl, by simp, rfl⟩
+    {M : Mem} {r : Ix p} (hr : r ∈ all) (hrL : r.Live) (hRr : r.S.Rep M r.o r.v) {f : Ident}
+    (hfo : r.x.ix.ctx.owner = r.x.ix.ctx.elem → f ∉ r.S.on) (hfw : f ∉ r.S.wn)
+    (hyR : (readMem M (fldPath q f)).isSome) :
+    ∀ w, (NameFp (· = r.o) r.S.on w ∨ NameFp (r.S.rows r.v) r.S.wn w ∨ r.S.aux M r.o w) →
+      w.overlaps (fldPath q f) = false := by
+  have hy : Objs all q q := Or.inl rfl
   intro w hw
-  rcases hw with hw | hw
-  · exact nameFp_disj (S := (· = r.o)) (T := (· = q))
-      (fun x y (hx : x = r.o) (hy : y = q) => hco.sep x y (hx ▸ Or.inr ⟨r, hr, hrL, Or.inl rfl⟩) (hy ▸ hq))
-      (fun g hg hg' => by simp at hg'; subst hg'; exact hf (List.mem_append_left _ hg)) w _ hw hfp
-  · exact nameFp_disj (S := fun x => x = q ∨ r.S.rows r.v x) (T := (· = q))
-      (fun x y hx (hy : y = q) => hco.sep x y (by
-        rcases hx with rfl | hx
-        · exact hq
-        · exact Or.inr ⟨r, hr, hrL, Or.inr hx⟩) (hy ▸ hq))
-      (fun g hg hg' => by simp at hg'; subst hg'; exact hf (List.mem_append_right _ hg)) w _ hw hfp
+  rcases hw with ⟨x, g, hx, hg, rfl⟩ | ⟨x, g, hx, hg, rfl⟩ | hw
+  · subst hx
+    rcases hco.sep _ _ (Or.inr ⟨r, hr, hrL, Or.inl rfl⟩) hy with e | h
+    · rw [e]; exact fldPath_ne_disjoint (fun hfg => by
+        subst hfg; exact hfo ((hco.typed r hr hrL).2 q (Or.inl rfl) e) hg)
+    · exact fldPath_disjoint h
+  · rcases hco.sep _ _ (Or.inr ⟨r, hr, hrL, Or.inr hx⟩) hy with e | h
+    · rw [e]; exact fldPath_ne_disjoint (fun hfg => by subst hfg; exact hfw hg)
+    · exact fldPath_disjoint h
+  · obtain ⟨b, vs, rfl, hb, hp⟩ := r.S.auxPtr hRr w hw
+    rw [overlaps_symm]
+    exact overlaps_of_root_ne (by simpa [fldPath] using fld_not_ptrarr hb hp hyR)
 
 theorem rd_keep {W : Path → Prop} {m m' : Mem} (hw : PWrites W m m') {q : Path} {f : Ident}
     (hd : ∀ w, W w → w.overlaps (fldPath q f) = false) (hs : (rdP m q f).isSome) : rdP m' q f = rdP m q f :=
   hw.2 _ hd hs
-
-/-- Another index's flag is kept by an index's insert or remove. -/
-theorem flag_keep {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D)
-    {r i : Ix p} (hr : r ∈ all) (hi : i ∈ all) (hrL : r.Live) (hne : r.x.ix.ctx ≠ i.x.ix.ctx) :
-    ∀ w, r.wfp q w → w.overlaps (fldPath q (i.x.ix.ctx.xfN "in")) = false :=
-  wfp_fld_disj hco hr hrL (fun h => (hco.apart r hr i hi hne).1 _ h
-    (List.mem_append_right _ (i.S.wnR _ i.S.inW)))
-
-/-- The row's `via`s are kept by the indexes' writes. -/
-theorem insW_fld_keep {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D)
-    (hL : ∀ j ∈ all, j.b = true → j.Live) {f : Ident} (hf : ∀ j ∈ all, f ∉ j.S.on ++ j.S.rn)
-    {m0 m : Mem} (hw : PWrites (insW all q) m0 m) (hs : (rdP m0 q f).isSome) : rdP m q f = rdP m0 q f :=
-  rd_keep hw (fun w ⟨j, hj, hb, hwj⟩ => wfp_fld_disj hco hj (hL j hj hb) (fun h => hf j hj (by
-    rcases List.mem_append.mp h with h | h
-    · exact List.mem_append_left _ h
-    · exact List.mem_append_right _ (j.S.wnR _ h))) w hwj) hs
 
 /-- `Unxref`'s removal from the `k`-th index. -/
 def remStmt (x : XrefIx) (k : Nat) : List Stmt :=
@@ -1058,7 +1516,8 @@ theorem rem_one {prog : Program} {Q : CSubset.Store → Outcome → Prop} {tail 
     (hrep : r.1.Live → r.1.S.Rep m r.1.o r.1.v)
     (hflag : rdP m q (r.1.x.ix.ctx.xfN "in") = some (.bool r.1.b)) (hmem : r.1.b = true → r.1.S.mem r.1.v q)
     (k : ∀ m1 loc1, (r.1.Live → r.1.S.Rep m1 r.1.o (r.1.dl q)) →
-      rdP m1 q (r.1.x.ix.ctx.xfN "in") = some (.bool false) → PWrites (r.1.rmW q) m m1 →
+      rdP m1 q (r.1.x.ix.ctx.xfN "in") = some (.bool false) → PWrites (r.1.rmW q m) m m1 →
+      (r.1.Live → ∀ w, r.1.S.aux m1 r.1.o w → r.1.S.aux m r.1.o w) →
       (∀ y, y ≠ xk r.2 "p" → loc1.get? y = loc.get? y) → Ex prog (cl prog (D + 1)) tail (m1.toStore loc1) Q) :
     Ex prog (cl prog (D + 1)) (remStmt r.1.x r.2 ++ tail) (m.toStore loc) Q := by
   -- the row was in: remove it, given the owner argument
@@ -1070,19 +1529,20 @@ theorem rem_one {prog : Program} {Q : CSubset.Store → Outcome → Prop} {tail 
     intro loc1 hrow1 hp1 hfr1 hb
     have hrL := hL hb
     have hown := hco.own r.1 hrA hrL
-    obtain ⟨m1, hcall, hrep1, hfl1, hpw1⟩ := r.1.S.remove (D - r.1.S.kRem) hown (hrep hrL) (hmem hb)
+    obtain ⟨m1, hcall, hrep1, hfl1, hpw1, haux1⟩ := r.1.S.remove (D - r.1.S.kRem) hown (hrep hrL) (hmem hb)
     rw [Nat.sub_add_cancel hdep] at hcall
     refine ex_call (d := D) (parArgs_eval hown hp1 hrow1) hcall ?_
     refine k m1 loc1 (fun _ => by simpa [Ix.dl, hb] using hrep1) hfl1
       (hpw1.mono (fun w h => ⟨hb, by
-        rcases h with h | h
+        rcases h with h | h | h
         · exact Or.inl h
-        · exact Or.inr (NameFp.mono (fun x hx => Or.inr hx) (fun f hf => hf) w h)⟩)) hfr1
+        · exact Or.inr (Or.inl (NameFp.mono (fun x hx => Or.inr hx) (fun f hf => hf) w h))
+        · exact Or.inr (Or.inr h)⟩)) (fun _ => haux1) hfr1
   -- the row was not in: nothing happens
   have hskip : ∀ loc1, (∀ y, y ≠ xk r.2 "p" → loc1.get? y = loc.get? y) → r.1.b = false →
       Ex prog (cl prog (D + 1)) tail (m.toStore loc1) Q := fun loc1 hfr1 hb =>
     k m loc1 (fun hl => by simpa [Ix.dl, hb] using hrep hl) (by rw [hflag, hb])
-      (PWrites.refl _ _) hfr1
+      (PWrites.refl _ _) (fun _ _ h => h) hfr1
   unfold remStmt
   split
   · rename_i g hg
@@ -1117,83 +1577,183 @@ theorem rem_one {prog : Program} {Q : CSubset.Store → Outcome → Prop} {tail 
     obtain ⟨v, hv, -⟩ := hvia hg
     rw [hn] at hv; cases hv
 
+/-- What index `r`'s remove of `q` (in it) writes at `M` misses what index `i`
+reads, its representation at view `v'`. -/
+theorem rem_disj {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D) {M : Mem}
+    {r i : Ix p} (hr : r ∈ all) (hi : i ∈ all) (hrL : r.Live) (hiL : i.Live) (hne : r.x.ix.ctx ≠ i.x.ix.ctx)
+    (hRr : r.S.Rep M r.o r.v) (hmq : r.S.mem r.v q) (haux : AuxApart all M) (v' : i.S.V)
+    (hv' : ∀ x, i.S.rows v' x → x = q ∨ i.S.rows i.v x) (hRi : i.S.Rep M i.o v') :
+    ∀ w rr, r.wfp q M w → (NameFp (· = i.o) i.S.on rr ∨ NameFp (i.S.rows v') i.S.rn rr ∨ i.S.aux M i.o rr) →
+      w.overlaps rr = false :=
+  cross_disj hco hr hi hrL hiL hne (Sr := fun x => x = q ∨ r.S.rows r.v x) (Si := i.S.rows v') (fun x hx => hx)
+    (fun x hx => hv' x hx)
+    (by
+      rintro w (hw | ⟨x, f, hx, hf, rfl⟩)
+      · exact r.S.repReadable hRr w (Or.inl hw)
+      · rcases hx with rfl | hx
+        · exact r.S.repReadable hRr _ (Or.inr ⟨x, f, r.S.memRows hmq, r.S.wnR f hf, rfl⟩)
+        · exact r.S.repReadable hRr _ (Or.inr ⟨x, f, hx, r.S.wnR f hf, rfl⟩))
+    (fun rr hrr => i.S.repReadable hRi rr hrr) (r.S.auxPtr hRr) (i.S.auxPtr hRi) (haux r hr i hi hne hrL hiL)
+
+/-- A readable field of the row whose name index `r` neither owns nor writes
+is not in what its remove writes. -/
+theorem rem_fld {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D) {M : Mem}
+    {r : Ix p} (hr : r ∈ all) (hrL : r.Live) (hRr : r.S.Rep M r.o r.v) (hmq : r.S.mem r.v q) {f : Ident}
+    (hfo : r.x.ix.ctx.owner = r.x.ix.ctx.elem → f ∉ r.S.on) (hfw : f ∉ r.S.wn)
+    (hfR : (readMem M (fldPath q f)).isSome) :
+    ∀ w, r.wfp q M w → w.overlaps (fldPath q f) = false := by
+  intro w hw
+  refine wfp_fld_disj hco hr hrL hRr hfo hfw hfR w ?_
+  rcases hw with hw | ⟨x, g, hx, hg, e⟩ | hw
+  · exact Or.inl hw
+  · refine Or.inr (Or.inl ⟨x, g, ?_, hg, e⟩)
+    rcases hx with rfl | hx
+    · exact r.S.memRows hmq
+    · exact hx
+  · exact Or.inr (Or.inr hw)
+
 /-- **The removals**: each index the row is in loses it and clears its flag;
-every other index keeps its representation; only the removals' footprints
-are written. -/
+every other index keeps its representation and its blocks; the `via`s read
+as before; only the removals' footprints are written. -/
 theorem ex_removes {prog : Program} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt} {q : Path} {D : Nat}
     (all : List (Ix prog)) (hco : CallOk all q D) (hdep : ∀ i ∈ all, i.S.kRem ≤ D)
     (hL : ∀ i ∈ all, i.b = true → i.Live) (m0 : Mem)
-    (hvia : ∀ i ∈ all, i.x.ix.ctx.glob = none →
-      ∃ v, i.x.via = some v ∧ rdP m0 q v = some (RbtreeC.encPtr i.pv) ∧ ∀ j ∈ all, v ∉ j.S.on ++ j.S.rn)
+    (hvia : ∀ i ∈ all, i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v)
+    (hvr : ∀ i ∈ all, ∀ v, i.x.via = some v →
+      rdP m0 q v = some (RbtreeC.encPtr i.pv) ∧ ∀ j ∈ all, v ∉ j.S.on ++ j.S.rn)
     (hpv : ∀ i ∈ all, ∀ o, i.pv = some o → o = i.o) :
     ∀ (done : List (Ix prog)) (rs : List (Ix prog × Nat)) (m : Mem) (loc : Env),
-      (∀ i ∈ done ++ rs.map (·.1), i ∈ all) →
+      (∀ i, i ∈ all ↔ i ∈ done ++ rs.map (·.1)) →
       ((done ++ rs.map (·.1)).map (·.x.ix.ctx)).Nodup → (rs.map (·.2)).Nodup →
       loc.get? "row" = some (.ptr q) →
       (∀ r ∈ rs, r.1.x.ix.ctx.glob = none → (loc.get? (xk r.2 "p")).isSome) →
+      AuxApart all m →
       (∀ i ∈ done, i.Live → i.S.Rep m i.o (i.dl q)) →
       (∀ i ∈ done, rdP m q (i.x.ix.ctx.xfN "in") = some (.bool false)) →
       (∀ r ∈ rs, r.1.Live → r.1.S.Rep m r.1.o r.1.v) →
       (∀ r ∈ rs, rdP m q (r.1.x.ix.ctx.xfN "in") = some (.bool r.1.b)) →
       (∀ r ∈ rs, r.1.b = true → r.1.S.mem r.1.v q) →
-      PWrites (insW all q) m0 m →
+      (∀ r ∈ rs, r.1.Live → ∀ w, r.1.S.aux m r.1.o w ↔ r.1.S.aux m0 r.1.o w) →
+      (∀ i ∈ all, ∀ v, i.x.via = some v → rdP m q v = rdP m0 q v) →
+      PWrites (insW all q m0) m0 m →
       (∀ m' loc', (∀ i ∈ done ++ rs.map (·.1), i.Live → i.S.Rep m' i.o (i.dl q)) →
         (∀ i ∈ done ++ rs.map (·.1), rdP m' q (i.x.ix.ctx.xfN "in") = some (.bool false)) →
-        PWrites (insW all q) m0 m' → loc'.get? "row" = some (.ptr q) →
+        (∀ i ∈ all, ∀ v, i.x.via = some v → rdP m' q v = rdP m0 q v) →
+        PWrites (insW all q m0) m0 m' → loc'.get? "row" = some (.ptr q) →
         Ex prog (cl prog (D + 1)) as (m'.toStore loc') Q) →
       Ex prog (cl prog (D + 1)) (rs.flatMap (fun r => remStmt r.1.x r.2) ++ as) (m.toStore loc) Q
-  | done, [], m, loc, _, _, _, hrow, _, hd, hdf, _, _, _, hw, k => by
-    simpa using k m loc (by simpa using hd) (by simpa using hdf) hw hrow
-  | done, r :: rs, m, loc, hsub, hnd, hnk, hrow, hs, hd, hdf, hr, hrf, hrm, hw, k => by
-    have hrA : r.1 ∈ all := hsub r.1 (by simp)
+  | done, [], m, loc, _, _, _, hrow, _, _, hd, hdf, _, _, _, _, hvk, hw, k => by
+    simpa using k m loc (by simpa using hd) (by simpa using hdf) hvk hw hrow
+  | done, r :: rs, m, loc, hsub, hnd, hnk, hrow, hs, haux, hd, hdf, hr, hrf, hrm, hax0, hvk, hw, k => by
+    have hrA : r.1 ∈ all := (hsub r.1).mpr (by simp)
     have hctx := ctx_ne_of hnd rfl
-    have hin : ∀ i ∈ done ++ rs.map (·.1), i ∈ all := fun i hi => hsub i (by
+    have hin : ∀ i ∈ done ++ rs.map (·.1), i ∈ all := fun i hi => (hsub i).mpr (by
       rcases List.mem_append.mp hi with hi | hi
       · exact List.mem_append_left _ hi
       · exact List.mem_append_right _ (List.mem_cons_of_mem _ hi))
+    have hcase : ∀ l ∈ all, l = r.1 ∨ l ∈ done ++ rs.map (·.1) := fun l hl => by
+      have := (hsub l).mp hl
+      simp only [List.map_cons, List.mem_append, List.mem_cons] at this
+      rcases this with h | h | h
+      · exact Or.inr (List.mem_append_left _ h)
+      · exact Or.inl h
+      · exact Or.inr (List.mem_append_right _ h)
     simp only [List.flatMap_cons, List.append_assoc]
     refine rem_one hco hrA (hdep r.1 hrA) (hL r.1 hrA)
       (fun hg => by
-        obtain ⟨v, hv, hrd, hvn⟩ := hvia r.1 hrA hg
-        exact ⟨v, hv, by rw [insW_fld_keep hco hL hvn hw (by rw [hrd]; rfl), hrd]⟩)
+        obtain ⟨v, hv⟩ := hvia r.1 hrA hg
+        exact ⟨v, hv, by rw [hvk r.1 hrA v hv]; exact (hvr r.1 hrA v hv).1⟩)
       (hpv r.1 hrA) hrow (hs r (by simp)) (hr r (by simp)) (hrf r (by simp)) (hrm r (by simp)) ?_
-    intro m1 loc1 hrep1 hfl1 hpw1 hfr1
-    -- what `r`'s removal writes misses everything another index reads
-    have hdisj : ∀ i ∈ done ++ rs.map (·.1), ∀ v' : i.S.V, (∀ x, i.S.rows v' x → x = q ∨ i.S.rows i.v x) →
-        i.Live → ∀ w rr, r.1.rmW q w → i.rfp v' q rr → w.overlaps rr = false := by
-      intro i hi v' hv' hiL w rr ⟨hb, hw'⟩ hrr
-      exact wfp_disj hco hrA (hin i hi) (hL r.1 hrA hb) hiL (hctx i hi) v' hv' w rr hw' hrr
-    have hfk : ∀ i ∈ done ++ rs.map (·.1), ∀ w, r.1.rmW q w → w.overlaps (fldPath q (i.x.ix.ctx.xfN "in")) = false :=
-      fun i hi w ⟨hb, hw'⟩ => flag_keep hco hrA (hin i hi) (hL r.1 hrA hb) (hctx i hi) w hw'
+    intro m1 loc1 hrep1 hfl1 hpw1 haux1 hfr1
     have hmemD : ∀ i ∈ done, i ∈ done ++ rs.map (·.1) := fun i hi => List.mem_append_left _ hi
     have hmemR : ∀ r' ∈ rs, r'.1 ∈ done ++ rs.map (·.1) := fun r' hr' =>
       List.mem_append_right _ (List.mem_map_of_mem hr')
+    -- a remove that ran: the row was in
+    have hran : ∀ w, r.1.rmW q m w → r.1.Live ∧ r.1.S.Rep m r.1.o r.1.v ∧ r.1.S.mem r.1.v q := fun w ⟨hb, _⟩ =>
+      ⟨hL r.1 hrA hb, hr r (by simp) (hL r.1 hrA hb), hrm r (by simp) hb⟩
+    have hdisj : ∀ i ∈ done ++ rs.map (·.1), i.Live → ∀ v' : i.S.V, (∀ x, i.S.rows v' x → x = q ∨ i.S.rows i.v x) →
+        i.S.Rep m i.o v' → ∀ w rr, r.1.rmW q m w →
+          (NameFp (· = i.o) i.S.on rr ∨ NameFp (i.S.rows v') i.S.rn rr ∨ i.S.aux m i.o rr) → w.overlaps rr = false := by
+      intro i hi hiL v' hv' hRi w rr hw' hrr
+      obtain ⟨hrL, hRr, hmq⟩ := hran w hw'
+      exact rem_disj hco hrA (hin i hi) hrL hiL (hctx i hi) hRr hmq haux v' hv' hRi w rr hw'.2 hrr
+    have hfld : ∀ f, ((r.1.x.ix.ctx.owner = r.1.x.ix.ctx.elem → f ∉ r.1.S.on) ∧ f ∉ r.1.S.wn) →
+        (readMem m (fldPath q f)).isSome → ∀ w, r.1.rmW q m w → w.overlaps (fldPath q f) = false := by
+      intro f hf hfR w hw'
+      obtain ⟨hrL, hRr, hmq⟩ := hran w hw'
+      exact rem_fld hco hrA hrL hRr hmq hf.1 hf.2 hfR w hw'.2
+    have hvia_out : ∀ v, (∀ j ∈ all, v ∉ j.S.on ++ j.S.rn) →
+        (r.1.x.ix.ctx.owner = r.1.x.ix.ctx.elem → v ∉ r.1.S.on) ∧ v ∉ r.1.S.wn := fun v hv =>
+      ⟨fun _ h => hv r.1 hrA (List.mem_append_left _ h),
+        fun h => hv r.1 hrA (List.mem_append_right _ (r.1.S.wnR _ h))⟩
+    have hflag_out : ∀ i ∈ done ++ rs.map (·.1),
+        (r.1.x.ix.ctx.owner = r.1.x.ix.ctx.elem → i.x.ix.ctx.xfN "in" ∉ r.1.S.on) ∧ i.x.ix.ctx.xfN "in" ∉ r.1.S.wn :=
+      fun i hi => ⟨fun he h => (hco.apart r.1 hrA i (hin i hi) (hctx i hi)).1.2.1 _ h he (i.S.wnR _ i.S.inW),
+        fun h => (hco.apart r.1 hrA i (hin i hi) (hctx i hi)).1.2.2.2 _ h (i.S.wnR _ i.S.inW)⟩
+    -- the others keep their blocks
+    have hkeepA : ∀ i ∈ done ++ rs.map (·.1), i.Live → ∀ v' : i.S.V, (∀ x, i.S.rows v' x → x = q ∨ i.S.rows i.v x) →
+        i.S.Rep m i.o v' → ∀ w, i.S.aux m1 i.o w ↔ i.S.aux m i.o w := fun i hi hiL v' hv' hRi =>
+      Ix.aux_keep hpw1 (Or.inr ⟨v', hRi⟩) (fun w rr hw' hrr => hdisj i hi hiL v' hv' hRi w rr hw' (Or.inl hrr))
     have hnd' : (((done ++ [r.1]) ++ rs.map (·.1)).map (·.x.ix.ctx)).Nodup := by simpa using hnd
     have hnk' : (rs.map (·.2)).Nodup := (List.nodup_cons.mp (by simpa using hnk)).2
     have hset : ∀ i, i ∈ (done ++ [r.1]) ++ rs.map (·.1) ↔ i ∈ done ++ (r :: rs).map (·.1) := fun i => by simp
-    refine ex_removes all hco hdep hL m0 hvia hpv (done ++ [r.1]) rs m1 loc1
-      (fun i hi => hsub i ((hset i).mp hi)) hnd' hnk'
+    -- the representations at `m` of the others
+    have hRm : ∀ l ∈ done ++ rs.map (·.1), l.Live → ∃ v' : l.S.V, (∀ x, l.S.rows v' x → x = q ∨ l.S.rows l.v x) ∧
+        l.S.Rep m l.o v' := fun l hl hlL => by
+      rcases List.mem_append.mp hl with hl | hl
+      · exact ⟨_, fun x hx => Ix.dl_rows hx, hd l hl hlL⟩
+      · obtain ⟨r', hr', rfl⟩ := List.mem_map.mp hl
+        exact ⟨_, fun x hx => Or.inr hx, hr r' (by simp [hr']) hlL⟩
+    have hkeep : ∀ l ∈ done ++ rs.map (·.1), l.Live → ∀ w, l.S.aux m1 l.o w ↔ l.S.aux m l.o w := fun l hl hlL => by
+      obtain ⟨v', hv', hRl⟩ := hRm l hl hlL
+      exact hkeepA l hl hlL v' hv' hRl
+    -- the blocks stay apart: `r`'s only shrink, the others' do not move
+    have haux' : AuxApart all m1 := by
+      intro i hi j hj hne hiL hjL w hwi hwj
+      rcases hcase i hi with rfl | hi' <;> rcases hcase j hj with rfl | hj'
+      · exact hne rfl
+      · exact haux _ hrA j hj hne hiL hjL w (haux1 hiL w hwi) ((hkeep j hj' hjL w).mp hwj)
+      · exact haux i hi _ hrA hne hiL hjL w ((hkeep i hi' hiL w).mp hwi) (haux1 hjL w hwj)
+      · exact haux i hi j hj hne hiL hjL w ((hkeep i hi' hiL w).mp hwi) ((hkeep j hj' hjL w).mp hwj)
+    refine ex_removes all hco hdep hL m0 hvia hvr hpv (done ++ [r.1]) rs m1 loc1
+      (fun i => (hsub i).trans (hset i).symm) hnd' hnk'
       ((hfr1 _ (xp_ne_row r.2).symm).trans hrow)
       (fun r' hr' hg => by
         rw [hfr1 _ (xk_ne_of (nodup_tail_ne hnk r' hr')).symm]
         exact hs r' (by simp [hr']) hg)
+      haux'
       (fun i hi hiL => by
         rcases List.mem_append.mp hi with hi | hi
-        · exact Ix.rep_keep hpw1 (hdisj i (hmemD i hi) (i.dl q) (fun x hx => Ix.dl_rows hx) hiL) (hd i hi hiL)
+        · exact Ix.rep_keep hpw1 (hd i hi hiL) (fun w rr hw' hrr =>
+            hdisj i (hmemD i hi) hiL (i.dl q) (fun x hx => Ix.dl_rows hx) (hd i hi hiL) w rr hw' hrr)
         · simp at hi; subst hi; exact hrep1 hiL)
       (fun i hi => by
         rcases List.mem_append.mp hi with hi | hi
-        · rw [rd_keep hpw1 (hfk i (hmemD i hi)) (by rw [hdf i hi]; rfl)]; exact hdf i hi
+        · rw [rd_keep hpw1 (hfld _ (hflag_out i (hmemD i hi)) (by
+              rw [show readMem m (fldPath q (i.x.ix.ctx.xfN "in")) = rdP m q _ from rfl, hdf i hi]; rfl))
+            (by rw [hdf i hi]; rfl)]
+          exact hdf i hi
         · simp at hi; subst hi; exact hfl1)
-      (fun r' hr' hiL => Ix.rep_keep hpw1 (hdisj r'.1 (hmemR r' hr') r'.1.v (fun x hx => Or.inr hx) hiL)
-        (hr r' (by simp [hr']) hiL))
+      (fun r' hr' hiL => Ix.rep_keep hpw1 (hr r' (by simp [hr']) hiL) (fun w rr hw' hrr =>
+        hdisj r'.1 (hmemR r' hr') hiL r'.1.v (fun x hx => Or.inr hx) (hr r' (by simp [hr']) hiL) w rr hw' hrr))
       (fun r' hr' => by
-        rw [rd_keep hpw1 (hfk r'.1 (hmemR r' hr')) (by rw [hrf r' (by simp [hr'])]; rfl)]
+        rw [rd_keep hpw1 (hfld _ (hflag_out r'.1 (hmemR r' hr')) (by
+            rw [show readMem m (fldPath q (r'.1.x.ix.ctx.xfN "in")) = rdP m q _ from rfl, hrf r' (by simp [hr'])]; rfl))
+          (by rw [hrf r' (by simp [hr'])]; rfl)]
         exact hrf r' (by simp [hr']))
       (fun r' hr' => hrm r' (by simp [hr']))
-      (hw.trans (hpw1.mono (fun w ⟨hb, h⟩ => ⟨r.1, hrA, hb, h⟩)))
-      (fun m' loc' h1 h2 h3 h4 => k m' loc' (fun i hi => h1 i ((hset i).mpr hi))
-        (fun i hi => h2 i ((hset i).mpr hi)) h3 h4)
+      (fun r' hr' hiL w => ((hkeep r'.1 (hmemR r' hr') hiL w)).trans (hax0 r' (by simp [hr']) hiL w))
+      (fun i hi v hv => by
+        have hs0 : (readMem m (fldPath q v)).isSome := by
+          rw [show readMem m (fldPath q v) = rdP m q v from rfl, hvk i hi v hv, (hvr i hi v hv).1]; rfl
+        rw [rd_keep hpw1 (hfld v (hvia_out v (hvr i hi v hv).2) hs0) hs0]; exact hvk i hi v hv)
+      (hw.trans (hpw1.mono (fun w ⟨hb, h⟩ => ⟨r.1, hrA, hb, by
+        rcases h with h | h | h
+        · exact Or.inl h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inr (Or.inr ((hax0 r (by simp) (hL r.1 hrA hb) w).mp h))⟩)))
+      (fun m' loc' h1 h2 h3 h4 h5 => k m' loc' (fun i hi => h1 i ((hset i).mpr hi))
+        (fun i hi => h2 i ((hset i).mpr hi)) h3 h4 h5)
 
 theorem mem_eraseDups_loop {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (as bs : List α) (a : α), a ∈ as ∨ a ∈ bs → a ∈ List.eraseDupsBy.loop (· == ·) as bs
@@ -1319,19 +1879,19 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
     (hmem : ∀ i ∈ is, i.b = true → i.S.mem i.v q)
     (hvr0 : ∀ i ∈ is, ∀ v, i.x.via = some v → rdP m q v = some (RbtreeC.encPtr i.pv))
     (hpv : ∀ i ∈ is, ∀ o, i.pv = some o → o = i.o)
-    (hrep : ∀ i ∈ is, i.Live → i.S.Rep m i.o i.v) :
+    (hrep : ∀ i ∈ is, i.Live → i.S.Rep m i.o i.v) (haux : AuxApart is m) (htyp : Typed is q) :
     ∃ m', callAt p (D + 1) m s!"{elem}_Unxref" [.ptr q] = .ok (m', none) ∧
       (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.dl q)) ∧
       (∀ i ∈ is, rdP m' q (i.x.ix.ctx.xfN "in") = some (.bool false)) ∧
       (∀ i ∈ is, ∀ v, i.x.via = some v → rdP m' q v = some .null) ∧
-      PWrites (fun w => insW is q w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m' := by
-  have hco := staticOk_callOk hst hsep hown
+      PWrites (fun w => insW is q m w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m' := by
+  have hco := staticOk_callOk hst hsep hown htyp
   have hfa := (staticOk_facts hst).2.2
   have hdep : ∀ i ∈ is, i.S.kRem ≤ D := fun i hi => (hfa i hi).2.2.2.1
-  have hvia : ∀ i ∈ is, i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v := fun i hi => (hfa i hi).2.2.2.2.2.1
+  have hvia : ∀ i ∈ is, i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v := fun i hi => (hfa i hi).2.2.2.2.2.2.1
   have hvr : ∀ i ∈ is, ∀ v, i.x.via = some v →
       rdP m q v = some (RbtreeC.encPtr i.pv) ∧ ∀ j ∈ is, v ∉ j.S.on ++ j.S.rn :=
-    fun i hi v hv => ⟨hvr0 i hi v hv, (hfa i hi).2.2.2.2.2.2 v hv⟩
+    fun i hi v hv => ⟨hvr0 i hi v hv, (hfa i hi).2.2.2.2.2.2.2 v hv⟩
   have hfst : is.zipIdx.reverse.map (·.1) = is.reverse := by rw [List.map_reverse, List.zipIdx_map_fst]
   have hmem' : ∀ r ∈ is.zipIdx.reverse, r.1 ∈ is := fun r hr =>
     List.mem_reverse.mp (hfst ▸ List.mem_map_of_mem hr)
@@ -1351,23 +1911,20 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
   let P : Mem → Prop := fun m' => (∀ i ∈ is, i.Live → i.S.Rep m' i.o (i.dl q)) ∧
       (∀ i ∈ is, rdP m' q (i.x.ix.ctx.xfN "in") = some (.bool false)) ∧
       (∀ i ∈ is, ∀ v, i.x.via = some v → rdP m' q v = some .null) ∧
-      PWrites (fun w => insW is q w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m'
+      PWrites (fun w => insW is q m w ∨ ∃ i ∈ is, ∃ v, i.x.via = some v ∧ w = fldPath q v) m m'
   obtain ⟨m', hcall, hP⟩ := callAt_none (d := D + 1) (P := P) hlk hfr (unxref_body elem is) (by
     have hrow0 : Env.get? ([("row", Value.ptr q)] ++ nlv ls) "row" = some (.ptr q) := rfl
     rw [← List.append_nil (List.map (fun w => set (fx "row" w.1) (nul w.2)) (viasOf (is.map (·.x))))]
-    refine ex_removes is hco hdep hL m hvia' hpv [] is.zipIdx.reverse m _
-      (fun i hi => by rw [List.nil_append, hfst, List.mem_reverse] at hi; exact hi)
+    refine ex_removes is hco hdep hL m hvia hvr hpv [] is.zipIdx.reverse m _
+      (fun i => by rw [List.nil_append, hfst, List.mem_reverse])
       (by rw [List.nil_append, hfst, List.map_reverse]; exact (List.reverse_perm _).nodup_iff.mpr hco.ctx) hnk hrow0
-      (fun r hr hg => get?_append_isSome _ _ (nlv_isSome ls (np _ _ (hzx r hr) hg)))
+      (fun r hr hg => get?_append_isSome _ _ (nlv_isSome ls (np _ _ (hzx r hr) hg))) haux
       (fun _ h => by simp at h) (fun _ h => by simp at h)
       (fun r hr hl => hrep r.1 (hmem' r hr) hl) (fun r hr => hflag r.1 (hmem' r hr))
-      (fun r hr hb => hmem r.1 (hmem' r hr) hb) (PWrites.refl _ _) ?_
-    intro m1 loc1 hrep1 hfl1 hw1 hrow1
+      (fun r hr hb => hmem r.1 (hmem' r hr) hb) (fun _ _ _ _ => Iff.rfl) (fun _ _ _ _ => rfl) (PWrites.refl _ _) ?_
+    intro m1 loc1 hrep1 hfl1 hv1 hw1 hrow1
     have hin : ∀ i, i ∈ [] ++ is.zipIdx.reverse.map (·.1) ↔ i ∈ is := fun i => by
       rw [List.nil_append, hfst, List.mem_reverse]
-    -- the `via`s read as before
-    have hv1 : ∀ i ∈ is, ∀ v, i.x.via = some v → rdP m1 q v = rdP m q v := fun i hi v hv =>
-      insW_fld_keep hco hL (hvr i hi v hv).2 hw1 (by rw [(hvr i hi v hv).1]; rfl)
     have hvn : ∀ w ∈ viasOf (is.map (·.x)), ∃ i ∈ is, i.x.via = some w.1 := fun w hw => by
       obtain ⟨x, hx, hv⟩ := of_mem_viasOf hw
       obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
@@ -1378,13 +1935,21 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
     intro m' hnull hw2
     -- what clearing writes misses every index's reads and flags
     have hd2 : ∀ i ∈ is, i.Live → ∀ w rr, (∃ w' ∈ viasOf (is.map (·.x)), w = fldPath q w'.1) →
-        i.rfp (i.dl q) q rr → w.overlaps rr = false := by
+        (NameFp (· = i.o) i.S.on rr ∨ NameFp (fun x => x = q ∨ i.S.rows (i.dl q) x) i.S.rn rr ∨
+          i.S.aux m1 i.o rr) → w.overlaps rr = false := by
       intro i hi hiL w rr ⟨w', hw', e⟩ hrr
       obtain ⟨j, hj, hv⟩ := hvn w' hw'
       have hnot := (hvr j hj _ hv).2 i hi
       have hfp : NameFp (· = q) [w'.1] w := ⟨q, w'.1, rfl, by simp, e⟩
       have hq : Objs is q q := Or.inl rfl
-      rcases hrr with hrr | hrr
+      rcases hrr with hrr | hrr | hrr
+      rotate_right
+      · -- a block of pointers holds no field of the row
+        obtain ⟨b, vs, rfl, hb, hp⟩ := i.S.auxPtr (hrep1 i ((hin i).mpr hi) hiL) rr hrr
+        subst e
+        exact overlaps_of_root_ne (by
+          simpa [fldPath] using fld_not_ptrarr hb hp (show (readMem m1 (fldPath q w'.1)).isSome by
+            rw [show readMem m1 (fldPath q w'.1) = rdP m1 q w'.1 from rfl, hv1 j hj _ hv, (hvr j hj _ hv).1]; rfl))
       · exact nameFp_disj (S := (· = q)) (T := (· = i.o))
           (fun x y (hx : x = q) (hy : y = i.o) => hco.sep x y (hx ▸ hq) (hy ▸ Or.inr ⟨i, hi, hiL, Or.inl rfl⟩))
           (fun f hf hf' => by simp at hf; subst hf; exact hnot (List.mem_append_left _ hf')) w rr hfp hrr
@@ -1397,7 +1962,11 @@ theorem unxref_spec {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {
               · exact Or.inr ⟨i, hi, hiL, Or.inr hy⟩))
           (fun f hf hf' => by simp at hf; subst hf; exact hnot (List.mem_append_right _ hf')) w rr hfp hrr
     refine ex_nil ⟨rfl, fun i hi hiL => ?_, fun i hi => ?_, fun i hi v hv => ?_, ?_⟩
-    · exact Ix.rep_keep hw2 (hd2 i hi hiL) (hrep1 i ((hin i).mpr hi) hiL)
+    · exact Ix.rep_keep hw2 (hrep1 i ((hin i).mpr hi) hiL) (fun w rr hw' hrr => hd2 i hi hiL w rr hw' (by
+        rcases hrr with h | h | h
+        · exact Or.inl h
+        · exact Or.inr (Or.inl (NameFp.mono (fun x hx => Or.inr hx) (fun f hf => hf) rr h))
+        · exact Or.inr (Or.inr h)))
     · have hf1 := hfl1 i ((hin i).mpr hi)
       show rdP m' q (i.x.ix.ctx.xfN "in") = some (.bool false)
       rw [rd_keep hw2 (fun w ⟨w', hw', e⟩ => by

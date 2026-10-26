@@ -253,32 +253,40 @@ allocation traps, as `amc`'s `FatalErrorExit` stops the process.
 
 Proved once, for every element ctype and any list of indexes over it. An
 index enters as an `IxSpec`: its view, `Rep`, what its insert and remove do,
-and the names it owns (`on`, on the owner), writes (`wn`) and reads (`rn`)
-on rows. Each reftype gives its own from its call specifications:
-`llistIx` (view: the list of rows) and `rbtreeIx key` (view: the rows in key
-order, `key` the rows' keys before the call). A call's index is an
-`Ix`: the spec with the call's owner `o`, view `v`, condition value `b`
-(for `Unxref`, the row's flag), and `via` value `pv`. A schema's Lean file
-lists an element's indexes as `<E>_ix` over those values, proves
-`staticOkB … = true` by `rfl`, and states both theorems as
-`Generated.<stem>.<E>_XrefMaybe` / `<E>_Unxref`.
+the names it owns (`on`, on the owner), writes (`wn`) and reads (`rn`) on
+rows, and `aux`, the blocks it owns besides (a hash's bucket array). A unique
+index also offers its `Find`, and `Fit` (no other row has the key). Each
+reftype gives its own from its call specifications: `llistIx` (the list of
+rows), `rbtreeIx key` (the rows in key order), `thashIx` (the set of rows; a
+unique index). A call's index is an `Ix`: the spec with the call's owner
+`o`, view `v`, condition value `b` (for `Unxref`, the row's flag) and `via`
+value `pv`. A schema's Lean file lists an element's indexes as `<E>_ix` over
+those values, proves `staticOkB … = true` by `rfl`, and states both
+theorems as `Generated.<stem>.<E>_XrefMaybe` / `<E>_Unxref`.
 
-`staticOkB is D` (decided): the fields are distinct and their names apart
-(no index writes a name another reads), each insert is the one the generator
-calls, call depths fit in `D`, no unique hash (until `Thash`), every non-root
-index has a `via`, and no index reads or writes a `via`'s name.
-`Ix.Live`: the index is under the root or its `via` is set. `Blocked is`:
-some index's condition holds while its `via` is `NULL`.
+`staticOkB is D` (decided): the fields are distinct; where two of their
+fields can be on one object their names differ (two owners of one ctype, an
+owner of the element's ctype and a row, two rows); each insert is the one
+the generator calls; call depths fit in `D`; the unique key is the spec's;
+every non-root index has a `via`; no index reads or writes a `via`'s name.
+`Ix.Live`: under the root or with its `via` set. `Blocked is`: a reachable
+condition holds while its `via` is `NULL`. `Dup is m q`: a unique index whose
+condition holds has another row with `q`'s key.
 
 | Theorem | Call | Result | New state | Writes |
 | --- | --- | --- | --- | --- |
-| `xrefMaybe_spec` | `E_XrefMaybe(q)`, each condition evaluating to `b`, each `via` reading `pv` | `false` if `Blocked`; else `true` | `Blocked`: memory unchanged. Otherwise every reachable index's view is `ins v q` where its condition held, `v` elsewhere | the inserts' footprints only (`insW`) |
+| `xrefMaybe_spec` | `E_XrefMaybe(q)`, each condition evaluating to `b`, each `via` reading `pv` | `false` if `Blocked` or `Dup`; else `true`, or a trap when an index's growth is refused | `false`: memory unchanged. `true`: every reachable index's view is `ins v q` where its condition held, `v` elsewhere | the inserts' footprints (`insW`), blocks included |
 | `unxref_spec` | `E_Unxref(q)`, each flag `b`, a set flag meaning `q ∈ v` | — | every reachable index's view is `del v q` where the flag was set, `v` elsewhere; every flag clear; every `via` `NULL` | the removals' footprints and the `via`s |
 
 Hypotheses beyond the static check: the owners, `q` and the indexes' rows
-pairwise the same object or disjoint (`Objs`), `OwnerAt` for reachable
-indexes, each index's `Rep`; for `XrefMaybe` a row ready for each index
-whose condition holds (`Ready`: for a list, links readable and flag clear;
-for a tree, also a decodable node with key `key q`) with room (`Ok`). All or
-nothing is `docs/DIVERGENCE.md` §1. Fact 6 of `docs/ROUND-1.md` (the unique-insert
-failure comes with `Thash`; the caller sets the `via`, as accepted in phase 1).
+pairwise the same object or disjoint (`Objs`); objects of different ctypes
+are different objects (`Typed`); the indexes' blocks are pairwise distinct
+(`AuxApart`); `OwnerAt` and `Rep` for reachable indexes; for `XrefMaybe` a
+row ready for each index whose condition holds (`Ready`: for a list, links
+readable and flag clear; for a tree, also a decodable node with key
+`key q`; for a hash, link and stored hash readable, key decodable) with
+room (`Ok`), and `m.Fresh`. A readable field is never inside a block of
+pointers, so names and blocks never collide; only blocks against blocks need
+`AuxApart`, which the inserts keep (a grown block is fresh). All or nothing
+is `docs/DIVERGENCE.md` §1. Fact 6 of `docs/ROUND-1.md`; the caller sets the
+`via`, as accepted in phase 1.

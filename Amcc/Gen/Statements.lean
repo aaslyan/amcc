@@ -270,10 +270,15 @@ call depth their insert and remove need. -/
 def ixDepth : Dmmeta.Reftype → Option Nat
   | .Llist => some 0
   | .Rbtree => some 4
+  | .Thash => some 2
   | _ => none
 
+/-- An index has an `IxSpec`: a list, a tree, or a unique hash. -/
+def ixCovered (x : XrefIx) : Bool :=
+  (ixDepth x.ix.field.reftype).isSome && (x.ix.field.reftype != .Thash || x.uniq.isSome)
+
 /-- An element is covered when every one of its indexes has an `IxSpec`. -/
-def xrefCovered (xs : List XrefIx) : Bool := xs.all (fun x => (ixDepth x.ix.field.reftype).isSome)
+def xrefCovered (xs : List XrefIx) : Bool := xs.all ixCovered
 
 /-- One covered element's section: the lookups, its indexes as `Xref.Ix`
 terms over the call's state, the static check (`rfl`), and the two call
@@ -290,6 +295,8 @@ def xrefSection (e : Ident) (xs : List XrefIx) : String := Id.run do
     let t := s!"{x.ix.ctx.owner}_{x.ix.ctx.fld}"
     if x.ix.field.reftype == .Rbtree then
       s!"Xref.rbtreeIx tr_{t} program key_{k} {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
+    else if x.ix.field.reftype == .Thash then
+      s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
     else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
   let ixs := ",\n    ".intercalate (ks.map (fun (x, k) => s!"⟨xr_{e}_{k}, {spec x k}, o_{k}, v_{k}, b_{k}, pv_{k}⟩"))
   let mut out := s!"/-! ## `{e}`: the cross-references -/\n\n"

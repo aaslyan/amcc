@@ -451,4 +451,50 @@ theorem ex_forN_inv {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.
       exact ⟨σ₁, hb', h₁⟩) n 0 σ (by omega) h0
   exact ex_forN_normal hb hl (k σN hN)
 
+/-! ## Running to the end or to a trap
+
+`ExT`: the block runs to a state satisfying `Q`, or stops at a trap. A body
+that calls something which may trap (a refused allocation) is specified this
+way. -/
+
+def ExT (prog : Program) (c : Cl) (ss : List Stmt) (σ : CSubset.Store) (Q : CSubset.Store → Outcome → Prop) : Prop :=
+  Ex prog c ss σ Q ∨ Tp prog c ss σ
+
+section ext
+variable {c : Cl} {Q : CSubset.Store → Outcome → Prop} {σ : CSubset.Store} {as : List Stmt}
+
+theorem ext_cons {a : Stmt} {σ₁ : CSubset.Store} (h : execAt prog c a σ = .ok (σ₁, .normal))
+    (k : ExT prog c as σ₁ Q) : ExT prog c (a :: as) σ Q := by
+  rcases k with k | k
+  · exact Or.inl (ex_cons h k)
+  · exact Or.inr (tp_cons h k)
+
+theorem ext_when {e : Expr} {ss : List Stmt} {β : Bool} (he : evalExpr σ e = .ok (.bool β))
+    (k : ExT prog c ((if β then ss else []) ++ as) σ Q) : ExT prog c (Stmt.when e (Stmt.block ss) :: as) σ Q := by
+  rcases k with k | k
+  · exact Or.inl (ex_when he k)
+  · exact Or.inr (tp_when he k)
+
+theorem ext_ret {a : Stmt} {σ₁ : CSubset.Store} {v : Option Value}
+    (h : execAt prog c a σ = .ok (σ₁, .ret v)) (q : Q σ₁ (.ret v)) : ExT prog c (a :: as) σ Q :=
+  Or.inl (ex_ret h q)
+
+theorem ext_svar {m : Mem} {loc : Env} {x : Ident} {e : Expr} {w : Value} (hx : (loc.get? x).isSome)
+    (he : evalExpr (m.toStore loc) e = .ok w) (k : ExT prog c as (m.toStore (loc.set x w)) Q) :
+    ExT prog c (.assign (.var x) e :: as) (m.toStore loc) Q := by
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact ext_cons (x_set_var hv0 he) k
+
+end ext
+
+/-- Entering a function whose body runs to a value or to a trap. -/
+theorem callAt_ext {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {ss : List Stmt} {P : Mem → Value → Prop}
+    (hlk : lookupFun prog f = .ok fd) (hfr : buildFrame m fd args = .ok fr) (hb : fd.body = Stmt.block ss)
+    (h : ExT prog (cl prog d) ss (m.toStore fr) (fun σ o => ∃ v, outV o = some v ∧ P σ.toMem v)) :
+    (∃ m' v, callAt prog d m f args = .ok (m', some v) ∧ P m' v) ∨ ∃ k, callAt prog d m f args = .error (.trap k) := by
+  rcases h with h | h
+  · exact Or.inl (callAt_some hlk hfr hb h)
+  · exact Or.inr (callAt_tp hlk hfr hb h)
+
 end Amcc.Exec

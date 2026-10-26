@@ -70,10 +70,12 @@ instantiated per element (`many.ssim`'s `Ord`; three of the exchange's).
 `Thash` (`Amcc/Gen/ThashC.lean`, `ThashFind`, `ThashRemove`, `ThashGrow`,
 `ThashInsert`): every operation, growth inside the insert, a refused
 allocation as a trap; instantiated in `round1.ssim` and `wide.ssim`. The
-`HashIdx` copy is deleted. Next: `Thash` as an xref index (an `IxSpec` whose
-footprint includes its bucket block, the unique-key check in `XrefMaybe`,
-an insert that may trap); then the acceptance check
-(`scripts/schema-proofs.sh`, random schemas); then phase 3.
+`HashIdx` copy is deleted. `xref` over unique hashes too: an `IxSpec` may
+own blocks (`aux`), may trap on insert, and may be unique (`Find`, `Fit`);
+`XrefMaybe` checks unique keys before inserting. Covered: `many`'s `Ord`,
+`round1`'s `Owner`, `wide`'s `Account` and `Fill`, nine of the exchange's
+elements; the rest have an `Atree` or a `Bheap` index. Next: the acceptance
+check (`scripts/schema-proofs.sh`, random schemas); then phase 3.
 
 **Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
 `docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶

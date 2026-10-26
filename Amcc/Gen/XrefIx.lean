@@ -1,6 +1,7 @@
 import Amcc.Gen.XrefProof
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
+import Amcc.Gen.ThashInsert
 
 /-!
 # The indexes `xref` composes
@@ -18,6 +19,10 @@ indexes are all of these reftypes.
   `insertBy key`; a ready row decodes as a node, its links are readable, its
   flag is clear and its key is the one given. No index writes a key, so the
   keys stay put across the call.
+* `Thash`: the view is the set of rows; its block (`aux`) is the bucket
+  array its owner points at; a ready row has its link and stored hash
+  readable, its key decodable and its flag clear; it fits when no row of the
+  set has its key, which `Find` decides, so the hash is a unique index.
 -/
 
 set_option linter.unusedSectionVars false
@@ -77,41 +82,54 @@ def llistIx (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .
   on := ownerNames c
   wn := rowNames c
   rn := rowNames c
-  Ready := LReady c
+  aux _ _ _ := False
+  Ready m _ _ q := LReady c m q
+  Fit _ _ _ _ := True
   Ok o v q := SepOn o (· ∈ q :: v)
   insOp := "Insert"
   insRet := none
   kIns := 0
   kRem := 0
+  kFind := 0
   insert := by
-    intro m o v q d hown hr ⟨k, hk, hkf⟩ hsep
+    intro m o v q d _ hown hr ⟨k, hk, hkf⟩ _ hsep
     have hq : q ∉ v := fun h => by
       have h1 := llist_flag_of_rep c hr h
       have h2 : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
       rw [hkf] at h2; rw [h1] at h2; cases h2
     obtain ⟨m', hcall, hr', hw⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
-    exact ⟨m', hcall, hr', by simp, hw.mono (fun w h => by
+    exact Or.inl ⟨m', hcall, hr', by simp, hw.mono (fun w h => by
       rcases fp_nameFp c h with h | ⟨x, f, hx, hf, e⟩
       · exact Or.inl h
-      · refine Or.inr ⟨x, f, ?_, hf, e⟩
+      · refine Or.inr (Or.inl ⟨x, f, ?_, hf, e⟩)
         rcases hx with hx | hx
         · exact Or.inl hx
-        · exact Or.inr (List.mem_of_getLast? hx))⟩
+        · exact Or.inr (List.mem_of_getLast? hx)), fun _ h => h.elim⟩
   remove := by
     intro m o v q d hown hr hq
     obtain ⟨m', hcall, hr', ⟨-, -, hfl⟩, hw⟩ := rep_remove hv hlkR hown hr hq (d + 0)
     exact ⟨m', hcall, hr', hfl, hw.mono (fun w h => by
       rcases fp_nameFp c h with h | ⟨x, f, hx, hf, e⟩
       · exact Or.inl h
-      · refine Or.inr ⟨x, f, ?_, hf, e⟩
+      · refine Or.inr (Or.inl ⟨x, f, ?_, hf, e⟩)
         rcases hx with rfl | hx | hx
         · exact hq
         · rcases prevB_mem hx with h | h
           · cases h
           · exact h
-        · exact nextAfter_mem hx)⟩
-  repReads o v := fun m m' hag h => rep_reads (c := c) o v m m' (fun r hr => hag r (fp_nameFp c hr)) h
-  readyReads q := lready_reads c q
+        · exact nextAfter_mem hx), fun _ h => h⟩
+  repReads := by
+    intro m m' o v h hag
+    exact rep_reads (c := c) o v m m' (fun r hr => hag r (by
+      rcases fp_nameFp c hr with h | h
+      · exact Or.inl h
+      · exact Or.inr (Or.inl h))) h
+  readyReads := by
+    intro m m' o v q _ h hag
+    exact lready_reads c q m m' (fun r hr => hag r (Or.inl hr)) h
+  fitReads := fun _ _ _ _ => trivial
+  auxReads := fun _ _ => Iff.rfl
+  auxPtr := fun _ _ h => h.elim
   repReadable := by
     intro m o v hr r h
     obtain ⟨s, -, ⟨⟨h1, h2, h3⟩, he⟩, -⟩ := hr
@@ -128,7 +146,7 @@ def llistIx (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .
       · exact isSome_of_rdP k2
       · exact isSome_of_rdP k3
   readyReadable := by
-    rintro m q ⟨k, ⟨k1, k2, k3⟩, -⟩ r ⟨x, f, hx, hf, e⟩
+    rintro m o v q ⟨k, ⟨k1, k2, k3⟩, -⟩ r ⟨x, f, hx, hf, e⟩
     subst hx; subst e
     simp only [rowNames, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl
@@ -137,7 +155,7 @@ def llistIx (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .
     · exact isSome_of_rdP k3
   memFlag hr hq := llist_flag_of_rep c hr hq
   readyFlag := by
-    intro m q ⟨k, hk, hkf⟩
+    intro m o v q ⟨k, hk, hkf⟩
     have h : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
     rw [hkf] at h; exact h
   memRows h := h
@@ -148,6 +166,9 @@ def llistIx (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .
   delRows h := List.mem_of_mem_erase h
   inW := by simp [rowNames, inF]
   wnR _ h := h
+  uniqKey := none
+  find := fun _ h => nomatch h
+  fitTriv := fun _ => trivial
 
 end llist
 
@@ -252,14 +273,17 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
-  Ready := RReady t key
+  aux _ _ _ := False
+  Ready m _ _ q := RReady t key m q
+  Fit _ _ _ _ := True
   Ok o v q := SepOn o (q :: v) ∧ v.length + 2 < 2 ^ 32
   insOp := "Insert"
   insRet := none
   kIns := 3
   kRem := 4
+  kFind := 0
   insert := by
-    rintro m o v q d hown ⟨hr, hkeys, -⟩ ⟨hn, hP, hQ, hI, hkq⟩ ⟨hsep, hc⟩
+    rintro m o v q d - hown ⟨hr, hkeys, -⟩ ⟨hn, hP, hQ, hI, hkq⟩ - ⟨hsep, hc⟩
     have hq : q ∉ v := fun h => by have := hr.flag h; rw [hI] at this; cases this
     obtain ⟨nq, hnq⟩ := hn
     obtain ⟨m', hcall, hr', hw⟩ := rep_insert hv hok hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
@@ -269,11 +293,11 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
         · exact hkq
         · exact hkeys a ha)
     rw [hcg] at hr'
-    refine ⟨m', hcall, ⟨hr', fun a ha => ?_, by rw [length_insertBy]; omega⟩, mem_insertBy.mpr (Or.inl rfl),
+    refine Or.inl ⟨m', hcall, ⟨hr', fun a ha => ?_, by rw [length_insertBy]; omega⟩, mem_insertBy.mpr (Or.inl rfl),
       hw.mono (fun w h => by
         rcases sideFp_nameFp t h with h | ⟨x, f, hx, hf, e⟩
         · exact Or.inl h
-        · exact Or.inr ⟨x, f, by simpa using hx, hf, e⟩)⟩
+        · exact Or.inr (Or.inl ⟨x, f, by simpa using hx, hf, e⟩)), fun _ h => h.elim⟩
     have haq : a = q ∨ a ∈ v := mem_insertBy.mp ha
     have hn0 : ∃ n, node t m a = some n := by
       rcases haq with rfl | ha'
@@ -303,7 +327,7 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
       hw.mono (fun w h => by
         rcases sideFp_nameFp t h with h | h
         · exact Or.inl h
-        · exact Or.inr h)⟩
+        · exact Or.inr (Or.inl h)), fun _ h => h⟩
     have ha' : a ∈ v := List.mem_of_mem_erase ha
     have hsepa : SepOn o (a :: v) := fun x y hx hy => hsep x y
       (by rcases hx with hx | hx
@@ -319,23 +343,26 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
     have hn0 := Tr.Rep.node hr ha'
     rw [keyOf_keep t hn0 (Tr.Rep.node hr' ha) (key_keep t hv hw hsepa (isSome_node_key t hn0))]
     exact hkeys a ha'
-  repReads o v := by
-    intro m m' hag ⟨hr, hkeys, hc⟩
+  repReads := by
+    intro m m' o v ⟨hr, hkeys, hc⟩ hag
     have hag' : ∀ r, repFp t o v r → readMem m' r = readMem m r := fun r hr' => hag r (by
       rcases hr' with ⟨f, hf, rfl⟩ | ⟨a, f, ha, hf, rfl⟩
       · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
-      · exact Or.inr ⟨a, f, ha, hf, rfl⟩)
+      · exact Or.inr (Or.inl ⟨a, f, ha, hf, rfl⟩))
     refine ⟨rep_reads (t := t) o v m m' hag' hr, fun a ha => ?_, hc⟩
     rw [keyOf_congr t (node_reads t (fun f hf => hag' _ (Or.inr ⟨a, f, ha, hf, rfl⟩)))]
     exact hkeys a ha
-  readyReads q := by
-    intro m m' hag ⟨hn, hP, hQ, hI, hk⟩
-    have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
+  readyReads := by
+    intro m m' o v q _ ⟨hn, hP, hQ, hI, hk⟩ hag
+    have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ (Or.inl ⟨q, f, rfl, hf, rfl⟩)
     have hnd := node_reads t hR
     refine ⟨by rw [hnd]; exact hn, ?_, ?_, ?_, by rw [keyOf_congr t hnd]; exact hk⟩
     · rw [hR _ (by simp [Tr.rowFields])]; exact hP
     · rw [hR _ (by simp [Tr.rowFields])]; exact hQ
     · rw [hR _ (by simp [Tr.rowFields])]; exact hI
+  fitReads := fun _ _ _ _ => trivial
+  auxReads := fun _ _ => Iff.rfl
+  auxPtr := fun _ _ h => h.elim
   repReadable := by
     rintro m o v ⟨hr, -, -⟩ r h
     have hok0 := hr.2.1
@@ -358,7 +385,7 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
       · exact isSome_of_isP (hok0.prev x hx)
       · exact isSome_of_isB (hok0.inl x hx)
   readyReadable := by
-    rintro m q ⟨hnq, hP, hQ, hI, -⟩ r ⟨x, f, rfl, hf, rfl⟩
+    rintro m o v q ⟨hnq, hP, hQ, hI, -⟩ r ⟨x, f, rfl, hf, rfl⟩
     have hn := node_readable t hnq
     simp only [Tr.rowFields, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -379,7 +406,176 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
   wnR f h := by
     simp only [Tr.wFields, Tr.rowFields, List.mem_cons, List.not_mem_nil, or_false] at h ⊢
     rcases h with h | h | h | h | h | h | h <;> simp [h]
+  uniqKey := none
+  find := fun _ h => nomatch h
+  fitTriv := fun _ => trivial
 
 end rbtree
+
+/-! ## `Thash` -/
+
+section thash
+open Amcc.Gen.ThashC
+open Amcc.Gen.RbtreeC (encPtr decKey)
+open Amcc.Gen.Rbtree (SepOn)
+
+variable (t : Th)
+
+/-- What a hash's representation reads by name can be read. -/
+theorem thash_readable {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) :
+    ∀ r, (NameFp (· = o) t.parFields r ∨ NameFp (· ∈ rs) t.rowFields r) → (readMem m r).isSome := by
+  obtain ⟨nb, chs, hbN, hcnt, hcase, hperm, hnd, hfl, -, -⟩ := hr
+  rintro r (⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩)
+  · simp only [Th.parFields, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl
+    · rcases hcase with ⟨-, h, -⟩ | ⟨-, b, h, -⟩ <;> exact isSome_of_rdP h
+    · exact isSome_of_rdP hbN
+    · exact isSome_of_rdP hcnt
+  · obtain ⟨i, hi, hxi⟩ := Th.mem_chain hperm hx
+    rcases hcase with ⟨-, -, rfl⟩ | ⟨-, b, -, ⟨-, -, hchs⟩, -⟩
+    · simp at hi
+    obtain ⟨kv, hk, -, hh, -⟩ := (hchs i hi).2 x hxi
+    simp only [Th.rowFields, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl
+    · exact isSome_of_rdP hk
+    · exact (hchs i hi).1.readable x hxi
+    · exact isSome_of_rdP hh
+    · exact isSome_of_rdP (hfl x hx)
+
+theorem thash_opW {m : Mem} {o : Path} {S : Path → Prop} {w : Path} (h : t.opW m o S w) :
+    NameFp (· = o) t.parFields w ∨ NameFp S t.wFields w ∨ t.blkW m o w := by
+  rcases h with ⟨f, hf, rfl⟩ | ⟨a, f, ha, hf, rfl⟩ | h
+  · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+  · exact Or.inr (Or.inl ⟨a, f, ha, hf, rfl⟩)
+  · exact Or.inr (Or.inr h)
+
+/-- A hash's ready row is not in it. -/
+theorem thash_not_mem {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) {q : Path}
+    (hq : rdP m q t.inl = some (.bool false)) : q ∉ rs := fun h => by
+  obtain ⟨_, _, _, _, _, _, _, hfl, -⟩ := hr
+  rw [hfl q h] at hq; cases hq
+
+/-- **A unique hash as an index.** -/
+def thashIx (p : Program) (hv : t.Valid)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c)) : IxSpec p t.c where
+  V := List Path
+  Rep := t.Rep
+  mem v q := q ∈ v
+  ins v q := q :: v
+  del v q := v.erase q
+  rows v x := x ∈ v
+  on := t.parFields
+  wn := t.wFields
+  rn := t.rowFields
+  aux := t.blkW
+  Ready m _ _ q := t.Ready m q
+  Fit m _ v q := ∀ r ∈ v, t.keyN m r ≠ t.keyN m q
+  Ok o v q := SepOn o (q :: v) ∧ v.length + 3 < 2 ^ 29
+  insOp := "InsertMaybe"
+  insRet := some (.bool true)
+  kIns := 2
+  kRem := 0
+  kFind := 1
+  insert := by
+    intro m o v q d hf hown hr hrdy hfit ⟨hsep, hcap⟩
+    rcases t.insertMaybe_spec hv hlkI hlkH hlkR hlkA hown hr hf (thash_not_mem t hr hrdy.1) hrdy hsep hcap d with
+      ⟨kt, -, hc, -⟩ | ⟨m', w, hc, hiff, htrue, -, hpw, hblk⟩
+    · exact Or.inr ⟨kt, hc⟩
+    · have hw : w = true := hiff.mpr hfit
+      subst hw
+      refine Or.inl ⟨m', hc, htrue rfl, List.mem_cons_self .., hpw.mono (fun w h => thash_opW t h), fun w hw' => ?_⟩
+      obtain ⟨b, hb, rfl⟩ := hw'
+      rcases hblk b hb with h | h
+      · exact Or.inl h
+      · exact Or.inr ⟨b, h, rfl⟩
+  remove := by
+    intro m o v q d hown hr hq
+    obtain ⟨m', hc, hr', hfl, hpw, hbE⟩ := t.remove_spec hv hlkD hown hr hq (d + 0)
+    exact ⟨m', hc, hr', hfl, hpw.mono (fun w h => thash_opW t h), fun w ⟨b, hb, e⟩ => ⟨b, by rw [← hbE]; exact hb, e⟩⟩
+  repReads := by
+    intro m m' o v hr hag
+    exact t.rep_frame hr (fun r hrfp => hag r (by
+      rcases hrfp with ⟨f, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | h
+      · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+      · exact Or.inr (Or.inl ⟨x, f, hx, hf, rfl⟩)
+      · exact Or.inr (Or.inr h)))
+  readyReads := by
+    intro m m' o v q _ ⟨h1, h2, h3, kv, h4, h5⟩ hag
+    have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ (Or.inl ⟨q, f, rfl, hf, rfl⟩)
+    exact ⟨by rw [hR _ (by simp [Th.rowFields])]; exact h1, by rw [hR _ (by simp [Th.rowFields])]; exact h2,
+      by rw [hR _ (by simp [Th.rowFields])]; exact h3, kv, by rw [hR _ (by simp [Th.rowFields])]; exact h4, h5⟩
+  fitReads := by
+    intro m m' o v q _ _ hfit hag r hr
+    have hk : ∀ x, (x = q ∨ x ∈ v) → t.keyN m' x = t.keyN m x := fun x hx => by
+      unfold Th.keyN
+      rcases hx with rfl | hx
+      · simp only [rdP]; rw [hag _ (Or.inl ⟨x, t.key, rfl, by simp [Th.rowFields], rfl⟩)]
+      · simp only [rdP]; rw [hag _ (Or.inr (Or.inr (Or.inl ⟨x, t.key, hx, by simp [Th.rowFields], rfl⟩)))]
+    rw [hk r (Or.inr hr), hk q (Or.inl rfl)]; exact hfit r hr
+  auxReads := by
+    intro m m' o hag w
+    have h : rdP m' o t.bE = rdP m o t.bE := hag _ ⟨o, t.bE, rfl, by simp [Th.parFields], rfl⟩
+    exact ⟨fun ⟨b, hb, e⟩ => ⟨b, by rw [← h]; exact hb, e⟩, fun ⟨b, hb, e⟩ => ⟨b, by rw [h]; exact hb, e⟩⟩
+  auxPtr := by
+    intro m o v hr w ⟨b, hb, e⟩
+    subst e
+    obtain ⟨vs, hvs, hp⟩ := t.rep_blk hr hb
+    exact ⟨b, vs, rfl, hvs, hp⟩
+  repReadable := fun hr r h => thash_readable t hr r h
+  readyReadable := by
+    rintro m o v q ⟨h1, h2, h3, kv, h4, -⟩ r ⟨x, f, rfl, hf, rfl⟩
+    simp only [Th.rowFields, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl
+    · exact isSome_of_rdP h4
+    · exact h2
+    · exact h3
+    · exact isSome_of_rdP h1
+  memFlag := by
+    intro m o v q hr hq
+    obtain ⟨_, _, _, _, _, _, _, hfl, -⟩ := hr
+    exact hfl q hq
+  readyFlag h := h.1
+  memRows h := h
+  insRows h := List.mem_cons.mp h
+  delRows h := List.mem_of_mem_erase h
+  inW := by simp [Th.wFields, Thash.inF]
+  wnR f h := by
+    simp only [Th.wFields, Th.rowFields, List.mem_cons, List.not_mem_nil, or_false] at h ⊢
+    rcases h with h | h | h <;> simp [h]
+  uniqKey := some t.key
+  find := by
+    rintro m o v q key d hk hown hr ⟨h1, -, -, kv, hkv, hdec⟩
+    cases hk
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hdec
+    have hkq : t.keyN m q = some k := by unfold Th.keyN; rw [hkv]; exact hk
+    have hqv := thash_not_mem t hr h1
+    refine ⟨kv, _, hkv, t.find_spec hlkF hlkH hown hr hk d, ?_, ?_⟩
+    · constructor
+      · intro h r hr' e
+        rw [hkq] at e
+        cases hfd : v.find? (fun a => t.keyN m a == some k) with
+        | none =>
+          have := List.find?_eq_none.mp hfd r hr'
+          simp [e] at this
+        | some r0 =>
+          rw [hfd] at h
+          rcases h with h | h
+          · cases h
+          · cases h; exact hqv (List.mem_of_find?_eq_some hfd)
+      · intro hfit
+        left
+        rw [find_none (fun r hr' e => hfit r hr' (e.trans hkq.symm))]
+        rfl
+    · cases v.find? (fun a => t.keyN m a == some k) with
+      | none => exact Or.inl rfl
+      | some r0 => exact Or.inr ⟨r0, rfl⟩
+  fitTriv := fun h => nomatch h
+
+end thash
 
 end Amcc.Gen.Xref

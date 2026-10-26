@@ -383,10 +383,10 @@ def program : Program :=
 * `Exch_p_last_Set` — Ptr `Exch.p_last`, operation `Set` — not covered
 * `Order_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
 * `Order_Unxref` — xref: remove from every index, clear the `via`s — not covered
-* `Account_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
-* `Account_Unxref` — xref: remove from every index, clear the `via`s — not covered
-* `Fill_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
-* `Fill_Unxref` — xref: remove from every index, clear the `via`s — not covered
+* `Account_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `WideSpec16`
+* `Account_Unxref` — xref: remove from every index, clear the `via`s — call specification in `WideSpec16`
+* `Fill_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `WideSpec17`
+* `Fill_Unxref` — xref: remove from every index, clear the `via`s — call specification in `WideSpec17`
 * `Exch_order_pool_AllocMaybe` — Tpool `Exch.order_pool`, operation `AllocMaybe` — call specification in `WideSpec12`
 * `Exch_order_pool_Alloc` — Tpool `Exch.order_pool`, operation `Alloc` — call specification in `WideSpec12`
 * `Exch_order_pool_Delete` — Tpool `Exch.order_pool`, operation `Delete` — call specification in `WideSpec12`

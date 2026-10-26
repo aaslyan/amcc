@@ -271,4 +271,51 @@ theorem erase_eq (qs : List Path) (q : Path) :
     · subst h; simp
     · simp [h, ih]
 
+/-- A block's value, as the read of its root. -/
+theorem readMem_blk_root (m : Mem) (b : Nat) : readMem m ⟨.blk b, []⟩ = m.hp.get? b := by
+  simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore]
+  cases Heap.get? m.hp b <;> rfl
+
+theorem overlaps_of_root_ne {p q : Path} (h : p.root ≠ q.root) : p.overlaps q = false := by
+  simp [Path.overlaps, h]
+
+/-! ## Blocks of pointers
+
+A block holding an array of pointers (a hash's buckets) has no field paths
+in it: a readable field is outside every such block. -/
+
+/-- A pointer or `NULL`. -/
+def IsPtrV : Value → Prop
+  | .null => True
+  | .ptr _ => True
+  | _ => False
+
+theorem getPath_ptrv_fld {v : Value} (hv : IsPtrV v) : ∀ (st : List PathStep) (f : Ident), v.getPath (st ++ [.fld f]) = none
+  | [], f => by cases v <;> simp_all [IsPtrV, Value.getPath, Value.getStep]
+  | s :: st, f => by cases v <;> simp_all [IsPtrV, Value.getPath, Value.getStep]
+
+theorem getPath_arr_fld {vs : List Value} (hvs : ∀ v ∈ vs, IsPtrV v) :
+    ∀ (st : List PathStep) (f : Ident), (Value.arr vs).getPath (st ++ [.fld f]) = none
+  | [], f => by simp [Value.getPath, Value.getStep]
+  | s :: st, f => by
+    cases s with
+    | fld g => simp [Value.getPath, Value.getStep]
+    | idx i =>
+      simp only [List.cons_append, Value.getPath, Value.getStep]
+      cases h : vs[i]? with
+      | none => rfl
+      | some v => exact getPath_ptrv_fld (hvs v (List.mem_of_getElem? h)) st f
+
+/-- **A readable field is not inside a block of pointers.** -/
+theorem fld_not_ptrarr {m : Mem} {b : Nat} {vs : List Value} (hb : readMem m ⟨.blk b, []⟩ = some (.arr vs))
+    (hvs : ∀ v ∈ vs, IsPtrV v) {x : Path} {f : Ident} (hx : (readMem m (fldPath x f)).isSome) : x.root ≠ .blk b := by
+  intro e
+  have hroot : readMem m ⟨.blk b, []⟩ = m.hp.get? b := by
+    simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore]
+    cases Heap.get? m.hp b <;> rfl
+  rw [hroot] at hb
+  simp only [readMem, Store.readPath, fldPath, e, Store.rootVal, Mem.toStore, hb] at hx
+  rw [getPath_arr_fld hvs] at hx
+  exact absurd hx (by simp)
+
 end Amcc.Logic

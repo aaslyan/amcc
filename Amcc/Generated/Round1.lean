@@ -268,8 +268,8 @@ def program : Program :=
 * `Item_Unxref` — xref: remove from every index, clear the `via`s — not covered
 * `Bucket_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
 * `Bucket_Unxref` — xref: remove from every index, clear the `via`s — not covered
-* `Owner_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
-* `Owner_Unxref` — xref: remove from every index, clear the `via`s — not covered
+* `Owner_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec11`
+* `Owner_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec11`
 * `Root_item_pool_AllocMaybe` — Tpool `Root.item_pool`, operation `AllocMaybe` — call specification in `Round1Spec8`
 * `Root_item_pool_Alloc` — Tpool `Root.item_pool`, operation `Alloc` — call specification in `Round1Spec8`
 * `Root_item_pool_Delete` — Tpool `Root.item_pool`, operation `Delete` — call specification in `Round1Spec8`
