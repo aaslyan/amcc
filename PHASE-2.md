@@ -77,34 +77,18 @@ law across indexes), Thash. Each one ends with:
 Stop after Llist and Rbtree so I can check that the instantiation works on
 the larger schema before you do the rest.
 
-## Addendum: independent instances (needed before phase 2 ends)
-A client runs many independent instances of one schema at once, one per
-thread on its own core. Today the generated code has one global root
-(`extern struct <Root> g_<Root>`) and one process-wide set of allocator
-pools, so two threads would share both.
-- **Root by pointer:** every generated function on a root field takes the
-  root as its first parameter (`struct <Root> *db`), and no global is
-  emitted. A child row reaches its root through its own fields or the call's
-  `db`, never through a global. amc's `_db` global is a divergence to
-  record in DIVERGENCE.md.
-- **Allocator: one per program, shared.** There is exactly one TLSF heap in
-  the program, and it is the only thing that calls the region source.
-  Pools take their chunks from that heap, with one pool per row size,
-  shared by every instance and every row type of that size. An instance owns
-  only its root; it doesn't own an allocator. `amcc_alloc` and `amcc_free`
-  stay program-wide, and `Alloc.lean`'s oracle stays one oracle for the
-  whole program. Two instances' rows are disjoint because the pool never
-  hands out a live row twice (the pool's laws), not because they have
-  separate heaps.
-- **Threads:** the verified allocator is proved for one thread. With
-  instances on several threads sharing the heap and the pools, every heap
-  and pool operation must be serialised. The default is one lock around the
-  shared allocator, taken inside `amcc_alloc` and `amcc_free`; a pool's chunk
-  refill from the heap happens under the same lock. Measure the contention
-  in BENCH.md. If it shows on the hot path, stop and report the numbers
-  before changing the design.
-- **Theorems:** every theorem is stated for one instance. Add the frame fact
-  "an operation on instance A leaves every other instance's memory
-  unchanged".
-- **Tests:** the fuzzer runs two or more instances interleaved, and a C test
-  runs instances on separate threads under ThreadSanitizer.
+## Addendum: many instances, one thread, one allocator
+A client runs many matcher-like instances of a schema, but **all on one
+thread**. There's no concurrency anywhere: no locks, no thread tests.
+- **Many instances are rows,** not separate programs. A schema expresses
+  them with a parent table (for example a Book row per instrument under the
+  root), and every generated function on a non-root field already takes its
+  owner row. A single root per program, `g_<Root>`, is fine.
+- **The allocator is one per program, shared.** There's exactly one TLSF
+  heap, and it is the only thing that calls the region source. Pools take
+  their chunks from that heap, one pool per row size, shared by every table
+  and every instance with that row size. `Alloc.lean`'s oracle is the one
+  program-wide oracle. Rows of different instances are disjoint because a
+  pool never hands out a live row twice.
+- **Test:** a schema with many owner rows (thousands of instances),
+  exercised by the fuzzer, interleaving operations across instances.
