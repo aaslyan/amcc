@@ -5,6 +5,7 @@ dmmeta.ctype  ctype:Order    comment:"A row in six indexes at once"
 dmmeta.ctype  ctype:Account  comment:"Owner of orders"
 dmmeta.ctype  ctype:Fill     comment:"A fill, filed under a slot"
 dmmeta.ctype  ctype:Tick     comment:"An appended tick"
+dmmeta.ctype  ctype:Cursor   comment:"An inline struct held by value"
 
 dmmeta.field  field:Order.id        arg:u64      reftype:Pkey   comment:"Unique id"
 dmmeta.field  field:Order.price     arg:u64      reftype:Val    comment:"Sort key"
@@ -33,8 +34,12 @@ dmmeta.field  field:Fill.p_slot     arg:Slot     reftype:Upptr  comment:"Owning 
 dmmeta.field  field:Account.id      arg:u64      reftype:Pkey   comment:"Unique id"
 dmmeta.field  field:Account.zd_order arg:Order   reftype:Llist  comment:"The account's orders"
 dmmeta.field  field:Account.zd_hold arg:Order    reftype:Llist  comment:"No via: kept by the client"
+dmmeta.field  field:Account.cur     arg:Cursor   reftype:Val    comment:"A struct-valued field"
 
 dmmeta.field  field:Tick.t          arg:u64      reftype:Val    comment:"Payload"
+
+dmmeta.field  field:Cursor.pos      arg:u64      reftype:Val    comment:"Position"
+dmmeta.field  field:Cursor.seq      arg:u32      reftype:Val    comment:"Sequence"
 
 dmmeta.field  field:Exch.ind_order  arg:Order    reftype:Thash  comment:"Order id -> order"
 dmmeta.field  field:Exch.ind_acct   arg:Account  reftype:Thash  comment:"Account id -> account"

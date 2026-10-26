@@ -210,7 +210,11 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
       else
         let fs := c.fields.filterMap (fun f =>
           if f.reftype == .Val || f.reftype == .Pkey || f.reftype == .Upptr then
-            (fieldTy? p (Dmmeta.mangle c.name) (Dmmeta.mangle f.name)).map (fun t => (Dmmeta.mangle f.name, t))
+            -- a struct-valued field (a `Val` of a ctype) is not set as a whole
+            match fieldTy? p (Dmmeta.mangle c.name) (Dmmeta.mangle f.name) with
+            | some (.scalar t) => some (Dmmeta.mangle f.name, .scalar t)
+            | some (.ptr t) => some (Dmmeta.mangle f.name, .ptr t)
+            | _ => none
           else none)
         if fs.isEmpty then none else some (Dmmeta.mangle c.name, fs))
   , vias := viaIx.filterMap (fun x => x.via.map (fun v => (x.ix.ctx.elem, v, [memberFlag x.ix]))) }

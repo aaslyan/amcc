@@ -141,6 +141,7 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
       some ⟨ix, .Tpool, [("AllocMaybe", s!"Tpool.allocMaybeDef ctx_{t} structs", false),
         ("Alloc", s!"Tpool.allocDef ctx_{t}", false), ("Delete", s!"Tpool.deleteDef ctx_{t} ({pr unx})", false),
         ("Reserve", s!"Tpool.reserveDef ctx_{t}", false)]⟩
+    | .Ptr => some ⟨ix, .Ptr, [("Get", s!"Ptr.getDef ctx_{t}", false), ("Set", s!"Ptr.setDef ctx_{t}", false)]⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -265,6 +266,26 @@ theorem {t}_{nm} : type_of% ({term}) :=
 "
   return out
 
+/-- One `Ptr` field's section. -/
+def ptrSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Ptr`) -/\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  for (op, thm, lk) in [("Get", "get_spec", "Get"), ("Set", "set_spec", "Set"), ("GetSet", "get_set", "Get")] do
+    let term := s!"@Ptr.{thm} ctx_{t} program {t}_lk_{lk}"
+    out := out ++ s!"/-- `{ix.ctx.fn lk}`: `Ptr.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- `{ix.ctx.fn "Set"}` writes the field alone: `Ptr.set_writes` for this field. -/
+theorem {t}_SetWrites : type_of% (@Ptr.set_writes ctx_{t}) :=
+  @Ptr.set_writes ctx_{t}
+
+"
+  return out
+
 /-- The reftypes whose `IxSpec` exists (`Amcc/Gen/XrefIx.lean`), with the
 call depth their insert and remove need. -/
 def ixDepth : Dmmeta.Reftype → Option Nat
@@ -330,6 +351,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Rbtree => rbtreeSection pf
   | .Tpool => tpoolSection d ixs pf
   | .Thash => thashSection pf
+  | .Ptr => ptrSection pf
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -434,6 +456,7 @@ import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
+import Amcc.Gen.PtrProof
 
 /-!
 # `{stem}`: the generated program

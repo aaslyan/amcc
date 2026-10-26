@@ -4,9 +4,10 @@
     scripts/randschema.py SEED   prints an ssim spec
 
 Drawn from the in-scope reftypes and records: a root holding a pool per row
-ctype; row ctypes with a key, scalar fields, and up-pointers to earlier row
-ctypes; index fields (Llist, Rbtree, Thash, Bheap, Tary, Inlary) on the root
-or on a row ctype an element points up to; an xref for every index field,
+ctype; row ctypes with a key, scalar fields, up-pointers to earlier row
+ctypes, plain pointers (Ptr) and struct-valued fields; index fields (Llist,
+Rbtree, Thash, Bheap, Tary) on the root or on a row ctype an element points
+up to; an xref for every index field,
 with a random insertion condition and the up-pointer as its via. Field names
 repeat across owners on purpose (amc names owner fields by field name).
 """
@@ -30,9 +31,12 @@ def main():
     for r in rows:
         out.append(f'dmmeta.ctype  ctype:{r}  comment:"A row ctype"')
     out.append('dmmeta.ctype  ctype:Root  comment:"The root"')
+    out.append('dmmeta.ctype  ctype:Pt  comment:"A struct held by value"')
 
     fields.append(("Rec", "a", "u64", "Val"))
     fields.append(("Rec", "b", "u32", "Val"))
+    fields.append(("Pt", "x", "u64", "Val"))
+    fields.append(("Pt", "y", "u8", "Val"))
     for i, r in enumerate(rows):
         fields.append((r, "id", "u64", "Pkey"))
         scal[r] = [("id", "u64")]
@@ -40,6 +44,10 @@ def main():
             t = rnd.choice(["u64", "u32", "u8", "bool"])
             fields.append((r, f"f{k}", t, "Val"))
             scal[r].append((f"f{k}", t))
+        if rnd.random() < 0.3:
+            fields.append((r, "pt", "Pt", "Val"))
+        if rnd.random() < 0.4:
+            fields.append((r, "p_any", rnd.choice(rows), "Ptr"))
         ups[r] = []
         for j in range(i):
             if rnd.random() < 0.6:
