@@ -76,3 +76,24 @@ law across indexes), Thash. Each one ends with:
 
 Stop after Llist and Rbtree so I can check that the instantiation works on
 the larger schema before you do the rest.
+
+## Addendum: independent instances (needed before phase 2 ends)
+A client runs many independent instances of one schema at once, one per
+thread on its own core. Today the generated code has one global root
+(`extern struct <Root> g_<Root>`) and one process-wide set of allocator
+pools, so two threads would share both.
+- **Root by pointer:** every generated function on a root field takes the
+  root as its first parameter (`struct <Root> *db`), and no global is
+  emitted. A child row reaches its root through its own fields or the call's
+  `db`, never through a global. amc's `_db` global is a divergence to
+  record in DIVERGENCE.md.
+- **Allocator per instance:** each root instance owns its allocator context,
+  its own TLSF heap and size-class pools, from the verified allocator (which
+  is one heap per thread by design). `amcc_alloc` and `amcc_free` take that
+  context. `Alloc.lean`'s oracle is per instance, so two instances' blocks
+  are disjoint by construction.
+- **Theorems:** every theorem is stated for one instance. Add the frame fact
+  "an operation on instance A leaves every other instance's memory
+  unchanged".
+- **Tests:** the fuzzer runs two or more instances interleaved, and a C test
+  runs instances on separate threads under ThreadSanitizer.
