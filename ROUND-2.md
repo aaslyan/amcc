@@ -1,0 +1,33 @@
+Round 2 is small: four facts a client needs and a generator option. A client
+schema now runs on the round-1 code and cites the instantiated
+specifications. These are the places where it had to assume something
+instead of citing it. Each is generic and proved once per reftype, as in
+round 1.
+
+1. **Thash, reserved means no allocation.** `InsertMaybe` calls
+   `Reserve(1)`, which grows only when `buckets_n < n + 1`.
+   - State it: under `insertMaybe_spec`'s hypotheses, if
+     `rdP m o t.bN = some (.u32 nb)` and `rs.length + 1 ≤ nb`, the call does
+     not trap, and on return `rdP m' o t.bN = rdP m o t.bN`.
+   - Give the same for Bheap Insert after its Reserve, and check that Tary
+     already states it.
+   - A client that reserves once at start-up then knows no insert can trap.
+2. **Thash Remove keeps `buckets_n`.** `remove_spec` already says the bucket
+   array `t.bE` is unchanged; add `rdP m' o t.bN = rdP m o t.bN`.
+3. **Zero is empty, for every index reftype.** For Llist, Rbtree, Thash,
+   Bheap and Tary: an owner whose index fields are all zero or null (head and
+   tail null, `n = 0`, no bucket or heap block) represents the empty view,
+   for example `Llist.Rep c m o []`.
+   - Then the composite: right after Tpool `Alloc` of an owner row, which
+     returns the row zeroed, every index inside it, including those inside
+     its Inlary elements, is empty.
+   - A client needs this to start a new owner row (a new parent) without
+     proving anything about representations.
+4. **`amcc --ssim <spec> --out <dir> --module-prefix P`.** It writes the
+   generated Lean files' imports under `P` instead of `Amcc.Generated.`, so a
+   client can check the files into its own tree unchanged.
+
+As before: call specifications per `METHODOLOGY.md` §3, instantiated in
+every schema's generated file, `docs/API.md` entries, and
+`scripts/schema-proofs.sh` passing on every test schema and random seeds.
+Stop at the end, commit, and report.
