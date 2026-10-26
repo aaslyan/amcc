@@ -1,0 +1,95 @@
+dmmeta.ctype  ctype:Lib      comment:"The library system: branches, members, the catalogue"
+dmmeta.ctype  ctype:Branch   comment:"A branch with its shelves of copies"
+dmmeta.ctype  ctype:Title    comment:"A catalogue entry"
+dmmeta.ctype  ctype:Copy     comment:"One physical copy of a title, kept at a branch"
+dmmeta.ctype  ctype:Member   comment:"A card holder"
+dmmeta.ctype  ctype:Loan     comment:"A copy lent to a member"
+dmmeta.ctype  ctype:Hold     comment:"A member's request for a title"
+dmmeta.ctype  ctype:Event    comment:"An audit record of a lending event"
+
+dmmeta.field  field:Branch.code       arg:u32     reftype:Pkey    comment:"Branch code"
+dmmeta.field  field:Branch.open       arg:bool    reftype:Val     comment:"Open to the public"
+dmmeta.field  field:Branch.zd_copy    arg:Copy    reftype:Llist   comment:"Copies shelved here, in arrival order"
+dmmeta.field  field:Branch.rb_copy    arg:Copy    reftype:Rbtree  comment:"Copies by shelf mark"
+dmmeta.field  field:Branch.zd_loan    arg:Loan    reftype:Llist   comment:"Loans issued here"
+
+dmmeta.field  field:Title.isbn        arg:u64     reftype:Pkey    comment:"ISBN-13 as a number"
+dmmeta.field  field:Title.year        arg:u32     reftype:Val     comment:"Year of publication"
+dmmeta.field  field:Title.zd_copy     arg:Copy    reftype:Llist   comment:"All copies of the title"
+dmmeta.field  field:Title.zd_hold     arg:Hold    reftype:Llist   comment:"Holds queue, first come first served"
+
+dmmeta.field  field:Copy.barcode      arg:u64     reftype:Pkey    comment:"Barcode"
+dmmeta.field  field:Copy.shelfmark    arg:u64     reftype:Val     comment:"Shelf position code"
+dmmeta.field  field:Copy.damaged      arg:bool    reftype:Val     comment:"Withdrawn for repair"
+dmmeta.field  field:Copy.p_branch     arg:Branch  reftype:Upptr   comment:"Home branch"
+dmmeta.field  field:Copy.p_title      arg:Title   reftype:Upptr   comment:"Title of this copy"
+
+dmmeta.field  field:Member.card       arg:u64     reftype:Pkey    comment:"Card number"
+dmmeta.field  field:Member.fines      arg:u32     reftype:Val     comment:"Outstanding fines, in cents"
+dmmeta.field  field:Member.zd_loan    arg:Loan    reftype:Llist   comment:"The member's open loans"
+dmmeta.field  field:Member.zd_hold    arg:Hold    reftype:Llist   comment:"The member's holds"
+
+dmmeta.field  field:Loan.id           arg:u64     reftype:Pkey    comment:"Loan number"
+dmmeta.field  field:Loan.due          arg:u64     reftype:Val     comment:"Due date, days since epoch"
+dmmeta.field  field:Loan.p_member     arg:Member  reftype:Upptr   comment:"Borrower"
+dmmeta.field  field:Loan.p_branch     arg:Branch  reftype:Upptr   comment:"Issuing branch"
+dmmeta.field  field:Loan.p_copy       arg:Copy    reftype:Ptr     comment:"The copy lent"
+
+dmmeta.field  field:Hold.id           arg:u64     reftype:Pkey    comment:"Hold number"
+dmmeta.field  field:Hold.placed       arg:u64     reftype:Val     comment:"When the hold was placed"
+dmmeta.field  field:Hold.p_member     arg:Member  reftype:Upptr   comment:"Who asked"
+dmmeta.field  field:Hold.p_title      arg:Title   reftype:Upptr   comment:"For which title"
+
+dmmeta.field  field:Event.kind        arg:u8      reftype:Val     comment:"0 lend, 1 return, 2 renew"
+dmmeta.field  field:Event.loan        arg:u64     reftype:Val     comment:"Loan number"
+
+dmmeta.field  field:Lib.ind_branch    arg:Branch  reftype:Thash   comment:"Branch by code"
+dmmeta.field  field:Lib.ind_title     arg:Title   reftype:Thash   comment:"Title by ISBN"
+dmmeta.field  field:Lib.ind_copy      arg:Copy    reftype:Thash   comment:"Copy by barcode"
+dmmeta.field  field:Lib.ind_member    arg:Member  reftype:Thash   comment:"Member by card"
+dmmeta.field  field:Lib.ind_loan      arg:Loan    reftype:Thash   comment:"Loan by number"
+dmmeta.field  field:Lib.rb_due        arg:Loan    reftype:Rbtree  comment:"Open loans by due date, for overdue notices"
+dmmeta.field  field:Lib.rb_title      arg:Title   reftype:Rbtree  comment:"Titles by year"
+dmmeta.field  field:Lib.zd_damaged    arg:Copy    reftype:Llist   comment:"Copies awaiting repair"
+dmmeta.field  field:Lib.event         arg:Event   reftype:Tary    comment:"The audit log"
+dmmeta.field  field:Lib.branch_pool   arg:Branch  reftype:Tpool   comment:"Branch rows"
+dmmeta.field  field:Lib.title_pool    arg:Title   reftype:Tpool   comment:"Title rows"
+dmmeta.field  field:Lib.copy_pool     arg:Copy    reftype:Tpool   comment:"Copy rows"
+dmmeta.field  field:Lib.member_pool   arg:Member  reftype:Tpool   comment:"Member rows"
+dmmeta.field  field:Lib.loan_pool     arg:Loan    reftype:Tpool   comment:"Loan rows"
+dmmeta.field  field:Lib.hold_pool     arg:Hold    reftype:Tpool   comment:"Hold rows"
+
+dmmeta.llist    field:Branch.zd_copy   havetail:Y  havecount:Y
+dmmeta.llist    field:Branch.zd_loan   havetail:Y  havecount:Y
+dmmeta.llist    field:Title.zd_copy    havetail:Y  havecount:Y
+dmmeta.llist    field:Title.zd_hold    havetail:Y  havecount:Y
+dmmeta.llist    field:Member.zd_loan   havetail:Y  havecount:Y
+dmmeta.llist    field:Member.zd_hold   havetail:Y  havecount:Y
+dmmeta.llist    field:Lib.zd_damaged   havetail:Y  havecount:Y
+dmmeta.sortfld  field:Branch.rb_copy   sortfld:Copy.shelfmark
+dmmeta.sortfld  field:Lib.rb_due       sortfld:Loan.due
+dmmeta.sortfld  field:Lib.rb_title     sortfld:Title.year
+dmmeta.thash    field:Lib.ind_branch   hashfld:Branch.code    unique:Y
+dmmeta.thash    field:Lib.ind_title    hashfld:Title.isbn     unique:Y
+dmmeta.thash    field:Lib.ind_copy     hashfld:Copy.barcode   unique:Y
+dmmeta.thash    field:Lib.ind_member   hashfld:Member.card    unique:Y
+dmmeta.thash    field:Lib.ind_loan     hashfld:Loan.id        unique:Y
+dmmeta.tary     field:Lib.event        aliased:N
+
+dmmeta.xref  field:Lib.ind_branch      inscond:true             via:""
+dmmeta.xref  field:Lib.ind_title       inscond:true             via:""
+dmmeta.xref  field:Lib.rb_title        inscond:"row.year != 0"  via:""
+dmmeta.xref  field:Lib.ind_copy        inscond:true             via:""
+dmmeta.xref  field:Branch.zd_copy      inscond:"!row.damaged"   via:Copy.p_branch
+dmmeta.xref  field:Branch.rb_copy      inscond:"!row.damaged"   via:Copy.p_branch
+dmmeta.xref  field:Title.zd_copy       inscond:true             via:Copy.p_title
+dmmeta.xref  field:Lib.zd_damaged      inscond:"row.damaged"    via:""
+dmmeta.xref  field:Lib.ind_member      inscond:true             via:""
+dmmeta.xref  field:Lib.ind_loan        inscond:true             via:""
+dmmeta.xref  field:Member.zd_loan      inscond:true             via:Loan.p_member
+dmmeta.xref  field:Branch.zd_loan      inscond:true             via:Loan.p_branch
+dmmeta.xref  field:Lib.rb_due          inscond:true             via:""
+dmmeta.xref  field:Member.zd_hold      inscond:true             via:Hold.p_member
+dmmeta.xref  field:Title.zd_hold       inscond:true             via:Hold.p_title
+
+amcc.root  ctype:Lib  comment:""

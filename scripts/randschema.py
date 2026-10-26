@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""A random schema for the acceptance check (docs/ROUND-1.md, "Acceptance").
+
+    scripts/randschema.py SEED   prints an ssim spec
+
+Drawn from the in-scope reftypes and records: a root holding a pool per row
+ctype; row ctypes with a key, scalar fields, and up-pointers to earlier row
+ctypes; index fields (Llist, Rbtree, Thash, Bheap, Tary, Inlary) on the root
+or on a row ctype an element points up to; an xref for every index field,
+with a random insertion condition and the up-pointer as its via. Field names
+repeat across owners on purpose (amc names owner fields by field name).
+"""
+import random
+import sys
+
+
+def main():
+    seed = int(sys.argv[1])
+    rnd = random.Random(seed)
+    out = []
+    nrows = rnd.randint(1, 4)
+    rows = [f"R{i}" for i in range(nrows)]
+    scal = {}       # ctype -> [(field, type)]
+    ups = {}        # ctype -> [(field, target)]
+    fields = []     # (owner, name, arg, reftype, comment)
+    attrs = []
+    xrefs = []
+
+    out.append('dmmeta.ctype  ctype:Rec  comment:"An appended record"')
+    for r in rows:
+        out.append(f'dmmeta.ctype  ctype:{r}  comment:"A row ctype"')
+    out.append('dmmeta.ctype  ctype:Root  comment:"The root"')
+
+    fields.append(("Rec", "a", "u64", "Val"))
+    fields.append(("Rec", "b", "u32", "Val"))
+    for i, r in enumerate(rows):
+        fields.append((r, "id", "u64", "Pkey"))
+        scal[r] = [("id", "u64")]
+        for k in range(rnd.randint(1, 3)):
+            t = rnd.choice(["u64", "u32", "u8", "bool"])
+            fields.append((r, f"f{k}", t, "Val"))
+            scal[r].append((f"f{k}", t))
+        ups[r] = []
+        for j in range(i):
+            if rnd.random() < 0.6:
+                fields.append((r, f"p_{rows[j].lower()}", rows[j], "Upptr"))
+                ups[r].append((f"p_{rows[j].lower()}", rows[j]))
+
+    def ints(r):
+        return [f for f, t in scal[r] if t != "bool"]
+
+    def bools(r):
+        return [f for f, t in scal[r] if t == "bool"]
+
+    nidx = 0
+    for r in rows:
+        # owners: the root, and every row ctype `r` points up to
+        owners = ["Root"] + [t for _, t in ups[r]]
+        for o in owners:
+            for _ in range(rnd.randint(0, 2)):
+                rt = rnd.choice(["Llist", "Llist", "Rbtree", "Thash", "Bheap"])
+                pre = {"Llist": "zd", "Rbtree": "rb", "Thash": "ind", "Bheap": "bh"}[rt]
+                name = f"{pre}_{r.lower()}"
+                if any(f[0] == o and f[1] == name for f in fields):
+                    name = f"{name}{nidx}"
+                nidx += 1
+                fields.append((o, name, r, rt))
+                if rt == "Llist":
+                    attrs.append(f"dmmeta.llist  field:{o}.{name}  havetail:Y  havecount:Y")
+                elif rt in ("Rbtree", "Bheap"):
+                    attrs.append(f"dmmeta.sortfld  field:{o}.{name}  sortfld:{r}.{rnd.choice(ints(r))}")
+                elif rt == "Thash":
+                    attrs.append(f"dmmeta.thash  field:{o}.{name}  hashfld:{r}.{rnd.choice(ints(r))}  unique:Y")
+                conds = ["true", "true"] + [f'"row.{b}"' for b in bools(r)] + [f'"!row.{b}"' for b in bools(r)] \
+                    + [f'"row.{x} != 0"' for x in ints(r)]
+                cond = rnd.choice(conds)
+                via = '""' if o == "Root" else f"{r}.{next(f for f, t in ups[r] if t == o)}"
+                xrefs.append(f"dmmeta.xref  field:{o}.{name}  inscond:{cond}  via:{via}")
+    if rnd.random() < 0.5:
+        fields.append(("Root", "rec", "Rec", "Tary"))
+        attrs.append("dmmeta.tary  field:Root.rec  aliased:N")
+    for r in rows:
+        fields.append(("Root", f"{r.lower()}_pool", r, "Tpool"))
+
+    out.append("")
+    for (o, n, a, rt) in fields:
+        out.append(f'dmmeta.field  field:{o}.{n}  arg:{a}  reftype:{rt}  comment:""')
+    out.append("")
+    out.extend(attrs)
+    out.append("")
+    out.extend(xrefs)
+    out.append("")
+    out.append('amcc.root  ctype:Root  comment:""')
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()

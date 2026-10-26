@@ -24,6 +24,7 @@ Use the Lean toolchain pinned in `lean-toolchain` (`leanprover/lean4:v4.26.0`).
 - `lake exe amcc --ssim <spec> --out <dir>` — generate a whole schema: `<stem>_gen.h`, `<stem>_gen.c`, and the Lean modules `<Stem>.lean` (the program), `<Stem>Spec<k>.lean` (one per proved field), `<Stem>Specs.lean` (imports them) and `<Stem>Check.lean` (the generator re-run; the smoke test builds it). For the test schemas they are checked in under `Amcc/Generated/`. `lake exe amcc --parse-back <spec> <dir>` checks the files against the term.
 - `bash scripts/fuzz.sh [spec] [ops] [seeds…]` — the differential fuzzer (semantics against compiled C). `FAULT=k` runs live on the verified allocator with region-source faults; `SAN=1` replays under ASan/UBSan with gcc on `ssh server` (ASan does not run on Apple silicon).
 - `bash scripts/statements.sh [--update]` — standard axioms only, for every theorem in `Amcc.Gen`, `Amcc.Logic` and `Generated`; and the call specifications' statement text unchanged against `docs/STATEMENTS.txt` (a change is a decision: say why in the commit).
+- `bash scripts/schema-proofs.sh [--random seeds…]` — the acceptance check: every accepted schema in `scripts/ssim/` (and one random schema per seed) generates Lean that builds on the standard axioms; uncovered functions are listed as "not covered".
 - `lake env lean Amcc/CSubset/WfChecks.lean` — check a single file in the Lake environment.
 - `lake clean` — remove build artifacts when a stale build is suspected.
 

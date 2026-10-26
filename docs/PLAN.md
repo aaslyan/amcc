@@ -74,8 +74,11 @@ allocation as a trap; instantiated in `round1.ssim` and `wide.ssim`. The
 own blocks (`aux`), may trap on insert, and may be unique (`Find`, `Fit`);
 `XrefMaybe` checks unique keys before inserting. Covered: `many`'s `Ord`,
 `round1`'s `Owner`, `wide`'s `Account` and `Fill`, nine of the exchange's
-elements; the rest have an `Atree` or a `Bheap` index. Next: the acceptance
-check (`scripts/schema-proofs.sh`, random schemas); then phase 3.
+elements; the rest have an `Atree` or a `Bheap` index. The acceptance
+check `scripts/schema-proofs.sh` builds every accepted schema's Lean files
+(standard axioms only) and random ones (`scripts/randschema.py`, `--random`
+seeds); `scripts/ssim/library.ssim` was written from its domain, not from
+the templates. Next: phase 3.
 
 **Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
 `docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶
