@@ -513,6 +513,7 @@ static void put_ptr(const void *p, const char *t) \{
 }
 
 int main(int argc, char **argv) \{
+  (void)arg_ptr; (void)put_ptr;  /* a schema may hand no pointer in or out */
   if (argc > 1) FAULT_EVERY = strtoul(argv[1], NULL, 10);
   if (argc > 2) FAULT_SALT = strtoul(argv[2], NULL, 10);
   static char line[4096];
