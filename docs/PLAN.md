@@ -52,7 +52,7 @@ red-black tree; `Atree` stays generated but unproved) — then a check — then
 indexes), `Thash` with growth. Phase 1's fixes came first: `Inlary` `N` and
 empty-`via` xrefs compile cleanly on every schema, `Ptr` is generated, and
 `scripts/ssim/wide.ssim` is the second test schema. Fold the `OrdList` and
-`HashIdx` work (`Amcc/Containers/`) into these and delete the copies.
+`HashIdx` work (`Amcc/Containers/`) into these and delete the copies (done).
 Publish the theorems in `docs/API.md`.
 
 Done: `Llist` (`Amcc/Gen/LlistProof.lean`) and `Rbtree` (`RbtreeModel`,
@@ -67,9 +67,13 @@ thread: `scripts/ssim/many.ssim` (two thousand Book rows in the fuzzer).
 `xref` (`Amcc/Gen/XrefProof.lean`, `XrefIx.lean`): `XrefMaybe` and `Unxref`
 for any element whose indexes all have an `IxSpec` (`Llist`, `Rbtree`),
 instantiated per element (`many.ssim`'s `Ord`; three of the exchange's).
-Next: `Thash` (its `IxSpec`, the unique-insert failure in `XrefMaybe`); then
-the acceptance check (`scripts/schema-proofs.sh`, random schemas); then
-phase 3.
+`Thash` (`Amcc/Gen/ThashC.lean`, `ThashFind`, `ThashRemove`, `ThashGrow`,
+`ThashInsert`): every operation, growth inside the insert, a refused
+allocation as a trap; instantiated in `round1.ssim` and `wide.ssim`. The
+`HashIdx` copy is deleted. Next: `Thash` as an xref index (an `IxSpec` whose
+footprint includes its bucket block, the unique-key check in `XrefMaybe`,
+an insert that may trap); then the acceptance check
+(`scripts/schema-proofs.sh`, random schemas); then phase 3.
 
 **Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
 `docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶

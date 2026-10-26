@@ -3,6 +3,7 @@ import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
+import Amcc.Gen.ThashInsert
 
 /-!
 # `many`: the generated program

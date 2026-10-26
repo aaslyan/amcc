@@ -5,7 +5,8 @@ import Amcc
 specification's statement text, and every theorem's axioms.
 
 * The call specifications are the theorems `rep_*` and `valid` in
-  `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`) and `Xref`'s (`xrefSpecs`): one per reftype
+  `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`), `Xref`'s (`xrefSpecs`) and `Thash`'s
+  (`thashSpecs`): one per reftype
   operation, proved once for every field. Their statements, pretty-printed, one per entry, go to stdout; the
   script diffs them against `docs/STATEMENTS.txt`.
 * Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
@@ -26,11 +27,16 @@ def tpoolSpecs : List String :=
 /-- `xref`'s: the two functions of every element, over its indexes' specs. -/
 def xrefSpecs : List String := ["xrefMaybe_spec", "unxref_spec"]
 
+/-- `Thash`'s, in `ThashC.Th` (and the hash in `ThashC`). -/
+def thashSpecs : List String :=
+  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "insertMaybe_spec", "n_spec", "inHashQ_spec"]
+
 def isSpec (n : Name) : Bool :=
   match n with
   | .str (.str (.str (.str .anonymous "Amcc") "Gen") r) s =>
     s.startsWith "rep_" || s == "valid" || (r == "Tpool" && tpoolSpecs.contains s) ||
-      (r == "Xref" && xrefSpecs.contains s)
+      (r == "Xref" && xrefSpecs.contains s) || (r == "ThashC" && s == "hash_call")
+  | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "ThashC") "Th") s => thashSpecs.contains s
   | _ => false
 
 def checked (n : Name) : Bool :=

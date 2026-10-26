@@ -724,9 +724,6 @@ theorem PoolRep.refuse {m : Mem} {o : Path} {F L : List Nat} (hr : PoolRep c str
   · simp only [rdP]; rw [readMem_refuseRow]
   · rw [readMem_refuseRow]; exact hr.clear b hb w hw
 
-theorem toStore_setLocal (m : Mem) (loc : Env) (x : Ident) (v : Value) :
-    (m.toStore loc).setLocal x v = m.toStore (loc.set x v) := rfl
-
 /-- What `Reserve` may write: the owner's head, and blocks it adds. -/
 def ReserveW (c : FieldCtx) (o : Path) (m : Mem) : Path → Prop := fun r =>
   r = fldPath o (freeF c) ∨ ∃ b, m.next ≤ b ∧ r.root = .blk b

@@ -104,7 +104,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | proved: `Amcc.Gen.Llist.rep_*`, below |
 | `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | not proved this round (`Rbtree` is) |
 | `Rbtree` | the same as `Atree` | the rows sorted by the sort field, equal keys in insertion order | proved: `Amcc.Gen.Rbtree.rep_*`, below |
-| `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | phase 2 |
+| `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | proved: `Amcc.Gen.ThashC.Th.*`, below |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
@@ -210,6 +210,44 @@ and inline arrays) holds its zero.
 Fact 7 of `docs/ROUND-1.md`: `Alloc` returns a fresh row distinct from every
 live row (`b ∉ L`, or a new block), or fails as a value when the allocator
 refuses (`allocMaybe_refused`); `Delete` returns the row to the free list.
+
+## `Thash` (`Amcc.Gen.ThashC`, `Amcc/Gen/ThashC.lean` … `ThashInsert.lean`)
+
+Proved once, for every field (`t : ThashC.Th`: its `FieldCtx`, key `t.key`
+and key type `t.kt`); a schema's Lean file states each one for each of its
+`Thash` fields, with `decide` for `t.Valid` (the field's seven names are
+distinct) and `rfl` lookups.
+
+`t.Rep m o rs` — memory `m` holds the set `rs` (a duplicate-free list whose
+order means nothing) at owner `o`: `<f>_buckets_n` is `0` with no block and
+no rows, or a power of two from 4 to `2^30` with the block `<f>_buckets_elems`
+holding that many chain heads; the chains, linked through `$xfname_next`,
+hold `rs` between them, each row on the chain its stored hash
+(`$xfname_hashval`, the hash of its key) selects; every row's flag is set; no
+two rows have one key; the count is `rs.length`; the owner, the rows and the
+block are separate. `keyN m r`: row `r`'s key. `opW m o S`: the owner's three
+fields, the link, hash and flag of the rows `S`, and the bucket block.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `hash_call` | `Hash(kv)` | `hashV kv` (`hi32(k · 0x9E3779B97F4A7C15)`) | unchanged | nothing |
+| `find_spec` | `Find(o, kv)`, `kv` a key of value `k` | the row of `rs` with key `k`, or `NULL` | unchanged | nothing |
+| `insertMaybe_spec` | `InsertMaybe(o, q)`, `q ∉ rs` ready (flag clear, link and hash readable, key decodes) | `true` exactly when no row of `rs` has `q`'s key | `true`: `Rep … (q :: rs)`; `false`: `Rep … rs` | `opW m o (q :: rs)`; or a trap when the growth it needs is refused |
+| `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear | `opW m o rs` |
+| `reserve_spec` / `absReserve_spec` | `Reserve(o, k)` / `AbsReserve(o, n)`, `≤ 2^30` | — | `Rep … rs` with at least `n + k` / `n` buckets | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array |
+| `n_spec` | `N(o)` | `rs.length` | unchanged | nothing |
+| `inHashQ_spec` | `InHashQ(q)`, `q ∈ rs` | `true` | unchanged | nothing |
+
+Hypotheses: `t.Valid`, the program's functions under the field's names are
+the generated ones (`lookupFun`), `OwnerAt t.c o`, `t.Rep m o rs`; for the
+operations that may allocate, `m.Fresh` (no block at or past the counter,
+which every call keeps); for `InsertMaybe`, `q` separated from the owner and
+the rows and room for three more rows below `2^29`. Facts 1–4 and 8 of
+`docs/ROUND-1.md`: insert then find is `insertMaybe_spec` then `find_spec`;
+the set is exact (`Rep`'s list); growth keeps it (`absReserve_spec`). The
+frame (fact 5): `rep_frame` — `Rep` reads only `repFp` (the owner's three,
+the rows' four, the block); with `PWrites` this is the frame law. A refused
+allocation traps, as `amc`'s `FatalErrorExit` stops the process.
 
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 

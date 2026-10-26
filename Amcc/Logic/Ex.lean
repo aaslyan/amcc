@@ -162,6 +162,55 @@ theorem ex_forN_sim {S R : Type} {c : Cl} {σ : CSubset.Store} {as : List Stmt}
   · exact ex_forN_ret hb h1 (hret _ _ q)
   · exact ex_forN_normal hb h1 (hfin s' σ' hf hr)
 
+/-! ## Blocks that stop at a trap
+
+`Tp prog c ss σ`: the block stops at a trap. A refused allocation that the
+generated code turns into `trap` (`amc`'s `FatalErrorExit`) is a run of this
+kind; the call specifications say which, and when. -/
+
+/-- The block `ss` stops at a trap from `σ`. -/
+def Tp (prog : Program) (c : Cl) (ss : List Stmt) (σ : CSubset.Store) : Prop :=
+  ∃ k, execAt prog c (Stmt.block ss) σ = .error (.trap k)
+
+section tp
+variable {c : Cl} {σ : CSubset.Store} {as : List Stmt}
+
+theorem tp_cons {a : Stmt} {σ₁ : CSubset.Store} (h : execAt prog c a σ = .ok (σ₁, .normal))
+    (k : Tp prog c as σ₁) : Tp prog c (a :: as) σ := by
+  obtain ⟨k', h'⟩ := k
+  exact ⟨k', by rw [x_block_cons h, h']⟩
+
+theorem tp_head {a : Stmt} {k : Nat} (h : execAt prog c a σ = .error (.trap k)) : Tp prog c (a :: as) σ := by
+  refine ⟨k, ?_⟩
+  rw [execAt_block_cons', execAt_seq']
+  simp only [h, bind, Except.bind]
+
+theorem tp_blk {ss : List Stmt} (k : Tp prog c (ss ++ as) σ) : Tp prog c (Stmt.block ss :: as) σ := by
+  obtain ⟨k', h'⟩ := k
+  exact ⟨k', by rw [x_block_flatten, h']⟩
+
+theorem tp_cond {e : Expr} {a b : Stmt} {β : Bool} (he : evalExpr σ e = .ok (.bool β))
+    (k : Tp prog c ((if β then a else b) :: as) σ) : Tp prog c (.cond e a b :: as) σ := by
+  obtain ⟨k', h'⟩ := k
+  refine ⟨k', ?_⟩
+  rw [execAt_block_cons', execAt_seq'] at h' ⊢
+  cases β
+  · rw [x_cond_false he]; exact h'
+  · rw [x_cond_true he]; exact h'
+
+theorem tp_when {e : Expr} {ss : List Stmt} {β : Bool} (he : evalExpr σ e = .ok (.bool β))
+    (k : Tp prog c ((if β then ss else []) ++ as) σ) : Tp prog c (Stmt.when e (Stmt.block ss) :: as) σ := by
+  refine tp_cond he ?_
+  cases β
+  · exact tp_cons rfl k
+  · exact tp_blk k
+
+end tp
+
+/-- A loop's counter set in a frame is set in the frame. -/
+theorem toStore_setLocal (m : Mem) (loc : Env) (x : Ident) (v : Value) :
+    (m.toStore loc).setLocal x v = m.toStore (loc.set x v) := rfl
+
 /-! ## Calls -/
 
 /-- The callee of a body run at budget `d`. -/
@@ -343,5 +392,63 @@ theorem ex_forW_inv {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.
       · exact Or.inl h1
       · exact Or.inr ⟨hg, σ₁, hb', h₁⟩) hend n 0 σ (by omega) h0
   exact ex_cons (by simp only [execAt, hb, bind, Except.bind]; exact hl) (k σ' he)
+
+/-- A call that stops at a trap stops its caller. -/
+theorem tp_call {as : List Stmt} {d : Nat} {m : Mem} {loc : Env} {dst : Option Ident} {f : Ident} {args : List Expr}
+    {vs : List Value} {k : Nat} (hargs : args.mapM (evalExpr (m.toStore loc)) = .ok vs)
+    (hcall : callAt prog d m f vs = .error (.trap k)) :
+    Tp prog (cl prog (d + 1)) (.call dst f args :: as) (m.toStore loc) := by
+  refine tp_head (k := k) ?_
+  simp only [callAt, bind, Except.bind] at hcall
+  simp only [execAt, hargs, Mem.toStore_toMem, cl, bind, Except.bind]
+  revert hcall
+  cases lookupFun prog f with
+  | error e => intro h; simpa using h
+  | ok fd =>
+    simp only
+    cases buildFrame m fd vs with
+    | error e => intro h; simpa using h
+    | ok fr =>
+      simp only
+      cases execStmt prog d fd.body (m.toStore fr) with
+      | error e => intro h; simpa using h
+      | ok r => obtain ⟨σ', o⟩ := r; cases o <;> intro h <;> simp at h
+
+/-- Entering a function whose body stops at a trap. -/
+theorem callAt_tp {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {ss : List Stmt} (hlk : lookupFun prog f = .ok fd) (hfr : buildFrame m fd args = .ok fr)
+    (hb : fd.body = Stmt.block ss) (h : Tp prog (cl prog d) ss (m.toStore fr)) :
+    ∃ k, callAt prog d m f args = .error (.trap k) := by
+  obtain ⟨k, h1⟩ := h
+  exact ⟨k, by simp only [callAt, hlk, hfr, bind, Except.bind, execStmt_cl, hb, h1]⟩
+
+
+/-! ## `forN` by an invariant -/
+
+theorem forLoop_inv {body : CSubset.Store → Except Err (CSubset.Store × Outcome)} {x : Ident} {N : Nat}
+    (I : Nat → CSubset.Store → Prop)
+    (hstep : ∀ i σ, i < N → I i σ → ∃ σ₁, body (σ.setLocal x (.u32 (UInt32.ofNat i))) = .ok (σ₁, .normal) ∧ I (i + 1) σ₁) :
+    ∀ rem i σ, i + rem = N → I i σ →
+      ∃ σN, I N σN ∧ forLoop body x i rem σ = .ok (σN.setLocal x (.u32 (UInt32.ofNat N)), .normal)
+  | 0, i, σ, he, h => ⟨σ, by simpa using he ▸ h, by simp at he; subst he; rfl⟩
+  | rem + 1, i, σ, he, h => by
+    obtain ⟨σ₁, hb, h₁⟩ := hstep i σ (by omega) h
+    obtain ⟨σN, hN, hl⟩ := forLoop_inv I hstep rem (i + 1) σ₁ (by omega) h₁
+    exact ⟨σN, hN, by simp only [forLoop, hb, bind, Except.bind, hl]⟩
+
+/-- A `forN` statement run by an invariant, as a step of a block. The
+counter holds the trip count afterwards. -/
+theorem ex_forN_inv {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat} (hb : evalIndex σ bd = .ok n)
+    (I : Nat → CSubset.Store → Prop)
+    (hstep : ∀ i σ, i < n → I i σ →
+      Ex prog c ss (σ.setLocal x (.u32 (UInt32.ofNat i))) (fun σ₁ o => o = .normal ∧ I (i + 1) σ₁))
+    (h0 : I 0 σ) (k : ∀ σ', I n σ' → Ex prog c as (σ'.setLocal x (.u32 (UInt32.ofNat n))) Q) :
+    Ex prog c (.forN x bd (Stmt.block ss) :: as) σ Q := by
+  obtain ⟨σN, hN, hl⟩ := forLoop_inv (body := execAt prog c (Stmt.block ss)) (x := x) (N := n) I
+    (fun i σ hi h => by
+      obtain ⟨σ₁, o, hb', rfl, h₁⟩ := hstep i σ hi h
+      exact ⟨σ₁, hb', h₁⟩) n 0 σ (by omega) h0
+  exact ex_forN_normal hb hl (k σN hN)
 
 end Amcc.Exec

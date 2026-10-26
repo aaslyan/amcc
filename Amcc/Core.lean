@@ -20,14 +20,6 @@ import Amcc.Logic.Fresh
 import Amcc.Logic.Footprint
 import Amcc.Lens
 import Amcc.Containers.Basic
-import Amcc.Containers.HashIdx.Ptr
-import Amcc.Containers.HashIdx.Model
-import Amcc.Containers.HashIdx.Template
-import Amcc.Containers.HashIdx.Proof
-import Amcc.Containers.HashIdx.Grow
-import Amcc.Containers.HashIdx.Footprint
-import Amcc.Containers.HashIdx.GrowProof
-import Amcc.Containers.HashIdx.Checks
 import Amcc.Schema
 import Amcc.Dmmeta
 import Amcc.Interface
@@ -72,6 +64,11 @@ import Amcc.Gen.ZeroProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.XrefProof
 import Amcc.Gen.XrefIx
+import Amcc.Gen.ThashC
+import Amcc.Gen.ThashFind
+import Amcc.Gen.ThashRemove
+import Amcc.Gen.ThashGrow
+import Amcc.Gen.ThashInsert
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeModel
 import Amcc.Gen.RbtreeSide

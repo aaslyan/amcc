@@ -3,6 +3,7 @@ import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
+import Amcc.Gen.ThashInsert
 
 /-!
 # `wide`: the generated program
@@ -70,11 +71,17 @@ def ctx_Account_zd_hold : FieldCtx := { owner := "Account", elem := "Order", fld
 /-- `Exch.ind_order`, a `Thash`. -/
 def ctx_Exch_ind_order : FieldCtx := { owner := "Exch", elem := "Order", fld := "ind_order", glob := some "g_Exch", xf := "ind_order" }
 
+def th_Exch_ind_order : ThashC.Th := { c := ctx_Exch_ind_order, key := "id", kt := CSubset.ScalarTy.u64 }
+
 /-- `Exch.ind_acct`, a `Thash`. -/
 def ctx_Exch_ind_acct : FieldCtx := { owner := "Exch", elem := "Account", fld := "ind_acct", glob := some "g_Exch", xf := "ind_acct" }
 
+def th_Exch_ind_acct : ThashC.Th := { c := ctx_Exch_ind_acct, key := "id", kt := CSubset.ScalarTy.u64 }
+
 /-- `Exch.ind_fill`, a `Thash`. -/
 def ctx_Exch_ind_fill : FieldCtx := { owner := "Exch", elem := "Fill", fld := "ind_fill", glob := some "g_Exch", xf := "ind_fill" }
+
+def th_Exch_ind_fill : ThashC.Th := { c := ctx_Exch_ind_fill, key := "id", kt := CSubset.ScalarTy.u64 }
 
 /-- `Exch.zd_live`, a `Llist`. -/
 def ctx_Exch_zd_live : FieldCtx := { owner := "Exch", elem := "Order", fld := "zd_live", glob := some "g_Exch", xf := "zd_live" }
@@ -148,9 +155,9 @@ def program : Program :=
       (Ptr.emit ctx_Order_p_peer).funs ++
       (Llist.emit ctx_Account_zd_order).funs ++
       (Llist.emit ctx_Account_zd_hold).funs ++
-      (Thash.emit ctx_Exch_ind_order "id" CSubset.ScalarTy.u64).funs ++
-      (Thash.emit ctx_Exch_ind_acct "id" CSubset.ScalarTy.u64).funs ++
-      (Thash.emit ctx_Exch_ind_fill "id" CSubset.ScalarTy.u64).funs ++
+      (Thash.emit th_Exch_ind_order.c th_Exch_ind_order.key th_Exch_ind_order.kt).funs ++
+      (Thash.emit th_Exch_ind_acct.c th_Exch_ind_acct.key th_Exch_ind_acct.kt).funs ++
+      (Thash.emit th_Exch_ind_fill.c th_Exch_ind_fill.key th_Exch_ind_fill.kt).funs ++
       (Llist.emit ctx_Exch_zd_live).funs ++
       (Atree.emit ctx_Exch_tr_order "price" CSubset.ScalarTy.u64).funs ++
       (Rbtree.emit tr_Exch_rb_order.c tr_Exch_rb_order.key tr_Exch_rb_order.kt).funs ++
@@ -279,40 +286,40 @@ def program : Program :=
 * `Account_zd_hold_InLlistQ` — Llist `Account.zd_hold`, operation `InLlistQ` — call specification in `WideSpec6`
 * `Account_zd_hold_N` — Llist `Account.zd_hold`, operation `N` — call specification in `WideSpec6`
 * `Account_zd_hold_EmptyQ` — Llist `Account.zd_hold`, operation `EmptyQ` — call specification in `WideSpec6`
-* `Exch_ind_order_Hash` — Thash `Exch.ind_order`, operation `Hash` — not covered
-* `Exch_ind_order_AbsReserve` — Thash `Exch.ind_order`, operation `AbsReserve` — not covered
-* `Exch_ind_order_Reserve` — Thash `Exch.ind_order`, operation `Reserve` — not covered
-* `Exch_ind_order_InsertMaybe` — Thash `Exch.ind_order`, operation `InsertMaybe` — not covered
-* `Exch_ind_order_Find` — Thash `Exch.ind_order`, operation `Find` — not covered
-* `Exch_ind_order_Remove` — Thash `Exch.ind_order`, operation `Remove` — not covered
-* `Exch_ind_order_N` — Thash `Exch.ind_order`, operation `N` — not covered
-* `Exch_ind_order_InHashQ` — Thash `Exch.ind_order`, operation `InHashQ` — not covered
-* `Exch_ind_acct_Hash` — Thash `Exch.ind_acct`, operation `Hash` — not covered
-* `Exch_ind_acct_AbsReserve` — Thash `Exch.ind_acct`, operation `AbsReserve` — not covered
-* `Exch_ind_acct_Reserve` — Thash `Exch.ind_acct`, operation `Reserve` — not covered
-* `Exch_ind_acct_InsertMaybe` — Thash `Exch.ind_acct`, operation `InsertMaybe` — not covered
-* `Exch_ind_acct_Find` — Thash `Exch.ind_acct`, operation `Find` — not covered
-* `Exch_ind_acct_Remove` — Thash `Exch.ind_acct`, operation `Remove` — not covered
-* `Exch_ind_acct_N` — Thash `Exch.ind_acct`, operation `N` — not covered
-* `Exch_ind_acct_InHashQ` — Thash `Exch.ind_acct`, operation `InHashQ` — not covered
-* `Exch_ind_fill_Hash` — Thash `Exch.ind_fill`, operation `Hash` — not covered
-* `Exch_ind_fill_AbsReserve` — Thash `Exch.ind_fill`, operation `AbsReserve` — not covered
-* `Exch_ind_fill_Reserve` — Thash `Exch.ind_fill`, operation `Reserve` — not covered
-* `Exch_ind_fill_InsertMaybe` — Thash `Exch.ind_fill`, operation `InsertMaybe` — not covered
-* `Exch_ind_fill_Find` — Thash `Exch.ind_fill`, operation `Find` — not covered
-* `Exch_ind_fill_Remove` — Thash `Exch.ind_fill`, operation `Remove` — not covered
-* `Exch_ind_fill_N` — Thash `Exch.ind_fill`, operation `N` — not covered
-* `Exch_ind_fill_InHashQ` — Thash `Exch.ind_fill`, operation `InHashQ` — not covered
-* `Exch_zd_live_Insert` — Llist `Exch.zd_live`, operation `Insert` — call specification in `WideSpec7`
-* `Exch_zd_live_Remove` — Llist `Exch.zd_live`, operation `Remove` — call specification in `WideSpec7`
-* `Exch_zd_live_First` — Llist `Exch.zd_live`, operation `First` — call specification in `WideSpec7`
-* `Exch_zd_live_Last` — Llist `Exch.zd_live`, operation `Last` — call specification in `WideSpec7`
-* `Exch_zd_live_Next` — Llist `Exch.zd_live`, operation `Next` — call specification in `WideSpec7`
-* `Exch_zd_live_Prev` — Llist `Exch.zd_live`, operation `Prev` — call specification in `WideSpec7`
-* `Exch_zd_live_RemoveFirst` — Llist `Exch.zd_live`, operation `RemoveFirst` — call specification in `WideSpec7`
-* `Exch_zd_live_InLlistQ` — Llist `Exch.zd_live`, operation `InLlistQ` — call specification in `WideSpec7`
-* `Exch_zd_live_N` — Llist `Exch.zd_live`, operation `N` — call specification in `WideSpec7`
-* `Exch_zd_live_EmptyQ` — Llist `Exch.zd_live`, operation `EmptyQ` — call specification in `WideSpec7`
+* `Exch_ind_order_Hash` — Thash `Exch.ind_order`, operation `Hash` — call specification in `WideSpec7`
+* `Exch_ind_order_AbsReserve` — Thash `Exch.ind_order`, operation `AbsReserve` — call specification in `WideSpec7`
+* `Exch_ind_order_Reserve` — Thash `Exch.ind_order`, operation `Reserve` — call specification in `WideSpec7`
+* `Exch_ind_order_InsertMaybe` — Thash `Exch.ind_order`, operation `InsertMaybe` — call specification in `WideSpec7`
+* `Exch_ind_order_Find` — Thash `Exch.ind_order`, operation `Find` — call specification in `WideSpec7`
+* `Exch_ind_order_Remove` — Thash `Exch.ind_order`, operation `Remove` — call specification in `WideSpec7`
+* `Exch_ind_order_N` — Thash `Exch.ind_order`, operation `N` — call specification in `WideSpec7`
+* `Exch_ind_order_InHashQ` — Thash `Exch.ind_order`, operation `InHashQ` — call specification in `WideSpec7`
+* `Exch_ind_acct_Hash` — Thash `Exch.ind_acct`, operation `Hash` — call specification in `WideSpec8`
+* `Exch_ind_acct_AbsReserve` — Thash `Exch.ind_acct`, operation `AbsReserve` — call specification in `WideSpec8`
+* `Exch_ind_acct_Reserve` — Thash `Exch.ind_acct`, operation `Reserve` — call specification in `WideSpec8`
+* `Exch_ind_acct_InsertMaybe` — Thash `Exch.ind_acct`, operation `InsertMaybe` — call specification in `WideSpec8`
+* `Exch_ind_acct_Find` — Thash `Exch.ind_acct`, operation `Find` — call specification in `WideSpec8`
+* `Exch_ind_acct_Remove` — Thash `Exch.ind_acct`, operation `Remove` — call specification in `WideSpec8`
+* `Exch_ind_acct_N` — Thash `Exch.ind_acct`, operation `N` — call specification in `WideSpec8`
+* `Exch_ind_acct_InHashQ` — Thash `Exch.ind_acct`, operation `InHashQ` — call specification in `WideSpec8`
+* `Exch_ind_fill_Hash` — Thash `Exch.ind_fill`, operation `Hash` — call specification in `WideSpec9`
+* `Exch_ind_fill_AbsReserve` — Thash `Exch.ind_fill`, operation `AbsReserve` — call specification in `WideSpec9`
+* `Exch_ind_fill_Reserve` — Thash `Exch.ind_fill`, operation `Reserve` — call specification in `WideSpec9`
+* `Exch_ind_fill_InsertMaybe` — Thash `Exch.ind_fill`, operation `InsertMaybe` — call specification in `WideSpec9`
+* `Exch_ind_fill_Find` — Thash `Exch.ind_fill`, operation `Find` — call specification in `WideSpec9`
+* `Exch_ind_fill_Remove` — Thash `Exch.ind_fill`, operation `Remove` — call specification in `WideSpec9`
+* `Exch_ind_fill_N` — Thash `Exch.ind_fill`, operation `N` — call specification in `WideSpec9`
+* `Exch_ind_fill_InHashQ` — Thash `Exch.ind_fill`, operation `InHashQ` — call specification in `WideSpec9`
+* `Exch_zd_live_Insert` — Llist `Exch.zd_live`, operation `Insert` — call specification in `WideSpec10`
+* `Exch_zd_live_Remove` — Llist `Exch.zd_live`, operation `Remove` — call specification in `WideSpec10`
+* `Exch_zd_live_First` — Llist `Exch.zd_live`, operation `First` — call specification in `WideSpec10`
+* `Exch_zd_live_Last` — Llist `Exch.zd_live`, operation `Last` — call specification in `WideSpec10`
+* `Exch_zd_live_Next` — Llist `Exch.zd_live`, operation `Next` — call specification in `WideSpec10`
+* `Exch_zd_live_Prev` — Llist `Exch.zd_live`, operation `Prev` — call specification in `WideSpec10`
+* `Exch_zd_live_RemoveFirst` — Llist `Exch.zd_live`, operation `RemoveFirst` — call specification in `WideSpec10`
+* `Exch_zd_live_InLlistQ` — Llist `Exch.zd_live`, operation `InLlistQ` — call specification in `WideSpec10`
+* `Exch_zd_live_N` — Llist `Exch.zd_live`, operation `N` — call specification in `WideSpec10`
+* `Exch_zd_live_EmptyQ` — Llist `Exch.zd_live`, operation `EmptyQ` — call specification in `WideSpec10`
 * `Exch_tr_order_Connect` — Atree `Exch.tr_order`, operation `Connect` — not covered
 * `Exch_tr_order_Disconnect` — Atree `Exch.tr_order`, operation `Disconnect` — not covered
 * `Exch_tr_order_UpdateDepth` — Atree `Exch.tr_order`, operation `UpdateDepth` — not covered
@@ -334,28 +341,28 @@ def program : Program :=
 * `Exch_tr_order_Remove` — Atree `Exch.tr_order`, operation `Remove` — not covered
 * `Exch_tr_order_Find` — Atree `Exch.tr_order`, operation `Find` — not covered
 * `Exch_tr_order_FirstGe` — Atree `Exch.tr_order`, operation `FirstGe` — not covered
-* `Exch_rb_order_RotateLeft` — Rbtree `Exch.rb_order`, operation `RotateLeft` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_RotateRight` — Rbtree `Exch.rb_order`, operation `RotateRight` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_InsertFixup` — Rbtree `Exch.rb_order`, operation `InsertFixup` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_Place` — Rbtree `Exch.rb_order`, operation `Place` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_Transplant` — Rbtree `Exch.rb_order`, operation `Transplant` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_FirstImpl` — Rbtree `Exch.rb_order`, operation `FirstImpl` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_RemoveFixup` — Rbtree `Exch.rb_order`, operation `RemoveFixup` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_TreeRemove` — Rbtree `Exch.rb_order`, operation `TreeRemove` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_LowerBound` — Rbtree `Exch.rb_order`, operation `LowerBound` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_InsertImpl` — Rbtree `Exch.rb_order`, operation `InsertImpl` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_RemoveImpl` — Rbtree `Exch.rb_order`, operation `RemoveImpl` — internal; proved inside the call specifications of `WideSpec8`
-* `Exch_rb_order_Insert` — Rbtree `Exch.rb_order`, operation `Insert` — call specification in `WideSpec8`
-* `Exch_rb_order_Remove` — Rbtree `Exch.rb_order`, operation `Remove` — call specification in `WideSpec8`
-* `Exch_rb_order_First` — Rbtree `Exch.rb_order`, operation `First` — call specification in `WideSpec8`
-* `Exch_rb_order_Last` — Rbtree `Exch.rb_order`, operation `Last` — call specification in `WideSpec8`
-* `Exch_rb_order_Next` — Rbtree `Exch.rb_order`, operation `Next` — call specification in `WideSpec8`
-* `Exch_rb_order_Prev` — Rbtree `Exch.rb_order`, operation `Prev` — call specification in `WideSpec8`
-* `Exch_rb_order_InTreeQ` — Rbtree `Exch.rb_order`, operation `InTreeQ` — call specification in `WideSpec8`
-* `Exch_rb_order_N` — Rbtree `Exch.rb_order`, operation `N` — call specification in `WideSpec8`
-* `Exch_rb_order_EmptyQ` — Rbtree `Exch.rb_order`, operation `EmptyQ` — call specification in `WideSpec8`
-* `Exch_rb_order_FirstGe` — Rbtree `Exch.rb_order`, operation `FirstGe` — call specification in `WideSpec8`
-* `Exch_rb_order_Find` — Rbtree `Exch.rb_order`, operation `Find` — call specification in `WideSpec8`
+* `Exch_rb_order_RotateLeft` — Rbtree `Exch.rb_order`, operation `RotateLeft` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_RotateRight` — Rbtree `Exch.rb_order`, operation `RotateRight` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_InsertFixup` — Rbtree `Exch.rb_order`, operation `InsertFixup` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_Place` — Rbtree `Exch.rb_order`, operation `Place` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_Transplant` — Rbtree `Exch.rb_order`, operation `Transplant` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_FirstImpl` — Rbtree `Exch.rb_order`, operation `FirstImpl` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_RemoveFixup` — Rbtree `Exch.rb_order`, operation `RemoveFixup` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_TreeRemove` — Rbtree `Exch.rb_order`, operation `TreeRemove` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_LowerBound` — Rbtree `Exch.rb_order`, operation `LowerBound` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_InsertImpl` — Rbtree `Exch.rb_order`, operation `InsertImpl` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_RemoveImpl` — Rbtree `Exch.rb_order`, operation `RemoveImpl` — internal; proved inside the call specifications of `WideSpec11`
+* `Exch_rb_order_Insert` — Rbtree `Exch.rb_order`, operation `Insert` — call specification in `WideSpec11`
+* `Exch_rb_order_Remove` — Rbtree `Exch.rb_order`, operation `Remove` — call specification in `WideSpec11`
+* `Exch_rb_order_First` — Rbtree `Exch.rb_order`, operation `First` — call specification in `WideSpec11`
+* `Exch_rb_order_Last` — Rbtree `Exch.rb_order`, operation `Last` — call specification in `WideSpec11`
+* `Exch_rb_order_Next` — Rbtree `Exch.rb_order`, operation `Next` — call specification in `WideSpec11`
+* `Exch_rb_order_Prev` — Rbtree `Exch.rb_order`, operation `Prev` — call specification in `WideSpec11`
+* `Exch_rb_order_InTreeQ` — Rbtree `Exch.rb_order`, operation `InTreeQ` — call specification in `WideSpec11`
+* `Exch_rb_order_N` — Rbtree `Exch.rb_order`, operation `N` — call specification in `WideSpec11`
+* `Exch_rb_order_EmptyQ` — Rbtree `Exch.rb_order`, operation `EmptyQ` — call specification in `WideSpec11`
+* `Exch_rb_order_FirstGe` — Rbtree `Exch.rb_order`, operation `FirstGe` — call specification in `WideSpec11`
+* `Exch_rb_order_Find` — Rbtree `Exch.rb_order`, operation `Find` — call specification in `WideSpec11`
 * `Exch_bh_order_Reserve` — Bheap `Exch.bh_order`, operation `Reserve` — not covered
 * `Exch_bh_order_Upheap` — Bheap `Exch.bh_order`, operation `Upheap` — not covered
 * `Exch_bh_order_Downheap` — Bheap `Exch.bh_order`, operation `Downheap` — not covered
@@ -380,22 +387,22 @@ def program : Program :=
 * `Account_Unxref` — xref: remove from every index, clear the `via`s — not covered
 * `Fill_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
 * `Fill_Unxref` — xref: remove from every index, clear the `via`s — not covered
-* `Exch_order_pool_AllocMaybe` — Tpool `Exch.order_pool`, operation `AllocMaybe` — call specification in `WideSpec9`
-* `Exch_order_pool_Alloc` — Tpool `Exch.order_pool`, operation `Alloc` — call specification in `WideSpec9`
-* `Exch_order_pool_Delete` — Tpool `Exch.order_pool`, operation `Delete` — call specification in `WideSpec9`
-* `Exch_order_pool_Reserve` — Tpool `Exch.order_pool`, operation `Reserve` — call specification in `WideSpec9`
-* `Exch_desk_pool_AllocMaybe` — Tpool `Exch.desk_pool`, operation `AllocMaybe` — call specification in `WideSpec10`
-* `Exch_desk_pool_Alloc` — Tpool `Exch.desk_pool`, operation `Alloc` — call specification in `WideSpec10`
-* `Exch_desk_pool_Delete` — Tpool `Exch.desk_pool`, operation `Delete` — call specification in `WideSpec10`
-* `Exch_desk_pool_Reserve` — Tpool `Exch.desk_pool`, operation `Reserve` — call specification in `WideSpec10`
-* `Exch_acct_pool_AllocMaybe` — Tpool `Exch.acct_pool`, operation `AllocMaybe` — call specification in `WideSpec11`
-* `Exch_acct_pool_Alloc` — Tpool `Exch.acct_pool`, operation `Alloc` — call specification in `WideSpec11`
-* `Exch_acct_pool_Delete` — Tpool `Exch.acct_pool`, operation `Delete` — call specification in `WideSpec11`
-* `Exch_acct_pool_Reserve` — Tpool `Exch.acct_pool`, operation `Reserve` — call specification in `WideSpec11`
-* `Exch_fill_pool_AllocMaybe` — Tpool `Exch.fill_pool`, operation `AllocMaybe` — call specification in `WideSpec12`
-* `Exch_fill_pool_Alloc` — Tpool `Exch.fill_pool`, operation `Alloc` — call specification in `WideSpec12`
-* `Exch_fill_pool_Delete` — Tpool `Exch.fill_pool`, operation `Delete` — call specification in `WideSpec12`
-* `Exch_fill_pool_Reserve` — Tpool `Exch.fill_pool`, operation `Reserve` — call specification in `WideSpec12`
+* `Exch_order_pool_AllocMaybe` — Tpool `Exch.order_pool`, operation `AllocMaybe` — call specification in `WideSpec12`
+* `Exch_order_pool_Alloc` — Tpool `Exch.order_pool`, operation `Alloc` — call specification in `WideSpec12`
+* `Exch_order_pool_Delete` — Tpool `Exch.order_pool`, operation `Delete` — call specification in `WideSpec12`
+* `Exch_order_pool_Reserve` — Tpool `Exch.order_pool`, operation `Reserve` — call specification in `WideSpec12`
+* `Exch_desk_pool_AllocMaybe` — Tpool `Exch.desk_pool`, operation `AllocMaybe` — call specification in `WideSpec13`
+* `Exch_desk_pool_Alloc` — Tpool `Exch.desk_pool`, operation `Alloc` — call specification in `WideSpec13`
+* `Exch_desk_pool_Delete` — Tpool `Exch.desk_pool`, operation `Delete` — call specification in `WideSpec13`
+* `Exch_desk_pool_Reserve` — Tpool `Exch.desk_pool`, operation `Reserve` — call specification in `WideSpec13`
+* `Exch_acct_pool_AllocMaybe` — Tpool `Exch.acct_pool`, operation `AllocMaybe` — call specification in `WideSpec14`
+* `Exch_acct_pool_Alloc` — Tpool `Exch.acct_pool`, operation `Alloc` — call specification in `WideSpec14`
+* `Exch_acct_pool_Delete` — Tpool `Exch.acct_pool`, operation `Delete` — call specification in `WideSpec14`
+* `Exch_acct_pool_Reserve` — Tpool `Exch.acct_pool`, operation `Reserve` — call specification in `WideSpec14`
+* `Exch_fill_pool_AllocMaybe` — Tpool `Exch.fill_pool`, operation `AllocMaybe` — call specification in `WideSpec15`
+* `Exch_fill_pool_Alloc` — Tpool `Exch.fill_pool`, operation `Alloc` — call specification in `WideSpec15`
+* `Exch_fill_pool_Delete` — Tpool `Exch.fill_pool`, operation `Delete` — call specification in `WideSpec15`
+* `Exch_fill_pool_Reserve` — Tpool `Exch.fill_pool`, operation `Reserve` — call specification in `WideSpec15`
 -/
 
 end Generated.wide

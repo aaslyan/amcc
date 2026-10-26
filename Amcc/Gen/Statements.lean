@@ -91,6 +91,22 @@ def tpoolSpecs : List (String × String × List String) :=
   , ("Alloc_trap", "alloc_trap", ["Alloc"])
   , ("Reserve", "reserve_spec", ["!S", "Reserve", "!Z", "!N"]) ]
 
+/-- `Thash`'s functions: the operation and the term that builds it from the
+field's `th` (written `T`). -/
+def thashOps : List (String × String) :=
+  [ ("Hash", "Thash.hashDef T.c T.kt"), ("AbsReserve", "Thash.absReserveDef T.c"), ("Reserve", "Thash.reserveDef T.c")
+  , ("InsertMaybe", "Thash.insertMaybeDef T.c T.key"), ("Find", "Thash.findDef T.c T.key T.kt")
+  , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c") ]
+
+/-- `Thash`'s call specifications: the operation, the theorem (in
+`ThashC.Th`), and its arguments after the field (`!V`: `Valid`, else a
+lookup). -/
+def thashSpecs : List (String × String × List String) :=
+  [ ("Find", "find_spec", ["Find", "Hash"]), ("Remove", "remove_spec", ["!V", "Remove"])
+  , ("AbsReserve", "absReserve_spec", ["!V", "AbsReserve"]), ("Reserve", "reserve_spec", ["!V", "Reserve", "AbsReserve"])
+  , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
+  , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"]) ]
+
 def pr {α : Type} [Repr α] (a : α) : String := (repr a).pretty 1000000
 
 /-- The reftype and operation behind a generated function. -/
@@ -118,6 +134,7 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     match ix.field.reftype with
     | .Llist => some ⟨ix, .Llist, llistOps.map (fun (op, dn) => (op, s!"Llist.{dn} ctx_{t}", false))⟩
     | .Rbtree => some ⟨ix, .Rbtree, rbtreeOps.map (fun (op, tm, i) => (op, tm.replace "T." s!"tr_{t}.", i))⟩
+    | .Thash => some ⟨ix, .Thash, thashOps.map (fun (op, tm) => (op, tm.replace "T." s!"th_{t}.", false))⟩
     | .Tpool =>
       let xrefs := (xrefsByElem d ixs).toOption.getD []
       let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
@@ -135,6 +152,12 @@ def template (ps : List Proved) (f : Ident) : Option (Proved × String × String
 def sortKey (d : Dmmeta.Db) (ix : Indexed) : CSubset.Ident × ScalarTy :=
   match d.attr? .sortfld ix.ownerName ix.field.name with
   | some (.sortfld ct x) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
+  | _ => ("", .u64)
+
+/-- The key and its type of a `Thash` field. -/
+def hashKey (d : Dmmeta.Db) (ix : Indexed) : CSubset.Ident × ScalarTy :=
+  match d.attr? .thash ix.ownerName ix.field.name with
+  | some (.thash ct x _) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
   | _ => ("", .u64)
 
 def lookups (pf : Proved) (who : String) : String :=
@@ -186,6 +209,31 @@ theorem {t}_{op} : ∀ \{m : Mem} \{o : Path} \{zs : List Path},
 theorem {t}_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp {tr} o zs) (fun m => {tr}.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+"
+  return out
+
+/-- One `Thash` field's section. -/
+def thashSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let th := s!"th_{t}"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {th}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{th}.c" ++ "\n"
+  out := out ++ s!"/-- `{ix.ctx.fn "Hash"}`: `ThashC.hash_call` for this field. -/
+theorem {t}_Hash : type_of% (@ThashC.hash_call program {th}.c {th}.kt {t}_lk_Hash) :=
+  @ThashC.hash_call program {th}.c {th}.kt {t}_lk_Hash
+
+"
+  for (op, thm, as) in thashSpecs do
+    let args := " ".intercalate (as.map (fun a => if a == "!V" then s!"{t}_valid" else s!"{t}_lk_{a}"))
+    let term := if as.head? == some "!V" then
+        s!"@ThashC.Th.{thm} {th} {t}_valid program {" ".intercalate ((as.drop 1).map (fun a => s!"{t}_lk_{a}"))}"
+      else s!"@ThashC.Th.{thm} {th} program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn op}`: `ThashC.Th.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
 
 "
   return out
@@ -269,6 +317,14 @@ theorem {e}_Unxref{binders} (q : Path) (m : Mem) :
 "
   return out
 
+/-- A proved field's section, by its reftype. -/
+def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
+  match pf.rt with
+  | .Rbtree => rbtreeSection pf
+  | .Tpool => tpoolSection d ixs pf
+  | .Thash => thashSection pf
+  | _ => llistSection pf
+
 /-- The emitter call that builds a field's functions, as text (`none`: the
 field has none). The arguments are `emitField`'s. -/
 def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) : Option String :=
@@ -282,7 +338,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Rbtree => some s!"(Rbtree.emit tr_{t}.c tr_{t}.key tr_{t}.kt).funs"
   | .Atree => let (k, kt) := key .sortfld; some s!"(Atree.emit ctx_{t} {k.quote} {pr kt}).funs"
   | .Bheap => let (k, _) := key .sortfld; some s!"(Bheap.emit ctx_{t} {k.quote}).funs"
-  | .Thash => let (k, kt) := key .thash; some s!"(Thash.emit ctx_{t} {k.quote} {pr kt}).funs"
+  | .Thash => some s!"(Thash.emit th_{t}.c th_{t}.key th_{t}.kt).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
@@ -351,6 +407,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) : List (String 
     (if ix.field.reftype == .Rbtree then
       let (k, kt) := sortKey d ix
       s!"def tr_{tag ix} : RbtreeC.Tr := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+    else if ix.field.reftype == .Thash then
+      let (k, kt) := hashKey d ix
+      s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -367,6 +426,7 @@ import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
+import Amcc.Gen.ThashInsert
 
 /-!
 # `{stem}`: the generated program
@@ -437,7 +497,7 @@ namespace Generated.{stem}
 
 open CSubset Amcc.Gen Amcc.Logic
 
-" ++ (match pf.rt with | .Rbtree => rbtreeSection pf | .Tpool => tpoolSection d ixs pf | _ => llistSection pf) ++ s!"end Generated.{stem}
+" ++ sectionOf d ixs pf ++ s!"end Generated.{stem}
 "))
   let xspecs := xcov.map (fun (e, xs, k) =>
     (s!"{M}Spec{k}.lean", String.join ((xs.filterMap fieldSpec).eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
