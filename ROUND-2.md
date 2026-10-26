@@ -35,6 +35,25 @@ round 1.
      fields read the same (the `rep_reads` form Llist and Rbtree already
      have).
 
+6. **An open-addressing Thash, for speed.** A client measured the chained
+   Thash at about 170 ns per `Find` against 83 ns for an open-addressed table
+   with the same keys. Walking a chain reads the key and the next pointer
+   from scattered rows.
+   - Add a Thash variant, `dmmeta.thash ... open:Y` (AMCC's own; record it
+     in `docs/DIVERGENCE.md`):
+     - linear probing over one bucket array of slots;
+     - each slot caches the key's hash, or the key itself, next to the row
+       pointer, so a probe touches no row until it matches;
+     - backward-shift delete, no tombstones;
+     - growth inside `InsertMaybe` exactly as today.
+   - The same API, the same view (a finite map), and the same facts 1–8,
+     including items 1–3 above, plus an `XrefIx` instance so xrefs cover it.
+   - Proofs of this exact algorithm exist, read-only, at
+     `~/universal/multi-asset-exchange/spec/Store/C/Hash.lean` and
+     `HashC.lean`. Port them; don't re-derive them.
+   - Add its rows to `docs/BENCH.md` next to the chained table, at 10³ to
+     10⁶ rows.
+
 As before: call specifications per `METHODOLOGY.md` §3, instantiated in
 every schema's generated file, `docs/API.md` entries, and
 `scripts/schema-proofs.sh` passing on every test schema and random seeds.
