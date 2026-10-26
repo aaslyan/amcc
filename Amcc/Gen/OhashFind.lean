@@ -40,7 +40,7 @@ theorem rep_rows {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) : ∀
 
 theorem rep_nodup {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) : rs.Nodup := by
   obtain ⟨_, _, _, _, hcase, -⟩ := hr
-  rcases hcase with ⟨-, -, rfl⟩ | ⟨-, b, -, -, -, -, -, hok⟩
+  rcases hcase with ⟨-, -, rfl⟩ | ⟨-, b, -, -, -, -, -, -, hok⟩
   · exact List.nodup_nil
   · exact hok.nodup
 
@@ -78,13 +78,13 @@ theorem rep_frame {m m' : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs)
     unfold hvN; rw [hR x hx t.hv (by simp [rowFields])]
   refine ⟨S, T, by rw [hO _ (by simp [parFields])]; exact hsN, by rw [hO _ (by simp [parFields])]; exact hcnt, ?_,
     fun r hr' => ?_, hkeys.imp_of_mem (fun {a b} ha hb hne => by rw [hkey a ha, hkey b hb]; exact hne), hsep, hlen⟩
-  · rcases hcase with ⟨h1, h2, h3⟩ | ⟨hpow, b, hsE, hTl, hT, hob, hrb, hok⟩
+  · rcases hcase with ⟨h1, h2, h3⟩ | ⟨hpow, b, hsE, hTl, hT, hsl, hob, hrb, hok⟩
     · exact Or.inl ⟨h1, by rw [hO _ (by simp [parFields])]; exact h2, h3⟩
     · have hB : ∀ P : Path, P.root = .blk b → readMem m' P = readMem m P := fun P hP => by
         obtain ⟨r0, s0⟩ := P; simp only at hP; subst hP
         exact hag _ (Or.inr (Or.inr ⟨b, hsE, s0, rfl⟩))
-      refine Or.inr ⟨hpow, b, by rw [hO _ (by simp [parFields])]; exact hsE, hTl, fun i hi => ?_, hob, hrb,
-        hok.congr (fun a ha => hhv a ha)⟩
+      refine Or.inr ⟨hpow, b, by rw [hO _ (by simp [parFields])]; exact hsE, hTl, fun i hi => ?_,
+        hsl.keep (hB _ rfl), hob, hrb, hok.congr (fun a ha => hhv a ha)⟩
       obtain ⟨h1, h2, hc, h3, h4⟩ := hT i hi
       have e1 : readMem m' (slotP b i) = readMem m (slotP b i) := hB _ rfl
       have e2 : rdP m' (slotP b i) Ohash.rowF = rdP m (slotP b i) Ohash.rowF := hB _ rfl
@@ -144,7 +144,7 @@ theorem find_spec {p : Program} (hlk : lookupFun p (t.c.fn "Find") = .ok (Ohash.
   simp only [findSS]
   have hz : evalExpr (m.toStore loc0) (eq (t.c.rpf "slots_n") (u32l 0)) = .ok (.bool (UInt32.ofNat S == 0)) :=
     ev_bin_ok (by decide) (by decide) (ev_pq hpar hsN) rfl rfl
-  rcases hcase with ⟨rfl, -, rfl⟩ | ⟨⟨j, hj2, hj30, rfl⟩, b, hsE, hTl, hT, -, -, hok⟩
+  rcases hcase with ⟨rfl, -, rfl⟩ | ⟨⟨j, hj2, hj30, rfl⟩, b, hsE, hTl, hT, -, -, -, hok⟩
   · -- no slots: no rows
     refine ex_when hz ?_
     exact ex_ret (x_ret_some rfl) ⟨rfl, rfl⟩
