@@ -51,4 +51,9 @@ theorem Root_owner_pool_Reserve : type_of% (@Tpool.reserve_spec ctx_Root_owner_p
 theorem Root_owner_pool_Delete : type_of% (@Tpool.delete_after ctx_Root_owner_pool structs program "Owner_Unxref" Root_owner_pool_lk_Delete Root_owner_pool_zok Root_owner_pool_nextIn) :=
   @Tpool.delete_after ctx_Root_owner_pool structs program "Owner_Unxref" Root_owner_pool_lk_Delete Root_owner_pool_zok Root_owner_pool_nextIn
 
+/-- A new `Owner` row holds `Owner.zd_item` empty. -/
+theorem Root_owner_pool_new_Owner_zd_item {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Root_owner_pool structs m b) :
+    Llist.Rep ctx_Owner_zd_item m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Llist.rep_zero (c := ctx_Owner_zd_item) (Empty.cleared_zeroOn hcl (by decide))
+
 end Generated.round1

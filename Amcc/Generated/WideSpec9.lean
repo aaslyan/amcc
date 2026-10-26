@@ -50,6 +50,10 @@ theorem Exch_ind_order_Reserve : type_of% (@ThashC.Th.reserve_spec th_Exch_ind_o
 theorem Exch_ind_order_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve) :=
   @ThashC.Th.insertMaybe_spec th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve
 
+/-- `Exch_ind_order_InsertMaybe`: `ThashC.Th.insertMaybe_reserved` for this field. -/
+theorem Exch_ind_order_InsertMaybeReserved : type_of% (@ThashC.Th.insertMaybe_reserved th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve) :=
+  @ThashC.Th.insertMaybe_reserved th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve
+
 /-- `Exch_ind_order_N`: `ThashC.Th.n_spec` for this field. -/
 theorem Exch_ind_order_N : type_of% (@ThashC.Th.n_spec th_Exch_ind_order program Exch_ind_order_lk_N) :=
   @ThashC.Th.n_spec th_Exch_ind_order program Exch_ind_order_lk_N

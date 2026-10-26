@@ -50,6 +50,10 @@ theorem Root_ind_item_Reserve : type_of% (@ThashC.Th.reserve_spec th_Root_ind_it
 theorem Root_ind_item_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve) :=
   @ThashC.Th.insertMaybe_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve
 
+/-- `Root_ind_item_InsertMaybe`: `ThashC.Th.insertMaybe_reserved` for this field. -/
+theorem Root_ind_item_InsertMaybeReserved : type_of% (@ThashC.Th.insertMaybe_reserved th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve) :=
+  @ThashC.Th.insertMaybe_reserved th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve
+
 /-- `Root_ind_item_N`: `ThashC.Th.n_spec` for this field. -/
 theorem Root_ind_item_N : type_of% (@ThashC.Th.n_spec th_Root_ind_item program Root_ind_item_lk_N) :=
   @ThashC.Th.n_spec th_Root_ind_item program Root_ind_item_lk_N

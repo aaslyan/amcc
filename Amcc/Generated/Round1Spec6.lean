@@ -50,6 +50,10 @@ theorem Root_ind_owner_Reserve : type_of% (@ThashC.Th.reserve_spec th_Root_ind_o
 theorem Root_ind_owner_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve) :=
   @ThashC.Th.insertMaybe_spec th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve
 
+/-- `Root_ind_owner_InsertMaybe`: `ThashC.Th.insertMaybe_reserved` for this field. -/
+theorem Root_ind_owner_InsertMaybeReserved : type_of% (@ThashC.Th.insertMaybe_reserved th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve) :=
+  @ThashC.Th.insertMaybe_reserved th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve
+
 /-- `Root_ind_owner_N`: `ThashC.Th.n_spec` for this field. -/
 theorem Root_ind_owner_N : type_of% (@ThashC.Th.n_spec th_Root_ind_owner program Root_ind_owner_lk_N) :=
   @ThashC.Th.n_spec th_Root_ind_owner program Root_ind_owner_lk_N

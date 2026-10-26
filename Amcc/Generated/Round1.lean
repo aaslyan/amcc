@@ -6,7 +6,8 @@ import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
-import Amcc.Gen.TaryGrow
+import Amcc.Gen.TaryWrite
+import Amcc.Gen.EmptyProof
 import Amcc.Gen.BheapProof
 
 /-!

@@ -50,6 +50,10 @@ theorem Exch_ind_acct_Reserve : type_of% (@ThashC.Th.reserve_spec th_Exch_ind_ac
 theorem Exch_ind_acct_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve) :=
   @ThashC.Th.insertMaybe_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve
 
+/-- `Exch_ind_acct_InsertMaybe`: `ThashC.Th.insertMaybe_reserved` for this field. -/
+theorem Exch_ind_acct_InsertMaybeReserved : type_of% (@ThashC.Th.insertMaybe_reserved th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve) :=
+  @ThashC.Th.insertMaybe_reserved th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve
+
 /-- `Exch_ind_acct_N`: `ThashC.Th.n_spec` for this field. -/
 theorem Exch_ind_acct_N : type_of% (@ThashC.Th.n_spec th_Exch_ind_acct program Exch_ind_acct_lk_N) :=
   @ThashC.Th.n_spec th_Exch_ind_acct program Exch_ind_acct_lk_N

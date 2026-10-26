@@ -498,7 +498,7 @@ def thashIx (p : Program) (hv : t.Valid)
   insert := by
     intro m o v q d hf hown hr hrdy hfit ⟨hsep, hcap⟩
     rcases t.insertMaybe_spec hv hlkI hlkH hlkR hlkA hown hr hf (thash_not_mem t hr hrdy.1) hrdy hsep hcap d with
-      ⟨kt, -, hc, -⟩ | ⟨m', w, hc, hiff, htrue, -, hpw, hblk⟩
+      ⟨kt, -, hc, -, -⟩ | ⟨m', w, hc, hiff, htrue, -, hpw, hblk, -⟩
     · exact Or.inr ⟨kt, hc⟩
     · have hw : w = true := hiff.mpr hfit
       subst hw
@@ -509,7 +509,7 @@ def thashIx (p : Program) (hv : t.Valid)
       · exact Or.inr ⟨b, h, rfl⟩
   remove := by
     intro m o v q d hown hr hq
-    obtain ⟨m', hc, hr', hfl, hpw, hbE, hnx, hhv, hkey⟩ := t.remove_spec hv hlkD hown hr hq (d + 0)
+    obtain ⟨m', hc, hr', hfl, hpw, hbE, hnx, hhv, hkey, -⟩ := t.remove_spec hv hlkD hown hr hq (d + 0)
     obtain ⟨kv, hk, hdk⟩ := t.rep_key hr q hq
     have hready : t.Ready m' q :=
       ⟨hfl, by rw [hnx]; rfl, by rw [hhv]; exact t.rep_hv hr q hq, kv, by rw [hkey]; exact hk, hdk⟩

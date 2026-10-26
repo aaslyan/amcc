@@ -372,13 +372,15 @@ def opW (m : Mem) (o : Path) (S : Path → Prop) : Path → Prop := fun w =>
 
 /-- **`Remove(o, q)`, `q` in the set**: the memory holds `rs.erase q`, `q`'s
 flag is clear, and only the owner's count, the links and flags of `q` and its
-predecessor, and the bucket block are written. -/
+predecessor, and the bucket block are written; the bucket array and its
+length are as they were. -/
 theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) {q : Path} (hq : q ∈ rs)
     (d : Nat) :
     ∃ m', callAt p d m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧ t.Rep m' o (rs.erase q) ∧
       rdP m' q t.inl = some (.bool false) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.bE = rdP m o t.bE ∧
-      rdP m' q t.nx = some .null ∧ rdP m' q t.hv = rdP m q t.hv ∧ rdP m' q t.key = rdP m q t.key := by
+      rdP m' q t.nx = some .null ∧ rdP m' q t.hv = rdP m q t.hv ∧ rdP m' q t.key = rdP m q t.key ∧
+      rdP m' o t.bN = rdP m o t.bN := by
   have hd := hv.distinct
   have hg := t.rep_glob hr hown
   obtain ⟨nb, chs, hbN, hcnt, hcase, hperm, hnd, hfl, hkeys, hsep, hlen⟩ := hr
@@ -607,7 +609,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
   refine ⟨⟨2 ^ j, chs', ?_, ?_, Or.inr ⟨⟨j, hj2, hj30, rfl⟩, b, ?_, ⟨hblkM, hchl', hchs'⟩, hob,
       fun r hr => hrb r (List.mem_of_mem_erase hr)⟩, ?_, hnd.erase q, ?_, ?_,
       sepOn_mono hsep (fun x hx => List.mem_of_mem_erase hx), by omega⟩, ?_, ?_,
-      hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl), ?_, ?_, ?_⟩
+      hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl), ?_, ?_, ?_, hown' t.bN (Or.inl rfl) (by rw [hbN]; rfl)⟩
   · rw [hown' t.bN (Or.inl rfl) (by rw [hbN]; rfl)]; exact hbN
   · rw [hMc, hlenE, ofNat_sub_one hpos (by omega)]
   · rw [hown' t.bE (Or.inr rfl) (by rw [hbE]; rfl)]; exact hbE

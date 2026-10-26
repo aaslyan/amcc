@@ -159,8 +159,10 @@ def specStem (path : String) : String :=
   let base := (System.FilePath.mk path).fileStem.getD "schema"
   String.map (fun c => if c.isAlphanum || c == '_' then c else '_') base
 
-/-- `amcc --ssim <spec> --out <dir>`: the whole schema, generated. -/
-def runGen (path dir : String) : IO UInt32 := do
+/-- `amcc --ssim <spec> --out <dir> [--module-prefix P]`: the whole schema,
+generated; the Lean files import each other under `P` (by default
+`Amcc.Generated`, where this repository keeps them). -/
+def runGen (path dir : String) (pre : String := "Amcc.Generated") : IO UInt32 := do
   let text ← IO.FS.readFile path
   match Ssim.readDb text with
   | .error e => do IO.eprintln s!"{path}: {e}"; return 1
@@ -172,7 +174,7 @@ def runGen (path dir : String) : IO UInt32 := do
       | [] =>
         let name := specStem path
         deliver (.dir dir) name p
-        let files := Amcc.Gen.Statements.emit name text d p
+        let files := Amcc.Gen.Statements.emit name text d p pre
         for (fn, body) in files do
           IO.FS.writeFile (System.FilePath.mk dir / fn) body
         IO.eprintln s!"amcc: wrote {files.length} Lean files in {dir} ({String.intercalate ", " (files.map (·.1))})"
@@ -259,7 +261,7 @@ def runParseBack (path dir : String) : IO UInt32 := do
 
 def usage : String :=
   "usage: amcc [orders|tag|pool|upptr|lary|smallstr|all] [--out <dir>]\n"
-    ++ "       amcc --ssim <file>\n"
+    ++ "       amcc --ssim <file> [--out <dir> [--module-prefix P]]\n"
     ++ "       amcc --ssim-of [pool|upptr|smallstr]\n"
     ++ "       amcc --conformance <ssim-corpus>"
 
@@ -268,6 +270,7 @@ def main (args : List String) : IO UInt32 :=
   | []                     => run .stdout "orders"
   | ["--ssim", f]          => runSsim f
   | ["--ssim", f, "--out", d] => runGen f d
+  | ["--ssim", f, "--out", d, "--module-prefix", pre] => runGen f d (pre.dropRightWhile (· == '.'))
   | ["--parse-back", f, d] => runParseBack f d
   | ["--fuzz", f, seed, n, d] => runFuzz f seed.toNat! n.toNat! d
   | ["--fuzz-live", f, seed, n, every, salt, drv, d] =>

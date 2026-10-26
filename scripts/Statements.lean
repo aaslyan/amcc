@@ -6,7 +6,7 @@ specification's statement text, and every theorem's axioms.
 
 * The call specifications are the theorems `rep_*` and `valid` in
   `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`), `Xref`'s (`xrefSpecs`), `Thash`'s
-  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s and `Delete.delete_spec`: one per reftype
+  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s, `Delete.delete_spec` and zero-is-empty (`Empty`): one per reftype
   operation, proved once for every field. Their statements, pretty-printed, one per entry, go to stdout; the
   script diffs them against `docs/STATEMENTS.txt`.
 * Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
@@ -29,7 +29,8 @@ def xrefSpecs : List String := ["xrefMaybe_spec", "unxref_spec"]
 
 /-- `Thash`'s, in `ThashC.Th` (and the hash in `ThashC`). -/
 def thashSpecs : List String :=
-  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "insertMaybe_spec", "n_spec", "inHashQ_spec"]
+  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "insertMaybe_spec", "insertMaybe_reserved", "n_spec",
+   "inHashQ_spec"]
 
 /-- `Ptr`'s, `Inlary`'s (with the frame law between elements), `Tary`'s, and
 the `Delete` composition. -/
@@ -38,10 +39,10 @@ def inlarySpecs : List String :=
   ["n_spec", "find_spec", "qFind_spec", "elem_disj", "frame_elems", "insert_keeps", "remove_keeps"]
 def tarySpecs : List String :=
   ["n_spec", "find_spec", "qFind_spec", "removeAll_spec", "absReserve_spec", "reserve_spec", "alloc_spec",
-   "alloc_room"]
+   "alloc_room", "wrP_row"]
 /-- `Bheap`'s, in `BheapC.Bh`. -/
 def bheapSpecs : List String :=
-  ["reserve_spec", "insert_spec", "remove_spec", "first_spec", "removeFirst_spec", "n_spec", "inBheapQ_spec",
+  ["reserve_spec", "insert_spec", "insert_reserved", "remove_spec", "first_spec", "removeFirst_spec", "n_spec", "inBheapQ_spec",
    "rep_frame"]
 
 def isSpec (n : Name) : Bool :=
@@ -50,9 +51,11 @@ def isSpec (n : Name) : Bool :=
     s.startsWith "rep_" || s == "valid" || (r == "Tpool" && tpoolSpecs.contains s) ||
       (r == "Xref" && xrefSpecs.contains s) || (r == "ThashC" && s == "hash_call") ||
       (r == "Ptr" && ptrSpecs.contains s) || (r == "Inlary" && inlarySpecs.contains s) ||
-      (r == "Tary" && tarySpecs.contains s) || (r == "Delete" && s == "delete_spec")
+      (r == "Tary" && tarySpecs.contains s) || (r == "Delete" && s == "delete_spec") ||
+      (r == "Empty" && s == "cleared_zeroOn")
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "ThashC") "Th") s => thashSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "BheapC") "Bh") s => bheapSpecs.contains s
+  | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "Empty") _) s => s == "rep_zero"
   | _ => false
 
 def checked (n : Name) : Bool :=

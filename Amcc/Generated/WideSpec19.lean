@@ -51,4 +51,14 @@ theorem Exch_acct_pool_Reserve : type_of% (@Tpool.reserve_spec ctx_Exch_acct_poo
 theorem Exch_acct_pool_Delete : type_of% (@Tpool.delete_after ctx_Exch_acct_pool structs program "Account_Unxref" Exch_acct_pool_lk_Delete Exch_acct_pool_zok Exch_acct_pool_nextIn) :=
   @Tpool.delete_after ctx_Exch_acct_pool structs program "Account_Unxref" Exch_acct_pool_lk_Delete Exch_acct_pool_zok Exch_acct_pool_nextIn
 
+/-- A new `Account` row holds `Account.zd_order` empty. -/
+theorem Exch_acct_pool_new_Account_zd_order {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Exch_acct_pool structs m b) :
+    Llist.Rep ctx_Account_zd_order m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Llist.rep_zero (c := ctx_Account_zd_order) (Empty.cleared_zeroOn hcl (by decide))
+
+/-- A new `Account` row holds `Account.zd_hold` empty. -/
+theorem Exch_acct_pool_new_Account_zd_hold {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Exch_acct_pool structs m b) :
+    Llist.Rep ctx_Account_zd_hold m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Llist.rep_zero (c := ctx_Account_zd_hold) (Empty.cleared_zeroOn hcl (by decide))
+
 end Generated.wide

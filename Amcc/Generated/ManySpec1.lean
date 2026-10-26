@@ -51,4 +51,14 @@ theorem Venue_book_pool_Reserve : type_of% (@Tpool.reserve_spec ctx_Venue_book_p
 theorem Venue_book_pool_Delete : type_of% (@Tpool.delete_spec ctx_Venue_book_pool structs program Venue_book_pool_lk_Delete Venue_book_pool_zok Venue_book_pool_nextIn) :=
   @Tpool.delete_spec ctx_Venue_book_pool structs program Venue_book_pool_lk_Delete Venue_book_pool_zok Venue_book_pool_nextIn
 
+/-- A new `Book` row holds `Book.zd_ord` empty. -/
+theorem Venue_book_pool_new_Book_zd_ord {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Venue_book_pool structs m b) :
+    Llist.Rep ctx_Book_zd_ord m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Llist.rep_zero (c := ctx_Book_zd_ord) (Empty.cleared_zeroOn hcl (by decide))
+
+/-- A new `Book` row holds `Book.rb_ord` empty. -/
+theorem Venue_book_pool_new_Book_rb_ord {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Venue_book_pool structs m b) :
+    tr_Book_rb_ord.Rep m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Tr.rep_zero (t := tr_Book_rb_ord) (Empty.cleared_zeroOn hcl (by decide))
+
 end Generated.many

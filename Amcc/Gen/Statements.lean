@@ -105,6 +105,7 @@ def bheapOps : List (String × String × Bool) :=
 lookup). -/
 def bheapSpecs : List (String × String × List String) :=
   [ ("Reserve", "reserve_spec", ["!V", "Reserve"]), ("Insert", "insert_spec", ["!V", "Insert", "Reserve", "Upheap"])
+  , ("InsertReserved", "insert_reserved", ["!V", "Insert", "Reserve", "Upheap"])
   , ("Remove", "remove_spec", ["!V", "Remove", "Upheap", "Downheap"]), ("First", "first_spec", ["First"])
   , ("RemoveFirst", "removeFirst_spec", ["!V", "RemoveFirst", "First", "Remove", "Upheap", "Downheap"])
   , ("N", "n_spec", ["N"]), ("InBheapQ", "inBheapQ_spec", ["InBheapQ"]) ]
@@ -123,9 +124,18 @@ def thashSpecs : List (String × String × List String) :=
   [ ("Find", "find_spec", ["Find", "Hash"]), ("Remove", "remove_spec", ["!V", "Remove"])
   , ("AbsReserve", "absReserve_spec", ["!V", "AbsReserve"]), ("Reserve", "reserve_spec", ["!V", "Reserve", "AbsReserve"])
   , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
+  , ("InsertMaybeReserved", "insertMaybe_reserved", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
   , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"]) ]
 
 def pr {α : Type} [Repr α] (a : α) : String := (repr a).pretty 1000000
+
+/-- The generated function a stated fact is about, when its name is not the
+function's: a second fact about the same call. -/
+def opFun : String → String
+  | "AllocRoom" => "Alloc"
+  | "InsertReserved" => "Insert"
+  | "InsertMaybeReserved" => "InsertMaybe"
+  | op => op
 
 /-- The reftype and operation behind a generated function. -/
 def origin (ixs : List Indexed) (f : Ident) : String :=
@@ -264,11 +274,62 @@ theorem {t}_Hash : type_of% (@ThashC.hash_call program {th}.c {th}.kt {t}_lk_Has
     let term := if as.head? == some "!V" then
         s!"@ThashC.Th.{thm} {th} {t}_valid program {" ".intercalate ((as.drop 1).map (fun a => s!"{t}_lk_{a}"))}"
       else s!"@ThashC.Th.{thm} {th} program {args}"
-    out := out ++ s!"/-- `{ix.ctx.fn op}`: `ThashC.Th.{thm}` for this field. -/
+    out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `ThashC.Th.{thm}` for this field. -/
 theorem {t}_{op} : type_of% ({term}) :=
   {term}
 
 "
+  return out
+
+/-- An index's empty representation at owner path `P` (a Lean term), and
+the theorem giving it from the owner's zeros (`Amcc/Gen/EmptyProof.lean`). -/
+def emptyRep (j : Indexed) (P : String) : Option (String × String) :=
+  let t := tag j
+  match j.field.reftype with
+  | .Llist => some (s!"Llist.Rep ctx_{t} m ({P}) []", s!"Empty.Llist.rep_zero (c := ctx_{t})")
+  | .Rbtree => some (s!"tr_{t}.Rep m ({P}) []", s!"Empty.Tr.rep_zero (t := tr_{t})")
+  | .Thash => some (s!"th_{t}.Rep m ({P}) []", s!"Empty.Th.rep_zero (t := th_{t})")
+  | .Bheap => some (s!"bh_{t}.Rep m ({P}) []", s!"Empty.Bh.rep_zero (t := bh_{t})")
+  | .Tary => some (s!"Tary.RepB ctx_{t} structs m ({P}) none 0 []", s!"Empty.Tary.rep_zero (c := ctx_{t})")
+  | _ => none
+
+/-- The owner fields an index's emptiness reads, with their zeros. -/
+def emptyZs (j : Indexed) : String :=
+  let t := tag j
+  match j.field.reftype with
+  | .Llist => s!"Empty.llistZ ctx_{t}" | .Rbtree => s!"Empty.rbtreeZ tr_{t}"
+  | .Thash => s!"Empty.thashZ th_{t}" | .Bheap => s!"Empty.bheapZ bh_{t}"
+  | _ => s!"Empty.taryZ ctx_{t}"
+
+/-- A pool's new row: every index it owns, and every index inside its
+`Inlary` elements, is empty (`Empty.cleared_zeroOn`). -/
+def newRowEmpty (d : Dmmeta.Db) (ixs : List Indexed) (ix : Indexed) : String := Id.run do
+  let t := tag ix
+  let E := ix.ctx.elem
+  let mut out := ""
+  for j in ixs.filter (fun j => j.ctx.owner == E && j.ctx.glob.isNone) do
+    match emptyRep j "pathApp (Tpool.rowP b) []" with
+    | some (rep, thm) =>
+      out := out ++ s!"/-- A new `{E}` row holds `{j.ownerName}.{j.field.name}` empty. -/
+theorem {t}_new_{tag j} \{m : Mem} \{b : Nat} (hcl : Tpool.Cleared ctx_{t} structs m b) :
+    {rep} :=
+  {thm} (Empty.cleared_zeroOn hcl (by decide))
+
+"
+    | none => pure ()
+  for k in ixs.filter (fun k => k.ctx.owner == E && k.field.reftype == .Inlary && k.ctx.glob.isNone) do
+    let n := (inlaryBound d k).getD 0
+    for j in ixs.filter (fun j => j.ctx.owner == k.ctx.elem) do
+      match emptyRep j s!"Inlary.elemP (Tpool.rowP b) ctx_{tag k}.fld i" with
+      | some (rep, thm) =>
+        out := out ++ s!"/-- A new `{E}` row holds `{j.ownerName}.{j.field.name}` empty in every element of `{k.ownerName}.{k.field.name}`. -/
+theorem {t}_new_{tag k}_{tag j} \{m : Mem} \{b : Nat} (hcl : Tpool.Cleared ctx_{t} structs m b) (i : Nat) (hi : i < {n}) :
+    {rep} :=
+  {thm} (Empty.cleared_zeroOn hcl ((show ∀ i, i < {n} →
+    Empty.ZeroLeaves structs ctx_{t}.elem [.fld ctx_{tag k}.fld, .idx i] ({emptyZs j}) by decide) i hi))
+
+"
+      | none => pure ()
   return out
 
 /-- One `Tpool` field's section. -/
@@ -296,6 +357,7 @@ theorem {t}_{nm} : type_of% ({term}) :=
   {term}
 
 "
+  out := out ++ newRowEmpty d ixs ix
   return out
 
 /-- One `Bheap` field's section. -/
@@ -310,7 +372,7 @@ def bheapSection (pf : Proved) : String := Id.run do
     let lks := " ".intercalate ((as.filter (· != "!V")).map (fun a => s!"{t}_lk_{a}"))
     let term := if as.head? == some "!V" then s!"@BheapC.Bh.{thm} {bh} {t}_valid program {lks}"
       else s!"@BheapC.Bh.{thm} {bh} program {lks}"
-    out := out ++ s!"/-- `{ix.ctx.fn op}`: `BheapC.Bh.{thm}` for this field. -/
+    out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `BheapC.Bh.{thm}` for this field. -/
 theorem {t}_{op} : type_of% ({term}) :=
   {term}
 
@@ -361,9 +423,18 @@ def tarySection (pf : Proved) : String := Id.run do
   for (nm, thm, as) in tarySpecs do
     let args := " ".intercalate (as.map (fun a => if a == "!Z" then s!"{t}_zok" else s!"{t}_lk_{a}"))
     let term := s!"@Tary.{thm} ctx_{t} structs program {args}"
-    out := out ++ s!"/-- `{ix.ctx.fn (if nm == "AllocRoom" then "Alloc" else nm)}`: `Tary.{thm}` for this field. -/
+    out := out ++ s!"/-- `{ix.ctx.fn (opFun nm)}`: `Tary.{thm}` for this field. -/
 theorem {t}_{nm} : type_of% ({term}) :=
   {term}
+
+"
+  out := out ++ s!"/-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
+theorem {t}_reads : type_of% (@Tary.rep_reads ctx_{t} structs) :=
+  @Tary.rep_reads ctx_{t} structs
+
+/-- A leaf of row `i` written through `{ix.ctx.fn "Find"}`'s pointer: `Tary.wrP_row` for this field. -/
+theorem {t}_WriteRow : type_of% (@Tary.wrP_row ctx_{t} structs program {t}_zok) :=
+  @Tary.wrP_row ctx_{t} structs program {t}_zok
 
 "
   return out
@@ -540,10 +611,10 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
 /-- The check file: the generator re-run on the spec, its output compared with
 `program`. Kept out of the client's file because the re-run is the slow part
 (it interprets the whole generator); the smoke test builds it. It imports the
-schema's module as this repository lays it out (`Amcc/Generated/<Stem>.lean`). -/
-def emitCheck (stem : String) (p : Program) : String :=
+schema's module under the prefix `pre` (`Amcc.Generated` in this repository). -/
+def emitCheck (stem : String) (p : Program) (pre : String := "Amcc.Generated") : String :=
   let names := p.funs.map (·.name)
-  s!"import Amcc.Generated.{(String.singleton (stem.get 0).toUpper) ++ stem.drop 1}
+  s!"import {pre}.{(String.singleton (stem.get 0).toUpper) ++ stem.drop 1}
 
 /-!
 # `{stem}`: the program is the generator's
@@ -575,8 +646,13 @@ def modName (stem : String) : String := (String.singleton (stem.get 0).toUpper) 
   one module per field so that `lake` checks them in parallel (the lookups
   are the cost, and grow with the program);
 * `<Stem>Specs.lean`: imports every `Spec` module — what a client imports;
-* `<Stem>Check.lean`: the generator re-run (`emitCheck`), for the smoke test. -/
-def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) : List (String × String) :=
+* `<Stem>Check.lean`: the generator re-run (`emitCheck`), for the smoke test.
+
+`pre` is the module prefix the files import each other under
+(`--module-prefix`): a client that checks them into its own tree passes its
+own, and the files need no edit. -/
+def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String := "Amcc.Generated") :
+    List (String × String) :=
   let M := modName stem
   let d := d0.layoutSorted.withBuiltins
   let ixs := indexedFields d
@@ -621,7 +697,8 @@ import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
-import Amcc.Gen.TaryGrow
+import Amcc.Gen.TaryWrite
+import Amcc.Gen.EmptyProof
 import Amcc.Gen.BheapProof
 
 /-!
@@ -685,11 +762,11 @@ end Generated.{stem}
     if pf.rt == .Inlary then
       let js := (inlaryInner d ixs pf.ix).filterMap (fun j =>
         numbered.findSome? (fun (k, q) => if tag q.ix == tag j then some (k + 1) else none))
-      String.join (js.eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
+      String.join (js.eraseDups.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\n")
     else ""
   let specs := numbered.map (fun (k, pf) =>
-    (s!"{M}Spec{k + 1}.lean", s!"import Amcc.Generated.{M}
+    (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}
 " ++ extra pf ++ s!"
 
 /-!
@@ -709,7 +786,7 @@ open CSubset Amcc.Gen Amcc.Logic
   let poolsOf (e : Ident) : List (Nat × String) := numbered.filterMap (fun (k, pf) =>
     if pf.rt == .Tpool && pf.ix.ctx.elem == e then some (k + 1, tag pf.ix) else none)
   let xspecs := xcov.map (fun (e, xs, k) =>
-    (s!"{M}Spec{k}.lean", String.join (((xs.filterMap fieldSpec) ++ (poolsOf e).map (·.1)).eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
+    (s!"{M}Spec{k}.lean", String.join (((xs.filterMap fieldSpec) ++ (poolsOf e).map (·.1)).eraseDups.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
       s!"import Amcc.Gen.XrefIx
 import Amcc.Gen.XrefBheap
 import Amcc.Gen.DeleteProof
@@ -728,10 +805,10 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ xrefSection e xs ((poolsOf e).map (·.2)) ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length)).map (fun k => s!"import Amcc.Generated.{M}Spec{k + 1}\n")) ++
+  let index := String.join ((List.range (ps.length + xcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p)]
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre)]
 
 end Amcc.Gen.Statements

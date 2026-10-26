@@ -35,6 +35,10 @@ theorem Exch_bh_order_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Exch_bh_ord
 theorem Exch_bh_order_Insert : type_of% (@BheapC.Bh.insert_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap) :=
   @BheapC.Bh.insert_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap
 
+/-- `Exch_bh_order_Insert`: `BheapC.Bh.insert_reserved` for this field. -/
+theorem Exch_bh_order_InsertReserved : type_of% (@BheapC.Bh.insert_reserved bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap) :=
+  @BheapC.Bh.insert_reserved bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap
+
 /-- `Exch_bh_order_Remove`: `BheapC.Bh.remove_spec` for this field. -/
 theorem Exch_bh_order_Remove : type_of% (@BheapC.Bh.remove_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Remove Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap) :=
   @BheapC.Bh.remove_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Remove Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap

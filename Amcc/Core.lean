@@ -73,6 +73,8 @@ import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.TaryC
 import Amcc.Gen.TaryGrow
+import Amcc.Gen.TaryWrite
+import Amcc.Gen.EmptyProof
 import Amcc.Gen.DeleteProof
 import Amcc.Gen.BheapModel
 import Amcc.Gen.BheapC

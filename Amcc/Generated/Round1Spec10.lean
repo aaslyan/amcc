@@ -57,4 +57,12 @@ theorem Root_record_Alloc : type_of% (@Tary.alloc_spec ctx_Root_record structs p
 theorem Root_record_AllocRoom : type_of% (@Tary.alloc_room ctx_Root_record structs program Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_zok) :=
   @Tary.alloc_room ctx_Root_record structs program Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_zok
 
+/-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
+theorem Root_record_reads : type_of% (@Tary.rep_reads ctx_Root_record structs) :=
+  @Tary.rep_reads ctx_Root_record structs
+
+/-- A leaf of row `i` written through `Root_record_Find`'s pointer: `Tary.wrP_row` for this field. -/
+theorem Root_record_WriteRow : type_of% (@Tary.wrP_row ctx_Root_record structs program Root_record_zok) :=
+  @Tary.wrP_row ctx_Root_record structs program Root_record_zok
+
 end Generated.round1

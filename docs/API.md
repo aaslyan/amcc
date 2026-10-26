@@ -232,9 +232,10 @@ fields, the link, hash and flag of the rows `S`, and the bucket block.
 | --- | --- | --- | --- | --- |
 | `hash_call` | `Hash(kv)` | `hashV kv` (`hi32(k · 0x9E3779B97F4A7C15)`) | unchanged | nothing |
 | `find_spec` | `Find(o, kv)`, `kv` a key of value `k` | the row of `rs` with key `k`, or `NULL` | unchanged | nothing |
-| `insertMaybe_spec` | `InsertMaybe(o, q)`, `q ∉ rs` ready (flag clear, link and hash readable, key decodes) | `true` exactly when no row of `rs` has `q`'s key | `true`: `Rep … (q :: rs)`; `false`: `Rep … rs` | `opW m o (q :: rs)`; or a trap when the growth it needs is refused |
-| `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear, its link `NULL`, its stored hash and key unchanged | `opW m o rs` |
-| `reserve_spec` / `absReserve_spec` | `Reserve(o, k)` / `AbsReserve(o, n)`, `≤ 2^30` | — | `Rep … rs` with at least `n + k` / `n` buckets | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array |
+| `insertMaybe_spec` | `InsertMaybe(o, q)`, `q ∉ rs` ready (flag clear, link and hash readable, key decodes) | `true` exactly when no row of `rs` has `q`'s key | `true`: `Rep … (q :: rs)`; `false`: `Rep … rs`; with `buckets_n ≥ |rs| + 1` before, `buckets_n` unchanged | `opW m o (q :: rs)`; or a trap when the growth it needs is refused, only when `buckets_n < |rs| + 1` |
+| `insertMaybe_reserved` | `InsertMaybe(o, q)` as above, `buckets_n = nb` with `|rs| + 1 ≤ nb` (as after `Reserve`) | as `insertMaybe_spec` | as `insertMaybe_spec`; `buckets_n` unchanged | `opW m o (q :: rs)`; **never traps**, no allocation |
+| `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear, its link `NULL`, its stored hash and key unchanged; `buckets_elems` and `buckets_n` unchanged | `opW m o rs` |
+| `reserve_spec` / `absReserve_spec` | `Reserve(o, k)` / `AbsReserve(o, n)`, `≤ 2^30` | — | `Rep … rs` with at least `n + k` / `n` buckets; memory unchanged when there were already that many | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array, only when there were fewer |
 | `n_spec` | `N(o)` | `rs.length` | unchanged | nothing |
 | `inHashQ_spec` | `InHashQ(q)`, `q ∈ rs` | `true` | unchanged | nothing |
 
@@ -269,11 +270,12 @@ owner's three fields, the `idx` and flag of the rows `S`, and the block.
 
 | Theorem | Call | Result | New state | Writes |
 | --- | --- | --- | --- | --- |
-| `insert_spec` | `Insert(o, q)`, `q ∉ rs` ready | — | `Rep … (q :: rs)` | `opW m o (q :: rs)` (a new block is fresh); or a trap when the growth it needs is refused |
+| `insert_spec` | `Insert(o, q)`, `q ∉ rs` ready | — | `Rep … (q :: rs)`; with `max ≥ |rs| + 1` before, `max` unchanged | `opW m o (q :: rs)` (a new block is fresh); or a trap when the growth it needs is refused, only when `max < |rs| + 1` |
+| `insert_reserved` | `Insert(o, q)` as above, `max = mx` with `|rs| + 1 ≤ mx` (as after `Reserve`) | — | `Rep … (q :: rs)`, `max` unchanged | `opW m o (q :: rs)`; **never traps**, no allocation |
 | `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`; `q` ready again, its key unchanged | `opW m o rs`; the block stays |
 | `first_spec` | `First(o)` | `NULL` when `rs = []`, else a row `q ∈ rs` with `kf m q ≤ kf m r` for every `r ∈ rs` | unchanged | nothing |
 | `removeFirst_spec` | `RemoveFirst(o)` | as `First` | as `Remove` of that row (unchanged when empty) | as `Remove` |
-| `reserve_spec` | `Reserve(o, r)`, `|rs| + r ≤ 2^29` | — | `Rep … rs`; `max` at least `|rs| + 1` when `r > 0` | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array |
+| `reserve_spec` | `Reserve(o, r)`, `|rs| + r ≤ 2^29` | — | `Rep … rs`; `max` at least `|rs| + 1` when `r > 0`; memory unchanged when `max ≥ |rs| + r` before | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array, only when `max < |rs| + r` |
 | `n_spec` | `N(o)` | `rs.length` | unchanged | nothing |
 | `inBheapQ_spec` | `InBheapQ(q)` | `q`'s flag (`true` for `q ∈ rs`, `false` for a ready row) | unchanged | nothing |
 
@@ -290,7 +292,7 @@ room for more than one row past `max`. The frame (fact 5): `rep_frame` —
 the block). As an xref index (`Xref.bheapIx`, `Amcc/Gen/XrefBheap.lean`) a
 heap is not unique; its insert may trap.
 
-## `Tary` (`Amcc.Gen.Tary`, `Amcc/Gen/TaryC.lean`, `Amcc/Gen/TaryGrow.lean`)
+## `Tary` (`Amcc.Gen.Tary`, `Amcc/Gen/TaryC.lean`, `TaryGrow.lean`, `TaryWrite.lean`)
 
 Proved once, for every field (`c : FieldCtx`, `structs` the program's
 structs); a schema's Lean file states each one for each of its `Tary` fields,
@@ -317,6 +319,9 @@ holding `mx` elements with readable leaves, element `i < |es|` being `es[i]`.
 | `qFind_spec` | `qFind(o, i)`, `i < |es|` | `atV B i` | unchanged | nothing |
 | `n_spec` | `N(o)` | `|es|` | unchanged | nothing |
 | `removeAll_spec` | `RemoveAll(o)` | — | `RepB … B mx []` (the block stays for reuse) | `<f>_n` only |
+| `wrP_row` | a write of leaf field `f` of row `i < |es|` through `Find`'s pointer (`wrP m (elemP b i) f v`) | — | `RepB … (some b) mx (es.set i (setLeaf es[i] f v))`: row `i` with `f` set to `v`, every other row unchanged | that field alone |
+| `rep_reads` | — | — | `RepB … B mx es` depends only on `repFp o B mx`: the owner's three fields, the `mx` elements and their leaves | — |
+| `RepB.row_frame` | any change keeping the owner's fields and the other elements, row `i` still readable | — | `RepB … (es.set i (leaves m' (elemP b i)))` | — |
 
 Hypotheses: `OwnerAt c o`, `RepB`, the lookups; for growth `m.Fresh` and
 `ZOk`. Growth moves the elements (a pointer into a `Tary` does not survive an
@@ -424,3 +429,27 @@ Hypotheses: `Unxref`'s; `PoolRep` with `b ∈ L` and the row clearable
 as, or disjoint from, each of the call's objects; no free row is one of the
 call's objects. The row stays clearable through `Unxref` because each index
 leaves it ready, and `DelOk` says nothing below a written field is lost.
+
+## Zero is empty (`Amcc.Gen.Empty`, `Amcc/Gen/EmptyProof.lean`)
+
+An owner whose index fields hold zero (pointers `NULL`, counts `0`; `ZeroOn
+m o fs`, with `fs` the reftype's owner fields and their zeros) represents the
+empty index. A pool row is cleared when `AllocMaybe` returns it
+(`Tpool.Cleared`, from `allocMaybe_pop` / `allocMaybe_new`), so a new owner
+row starts with every index empty, with nothing to prove about
+representations.
+
+| Theorem | From | Gives |
+| --- | --- | --- |
+| `Llist.rep_zero` | `ZeroOn m o (llistZ c)`: `head`, `tail` `NULL`, `n = 0` | `Llist.Rep c m o []` |
+| `Tr.rep_zero` | `ZeroOn m o (rbtreeZ t)`: `root`, `head`, `tail` `NULL`, `n = 0` | `t.Rep m o []` (`Rbtree`) |
+| `Th.rep_zero` | `ZeroOn m o (thashZ t)`: `buckets_elems` `NULL`, `buckets_n = n = 0` | `t.Rep m o []` (`Thash`) |
+| `Bh.rep_zero` | `ZeroOn m o (bheapZ t)`: `elems` `NULL`, `n = max = 0` | `t.Rep m o []` (`Bheap`) |
+| `Tary.rep_zero` | `ZeroOn m o (taryZ c)`: `elems` `NULL`, `n = max = 0` | `Tary.RepB c structs m o none 0 []` |
+| `cleared_zeroOn` | `Tpool.Cleared c structs m b`, and `ZeroLeaves structs c.elem s fs` (the clearing writes those zeros at steps `s` below the row; decidable) | `ZeroOn m (pathApp (rowP b) s) fs` |
+
+A schema's Lean file states, per pool and per index its row owns,
+`<Pool>_new_<Index>`: `Cleared … b` gives that index empty at `rowP b`; and
+per `Inlary` of the row and index inside its element,
+`<Pool>_new_<Inlary>_<Index>`: empty at `Inlary.elemP (rowP b) g i` for
+every `i` below the bound. The `ZeroLeaves` side conditions are decided.

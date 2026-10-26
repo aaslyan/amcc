@@ -9,7 +9,10 @@ import Amcc.Gen.ThashGrow
   runs (it may trap, as `AbsReserve` does); then the chain of its bucket is
   searched for its key. Found: `false`, and the set is unchanged. Not found:
   the row is pushed on the chain, flagged, counted: `true`, and the memory
-  holds `q :: rs`. `true` exactly when no row of `rs` has its key.
+  holds `q :: rs`. `true` exactly when no row of `rs` has its key. It
+  traps only when the buckets were fewer than `rs.length + 1`.
+* `insertMaybe_reserved`: with that many buckets already, it cannot trap
+  and the bucket count stays.
 * `n_spec`, `inHashQ_spec`.
 -/
 
@@ -41,11 +44,13 @@ theorem reserve_spec (hv : t.Valid) {p : Program}
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh) (k : UInt32)
     (hk : rs.length + k.toNat ≤ 2 ^ 30) (d : Nat) :
     (∃ kt nb', callAt p (d + 1) m (t.c.fn "Reserve") (argsV t.c o ++ [.u32 k]) = .error (.trap kt) ∧
-      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false) ∨
+      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat < rs.length + k.toNat) ∨
     ∃ m', callAt p (d + 1) m (t.c.fn "Reserve") (argsV t.c o ++ [.u32 k]) = .ok (m', none) ∧ t.Rep m' o rs ∧
       (∃ nb, rdP m' o t.bN = some (.u32 (UInt32.ofNat nb)) ∧ rs.length + k.toNat ≤ nb ∧ nb ≤ 2 ^ 30) ∧
       PWrites (t.opW m o (· ∈ rs)) m m' ∧
-      ∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b' := by
+      (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → rs.length + k.toNat ≤ nb0.toNat → m' = m := by
   have hg := t.rep_glob hr hown
   have hcnt : rdP m o t.cnt = some (.u32 (UInt32.ofNat rs.length)) := by
     obtain ⟨_, _, _, h, -⟩ := hr; exact h
@@ -63,14 +68,15 @@ theorem reserve_spec (hv : t.Valid) {p : Program}
   have hargs := t.args_eval_e (m := m) hown hpar (e := add (t.c.rpf "n") (rv "n")) (v := .u32 (UInt32.ofNat rs.length + k))
     (ev_bin_ok (by decide) (by decide) (ev_pq hpar hcnt) (ev_var hn) rfl)
   rcases t.absReserve_spec hv hlkA hown hr hfresh (UInt32.ofNat rs.length + k) (by rw [hsum]; exact hk) d with
-    ⟨kt, nb', hc, hgr⟩ | ⟨m', hc, hr', ⟨nb, hbN, hnb, hnb30⟩, hpw, hblk'⟩
+    ⟨kt, nb', hc, hgr, hfew⟩ | ⟨m', hc, hr', ⟨nb, hbN, hnb, hnb30⟩, hpw, hblk', hsame⟩
   · left
     obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_call (as := []) hargs hc)
-    exact ⟨kt', nb', hc', hgr⟩
+    exact ⟨kt', nb', hc', hgr, fun nb0 h0 => by have := hfew nb0 h0; rwa [hsum] at this⟩
   · right
     obtain ⟨m'', hc', rfl⟩ := callAt_none (P := fun m'' => m'' = m') hlk hfr rfl
       (ex_call (d := d) hargs hc (ex_nil ⟨rfl, rfl⟩))
-    exact ⟨_, hc', hr', ⟨nb, hbN, by rw [hsum] at hnb; exact hnb, hnb30⟩, hpw, hblk'⟩
+    exact ⟨_, hc', hr', ⟨nb, hbN, by rw [hsum] at hnb; exact hnb, hnb30⟩, hpw, hblk',
+      fun nb0 h0 hle => hsame nb0 h0 (by rw [hsum]; exact hle)⟩
 
 /-- The search for another row with the key. -/
 def dupLoop : Stmt :=
@@ -424,12 +430,14 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh)
     {q : Path} (hq : q ∉ rs) (hrdy : t.Ready m q) (hsq : SepOn o (q :: rs)) (hcap : rs.length + 3 < 2 ^ 29) (d : Nat) :
     (∃ kt nb', callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o ++ [.ptr q]) = .error (.trap kt) ∧
-      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false) ∨
+      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat < rs.length + 1) ∨
     ∃ m' w, callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o ++ [.ptr q]) = .ok (m', some (.bool w)) ∧
       (w = true ↔ ∀ r ∈ rs, t.keyN m r ≠ t.keyN m q) ∧
       (w = true → t.Rep m' o (q :: rs)) ∧ (w = false → t.Rep m' o rs) ∧
       PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m m' ∧
-      ∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b' := by
+      (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → rs.length + 1 ≤ nb0.toNat → rdP m' o t.bN = rdP m o t.bN := by
   have hd := hv.distinct
   have hg := t.rep_glob hr hown
   obtain ⟨hinl, hnxS, hhvS, kvq, hkvq, hdq⟩ := hrdy
@@ -500,8 +508,10 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
   rw [hm1] at hagm1
   -- `Reserve(1)`
   have hargsR := t.args_eval_e (m := m1) hown h2par (e := u32l 1) (v := .u32 (Nat.toUInt32 1)) rfl
+  have hbN1 : rdP m1 o t.bN = rdP m o t.bN := by
+    rw [← hm1]; exact rdP_wrP_sep' hSoq.symm (fun _ => hd.bN_hv)
   rcases t.reserve_spec hv hlkR hlkA hown hr1 hfresh1 1 (by simp; omega) d with
-    ⟨kt, nb', hc, hgr⟩ | ⟨m2, hcR, hr2, ⟨nb2, hbN2, hnb2, hnb230⟩, hpw2, hblk2⟩
+    ⟨kt, nb', hc, hgr, hfew⟩ | ⟨m2, hcR, hr2, ⟨nb2, hbN2, hnb2, hnb230⟩, hpw2, hblk2, hsame⟩
   · -- refused: the trap
     left
     obtain ⟨kt', hc'⟩ := callAt_tp hlkI hfr t.insertMaybe_body (by
@@ -509,7 +519,8 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
       refine tp_cons hx1 (tp_when hflag ?_)
       simp only [if_true, insSS, List.cons_append]
       exact tp_cons hx2 (tp_cons hx3 (tp_call hargsR hc)))
-    refine ⟨kt', nb', hc', ?_⟩
+    refine ⟨kt', nb', hc', ?_, fun nb0 h0 => by
+      have := hfew nb0 (by rw [hbN1]; exact h0); simpa using this⟩
     rw [hagm1.1, hagm1.2] at hgr; exact hgr
   right
   -- what `q` reads, through the hash write and `Reserve`
@@ -609,7 +620,8 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
   obtain ⟨m', v, hc, w, rfl, hP⟩ := callAt_some (P := fun m' v => ∃ w, v = .bool w ∧
       (w = true ↔ ∀ r ∈ rs, t.keyN m r ≠ t.keyN m q) ∧ (w = true → t.Rep m' o (q :: rs)) ∧ (w = false → t.Rep m' o rs) ∧
       PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m m' ∧
-      ∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') hlkI hfr t.insertMaybe_body (by
+      (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      rdP m' o t.bN = rdP m2 o t.bN) hlkI hfr t.insertMaybe_body (by
     simp only [insertSS]
     refine ex_cons hx1 (ex_when hflag ?_)
     simp only [if_true, insSS, List.cons_append]
@@ -676,7 +688,7 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
         exact ⟨_, chs, hbN2, hcnt2, Or.inr ⟨⟨j, hj2, hj30, rfl⟩, b2, hbE2,
           ⟨hblk, hchl, hchs⟩, hob2, hrb2⟩, hperm, hnd, hfl, hkeys, hsep', hlen'⟩
       · exact hpw02
-      · exact hblkM
+      · exact ⟨hblkM, rfl⟩
     | true =>
       simp only [if_true, List.cons_append, List.nil_append]
       obtain ⟨wnx, hwnx⟩ := Option.isSome_iff_exists.mp hq2nx
@@ -728,18 +740,50 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
             exact PWrites.wrA_fresh' h1' hfresh (by omega) _ _ _
         exact (hpwP.wrP (Or.inr (Or.inl ⟨q, t.inl, Or.inl rfl, by simp [wFields], rfl⟩)) _).wrP
           (Or.inl ⟨t.cnt, by simp [parFields], rfl⟩) _
-      · intro b' hb'
-        refine hblkM b' ?_
-        simp only [Store.toMem, Mem.toStore] at hb'
-        rw [rdP_wrP_fld _ _ hd.cnt_bE.symm, rdP_wrP_sep' hSoq.symm (fun _ => hd.bE_in)] at hb'
-        unfold pushM at hb'
-        rw [show rdP (wrA _ b2 _ kk (.ptr q)) o t.bE = readMem (wrA (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?))
-          b2 (chs.map (fun ch => encPtr ch.head?)) kk (.ptr q)) (fldPath o t.bE) from rfl,
-          readMem_wrA_ne (by simpa [fldPath] using hob2)] at hb'
-        rw [show readMem (wrP m2 q t.nx _) (fldPath o t.bE) = rdP (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?)) o t.bE
-          from rfl, rdP_wrP_sep' hSoq.symm (fun _ => hd.bE_nx)] at hb'
-        exact hb')
-  exact ⟨m', w, hc, hP⟩
+      · refine ⟨fun b' hb' => ?_, ?_⟩
+        · refine hblkM b' ?_
+          simp only [Store.toMem, Mem.toStore] at hb'
+          rw [rdP_wrP_fld _ _ hd.cnt_bE.symm, rdP_wrP_sep' hSoq.symm (fun _ => hd.bE_in)] at hb'
+          unfold pushM at hb'
+          rw [show rdP (wrA _ b2 _ kk (.ptr q)) o t.bE = readMem (wrA (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?))
+            b2 (chs.map (fun ch => encPtr ch.head?)) kk (.ptr q)) (fldPath o t.bE) from rfl,
+            readMem_wrA_ne (by simpa [fldPath] using hob2)] at hb'
+          rw [show readMem (wrP m2 q t.nx _) (fldPath o t.bE) = rdP (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?)) o t.bE
+            from rfl, rdP_wrP_sep' hSoq.symm (fun _ => hd.bE_nx)] at hb'
+          exact hb'
+        · simp only [Store.toMem, Mem.toStore]
+          rw [rdP_wrP_fld _ _ hd.cnt_bN.symm, rdP_wrP_sep' hSoq.symm (fun _ => hd.bN_in)]
+          unfold pushM
+          rw [show rdP (wrA _ b2 _ kk (.ptr q)) o t.bN = readMem (wrA (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?))
+            b2 (chs.map (fun ch => encPtr ch.head?)) kk (.ptr q)) (fldPath o t.bN) from rfl,
+            readMem_wrA_ne (by simpa [fldPath] using hob2)]
+          rw [show readMem (wrP m2 q t.nx _) (fldPath o t.bN) = rdP (wrP m2 q t.nx (encPtr (chs[kk]?.getD []).head?)) o t.bN
+            from rfl, rdP_wrP_sep' hSoq.symm (fun _ => hd.bN_nx)])
+  obtain ⟨hP1, hP2, hP3, hP4, hP5, hP6⟩ := hP
+  refine ⟨m', w, hc, hP1, hP2, hP3, hP4, hP5, fun nb0 h0 hle => ?_⟩
+  rw [hP6, hsame nb0 (by rw [hbN1]; exact h0) (by simpa using hle), hbN1]
+
+/-- **A reserved `InsertMaybe` cannot trap**: under `insertMaybe_spec`'s
+hypotheses, when the buckets already number at least `rs.length + 1` (as
+after `Reserve(k)` with `k ≥ 1` on the same set), the call returns, as
+`insertMaybe_spec` says, and the bucket count is unchanged — no allocation
+happens. -/
+theorem insertMaybe_reserved (hv : t.Valid) {p : Program}
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh)
+    {q : Path} (hq : q ∉ rs) (hrdy : t.Ready m q) (hsq : SepOn o (q :: rs)) (hcap : rs.length + 3 < 2 ^ 29)
+    {nb : UInt32} (hbN : rdP m o t.bN = some (.u32 nb)) (hroom : rs.length + 1 ≤ nb.toNat) (d : Nat) :
+    ∃ m' w, callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o ++ [.ptr q]) = .ok (m', some (.bool w)) ∧
+      (w = true ↔ ∀ r ∈ rs, t.keyN m r ≠ t.keyN m q) ∧
+      (w = true → t.Rep m' o (q :: rs)) ∧ (w = false → t.Rep m' o rs) ∧
+      PWrites (t.opW m o (fun x => x = q ∨ x ∈ rs)) m m' ∧ rdP m' o t.bN = rdP m o t.bN := by
+  rcases t.insertMaybe_spec hv hlkI hlkH hlkR hlkA hown hr hfresh hq hrdy hsq hcap d with
+    ⟨-, -, -, -, hfew⟩ | ⟨m', w, hc, h1, h2, h3, h4, -, h6⟩
+  · exact absurd (hfew nb hbN) (by omega)
+  · exact ⟨m', w, hc, h1, h2, h3, h4, h6 nb hbN hroom⟩
 
 
 

@@ -57,4 +57,12 @@ theorem Exch_tick_Alloc : type_of% (@Tary.alloc_spec ctx_Exch_tick structs progr
 theorem Exch_tick_AllocRoom : type_of% (@Tary.alloc_room ctx_Exch_tick structs program Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_zok) :=
   @Tary.alloc_room ctx_Exch_tick structs program Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_zok
 
+/-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
+theorem Exch_tick_reads : type_of% (@Tary.rep_reads ctx_Exch_tick structs) :=
+  @Tary.rep_reads ctx_Exch_tick structs
+
+/-- A leaf of row `i` written through `Exch_tick_Find`'s pointer: `Tary.wrP_row` for this field. -/
+theorem Exch_tick_WriteRow : type_of% (@Tary.wrP_row ctx_Exch_tick structs program Exch_tick_zok) :=
+  @Tary.wrP_row ctx_Exch_tick structs program Exch_tick_zok
+
 end Generated.wide

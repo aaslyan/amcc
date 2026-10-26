@@ -51,4 +51,31 @@ theorem Exch_desk_pool_Reserve : type_of% (@Tpool.reserve_spec ctx_Exch_desk_poo
 theorem Exch_desk_pool_Delete : type_of% (@Tpool.delete_spec ctx_Exch_desk_pool structs program Exch_desk_pool_lk_Delete Exch_desk_pool_zok Exch_desk_pool_nextIn) :=
   @Tpool.delete_spec ctx_Exch_desk_pool structs program Exch_desk_pool_lk_Delete Exch_desk_pool_zok Exch_desk_pool_nextIn
 
+/-- A new `Desk` row holds `Desk.zd_order` empty. -/
+theorem Exch_desk_pool_new_Desk_zd_order {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Exch_desk_pool structs m b) :
+    Llist.Rep ctx_Desk_zd_order m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Llist.rep_zero (c := ctx_Desk_zd_order) (Empty.cleared_zeroOn hcl (by decide))
+
+/-- A new `Desk` row holds `Desk.zd_spare` empty. -/
+theorem Exch_desk_pool_new_Desk_zd_spare {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Exch_desk_pool structs m b) :
+    Llist.Rep ctx_Desk_zd_spare m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Llist.rep_zero (c := ctx_Desk_zd_spare) (Empty.cleared_zeroOn hcl (by decide))
+
+/-- A new `Desk` row holds `Desk.bh_spare` empty. -/
+theorem Exch_desk_pool_new_Desk_bh_spare {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Exch_desk_pool structs m b) :
+    bh_Desk_bh_spare.Rep m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Bh.rep_zero (t := bh_Desk_bh_spare) (Empty.cleared_zeroOn hcl (by decide))
+
+/-- A new `Desk` row holds `Slot.zd_fill` empty in every element of `Desk.slot`. -/
+theorem Exch_desk_pool_new_Desk_slot_Slot_zd_fill {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Exch_desk_pool structs m b) (i : Nat) (hi : i < 3) :
+    Llist.Rep ctx_Slot_zd_fill m (Inlary.elemP (Tpool.rowP b) ctx_Desk_slot.fld i) [] :=
+  Empty.Llist.rep_zero (c := ctx_Slot_zd_fill) (Empty.cleared_zeroOn hcl ((show ∀ i, i < 3 →
+    Empty.ZeroLeaves structs ctx_Exch_desk_pool.elem [.fld ctx_Desk_slot.fld, .idx i] (Empty.llistZ ctx_Slot_zd_fill) by decide) i hi))
+
+/-- A new `Desk` row holds `Slot.rb_fill` empty in every element of `Desk.slot`. -/
+theorem Exch_desk_pool_new_Desk_slot_Slot_rb_fill {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Exch_desk_pool structs m b) (i : Nat) (hi : i < 3) :
+    tr_Slot_rb_fill.Rep m (Inlary.elemP (Tpool.rowP b) ctx_Desk_slot.fld i) [] :=
+  Empty.Tr.rep_zero (t := tr_Slot_rb_fill) (Empty.cleared_zeroOn hcl ((show ∀ i, i < 3 →
+    Empty.ZeroLeaves structs ctx_Exch_desk_pool.elem [.fld ctx_Desk_slot.fld, .idx i] (Empty.rbtreeZ tr_Slot_rb_fill) by decide) i hi))
+
 end Generated.wide

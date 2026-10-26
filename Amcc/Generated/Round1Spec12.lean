@@ -51,4 +51,9 @@ theorem Root_bucket_pool_Reserve : type_of% (@Tpool.reserve_spec ctx_Root_bucket
 theorem Root_bucket_pool_Delete : type_of% (@Tpool.delete_after ctx_Root_bucket_pool structs program "Bucket_Unxref" Root_bucket_pool_lk_Delete Root_bucket_pool_zok Root_bucket_pool_nextIn) :=
   @Tpool.delete_after ctx_Root_bucket_pool structs program "Bucket_Unxref" Root_bucket_pool_lk_Delete Root_bucket_pool_zok Root_bucket_pool_nextIn
 
+/-- A new `Bucket` row holds `Bucket.zd_item` empty. -/
+theorem Root_bucket_pool_new_Bucket_zd_item {m : Mem} {b : Nat} (hcl : Tpool.Cleared ctx_Root_bucket_pool structs m b) :
+    Llist.Rep ctx_Bucket_zd_item m (pathApp (Tpool.rowP b) []) [] :=
+  Empty.Llist.rep_zero (c := ctx_Bucket_zd_item) (Empty.cleared_zeroOn hcl (by decide))
+
 end Generated.round1

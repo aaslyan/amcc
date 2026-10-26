@@ -99,7 +99,7 @@ def insSS : List Stmt :=
 theorem ins_body : (Bheap.insertDef t.c).body = Stmt.block [when (lnot (rf "row" (Bheap.inF t.c))) t.insSS] := rfl
 
 /-- **`Insert(o, q)`**, `q` ready and not in the set: it traps (a refused
-growth), or the memory holds the set with `q`, writing only the owner's
+growth, only when `max` was below `|rs| + 1`), or the memory holds the set with `q`, writing only the owner's
 fields, `q`'s and the rows' `idx` and flag, and the old block; the block is
 the old one or fresh. -/
 theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
@@ -107,10 +107,12 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
     (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
     {m : Mem} {o : Path} {rs : List Path} {q : Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hf : m.Fresh)
     (hq : q ∉ rs) (hrdy : t.Ready m q) (hsep : SepOn o (q :: rs)) (hcap : rs.length + 3 < 2 ^ 29) (d : Nat) :
-    (∃ k, callAt p (d + 1) m (t.c.fn "Insert") (argsV t.c o ++ [.ptr q]) = .error (.trap k)) ∨
+    (∃ k, callAt p (d + 1) m (t.c.fn "Insert") (argsV t.c o ++ [.ptr q]) = .error (.trap k) ∧
+      ∀ mx0 : UInt32, rdP m o t.mX = some (.u32 mx0) → mx0.toNat < rs.length + 1) ∨
     ∃ m', callAt p (d + 1) m (t.c.fn "Insert") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧ t.Rep m' o (q :: rs) ∧
       PWrites (t.opW m o (· ∈ q :: rs)) m m' ∧ m'.Fresh ∧
-      ∀ b', rdP m' o t.eE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b' := by
+      (∀ b', rdP m' o t.eE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ mx0 : UInt32, rdP m o t.mX = some (.u32 mx0) → rs.length + 1 ≤ mx0.toNat → rdP m' o t.mX = rdP m o t.mX := by
   obtain ⟨hin, hix, hkq⟩ := hrdy
   have hg : ∀ g, t.c.glob = some g → ∃ v, Env.get? m.glb g = some v := by
     obtain ⟨_, _, hnN, -⟩ := hr
@@ -136,11 +138,12 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
   have hlr : rs.length + 1 ≤ 2 ^ 29 := by omega
   have hres := t.reserve_spec hv hlkR hown hr hf 1 hlr d
   have hargsR := args_lit (m := m) (loc := loc0) hown hpar (u32l 1) (v := .u32 (UInt32.ofNat 1)) rfl
-  rcases hres with ⟨k, -, hcR, -⟩ | ⟨m1, hcR, hr1, ⟨mx1, hmx1, hroom, hmx130⟩, hpw1, hf1, hblk1⟩
+  rcases hres with ⟨k, -, hcR, -, hfew⟩ | ⟨m1, hcR, hr1, ⟨mx1, hmx1, hroom, hmx130⟩, hpw1, hf1, hblk1, hsame⟩
   · left
-    exact callAt_tp hlk hfr rfl (tp_when hguard (by
+    obtain ⟨k', hc'⟩ := callAt_tp hlk hfr rfl (tp_when hguard (by
       simp only [if_true, insSS, List.cons_append, List.nil_append]
-      exact tp_call hargsR hcR)) |>.imp fun _ h => h
+      exact tp_call hargsR hcR))
+    exact ⟨k', hc', hfew⟩
   right
   have hroom' := hroom (by decide)
   obtain ⟨hs, mx, hnN, hmX, hcase, hle, hmx30, hperm, hnd, hfl, hkey, hheap, hsep1, hlen⟩ := hr1
@@ -184,7 +187,8 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
   -- `_n = n`; `n = _n + 1`
   obtain ⟨m', hcall, hP⟩ := callAt_none (P := fun m' => t.Rep m' o (q :: rs) ∧
       PWrites (t.opW m o (· ∈ q :: rs)) m m' ∧ m'.Fresh ∧
-      ∀ b', rdP m' o t.eE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') hlk hfr rfl (by
+      (∀ b', rdP m' o t.eE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      rdP m' o t.mX = rdP m1 o t.mX) hlk hfr rfl (by
     refine ex_when hguard ?_
     simp only [if_true, insSS, List.cons_append, List.nil_append]
     refine ex_call hargsR hcR ?_
@@ -310,7 +314,7 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
     simp only [Mem.toStore_toMem]
     refine ⟨⟨A'.set ni q, mx, ?_, ?_, Or.inr ⟨by omega, b, ?_, ⟨vs3.set ni (.ptr q), ?_, by simp [hvl3], ?_, by simp; omega,
         fun i hi _ => ?_⟩, hob⟩, by simp; omega, hmx30, hF, ?_, fun x hx => ?_, fun x hx => ?_, ?_, hsep, by simp; omega⟩,
-      ?_, ?_, fun b' hb' => ?_⟩
+      ?_, ?_, fun b' hb' => ?_, ?_⟩
     · rw [r6o _ (by simp [parFields]), k3o _ (by simp [parFields]) (by rw [← hm2]; exact (by
           rw [rdP_wrP_self (by rw [hnN]; rfl)]; rfl)), ← hm2, rdP_wrP_self (by rw [hnN]; rfl)]
       simp [hlA']
@@ -382,8 +386,27 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
     · have : rdP m6 o t.eE = some (.ptr ⟨.blk b, []⟩) := by
         rw [r6o _ (by simp [parFields]), k3o _ (by simp [parFields]) (by rw [hE2]; rfl)]; exact hE2
       rw [this] at hb'; cases hb'
-      exact hblk1 b hE)
-  exact ⟨m', hcall, hP⟩
+      exact hblk1 b hE
+    · rw [r6o _ (by simp [parFields]), k3o _ (by simp [parFields]) (by
+          rw [k2 o _ (Or.inr hv.nN_mX.symm) (Sep.refl _), hmx1]; rfl), k2 o _ (Or.inr hv.nN_mX.symm) (Sep.refl _)])
+  obtain ⟨hP1, hP2, hP3, hP4, hP5⟩ := hP
+  exact ⟨m', hcall, hP1, hP2, hP3, hP4, fun mx0 h0 hle => by rw [hP5, hsame mx0 h0 (by simpa using hle)]⟩
+
+/-- **A reserved `Insert` cannot trap**: under `insert_spec`'s hypotheses,
+when `max` is already at least `rs.length + 1` (as after `Reserve(k)`,
+`k ≥ 1`, on the same set), the call returns as `insert_spec` says and `max`
+is unchanged — no allocation happens. -/
+theorem insert_reserved (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
+    (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
+    {m : Mem} {o : Path} {rs : List Path} {q : Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hf : m.Fresh)
+    (hq : q ∉ rs) (hrdy : t.Ready m q) (hsep : SepOn o (q :: rs)) (hcap : rs.length + 3 < 2 ^ 29)
+    {mx : UInt32} (hmX : rdP m o t.mX = some (.u32 mx)) (hroom : rs.length + 1 ≤ mx.toNat) (d : Nat) :
+    ∃ m', callAt p (d + 1) m (t.c.fn "Insert") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧ t.Rep m' o (q :: rs) ∧
+      PWrites (t.opW m o (· ∈ q :: rs)) m m' ∧ m'.Fresh ∧ rdP m' o t.mX = rdP m o t.mX := by
+  rcases t.insert_spec hv hlk hlkR hlkU hown hr hf hq hrdy hsep hcap d with ⟨-, -, hfew⟩ | ⟨m', hc, h1, h2, h3, -, h5⟩
+  · exact absurd (hfew mx hmX) (by omega)
+  · exact ⟨m', hc, h1, h2, h3, h5 mx hmX hroom⟩
 
 end Bh
 

@@ -35,6 +35,10 @@ theorem Desk_bh_spare_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Desk_bh_spa
 theorem Desk_bh_spare_Insert : type_of% (@BheapC.Bh.insert_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap) :=
   @BheapC.Bh.insert_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap
 
+/-- `Desk_bh_spare_Insert`: `BheapC.Bh.insert_reserved` for this field. -/
+theorem Desk_bh_spare_InsertReserved : type_of% (@BheapC.Bh.insert_reserved bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap) :=
+  @BheapC.Bh.insert_reserved bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap
+
 /-- `Desk_bh_spare_Remove`: `BheapC.Bh.remove_spec` for this field. -/
 theorem Desk_bh_spare_Remove : type_of% (@BheapC.Bh.remove_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Remove Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap) :=
   @BheapC.Bh.remove_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Remove Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap

@@ -155,14 +155,18 @@ theorem reserve_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Re
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh) (r : Nat)
     (hrb : rs.length + r ≤ 2 ^ 29) (d : Nat) :
     (∃ k nb, callAt p d m (t.c.fn "Reserve") (argsV t.c o ++ [.u32 (UInt32.ofNat r)]) = .error (.trap k) ∧
-      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb⟩ = false) ∨
+      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb⟩ = false ∧
+      ∀ mx0 : UInt32, rdP m o t.mX = some (.u32 mx0) → mx0.toNat < rs.length + r) ∨
     ∃ m', callAt p d m (t.c.fn "Reserve") (argsV t.c o ++ [.u32 (UInt32.ofNat r)]) = .ok (m', none) ∧ t.Rep m' o rs ∧
       (∃ mx, rdP m' o t.mX = some (.u32 (UInt32.ofNat mx)) ∧ (0 < r → rs.length + 1 ≤ mx) ∧ mx ≤ 2 ^ 30) ∧
       PWrites (t.opW m o (· ∈ rs)) m m' ∧ m'.Fresh ∧
-      ∀ b', rdP m' o t.eE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b' := by
+      (∀ b', rdP m' o t.eE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ mx0 : UInt32, rdP m o t.mX = some (.u32 mx0) → rs.length + r ≤ mx0.toNat → m' = m := by
   have hr0 := hr
   obtain ⟨hs, mx, hnN, hmX, hcase, hle, hmx30, hperm, hnd, hfl, hkey, hheap, hsep, hlen⟩ := hr
   have hlrs : hs.length = rs.length := hperm.length_eq
+  have hmx0 : ∀ mx0 : UInt32, rdP m o t.mX = some (.u32 mx0) → mx0.toNat = mx := fun mx0 h0 => by
+    rw [hmX] at h0; injection h0 with h0; injection h0 with h0; rw [← h0, toNat_ofNat (by omega)]
   have hg : ∀ g, t.c.glob = some g → ∃ v, Env.get? m.glb g = some v := by
     intro g hg'; have h := hown; unfold OwnerAt at h; rw [hg'] at h; subst h; exact glob_of_rdP hnN
   have hfr := frame_fnPV (c := t.c) (m := m) hown hg (op := "Reserve") (ps := [("n", .scalar .u32)])
@@ -204,7 +208,8 @@ theorem reserve_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Re
       refine ex_cons hx1 (ex_when hlt ?_)
       simp only [hgrow, decide_false, Bool.false_eq_true, if_false, List.nil_append]
       exact ex_nil ⟨rfl, rfl⟩)
-    exact ⟨_, hc, hr0, ⟨mx, hmX, (fun h => by omega), hmx30⟩, PWrites.refl _ _, hfresh, fun b' hb' => Or.inl ⟨b', hb', rfl⟩⟩
+    exact ⟨_, hc, hr0, ⟨mx, hmX, (fun h => by omega), hmx30⟩, PWrites.refl _ _, hfresh, fun b' hb' => Or.inl ⟨b', hb', rfl⟩,
+      fun _ _ _ => rfl⟩
   -- growth: `_nm = max(2 max, 4)`
   have hmx29 : mx < 2 ^ 29 := by omega
   let nm := max (2 * mx) 4
@@ -257,7 +262,7 @@ theorem reserve_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Re
       · exact ev_bin_ok (by decide) (by decide) (ev_var h4nb) rfl rfl
       · simp only [if_true, List.cons_append, List.nil_append]
         exact tp_head (k := trapNoMem) rfl)
-    exact ⟨kt, nm, hc, hgr⟩
+    exact ⟨kt, nm, hc, hgr, fun mx0 h0 => by rw [hmx0 mx0 h0, ← hlrs]; exact hgrow⟩
   -- granted
   right
   have hx4 := x_alloc_some (p := p) (c := cl p d) hnb3 hreq hgr
@@ -469,7 +474,8 @@ theorem reserve_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Re
         refine hfin (freeM M b) (fun P _ _ hPb => readMem_free_ne (hPb b rfl))
           (by rw [readMem_free_ne (by simpa using Ne.symm hbne)]; exact hMb) rfl
           (free_fresh hMf b) (ThashC.PWrites.free hpwM (Or.inr (Or.inr ⟨b, hvE, rfl⟩))))
-  exact ⟨m', hc, hP⟩
+  exact ⟨m', hc, hP.1, hP.2.1, hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2,
+    fun mx0 h0 hle => absurd hgrow (by rw [← hmx0 mx0 h0, hlrs]; omega)⟩
 
 end Bh
 

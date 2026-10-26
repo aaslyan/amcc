@@ -12,7 +12,8 @@ import Amcc.Gen.TpoolProof
   the next power of two at least `n` (at least 4) of `NULL` slots: refused,
   the call traps (`amc`'s `FatalErrorExit`); granted, every row is pushed on
   its new chain by its stored hash, the old block is freed, and the memory
-  holds the same set with the new buckets.
+  holds the same set with the new buckets. It traps only when the buckets
+  were too few, and with enough of them it returns the memory unchanged.
 -/
 
 set_option linter.unusedSectionVars false
@@ -630,10 +631,12 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh) (n : UInt32)
     (hn : n.toNat ≤ 2 ^ 30) (d : Nat) :
     (∃ kt nb', callAt p d m (t.c.fn "AbsReserve") (argsV t.c o ++ [.u32 n]) = .error (.trap kt) ∧
-      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false) ∨
+      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat < n.toNat) ∨
     ∃ m', callAt p d m (t.c.fn "AbsReserve") (argsV t.c o ++ [.u32 n]) = .ok (m', none) ∧ t.Rep m' o rs ∧
       (∃ nb, rdP m' o t.bN = some (.u32 (UInt32.ofNat nb)) ∧ n.toNat ≤ nb ∧ nb ≤ 2 ^ 30) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧
-      ∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b' := by
+      (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → n.toNat ≤ nb0.toNat → m' = m := by
   have hd := hv.distinct
   have hg := t.rep_glob hr hown
   have hr0 := hr
@@ -676,6 +679,8 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
     rw [← hloc]; simp only [absLs]
     rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> th_get hown
   have hofnb : (UInt32.ofNat nb).toNat = nb := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hnb0 : ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat = nb := fun nb0 h0 => by
+    rw [hbN] at h0; injection h0 with h0; injection h0 with h0; rw [← h0, hofnb]
   -- `_old = buckets_n`, and the test
   have hx1 := x_set_var (p := p) (c := cl p d) (hsome "_old" (by simp) |> Option.isSome_iff_exists.mp |>.choose_spec)
     (ev_pq hpar hbN)
@@ -696,7 +701,8 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
       refine ex_cons hx1 (ex_when hlt ?_)
       simp only [hgrow, decide_false, Bool.false_eq_true, if_false, List.nil_append]
       exact ex_nil ⟨rfl, rfl⟩)
-    exact ⟨_, hc, hr0, ⟨nb, hbN, by omega, hnb30⟩, PWrites.refl _ _, fun b' hb' => Or.inl ⟨b', hb', rfl⟩⟩
+    exact ⟨_, hc, hr0, ⟨nb, hbN, by omega, hnb30⟩, PWrites.refl _ _, fun b' hb' => Or.inl ⟨b', hb', rfl⟩,
+      fun _ _ _ => rfl⟩
   -- growth: `_nb` from 4, doubled
   have hsome1 : ∀ y ∈ ["_nb", "_i", "_j", "_idx", "_it", "_bd", "_ob", "_nbk", "_e", "_nx"], (loc1.get? y).isSome := by
     intro y hy
@@ -747,7 +753,7 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
       · exact (ev_bin_ok (by decide) (by decide) (ev_var h4nbk) rfl rfl)
       · simp only [if_true, List.cons_append, List.nil_append]
         exact tp_head (k := trapNoMem) rfl)
-    exact ⟨kt, 2 ^ kk, hc, hgr⟩
+    exact ⟨kt, 2 ^ kk, hc, hgr, fun nb0 h0 => by rw [hnb0 nb0 h0]; exact hgrow⟩
   · -- granted: rehash into the new block
     right
     have hx4 := x_alloc_some (p := p) (c := cl p d) hnbk3 hreq hgr
@@ -929,7 +935,7 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
           exact hfin (freeM M b) (Or.inr ⟨b, hbEb, hob, hrb, hbne, rfl⟩) (by rw [hkF]; exact hbEM)
             (by rw [hkF]; exact hbNM))
 
-    exact ⟨m', hc, hP⟩
+    exact ⟨m', hc, hP.1, hP.2.1, hP.2.2.1, hP.2.2.2, fun nb0 h0 hle => absurd hgrow (by rw [← hnb0 nb0 h0]; omega)⟩
 
 end Th
 

@@ -86,7 +86,7 @@ def bheapIx (p : Program) (hv : t.Valid)
   insert := by
     intro m o v q d hf hown hr hrdy _ ⟨hsep, hcap⟩
     rcases t.insert_spec hv hlkI hlkR hlkU hown hr hf (bheap_not_mem t hr hrdy.1) hrdy hsep hcap d with
-      ⟨k, hc⟩ | ⟨m', hc, hr', hpw, -, hblk⟩
+      ⟨k, hc, -⟩ | ⟨m', hc, hr', hpw, -, hblk, -⟩
     · exact Or.inr ⟨k, hc⟩
     · refine Or.inl ⟨m', hc, hr', List.mem_cons_self .., hpw.mono (fun w h => ?_), fun w hw' => ?_⟩
       · rcases bheap_opW t h with h | ⟨x, f, hx, hf, e⟩ | h

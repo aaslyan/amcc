@@ -35,6 +35,10 @@ theorem Root_bh_item_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Root_bh_item
 theorem Root_bh_item_Insert : type_of% (@BheapC.Bh.insert_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap) :=
   @BheapC.Bh.insert_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap
 
+/-- `Root_bh_item_Insert`: `BheapC.Bh.insert_reserved` for this field. -/
+theorem Root_bh_item_InsertReserved : type_of% (@BheapC.Bh.insert_reserved bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap) :=
+  @BheapC.Bh.insert_reserved bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap
+
 /-- `Root_bh_item_Remove`: `BheapC.Bh.remove_spec` for this field. -/
 theorem Root_bh_item_Remove : type_of% (@BheapC.Bh.remove_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Remove Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap) :=
   @BheapC.Bh.remove_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Remove Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap
