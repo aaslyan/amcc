@@ -51,10 +51,15 @@ red-black tree; `Atree` stays generated but unproved) — then a check — then
 `Tpool` over the allocator oracle, `xref` (all or nothing, the frame across
 indexes), `Thash` with growth. Phase 1's fixes came first: `Inlary` `N` and
 empty-`via` xrefs compile cleanly on every schema, `Ptr` is generated, and
-`scripts/ssim/wide.ssim` is the second test schema. Fold the `IList`, `OrdList` and
-`HashIdx` work (`Amcc/Containers/`) into these and delete the copies. The
-statement fingerprint file and the axiom-check script come with the first
-proof. Publish the theorems in `docs/API.md`.
+`scripts/ssim/wide.ssim` is the second test schema. Fold the `OrdList` and
+`HashIdx` work (`Amcc/Containers/`) into these and delete the copies.
+Publish the theorems in `docs/API.md`.
+
+Done: `Llist` (`Amcc/Gen/LlistProof.lean`, on `Amcc/Logic/Path.lean`), every
+operation for every field, instantiated in both schemas' Lean files with no
+per-schema proof; `IList` and `Book` deleted. `scripts/statements.sh` checks
+the axioms and the call specifications' text (`docs/STATEMENTS.txt`). Next:
+`Rbtree`.
 
 **Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
 `docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶

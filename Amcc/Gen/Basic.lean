@@ -73,6 +73,34 @@ def u32L (x : Ident) : LocalDef := LocalDef.zeroed x .u32
 def u64L (x : Ident) : LocalDef := LocalDef.zeroed x .u64
 def boolL (x : Ident) : LocalDef := LocalDef.zeroed x .bool
 
+/-! ## Whether a body names a variable -/
+
+def lvalMentions (x : Ident) : LVal → Bool
+  | .var y | .deref y => y == x
+  | .glob _ => false
+  | .fld l _ => lvalMentions x l
+  | .idx l i => lvalMentions x l || (match i with | .var y => y == x | .lit _ => false)
+
+def exprMentions (x : Ident) : Expr → Bool
+  | .lit _ | .null _ => false
+  | .rd l | .addr l => lvalMentions x l
+  | .un _ a | .cast _ a => exprMentions x a
+  | .bin _ a b => exprMentions x a || exprMentions x b
+  | .cond c a b => exprMentions x c || exprMentions x a || exprMentions x b
+
+def stmtMentions (x : Ident) : Stmt → Bool
+  | .skip | .trap _ => false
+  | .assign l e => lvalMentions x l || exprMentions x e
+  | .seq a b => stmtMentions x a || stmtMentions x b
+  | .cond c a b => exprMentions x c || stmtMentions x a || stmtMentions x b
+  | .forN y b body => y == x || (match b with | .var z => z == x | .lit _ => false) || stmtMentions x body
+  | .forW y b g body => y == x || (match b with | .var z => z == x | .lit _ => false)
+      || exprMentions x g || stmtMentions x body
+  | .call d _ args | .host d _ args => d == some x || args.any (exprMentions x)
+  | .ret e => match e with | some e => exprMentions x e | none => false
+  | .alloc y _ n => y == x || (match n with | some (.var z) => z == x | _ => false)
+  | .free y _ => y == x
+
 /-! ## One indexed field -/
 
 /-- The largest heap array a generated program may hold, in elements: the
@@ -108,15 +136,21 @@ def xfname : String := match c.glob with
   | none   => s!"{lower c.owner}_{c.fld}"
 /-- A field added to the element. -/
 def xfN (x : String) : Ident := s!"{c.xfname}_{x}"
-/-- The owner's field `x`: `g_Root.x` or `parent->x`. -/
-def pf (x : String) : LVal := match c.glob with
-  | some g => .fld (.glob g) (c.pfN x)
-  | none   => fx "parent" (c.pfN x)
+/-- The owner's field `x`: always `parent->x`. Under the root, `parent` is a
+local initialised to `&g_Root` (`parentL`), so a body reads and writes its
+owner one way whatever the owner is — a global, a row, or an element of an
+inline array inside either — and is proved once. -/
+def pf (x : String) : LVal := fx "parent" (c.pfN x)
 def rpf (x : String) : Expr := .rd (c.pf x)
 /-- The parent parameter, if any. -/
 def params : List (Ident × ValTy) := match c.glob with
   | some _ => []
   | none   => [("parent", ptrT c.owner)]
+/-- Under the root, the local `parent = &g_Root`. -/
+def parentL : List LocalDef := match c.glob with
+  | some g => [{ name := "parent", ty := ptrT c.owner, init := .addr (.glob g) }]
+  | none   => []
+
 /-- The parent argument, if any, when calling another function of the field. -/
 def args : List Expr := match c.glob with
   | some _ => []
@@ -128,7 +162,8 @@ def enul : Expr := nul c.elem
 /-- A function with the parent parameter first. -/
 def fnP (op : String) (ps : List (Ident × ValTy)) (r : Option ValTy) (ls : List LocalDef)
     (body : List Stmt) : FunDef :=
-  { name := c.fn op, params := c.params ++ ps, ret := r, locals := ls, body := blk body }
+  { name := c.fn op, params := c.params ++ ps, ret := r
+  , locals := (if stmtMentions "parent" (blk body) then c.parentL else []) ++ ls, body := blk body }
 /-- A function on the element alone (`amc`'s `$xfname_Next(row)`). -/
 def fnR (op : String) (ps : List (Ident × ValTy)) (r : Option ValTy) (ls : List LocalDef)
     (body : List Stmt) : FunDef :=

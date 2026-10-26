@@ -1,0 +1,51 @@
+import Amcc
+
+/-!
+`scripts/statements.sh`'s check (`docs/METHODOLOGY.md` §7): every call
+specification's statement text, and every theorem's axioms.
+
+* The call specifications are the theorems `rep_*` and `valid` in
+  `Amcc.Gen.<Reftype>` (one per reftype operation, proved once for every
+  field). Their statements, pretty-printed, one per entry, go to stdout; the
+  script diffs them against `docs/STATEMENTS.txt`.
+* Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
+  schemas' instantiations) must depend on the standard axioms only
+  (`propext`, `Classical.choice`, `Quot.sound`); a theorem using `sorryAx`,
+  `Lean.ofReduceBool` (`native_decide`) or any other axiom is printed as
+  `AXIOM` and fails the script.
+-/
+
+open Lean Elab Command Meta
+
+def isSpec (n : Name) : Bool :=
+  match n with
+  | .str (.str (.str (.str .anonymous "Amcc") "Gen") _) s => s.startsWith "rep_" || s == "valid"
+  | _ => false
+
+def checked (n : Name) : Bool :=
+  (`Amcc.Gen).isPrefixOf n || (`Amcc.Logic).isPrefixOf n || (`Generated).isPrefixOf n
+
+def stdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+elab "#statements" : command => do
+  let env ← getEnv
+  let thms := env.constants.toList.filterMap (fun (n, ci) =>
+    match ci with
+    | .thmInfo _ => if checked n && !n.isInternal then some n else none
+    | _ => none)
+  let thms := thms.toArray.qsort (fun a b => a.toString < b.toString)
+  let mut bad := 0
+  for n in thms do
+    let axs ← collectAxioms n
+    for a in axs do
+      unless stdAxioms.contains a do
+        IO.println s!"AXIOM {a} in {n}"
+        bad := bad + 1
+  for n in thms do
+    if isSpec n then
+      let some ci := env.find? n | continue
+      let fmt ← liftTermElabM <| withOptions (fun o => o.setNat `format.width 100) (ppExpr ci.type)
+      IO.println s!"{n} :\n  {fmt.pretty 100 2}\n"
+  IO.eprintln s!"statements: {thms.size} theorems checked for axioms, {bad} bad"
+
+#statements

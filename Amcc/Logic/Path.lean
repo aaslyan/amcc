@@ -1,0 +1,262 @@
+import Amcc.Logic.Basic
+import Amcc.CSubset.Chain
+
+/-!
+# Fields of an object anywhere: a path
+
+`rdB`/`wrB` (`Amcc/Logic/Basic.lean`) read and write a field of a heap block.
+A generated index's owner is not always a heap block: under the root it is the
+global `g_<Root>`, and an owner can be an element of an inline array inside a
+global or a row (`Root.group[i]`, `Desk.slot[i]`). Every generated body reaches
+its owner through a pointer `parent` (`Amcc/Gen/Basic.lean`), whose value is a
+`Path`; this module reads and writes the field `f` of the object at any path
+`q`, which is the path `q.f` (`CSubset.fldPath`):
+
+* `rdP m q f`, `wrP m q f w`; read over write, by the semantics' own frame at
+  path granularity (`Store.readPath_writePath_disjoint`): a write at `q.f` is
+  seen at `q.f` and nowhere else, provided the other object is `q` itself or
+  does not overlap it (`Sep`);
+* the statement and expression rules for `x->f` with `x` holding any path
+  (`x_set_pq`, `ev_pq`) — `x_set_pf`/`ev_pf` are the block-root case;
+* **path footprints** for the composition law: `PWrites W m m'` (from `m` to
+  `m'` only paths in `W` changed: every readable path overlapping none of
+  `W` reads the same), `PReads R P` (`P` depends only on the paths in `R`),
+  and `pframe`: an operation writing `W` keeps every property reading `R`
+  when no path of `R` overlaps one of `W`.
+-/
+
+namespace Amcc.Logic
+
+open CSubset
+
+/-- Field `f` of the object at path `q`. -/
+def rdP (m : Mem) (q : Path) (f : Ident) : Option Value := readMem m (fldPath q f)
+
+/-- Write field `f` of the object at path `q` (unchanged when the field is
+not there). -/
+def wrP (m : Mem) (q : Path) (f : Ident) (w : Value) : Mem :=
+  match (m.toStore []).writePath (fldPath q f) w with
+  | some σ => σ.toMem
+  | none => m
+
+/-- Two objects a field write can confuse: the same one (their fields differ
+by name), or two that do not overlap. -/
+def Sep (q r : Path) : Prop := q = r ∨ q.overlaps r = false
+
+theorem Sep.refl (q : Path) : Sep q q := Or.inl rfl
+
+theorem Sep.symm {q r : Path} (h : Sep q r) : Sep r q := by
+  rcases h with rfl | h
+  · exact Or.inl rfl
+  · exact Or.inr (by rw [overlaps_symm]; exact h)
+
+/-! ## Read over write -/
+
+theorem getPath_isSome_of_setPath {w : Value} :
+    ∀ {ss : List PathStep} {v v' : Value}, v.setPath ss w = some v' → (v.getPath ss).isSome := by
+  intro ss
+  induction ss with
+  | nil => intro v v' _; rfl
+  | cons s ss ih =>
+    intro v v' h
+    simp only [Value.setPath] at h
+    simp only [Value.getPath]
+    cases hs : v.getStep s with
+    | none => rw [hs] at h; exact Option.noConfusion h
+    | some v1 =>
+      rw [hs] at h
+      simp only at h ⊢
+      cases h2 : v1.setPath ss w with
+      | none => rw [h2] at h; exact Option.noConfusion h
+      | some v2 => exact ih h2
+
+theorem readMem_wrP_of {m : Mem} {q : Path} {f : Ident} {w : Value} {p : Path}
+    (h : (fldPath q f).overlaps p = false) : readMem (wrP m q f w) p = readMem m p := by
+  unfold wrP
+  cases hw : (m.toStore []).writePath (fldPath q f) w with
+  | none => rfl
+  | some σ =>
+    simp only
+    have := Store.readPath_writePath_disjoint hw h
+    simp only [readMem] at this ⊢
+    rw [← this]
+    simp only [Mem.toStore, Store.toMem]
+    have hl := Store.writePath_loc hw
+    simp only [Mem.toStore] at hl
+    rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
+    simp only at hl
+    subst hl
+    rfl
+
+theorem rdP_wrP_self {m : Mem} {q : Path} {f : Ident} (h : (rdP m q f).isSome) (w : Value) :
+    rdP (wrP m q f w) q f = some w := by
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (by simp only [rdP, readMem] at hv; exact hv)
+  unfold rdP wrP
+  rw [hσ]
+  simp only [readMem]
+  have := Store.readPath_writePath_self hσ
+  rw [← this]
+  have hl := Store.writePath_loc hσ
+  simp only [Mem.toStore] at hl
+  rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
+  simp only at hl
+  subst hl
+  rfl
+
+theorem rdP_wrP_fld (m : Mem) (q : Path) {f g : Ident} (h : g ≠ f) (w : Value) :
+    rdP (wrP m q f w) q g = rdP m q g :=
+  readMem_wrP_of (fldPath_ne_disjoint (Ne.symm h))
+
+theorem rdP_wrP_sep (m : Mem) {q r : Path} (h : q.overlaps r = false) (f g : Ident) (w : Value) :
+    rdP (wrP m q f w) r g = rdP m r g :=
+  readMem_wrP_of (fldPath_disjoint h)
+
+/-- **Read over write**, for two objects that are `Sep`. -/
+theorem rdP_wrP {m : Mem} {q r : Path} (hs : Sep q r) (f g : Ident) (w : Value) :
+    rdP (wrP m q f w) r g =
+      if q = r ∧ g = f ∧ (rdP m q f).isSome then some w else rdP m r g := by
+  rcases hs with rfl | hs
+  · by_cases hg : g = f
+    · subst hg
+      by_cases hsm : (rdP m q g).isSome
+      · rw [if_pos ⟨rfl, rfl, hsm⟩]; exact rdP_wrP_self hsm w
+      · rw [if_neg (fun h => hsm h.2.2)]
+        have : (m.toStore []).writePath (fldPath q g) w = none := by
+          cases hw : (m.toStore []).writePath (fldPath q g) w with
+          | none => rfl
+          | some σ =>
+            exfalso; apply hsm
+            simp only [Store.writePath] at hw
+            simp only [rdP, readMem, Store.readPath]
+            cases hr : (m.toStore []).rootVal (fldPath q g).root with
+            | none => simp [hr] at hw
+            | some v =>
+              simp only [hr] at hw ⊢
+              cases hs : v.setPath (fldPath q g).steps w with
+              | none => simp [hs] at hw
+              | some v' => exact getPath_isSome_of_setPath hs
+        unfold wrP; rw [this]
+    · rw [if_neg (fun h => hg h.2.1)]; exact rdP_wrP_fld m q hg w
+  · have hne : q ≠ r := fun e => by
+      subst e
+      have : q.steps.isPrefixOf q.steps = true := by simp [List.isPrefixOf_iff_prefix]
+      simp [Path.overlaps, this] at hs
+    rw [if_neg (fun h => hne h.1)]; exact rdP_wrP_sep m hs f g w
+
+theorem wrP_next (m : Mem) (q : Path) (f : Ident) (w : Value) : (wrP m q f w).next = m.next := by
+  unfold wrP
+  cases hw : (m.toStore []).writePath (fldPath q f) w with
+  | none => rfl
+  | some σ => exact Store.writePath_next hw
+
+/-! ## Statement and expression rules -/
+
+section rules
+
+variable {p : Program} {c : Stmt → Store → Except Err (Store × Outcome)} {m : Mem} {loc : Env}
+
+theorem writePath_toStore {q : Path} {w : Value} {σ : Store}
+    (h : (m.toStore []).writePath q w = some σ) :
+    (m.toStore loc).writePath q w = some (σ.toMem.toStore loc) := by
+  simp only [Store.writePath] at h ⊢
+  have hr : (m.toStore loc).rootVal q.root = (m.toStore []).rootVal q.root := by
+    cases q.root <;> rfl
+  rw [hr]
+  cases hv : (m.toStore []).rootVal q.root with
+  | none => simp [hv] at h
+  | some v =>
+    simp only [hv] at h ⊢
+    cases hs : v.setPath q.steps w with
+    | none => simp [hs] at h
+    | some v' =>
+      simp only [hs, Option.some.injEq] at h ⊢
+      subst h
+      cases q.root <;> rfl
+
+theorem ev_pq {x f : Ident} {q : Path} {w : Value} (hx : loc.get? x = some (.ptr q))
+    (hf : rdP m q f = some w) : evalExpr (m.toStore loc) (.rd (.fld (.deref x) f)) = .ok w := by
+  have hr : (m.toStore loc).readPath (fldPath q f) = some w := by
+    rw [readMem_toStore]; exact hf
+  have hroot : ∃ v, (m.toStore loc).rootVal q.root = some v := by
+    simp only [Store.readPath, fldPath] at hr
+    cases h : (m.toStore loc).rootVal q.root with
+    | none => simp [h] at hr
+    | some v => exact ⟨v, rfl⟩
+  obtain ⟨v, hv⟩ := hroot
+  simp only [fldPath] at hr
+  simp only [evalExpr, resolve, Store.getLocal, Mem.toStore, hx, readLoc, bind, Except.bind]
+  simp only [Mem.toStore] at hv hr
+  rw [hv]; simp only
+  rw [hr]; simp only
+  try rw [hr]
+
+theorem x_set_pq {x f : Ident} {q : Path} {e : Expr} {w0 w : Value}
+    (hx : loc.get? x = some (.ptr q)) (hf : rdP m q f = some w0)
+    (he : evalExpr (m.toStore loc) e = .ok w) :
+    execAt p c (.assign (.fld (.deref x) f) e) (m.toStore loc)
+      = .ok ((wrP m q f w).toStore loc, .normal) := by
+  have hr : (m.toStore loc).readPath (fldPath q f) = some w0 := by
+    rw [readMem_toStore]; exact hf
+  have hroot : ∃ v, (m.toStore loc).rootVal q.root = some v := by
+    simp only [Store.readPath, fldPath] at hr
+    cases h : (m.toStore loc).rootVal q.root with
+    | none => simp [h] at hr
+    | some v => exact ⟨v, rfl⟩
+  obtain ⟨v, hv⟩ := hroot
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (by simp only [rdP, readMem] at hf; exact hf)
+  have hw := writePath_toStore (loc := loc) hσ
+  have hwrP : wrP m q f w = σ.toMem := by unfold wrP; rw [hσ]
+  rw [execAt_assign']
+  simp only [fldPath] at hr hw
+  simp only [resolve, Store.getLocal, Mem.toStore, hx, bind, Except.bind]
+  simp only [Mem.toStore] at hv hr he hw
+  rw [hv]; simp only
+  rw [hr]; simp only
+  rw [he]; simp only [writeLoc]
+  rw [hw, hwrP]
+
+end rules
+
+/-! ## Path footprints -/
+
+/-- **From `m` to `m'`, only the paths in `W` changed**: the counter does not
+go down, and every path readable in `m` that overlaps no path of `W` reads
+the same in `m'`. A whole block in `W` (its root path) covers every path in
+it — which is how an operation that frees a block says so. -/
+def PWrites (W : Path → Prop) (m m' : Mem) : Prop :=
+  m.next ≤ m'.next ∧
+    ∀ r, (∀ w, W w → w.overlaps r = false) → (readMem m r).isSome → readMem m' r = readMem m r
+
+theorem PWrites.refl (W : Path → Prop) (m : Mem) : PWrites W m m := ⟨Nat.le_refl _, fun _ _ _ => rfl⟩
+
+theorem PWrites.trans {W : Path → Prop} {m₁ m₂ m₃ : Mem} (h₁ : PWrites W m₁ m₂) (h₂ : PWrites W m₂ m₃) :
+    PWrites W m₁ m₃ := by
+  refine ⟨Nat.le_trans h₁.1 h₂.1, fun r hr hs => ?_⟩
+  have e1 := h₁.2 r hr hs
+  rw [h₂.2 r hr (by rw [e1]; exact hs), e1]
+
+theorem PWrites.mono {W W' : Path → Prop} (hle : ∀ w, W w → W' w) {m m' : Mem} (h : PWrites W m m') :
+    PWrites W' m m' :=
+  ⟨h.1, fun r hr hs => h.2 r (fun w hw => hr w (hle w hw)) hs⟩
+
+/-- A field write inside the footprint writes only the footprint. -/
+theorem PWrites.wrP {W : Path → Prop} {m m' : Mem} (h : PWrites W m m') {q : Path} {f : Ident}
+    (hq : W (fldPath q f)) (w : Value) : PWrites W m (Amcc.Logic.wrP m' q f w) := by
+  refine ⟨by rw [wrP_next]; exact h.1, fun r hr hs => ?_⟩
+  rw [readMem_wrP_of (hr _ hq)]
+  exact h.2 r hr hs
+
+/-- **`P` depends only on the paths in `R`.** -/
+def PReads (R : Path → Prop) (P : Mem → Prop) : Prop :=
+  ∀ m m' : Mem, (∀ r, R r → readMem m' r = readMem m r) → P m → P m'
+
+/-- **The frame rule at path granularity.** An operation writing only `W`
+keeps every property reading only `R`, when no path of `R` overlaps a path
+of `W` and every path of `R` is readable before. -/
+theorem pframe {W R : Path → Prop} {P : Mem → Prop} {m m' : Mem} (hw : PWrites W m m')
+    (hr : PReads R P) (hd : ∀ r w, R r → W w → w.overlaps r = false)
+    (hs : ∀ r, R r → (readMem m r).isSome) (hP : P m) : P m' :=
+  hr m m' (fun r hrr => hw.2 r (fun w hww => hd r w hrr hww) (hs r hrr)) hP
+
+end Amcc.Logic

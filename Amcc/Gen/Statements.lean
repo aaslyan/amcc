@@ -6,25 +6,52 @@ import Amcc.Ssim.Schema
 
 `amcc --ssim <spec> --out <dir>` writes `<stem>_gen.lean` next to the C: what
 a client cites about the generated functions (`docs/METHODOLOGY.md` §5). It
-contains **instantiations only** — each generated function's call
-specification applied to this schema's `FieldCtx` — and `lake build` checks
-it; anything a schema needed beyond `rfl`, `decide` or instantiation would
-mean the generic theorem is missing something.
+holds **instantiations only**, and `lake build` checks it:
 
-Until the call specifications are proved (round 1, phase 2) the file pins
-what they will be about: the schema, read from the spec's own text; the
-program `genSchema` builds from it; checks that the schema is accepted, that
-the program is well-formed and that its functions are the ones in the C; and,
-function by function, the reftype and operation whose call specification it
-will instantiate. It states nothing it does not check.
+* `program`, the generated program written out: each function of a proved
+  reftype as its template applied to its field (`Llist.insertDef ctx`), every
+  other function as a literal term. A `#guard` checks it is the program
+  `genSchema` builds from the spec — the one the C was printed from
+  (`amcc --parse-back` checks the files against that).
+* per field of a proved reftype: its `FieldCtx`; that each of its functions is what `program` holds under its
+  name (`rfl`, a walk comparing names); and each call specification, the
+  reftype's theorem applied to the field, the program and those facts.
+
+Nothing in it is a proof about this schema beyond `rfl`; if one
+were needed, the generic theorem would be missing something.
+
+`program` is written out rather than defined as `genSchema schema` because the
+kernel cannot unfold `genSchema` (it reads the spec through `partial`
+functions), so `rfl` could not see which term a name looks up.
 -/
 
 namespace Amcc.Gen.Statements
 
 open CSubset
 
-/-- The reftype and operation behind a generated function, from the field it
-was generated for. -/
+/-- `Llist`'s templates: an operation, the definition that builds it. -/
+def llistOps : List (String × String) :=
+  [("Insert", "insertDef"), ("Remove", "removeDef"), ("First", "firstDef"), ("Last", "lastDef"),
+   ("Next", "nextDef"), ("Prev", "prevDef"), ("RemoveFirst", "removeFirstDef"), ("InLlistQ", "inQDef"),
+   ("N", "nDef"), ("EmptyQ", "emptyQDef")]
+
+/-- `Llist`'s call specifications: the operation, the theorem, whether it
+takes `Valid`, and the lookups it takes. -/
+def llistSpecs : List (String × String × Bool × List String) :=
+  [ ("Insert", "rep_insert", true, ["Insert"])
+  , ("Remove", "rep_remove", true, ["Remove"])
+  , ("RemoveFirst", "rep_removeFirst", true, ["Remove", "RemoveFirst"])
+  , ("First", "rep_first", false, ["First"])
+  , ("Last", "rep_last", false, ["Last"])
+  , ("N", "rep_n", false, ["N"])
+  , ("EmptyQ", "rep_emptyQ", false, ["EmptyQ"])
+  , ("Next", "rep_next", false, ["Next"])
+  , ("Prev", "rep_prev", false, ["Prev"])
+  , ("InLlistQ", "rep_inQ", false, ["InLlistQ"]) ]
+
+def pr {α : Type} [Repr α] (a : α) : String := (repr a).pretty 1000000
+
+/-- The reftype and operation behind a generated function. -/
 def origin (ixs : List Indexed) (f : Ident) : String :=
   match ixs.find? (fun ix => f.startsWith (ix.ctx.owner ++ "_" ++ ix.ctx.fld ++ "_")) with
   | some ix => s!"{ix.field.reftype.name} `{ix.ownerName}.{ix.field.name}`, operation `{f.drop (ix.ctx.owner.length + ix.ctx.fld.length + 2)}`"
@@ -33,12 +60,48 @@ def origin (ixs : List Indexed) (f : Ident) : String :=
     else if f.endsWith "_Unxref" then "xref: remove from every index, clear the `via`s"
     else "—"
 
+/-- A field's prefix in the file. -/
+def tag (ix : Indexed) : String := s!"{ix.ctx.owner}_{ix.ctx.fld}"
+
+/-- The template a function of a proved field is, if it is one. -/
+def template (lls : List Indexed) (f : Ident) : Option (Indexed × String × String) :=
+  lls.findSome? (fun ix => (llistOps.find? (fun (op, _) => f == ix.ctx.fn op)).map (fun (op, dn) => (ix, op, dn)))
+
+/-- One field's section. -/
+def llistSection (ix : Indexed) : String := Id.run do
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Llist`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : Llist.Valid ctx_{t} := Llist.valid _\n\n"
+  for (op, dn) in llistOps do
+    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program (ctx_{t}.fn {op.quote}) = .ok (Llist.{dn} ctx_{t}) := by rfl\n"
+  out := out ++ "\n"
+  for (op, thm, needsValid, lks) in llistSpecs do
+    let args := " ".intercalate ((if needsValid then [s!"{t}_valid"] else []) ++ lks.map (fun l => s!"{t}_lk_{l}"))
+    out := out ++ s!"/-- `{ix.ctx.fn op}`: `Llist.{thm}` for this field. -/
+theorem {t}_{op} : ∀ \{m : Mem} \{o : Path} \{qs : List Path},
+    type_of% (Llist.{thm} (c := ctx_{t}) (m := m) (o := o) (qs := qs) (p := program) {args}) :=
+  Llist.{thm} {args}
+
+"
+  out := out ++ s!"/-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
+theorem {t}_reads (o : Path) (qs : List Path) :
+    PReads (Llist.fp ctx_{t} o (· ∈ qs)) (fun m => Llist.Rep ctx_{t} m o qs) :=
+  Llist.rep_reads o qs
+
+"
+  return out
+
 /-- The file's text. -/
 def emit (stem specText : String) (d : Dmmeta.Db) (p : Program) : String :=
   let ixs := indexedFields d.layoutSorted.withBuiltins
+  let lls := ixs.filter (fun ix => ix.field.reftype == .Llist)
   let names := p.funs.map (·.name)
+  let funText := p.funs.map (fun fd => match template lls fd.name with
+    | some (ix, _, dn) => s!"Llist.{dn} ctx_{tag ix}"
+    | none => s!"({pr fd})")
   s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
+import Amcc.Gen.LlistProof
 
 /-!
 # `{stem}`: the generated functions, stated
@@ -46,17 +109,19 @@ import Amcc.Gen.Schema
 Generated by AMCC from `{stem}.ssim`, with `{stem}_gen.h` and `{stem}_gen.c`.
 Do not edit.
 
-The program below is the term the C was printed from (`amcc --parse-back`
-checks the files against it). Each generated function's call specification —
-its effect on its field's view, its invariant, its frame — is instantiated
-here from the theorem proved once per reftype. Round 1, phase 1: those
-theorems are not proved yet, so this file pins the schema and the program,
-and the list at the end says which specification each function will take.
+`program` is the term the C was printed from, each function of a proved
+reftype written as its template applied to its field. Each call
+specification below is the reftype's theorem, proved once for every field,
+applied to the field and to `program`; the lookups it takes are checked here
+by `rfl`. The list at the end says which functions are not proved
+yet.
 -/
+
+set_option maxRecDepth 100000
 
 namespace Generated.{stem}
 
-open CSubset
+open CSubset Amcc.Gen Amcc.Logic
 
 /-- The spec, as written. -/
 def spec : String := {specText.quote}
@@ -64,23 +129,31 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-/-- The program the C was printed from. -/
-def program : Program := (Amcc.Gen.genSchema schema).toOption.getD default
+" ++ String.join (lls.map (fun ix =>
+    s!"/-- `{ix.ownerName}.{ix.field.name}`, a `Llist`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n")) ++
+s!"/-- The program the C was printed from. -/
+def program : Program :=
+  \{ structs := {pr p.structs}
+  , globals := {pr p.globals}
+  , funs := [
+      {",\n      ".intercalate funText}] }
 
--- The spec reads, and the schema is accepted. checked by: `lake build`
+-- The spec reads and is accepted; `program` is what the generator builds from
+-- it, and it is well-formed. checked by: `lake build`
 #guard (Ssim.readDb spec).isOk
 #guard Dmmeta.check schema.layoutSorted == []
-
--- It generates, and what it generates is well-formed. checked by: `lake build`
-#guard (Amcc.Gen.genSchema schema).isOk
+#guard program == (Amcc.Gen.genSchema schema).toOption.getD default
 #guard CSubset.Wf.check program == []
 
 -- The generated functions, in the order of the C. checked by: `lake build`
 #guard program.funs.map (·.name) == {repr names}
 
-/-! ## Call specifications
+" ++ String.join (lls.map llistSection) ++
+"/-! ## Every generated function
 
-" ++ String.join (names.map (fun f => s!"* `{f}` — {origin ixs f}\n")) ++ s!"-/
+" ++ String.join (names.map (fun f =>
+    s!"* `{f}` — {origin ixs f}{if (template lls f).isSome then " — call specification above" else " — not proved yet"}\n")) ++
+s!"-/
 
 end Generated.{stem}
 "

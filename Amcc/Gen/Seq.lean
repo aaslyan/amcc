@@ -207,10 +207,8 @@ namespace Inlary
 
 variable (c : FieldCtx) (bound : Nat)
 
-/-- The array itself, on the owner: `g_Root.group` or `parent->group`. -/
-def arr : LVal := match c.glob with
-  | some g => .fld (.glob g) c.fld
-  | none   => fx "parent" c.fld
+/-- The array itself, on the owner: `parent->group`. -/
+def arr : LVal := fx "parent" c.fld
 
 def findDef : FunDef :=
   c.fnP "Find" [("i", .scalar .u64)] (some c.eT) [u32L "_i"]
@@ -234,10 +232,8 @@ namespace Ptr
 
 variable (c : FieldCtx)
 
-/-- The pointer itself, on its row: `g_Root.f` or `parent->f`. -/
-def slot : LVal := match c.glob with
-  | some g => .fld (.glob g) c.fld
-  | none   => fx "parent" c.fld
+/-- The pointer itself, on its row: `parent->f`. -/
+def slot : LVal := fx "parent" c.fld
 
 /-- `E *Get()` -/
 def getDef : FunDef := c.fnP "Get" [] (some c.eT) [] [ret (.rd (slot c))]

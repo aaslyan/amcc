@@ -1,19 +1,20 @@
 import Amcc.Containers.Basic
 
 /-!
-# `IList`: the intrusive doubly linked list, as a lens model
+# `Llist`: the intrusive doubly linked list, as a lens model
 
 One list over an abstract state `σ`: each element's links
 (`next`/`prev`/`inl`) and the parent's head fields (`head`/`tail`/`n`), as two
 lenses with their four laws (`ListLens`). Its two operations are the C's
 statement lists, one field write per assignment, in the C's order
-(`insertTailF`, `removeF`); the C proof (`Amcc/Containers/IList/Proof.lean`)
-shows that the template's C computes them on a memory, through the lens that
-reads the layout's fields of the heap.
+(`insertTailF`, `removeF`); `Amcc/Gen/LlistProof.lean` shows that the
+generated functions compute them on memory, through the lens that reads a
+field's names at object paths.
 
-Moved from the multi-asset exchange's `Store/C/List.lean` (the generic part:
-`Link`, `Head`, `ListLens` and its theorems), with handles `Nat` (heap block
-identities). The text is otherwise unchanged.
+Ported from `Containers/IList/Model.lean` (itself the multi-asset exchange's
+`Store/C/List.lean`): the handle type is now any `H` with decidable equality
+(here object paths), and `prevB`/`Chain.prev_eq` were added for `Prev`. The
+text is otherwise unchanged.
 
 ## What a client cites
 
@@ -24,7 +25,7 @@ identities). The text is otherwise unchanged.
   (qs.erase o)`; and `chainInv_*`, with the membership flag exact over a
   universe of rows.
 * reads: `Chain.head_eq` (the head is `qs.head?`), `Chain.next_eq`
-  (`next q = nextAfter qs q`);
+  (`next q = nextAfter qs q`), `Chain.prev_eq` (`prev q = prevB none qs q`);
 * frame within the list's own fields: `insertTailF_elem_not_mem`,
   `removeF_elem_not_mem` (rows not on the list, and not `o`, keep their
   links), `insertTailF_frame`, `removeF_frame` (anything the two setters leave
@@ -33,23 +34,25 @@ identities). The text is otherwise unchanged.
   the same for `removeF`.
 -/
 
-namespace Amcc.Containers.IList
+set_option linter.unusedSectionVars false
+
+namespace Amcc.Gen.Llist
 
 open Amcc.Containers
 
-/-- A handle: a heap block identity. -/
-abbrev H := Nat
+-- A handle `H`: whatever names a row (an object path, in the generated code).
+variable {H : Type} [DecidableEq H]
 
 /-! ## Links and heads -/
 
 /-- An element's links in one list (`*_next`, `*_prev`, `*_in`). -/
-@[ext] structure Link where
+@[ext] structure Link (H : Type) where
   next : Option H
   prev : Option H
   inl  : Bool
 
 /-- A parent's fields for one list (`*_head`, `*_tail`, `*_n`). -/
-@[ext] structure Head where
+@[ext] structure Head (H : Type) where
   head : Option H
   tail : Option H
   n    : UInt32
@@ -59,11 +62,11 @@ abbrev H := Nat
 
 /-- One intrusive list over a state `σ`: the element's links and the parent's
 head fields, each a lens. -/
-structure ListLens (σ : Type) where
-  elem    : σ → H → Link
-  setElem : σ → H → Link → σ
-  par     : σ → Head
-  setPar  : σ → Head → σ
+structure ListLens (H : Type) [DecidableEq H] (σ : Type) where
+  elem    : σ → H → Link H
+  setElem : σ → H → Link H → σ
+  par     : σ → Head H
+  setPar  : σ → Head H → σ
   elem_setElem : ∀ s p k q, elem (setElem s p k) q = if q = p then k else elem s q
   par_setElem  : ∀ s p k, par (setElem s p k) = par s
   elem_setPar  : ∀ s k q, elem (setPar s k) q = elem s q
@@ -71,7 +74,7 @@ structure ListLens (σ : Type) where
 
 namespace ListLens
 
-variable {σ : Type} (L : ListLens σ)
+variable {σ : Type} (L : ListLens H σ)
 
 /-! ### Single-field assignments -/
 
@@ -426,13 +429,36 @@ theorem chainInv_congr {s s' : σ} {rows qs : List H} (h : L.ChainInv s rows qs)
 /-! ## Reads -/
 
 /-- The first element (`*_head`) is the list's head. -/
-theorem Chain.head_eq {L : ListLens σ} {s : σ} {qs : List H} (h : L.Chain s qs) :
+theorem Chain.head_eq {L : ListLens H σ} {s : σ} {qs : List H} (h : L.Chain s qs) :
     (L.par s).head = qs.head? := h.head
 
 /-- The element after `q` (`q->*_next`) is the list's next one. -/
-theorem Chain.next_eq {L : ListLens σ} {s : σ} {qs : List H} (h : L.Chain s qs) :
+theorem Chain.next_eq {L : ListLens H σ} {s : σ} {qs : List H} (h : L.Chain s qs) :
     ∀ q ∈ qs, (L.elem s q).next = nextAfter qs q :=
   seg_next h.nodup h.fwd
+
+/-- The element before `q` in `qs` (`b` before the first). -/
+def prevB : Option H → List H → H → Option H
+  | _, [], _ => none
+  | b, a :: r, q => if a = q then b else prevB (some a) r q
+
+theorem bwd_prev {pv : H → Option H} :
+    ∀ {qs : List H} {b : Option H}, qs.Nodup → Bwd pv b qs → ∀ q ∈ qs, pv q = prevB b qs q
+  | [], _, _, _, q, hq => by cases hq
+  | a :: r, b, hnd, ⟨h1, h2⟩, q, hq => by
+    by_cases e : a = q
+    · subst e; simp [prevB, h1]
+    · have hq' : q ∈ r := by
+        rcases List.mem_cons.mp hq with h | h
+        · exact absurd h.symm e
+        · exact h
+      simp only [prevB, e, if_false]
+      exact bwd_prev (List.nodup_cons.mp hnd).2 h2 q hq'
+
+/-- The element before `q` (`q->*_prev`) is the list's previous one. -/
+theorem Chain.prev_eq {L : ListLens H σ} {s : σ} {qs : List H} (h : L.Chain s qs) :
+    ∀ q ∈ qs, (L.elem s q).prev = prevB none qs q :=
+  bwd_prev h.nodup h.bwd
 
 /-! ## Insert at the tail -/
 
@@ -491,7 +517,7 @@ theorem insertTailF_elem_not_mem {s : σ} {qs : List H} {o q : H} (h : L.Chain s
 
 /-- Splitting the list at `o`: the neighbours `remove` reads are the end of
 the part before and the start of the part after. -/
-theorem Chain.split {L : ListLens σ} {s : σ} {A B : List H} {o : H} (h : L.Chain s (A ++ o :: B)) :
+theorem Chain.split {L : ListLens H σ} {s : σ} {A B : List H} {o : H} (h : L.Chain s (A ++ o :: B)) :
     (L.elem s o).prev = A.getLast? ∧ (L.elem s o).next = B.head? ∧
     Seg (fun q => (L.elem s q).next) A (some o) ∧ Seg (fun q => (L.elem s q).next) B none ∧
     Bwd (fun q => (L.elem s q).prev) none A ∧ Bwd (fun q => (L.elem s q).prev) (some o) B := by
@@ -571,7 +597,7 @@ theorem chainInv_removeF {s : σ} {rows qs : List H} {o : H}
     · simp [hqo, h.flags q hq]
 
 /-- The neighbours `remove` writes are on the list. -/
-theorem Chain.neighbours_mem {L : ListLens σ} {s : σ} {qs : List H} {o q : H} (h : L.Chain s qs)
+theorem Chain.neighbours_mem {L : ListLens H σ} {s : σ} {qs : List H} {o q : H} (h : L.Chain s qs)
     (ho : o ∈ qs) : ((L.elem s o).prev = some q ∨ (L.elem s o).next = some q) → q ∈ qs := by
   obtain ⟨A, B, rfl⟩ := List.append_of_mem ho
   obtain ⟨hpv, hnx, -⟩ := h.split
@@ -587,4 +613,4 @@ theorem removeF_elem_not_mem {s : σ} {qs : List H} {o q : H} (h : L.Chain s qs)
 
 end ListLens
 
-end Amcc.Containers.IList
+end Amcc.Gen.Llist

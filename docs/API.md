@@ -101,7 +101,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 
 | Reftype | Operations (`O_f_<Op>`) | Meant to do | Theorem |
 | --- | --- | --- | --- |
-| `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | phase 2 |
+| `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | proved: `Amcc.Gen.Llist.rep_*`, below |
 | `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | phase 2 |
 | `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | phase 2 |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | phase 2 |
@@ -109,3 +109,33 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
 | `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | phase 2 |
+
+## `Llist` (`Amcc.Gen.Llist`, `Amcc/Gen/LlistProof.lean`)
+
+Proved once, for every field (`c : FieldCtx`); a schema's Lean file states
+each one for each of its `Llist` fields, as `Generated.<stem>.<O>_<f>_<Op>`,
+with no proof beyond `rfl` lookups.
+
+`Rep c m o qs` — memory `m` holds the list `qs` (row paths, head first) at
+owner path `o`: the owner's `head`/`tail`/`n` and each row's `next`/`prev`/`in`
+encode a chain, and the owner and rows are pairwise the same object or
+disjoint. `o` may be the root global, a row, or an inline-array element.
+`OwnerAt c o`: `parent` is `o` (under the root, `o` is `g_<Root>`).
+`fp c o S`: the owner's three fields and the three link fields of the rows in `S`.
+
+| Theorem | Call | Result | New state | Writes (with the owner's three fields) |
+| --- | --- | --- | --- | --- |
+| `rep_insert` | `Insert(o, q)`, `q ∉ qs`, `q.in = false`, `q` disjoint from `o` and `qs` | — | `Rep … (qs ++ [q])` | `q` and the old tail |
+| `rep_remove` | `Remove(o, q)`, `q ∈ qs` | — | `Rep … (qs.erase q)`, `q` unlinked (`NULL`, `NULL`, `false`) | `q` and its two neighbours |
+| `rep_removeFirst` | `RemoveFirst(o)` | `qs.head?` (`NULL` if empty) | `Rep … qs.tail` | rows of `qs` |
+| `rep_first` / `rep_last` | `First(o)` / `Last(o)` | `qs.head?` / `qs.getLast?` | unchanged | nothing |
+| `rep_n` / `rep_emptyQ` | `N(o)` / `EmptyQ(o)` | `qs.length` (as `u32`) / `qs.isEmpty` | unchanged | nothing |
+| `rep_next` / `rep_prev` | `Next(q)` / `Prev(q)`, `q ∈ qs` | the row after / before `q`, or `NULL` | unchanged | nothing |
+| `rep_inQ` | `InLlistQ(q)`, `q ∈ qs` | `true` | unchanged | nothing |
+| `rep_reads` | — | — | `Rep c · o qs` depends only on `fp c o (· ∈ qs)` | — |
+
+Hypotheses: `Valid c` (always true, `valid c`), the program's function under
+each name is the template's (`lookupFun`), `OwnerAt c o`, `Rep c m o qs`.
+`PWrites F m m'`: `m'` differs from `m` only at the fields `F`; with
+`rep_reads` this is the frame law: an operation on one field keeps every
+other field's `Rep` whose footprint it does not touch.

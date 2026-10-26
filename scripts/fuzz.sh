@@ -64,6 +64,6 @@ for s in "${seeds[@]}"; do
   cov="$(awk '$1>0' "$d/coverage.txt" | wc -l | tr -d ' ')/$(wc -l < "$d/coverage.txt" | tr -d ' ') functions called"
   never="$(awk '$1==0{print $2}' "$d/coverage.txt" | head -6 | tr '\n' ' ')"
   nnever="$(awk '$1==0' "$d/coverage.txt" | wc -l | tr -d ' ')"
-  [ "$nnever" -gt 6 ] && never="$never… ($nnever in all)"
+  [ "$nnever" -gt 6 ] && never="${never}… (${nnever} in all)"
   echo "fuzz: seed $s OK — $(tail -1 "$d.log" | sed 's/^amcc: //'); $cov${never:+ (never: $never)}${FAULT:+ (live, region faults every $FAULT)}${SAN:+, ASan/UBSan clean}"
 done

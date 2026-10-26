@@ -33,28 +33,35 @@ def nextF := c.xfN "next"
 def prevF := c.xfN "prev"
 def inF := c.xfN "in"
 
+/-- `Insert`'s statements once the row is known not to be in the list:
+`amc`'s append at the tail. -/
+def insertBody : List Stmt :=
+  [ set (lv "_old") (c.rpf "tail")
+  , set (fx "row" (nextF c)) c.enul
+  , set (fx "row" (prevF c)) (rv "_old")
+  , set (fx "row" (inF c)) (bl true)
+  , ifte (notNull "_old" c.elem) [set (fx "_old" (nextF c)) (rv "row")] [set (c.pf "head") (rv "row")]
+  , set (c.pf "tail") (rv "row")
+  , set (c.pf "n") (add (c.rpf "n") (u32l 1)) ]
+
 def insertDef : FunDef :=
   c.fnP "Insert" [("row", c.eT)] none [ptrL "_old" c.elem]
-    [ when (lnot (rf "row" (inF c)))
-      [ set (lv "_old") (c.rpf "tail")
-      , set (fx "row" (nextF c)) c.enul
-      , set (fx "row" (prevF c)) (rv "_old")
-      , set (fx "row" (inF c)) (bl true)
-      , ifte (notNull "_old" c.elem) [set (fx "_old" (nextF c)) (rv "row")] [set (c.pf "head") (rv "row")]
-      , set (c.pf "tail") (rv "row")
-      , set (c.pf "n") (add (c.rpf "n") (u32l 1)) ] ]
+    [ when (lnot (rf "row" (inF c))) (insertBody c) ]
+
+/-- `Remove`'s statements once the row is known to be in the list: the unlink. -/
+def removeBody : List Stmt :=
+  [ set (lv "_prev") (rf "row" (prevF c))
+  , set (lv "_next") (rf "row" (nextF c))
+  , ifte (notNull "_prev" c.elem) [set (fx "_prev" (nextF c)) (rv "_next")] [set (c.pf "head") (rv "_next")]
+  , ifte (notNull "_next" c.elem) [set (fx "_next" (prevF c)) (rv "_prev")] [set (c.pf "tail") (rv "_prev")]
+  , set (fx "row" (nextF c)) c.enul
+  , set (fx "row" (prevF c)) c.enul
+  , set (fx "row" (inF c)) (bl false)
+  , set (c.pf "n") (sub (c.rpf "n") (u32l 1)) ]
 
 def removeDef : FunDef :=
   c.fnP "Remove" [("row", c.eT)] none [ptrL "_prev" c.elem, ptrL "_next" c.elem]
-    [ when (rf "row" (inF c))
-      [ set (lv "_prev") (rf "row" (prevF c))
-      , set (lv "_next") (rf "row" (nextF c))
-      , ifte (notNull "_prev" c.elem) [set (fx "_prev" (nextF c)) (rv "_next")] [set (c.pf "head") (rv "_next")]
-      , ifte (notNull "_next" c.elem) [set (fx "_next" (prevF c)) (rv "_prev")] [set (c.pf "tail") (rv "_prev")]
-      , set (fx "row" (nextF c)) c.enul
-      , set (fx "row" (prevF c)) c.enul
-      , set (fx "row" (inF c)) (bl false)
-      , set (c.pf "n") (sub (c.rpf "n") (u32l 1)) ] ]
+    [ when (rf "row" (inF c)) (removeBody c) ]
 
 def firstDef : FunDef := c.fnP "First" [] (some c.eT) [] [ret (c.rpf "head")]
 def lastDef : FunDef := c.fnP "Last" [] (some c.eT) [] [ret (c.rpf "tail")]

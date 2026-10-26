@@ -20,10 +20,6 @@ import Amcc.Logic.Fresh
 import Amcc.Logic.Footprint
 import Amcc.Lens
 import Amcc.Containers.Basic
-import Amcc.Containers.IList.Model
-import Amcc.Containers.IList.Template
-import Amcc.Containers.IList.Proof
-import Amcc.Containers.IList.Checks
 import Amcc.Containers.OrdList.Tree
 import Amcc.Containers.OrdList.Template
 import Amcc.Containers.OrdList.TreeC
@@ -38,7 +34,6 @@ import Amcc.Containers.HashIdx.Footprint
 import Amcc.Containers.HashIdx.GrowProof
 import Amcc.Containers.HashIdx.Checks
 import Amcc.Containers.OrdList.Checks
-import Amcc.Containers.Book
 import Amcc.Schema
 import Amcc.Dmmeta
 import Amcc.Interface
@@ -75,6 +70,9 @@ import Amcc.Codegen.Parse
 import Amcc.Codegen.ParseChecks
 import Amcc.Gen.Basic
 import Amcc.Gen.Llist
+import Amcc.Gen.LlistModel
+import Amcc.Gen.LlistProof
+import Amcc.Logic.Path
 import Amcc.Gen.Atree
 import Amcc.Gen.Thash
 import Amcc.Gen.Seq
