@@ -93,6 +93,18 @@ struct-valued fields and keys its C handles by address and struct.
 "not covered" is the `Atree` and the xref of an element with an `Atree`
 index (round1's `Bucket`, wide's `Order`), marked so in the generated list.
 
+## Round 2 (`ROUND-2.md`)
+
+Done: Thash and Bheap inserts after a reservation cannot trap and keep the
+bucket count (`insertMaybe_reserved`, `insert_reserved`); Thash `Remove` keeps
+`buckets_n`; zero is empty for every index reftype, and a new pool row holds
+every index it owns empty, inside its `Inlary` elements too
+(`EmptyProof`); a `Tary` row written through `Find`'s pointer (`TaryWrite`);
+`--module-prefix`; and `Thash open:Y`, an open-addressing table
+(`Ohash`, `OhashModel` … `OhashProof`, `XrefOhash`), ported from the
+exchange's proofs. An index's block may now hold small records
+(`IxSpec.auxF`), which the open table's slot array needed.
+
 ## Earlier work that stays
 
 The array-table, static pool, up-pointer, `Lary` and `Smallstr` templates

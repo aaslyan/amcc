@@ -63,6 +63,35 @@ to 10⁶ rows. Reproduce with `HOST=server bash scripts/bench.sh` (or without
 | Item_XrefMaybe (5 indexes)     | 80.8 |  158 |  582 |  1406 |
 | Item_Unxref (5 indexes)        | 58.0 | 84.4 |  283 |   435 |
 
+## The open-addressing Thash beside the chained one
+
+`Root.ind_oitem` is an open-addressing `Thash` (`open:Y`, `docs/DIVERGENCE.md`
+§4.13) over the same rows, keyed by the same `id`: same driver, same keys,
+measured in round 2 (same machine, same method). The chained rows are from
+the same run.
+
+| operation                      |  10³ |  10⁴ |  10⁵ |   10⁶ |
+|--------------------------------|-----:|-----:|-----:|------:|
+| Thash InsertMaybe (chained)    |  6.8 | 13.9 | 73.8 |   236 |
+| Thash InsertMaybe (open)       |  3.6 | 14.9 | 44.6 |   113 |
+| Thash Find (chained)           |  2.5 |  4.5 | 35.6 |   100 |
+| Thash Find (open)              |  1.1 |  4.3 | 14.9 |  44.2 |
+| Thash Remove (chained)         |  3.7 |  6.8 | 42.0 |  99.8 |
+| Thash Remove (open)            |  3.2 | 14.5 | 45.0 |   129 |
+
+- **`Find` costs less than half at scale** (44 ns against 100 ns at 10⁶): a
+  probe reads one slot (row pointer and cached hash side by side) and the row
+  only on a hash match, about one cache miss for the slot and one for the row.
+  The chained table reads the bucket, then the key and link of each row on the
+  chain.
+- **`InsertMaybe` too** (113 ns against 236 ns): the same probe finds a
+  duplicate or the free slot, with no row read on the way.
+- **`Remove` costs a little more** (129 ns against 100 ns): it reads the row's
+  stored hash, probes for its slot, then shifts the cluster after it back,
+  where the chained table only unlinks.
+- The load is at most one half (the slots are at least twice the rows), so
+  clusters stay short; at 10⁶ rows the slot array is 2²¹ slots of 16 bytes.
+
 Runs vary by about ±20% at 10⁵, the size where the working set leaves the
 caches. Below and above it they agree within a few percent.
 

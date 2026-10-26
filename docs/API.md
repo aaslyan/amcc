@@ -104,7 +104,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | proved: `Amcc.Gen.Llist.rep_*`, below |
 | `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | not proved this round (`Rbtree` is) |
 | `Rbtree` | the same as `Atree` | the rows sorted by the sort field, equal keys in insertion order | proved: `Amcc.Gen.Rbtree.rep_*`, below |
-| `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | proved: `Amcc.Gen.ThashC.Th.*`, below |
+| `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | proved: `Amcc.Gen.ThashC.Th.*` (chained) and `Amcc.Gen.OhashC.Oh.*` (`open:Y`), below |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
@@ -249,6 +249,48 @@ the set is exact (`Rep`'s list); growth keeps it (`absReserve_spec`). The
 frame (fact 5): `rep_frame` — `Rep` reads only `repFp` (the owner's three,
 the rows' four, the block); with `PWrites` this is the frame law. A refused
 allocation traps, as `amc`'s `FatalErrorExit` stops the process.
+
+## `Thash open:Y` (`Amcc.Gen.OhashC`, `Amcc/Gen/OhashC.lean` … `OhashProof.lean`)
+
+AMCC's open-addressing variant (`docs/DIVERGENCE.md` §4.13): the same
+functions and the same view as the chained table, stored as one array of
+slots, each a record of a row pointer and that row's cached hash; linear
+probing; backward-shift delete. Proved once, for every field (`t :
+OhashC.Oh`); a schema's Lean file states each one per `open:Y` field, with
+`decide` for `t.Valid` and `t.SlotApart` (the field's names are not the
+slot's two, `_row` and `_hash`), `rfl` for `t.SlotZero program` (the program
+clears a slot to a `NULL` row and hash `0`) and the lookups. The algorithm is
+the exchange's proved one, ported (`OhashModel`): `HashOK T n hv idx`, the
+table `T` holds the rows `idx` with every probe path occupied.
+
+`t.Rep m o rs` — memory `m` holds the set `rs` at owner `o`: `<f>_slots_n` is
+`0` with no array and no rows, or a power of two `S` from 4 to `2^30` with
+the array `<f>_slots` of `S` slot records (`Slots`) holding a table `T`
+(`Tab`: each slot's row, and for a row its stored hash) on which `HashOK T
+|rs|` holds; every row's flag set, key decodable and stored hash its key's;
+no two rows have one key; the count is `|rs|`; the owner, the rows and the
+array are separate. `opW m o S`: the owner's three fields, the stored hash
+and flag of the rows `S`, and the slot array (whole).
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `hash_call` (`ThashC`) | `Hash(kv)` | `hashV kv` | unchanged | nothing |
+| `find_spec` | `Find(o, kv)`, `kv` a key of value `k` | the row of `rs` with key `k`, or `NULL` | unchanged | nothing |
+| `insertMaybe_spec` | `InsertMaybe(o, q)`, `q ∉ rs` ready (flag clear, stored hash readable, key decodes) | `true` exactly when no row of `rs` has `q`'s key | `true`: `Rep … (q :: rs)`; `false`: `Rep … rs`; with `slots_n ≥ 2(|rs| + 1)` before, `slots_n` unchanged | `opW m o (q :: rs)` (a new array is fresh); a trap only when `slots_n < 2(|rs| + 1)` and the allocator refuses |
+| `insertMaybe_reserved` | as above, with `slots_n ≥ 2(|rs| + 1)` (as after `Reserve`) | as above | as above; `slots_n` unchanged | **never traps**, no allocation |
+| `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear, its stored hash and key unchanged; `slots` and `slots_n` unchanged | `opW m o rs` |
+| `reserve_spec` / `absReserve_spec` | `Reserve(o, k)` / `AbsReserve(o, n)`, `≤ 2^29` | — | `Rep … rs` with at least `2(|rs| + k)` / `2n` slots; memory unchanged when there were already that many | `opW m o rs`; a trap only when there were fewer and the allocator refuses |
+| `n_spec` | `N(o)` | `|rs|` | unchanged | nothing |
+| `inHashQ_spec` | `InHashQ(q)`, `q ∈ rs` | `true` | unchanged | nothing |
+| `rep_frame` | — | — | `Rep` depends only on `repFp` (the owner's three, the rows' three, the slot array) | — |
+
+Hypotheses as the chained table's. Growth keeps the load at most one half:
+`AbsReserve(n)` allocates when the slots are fewer than `2n`. As an xref index
+(`Xref.ohashIx`, `Amcc/Gen/XrefOhash.lean`) it is the chained table's, except
+that its block holds records (`IxSpec.auxF` = the slot's two names): a field
+of any other name is outside it (`fld_not_elemarr`), which the static check
+of every xref (`staticOkB`) and delete (`DelOk`) decides. Zero is empty:
+`Empty.Oh.rep_zero`.
 
 ## `Bheap` (`Amcc.Gen.BheapC`, `Amcc/Gen/BheapModel.lean` … `BheapProof.lean`)
 
