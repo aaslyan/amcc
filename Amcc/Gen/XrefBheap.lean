@@ -125,7 +125,7 @@ def bheapIx (p : Program) (hv : t.Valid)
     rcases hcase with ⟨-, h⟩ | ⟨-, b', h, ⟨vs, hvs, -, hvp, -⟩, -⟩
     · rw [h] at hb; cases hb
     · rw [h] at hb; cases hb
-      exact ⟨b, vs, rfl, hvs, hvp⟩
+      exact ⟨b, vs, rfl, hvs, fun x hx => (hvp x hx).elemV _⟩
   repReadable := fun hr r h => bheap_readable t hr r h
   readyReadable := by
     rintro m o v q ⟨h1, h2, h3⟩ r ⟨x, f, rfl, hf, rfl⟩

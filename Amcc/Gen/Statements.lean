@@ -127,6 +127,13 @@ def thashSpecs : List (String × String × List String) :=
   , ("InsertMaybeReserved", "insertMaybe_reserved", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
   , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"]) ]
 
+/-- The open `Thash`'s functions (`Amcc/Gen/Ohash.lean`), from the field's
+`oh` (written `T`). -/
+def ohashOps : List (String × String) :=
+  [ ("Hash", "Thash.hashDef T.c T.kt"), ("AbsReserve", "Ohash.absReserveDef T.c"), ("Reserve", "Ohash.reserveDef T.c")
+  , ("InsertMaybe", "Ohash.insertMaybeDef T.c T.key"), ("Find", "Ohash.findDef T.c T.key T.kt")
+  , ("Remove", "Ohash.removeDef T.c"), ("N", "Ohash.nDef T.c"), ("InHashQ", "Ohash.inHashQDef T.c") ]
+
 def pr {α : Type} [Repr α] (a : α) : String := (repr a).pretty 1000000
 
 /-- The generated function a stated fact is about, when its name is not the
@@ -168,7 +175,9 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     match ix.field.reftype with
     | .Llist => some ⟨ix, .Llist, llistOps.map (fun (op, dn) => (op, s!"Llist.{dn} ctx_{t}", false))⟩
     | .Rbtree => some ⟨ix, .Rbtree, rbtreeOps.map (fun (op, tm, i) => (op, tm.replace "T." s!"tr_{t}.", i))⟩
-    | .Thash => some ⟨ix, .Thash, thashOps.map (fun (op, tm) => (op, tm.replace "T." s!"th_{t}.", false))⟩
+    | .Thash =>
+      if ix.openHash then some ⟨ix, .Thash, ohashOps.map (fun (op, tm) => (op, tm.replace "T." s!"oh_{t}.", false))⟩
+      else some ⟨ix, .Thash, thashOps.map (fun (op, tm) => (op, tm.replace "T." s!"th_{t}.", false))⟩
     | .Tpool =>
       let xrefs := (xrefsByElem d ixs).toOption.getD []
       let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
@@ -256,12 +265,14 @@ theorem {t}_reads (o : Path) (zs : List Path) :
 "
   return out
 
-/-- One `Thash` field's section. -/
+/-- One `Thash` field's section: the chained table's theorems (`ThashC.Th`),
+or the open one's (`OhashC.Oh`). -/
 def thashSection (pf : Proved) : String := Id.run do
   let ix := pf.ix
   let t := tag ix
-  let th := s!"th_{t}"
-  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`) -/\n\n"
+  let th := if ix.openHash then s!"oh_{t}" else s!"th_{t}"
+  let ns := if ix.openHash then "OhashC.Oh" else "ThashC.Th"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`{if ix.openHash then ", open" else ""}) -/\n\n"
   out := out ++ s!"theorem {t}_valid : {th}.Valid := by decide\n\n"
   out := out ++ lookups pf s!"{th}.c" ++ "\n"
   out := out ++ s!"/-- `{ix.ctx.fn "Hash"}`: `ThashC.hash_call` for this field. -/
@@ -272,11 +283,17 @@ theorem {t}_Hash : type_of% (@ThashC.hash_call program {th}.c {th}.kt {t}_lk_Has
   for (op, thm, as) in thashSpecs do
     let args := " ".intercalate (as.map (fun a => if a == "!V" then s!"{t}_valid" else s!"{t}_lk_{a}"))
     let term := if as.head? == some "!V" then
-        s!"@ThashC.Th.{thm} {th} {t}_valid program {" ".intercalate ((as.drop 1).map (fun a => s!"{t}_lk_{a}"))}"
-      else s!"@ThashC.Th.{thm} {th} program {args}"
-    out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `ThashC.Th.{thm}` for this field. -/
+        s!"@{ns}.{thm} {th} {t}_valid program {" ".intercalate ((as.drop 1).map (fun a => s!"{t}_lk_{a}"))}"
+      else s!"@{ns}.{thm} {th} program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `{ns}.{thm}` for this field. -/
 theorem {t}_{op} : type_of% ({term}) :=
   {term}
+
+"
+  if ix.openHash then
+    out := out ++ s!"/-- What the open table at `o` depends on: `OhashC.Oh.rep_frame` for this field. -/
+theorem {t}_reads : type_of% (@OhashC.Oh.rep_frame {th}) :=
+  @OhashC.Oh.rep_frame {th}
 
 "
   return out
@@ -288,7 +305,9 @@ def emptyRep (j : Indexed) (P : String) : Option (String × String) :=
   match j.field.reftype with
   | .Llist => some (s!"Llist.Rep ctx_{t} m ({P}) []", s!"Empty.Llist.rep_zero (c := ctx_{t})")
   | .Rbtree => some (s!"tr_{t}.Rep m ({P}) []", s!"Empty.Tr.rep_zero (t := tr_{t})")
-  | .Thash => some (s!"th_{t}.Rep m ({P}) []", s!"Empty.Th.rep_zero (t := th_{t})")
+  | .Thash =>
+    if j.openHash then some (s!"oh_{t}.Rep m ({P}) []", s!"Empty.Oh.rep_zero (t := oh_{t})")
+    else some (s!"th_{t}.Rep m ({P}) []", s!"Empty.Th.rep_zero (t := th_{t})")
   | .Bheap => some (s!"bh_{t}.Rep m ({P}) []", s!"Empty.Bh.rep_zero (t := bh_{t})")
   | .Tary => some (s!"Tary.RepB ctx_{t} structs m ({P}) none 0 []", s!"Empty.Tary.rep_zero (c := ctx_{t})")
   | _ => none
@@ -298,7 +317,8 @@ def emptyZs (j : Indexed) : String :=
   let t := tag j
   match j.field.reftype with
   | .Llist => s!"Empty.llistZ ctx_{t}" | .Rbtree => s!"Empty.rbtreeZ tr_{t}"
-  | .Thash => s!"Empty.thashZ th_{t}" | .Bheap => s!"Empty.bheapZ bh_{t}"
+  | .Thash => if j.openHash then s!"Empty.ohashZ oh_{t}" else s!"Empty.thashZ th_{t}"
+  | .Bheap => s!"Empty.bheapZ bh_{t}"
   | _ => s!"Empty.taryZ ctx_{t}"
 
 /-- A pool's new row: every index it owns, and every index inside its
@@ -463,6 +483,8 @@ def ixSpecTerm (ix : Indexed) (key : String) : String :=
     s!"Xref.rbtreeIx tr_{t} program {key} {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
   else if ix.field.reftype == .Bheap then
     s!"Xref.bheapIx bh_{t} program {t}_valid {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove"
+  else if ix.field.reftype == .Thash && ix.openHash then
+    s!"Xref.ohashIx oh_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else if ix.field.reftype == .Thash then
     s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
@@ -472,7 +494,7 @@ def ixCtxTerm (ix : Indexed) : String :=
   let t := s!"{ix.ctx.owner}_{ix.ctx.fld}"
   if ix.field.reftype == .Rbtree then s!"tr_{t}.c"
   else if ix.field.reftype == .Bheap then s!"bh_{t}.c"
-  else if ix.field.reftype == .Thash then s!"th_{t}.c"
+  else if ix.field.reftype == .Thash then (if ix.openHash then s!"oh_{t}.c" else s!"th_{t}.c")
   else s!"ctx_{t}"
 
 /-- An index with an `IxSpec`, outside an xref: a list, a tree, a unique hash. -/
@@ -598,7 +620,9 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Rbtree => some s!"(Rbtree.emit tr_{t}.c tr_{t}.key tr_{t}.kt).funs"
   | .Atree => let (k, kt) := key .sortfld; some s!"(Atree.emit ctx_{t} {k.quote} {pr kt}).funs"
   | .Bheap => some s!"(Bheap.emit bh_{t}.c bh_{t}.key).funs"
-  | .Thash => some s!"(Thash.emit th_{t}.c th_{t}.key th_{t}.kt).funs"
+  | .Thash =>
+    if ix.openHash then some s!"(Ohash.emit oh_{t}.c oh_{t}.key oh_{t}.kt).funs"
+    else some s!"(Thash.emit th_{t}.c th_{t}.key th_{t}.kt).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
@@ -674,7 +698,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       s!"def tr_{tag ix} : RbtreeC.Tr := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
     else if ix.field.reftype == .Thash then
       let (k, kt) := hashKey d ix
-      s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+      if ix.openHash then s!"def oh_{tag ix} : OhashC.Oh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+      else s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
     else if ix.field.reftype == .Bheap then
       let (k, kt) := sortKey d ix
       s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
@@ -695,6 +720,7 @@ import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
+import Amcc.Gen.OhashProof
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.TaryWrite
@@ -763,7 +789,7 @@ end Generated.{stem}
       let js := (inlaryInner d ixs pf.ix).filterMap (fun j =>
         numbered.findSome? (fun (k, q) => if tag q.ix == tag j then some (k + 1) else none))
       String.join (js.eraseDups.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
-        (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\n")
+        (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}
@@ -789,6 +815,7 @@ open CSubset Amcc.Gen Amcc.Logic
     (s!"{M}Spec{k}.lean", String.join (((xs.filterMap fieldSpec) ++ (poolsOf e).map (·.1)).eraseDups.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
       s!"import Amcc.Gen.XrefIx
 import Amcc.Gen.XrefBheap
+import Amcc.Gen.XrefOhash
 import Amcc.Gen.DeleteProof
 
 /-!

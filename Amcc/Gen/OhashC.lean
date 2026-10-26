@@ -163,6 +163,12 @@ def Valid : Prop := (t.rowFields ++ t.parFields).Nodup
 
 instance : Decidable t.Valid := by unfold Valid; exact inferInstance
 
+/-- Its names are not the slot record's (always so: a schema name never begins
+with `_`). Decidable, checked per schema; the xref instance needs it. -/
+def SlotApart : Prop := ∀ f ∈ t.rowFields ++ t.parFields, f ∉ slotNames
+
+instance : Decidable t.SlotApart := by unfold SlotApart; exact inferInstance
+
 /-- A row's key, as a number. -/
 def keyN (m : Mem) (r : Path) : Option Nat := decKey t.kt (rdP m r t.key)
 

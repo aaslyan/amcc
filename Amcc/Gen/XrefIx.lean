@@ -542,7 +542,7 @@ def thashIx (p : Program) (hv : t.Valid)
     intro m o v hr w ⟨b, hb, e⟩
     subst e
     obtain ⟨vs, hvs, hp⟩ := t.rep_blk hr hb
-    exact ⟨b, vs, rfl, hvs, hp⟩
+    exact ⟨b, vs, rfl, hvs, fun x hx => (hp x hx).elemV _⟩
   repReadable := fun hr r h => thash_readable t hr r h
   readyReadable := by
     rintro m o v q ⟨h1, h2, h3, kv, h4, -⟩ r ⟨x, f, rfl, hf, rfl⟩
