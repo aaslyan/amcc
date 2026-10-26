@@ -121,6 +121,12 @@ def origin (ixs : List Indexed) (f : Ident) : String :=
 /-- A field's prefix in the file. -/
 def tag (ix : Indexed) : String := s!"{ix.ctx.owner}_{ix.ctx.fld}"
 
+/-- The bound of an `Inlary` of a ctype (`none`: of a scalar, or unbounded). -/
+def inlaryBound (d : Dmmeta.Db) (ix : Indexed) : Option Nat :=
+  match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
+  | none, some n => some n
+  | _, _ => none
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -142,6 +148,13 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ("Alloc", s!"Tpool.allocDef ctx_{t}", false), ("Delete", s!"Tpool.deleteDef ctx_{t} ({pr unx})", false),
         ("Reserve", s!"Tpool.reserveDef ctx_{t}", false)]⟩
     | .Ptr => some ⟨ix, .Ptr, [("Get", s!"Ptr.getDef ctx_{t}", false), ("Set", s!"Ptr.setDef ctx_{t}", false)]⟩
+    | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
+        ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
+        ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
+        ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]⟩
+    | .Inlary =>
+      (inlaryBound d ix).map fun n => ⟨ix, .Inlary, [("Find", s!"Inlary.findDef ctx_{t} {n}", false),
+        ("qFind", s!"Inlary.qFindDef ctx_{t}", false), ("N", s!"Inlary.nDef ctx_{t} {n}", false)]⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -286,6 +299,32 @@ theorem {t}_SetWrites : type_of% (@Ptr.set_writes ctx_{t}) :=
 "
   return out
 
+/-- `Tary`'s call specifications: the name, the theorem, and its arguments
+after the field (`!Z`: `ZOk`, else a lookup). -/
+def tarySpecs : List (String × String × List String) :=
+  [ ("N", "n_spec", ["N"]), ("Find", "find_spec", ["Find"]), ("qFind", "qFind_spec", ["qFind"])
+  , ("RemoveAll", "removeAll_spec", ["RemoveAll"]), ("AbsReserve", "absReserve_spec", ["AbsReserve", "!Z"])
+  , ("Reserve", "reserve_spec", ["Reserve", "AbsReserve", "!Z"])
+  , ("Alloc", "alloc_spec", ["Alloc", "Reserve", "AbsReserve", "!Z"])
+  , ("AllocRoom", "alloc_room", ["Alloc", "Reserve", "AbsReserve", "!Z"]) ]
+
+/-- One `Tary` field's section. -/
+def tarySection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Tary`) -/\n\n"
+  out := out ++ s!"theorem {t}_zok : Tpool.ZOk ctx_{t} structs program := by decide\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  for (nm, thm, as) in tarySpecs do
+    let args := " ".intercalate (as.map (fun a => if a == "!Z" then s!"{t}_zok" else s!"{t}_lk_{a}"))
+    let term := s!"@Tary.{thm} ctx_{t} structs program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn (if nm == "AllocRoom" then "Alloc" else nm)}`: `Tary.{thm}` for this field. -/
+theorem {t}_{nm} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- The reftypes whose `IxSpec` exists (`Amcc/Gen/XrefIx.lean`), with the
 call depth their insert and remove need. -/
 def ixDepth : Dmmeta.Reftype → Option Nat
@@ -301,6 +340,73 @@ def ixCovered (x : XrefIx) : Bool :=
 /-- An element is covered when every one of its indexes has an `IxSpec`. -/
 def xrefCovered (xs : List XrefIx) : Bool := xs.all ixCovered
 
+/-- An index's `IxSpec`, as a term over the field's facts in its `Spec`
+module; `key` names the sort-key function an `Rbtree`'s takes. -/
+def ixSpecTerm (ix : Indexed) (key : String) : String :=
+  let t := s!"{ix.ctx.owner}_{ix.ctx.fld}"
+  if ix.field.reftype == .Rbtree then
+    s!"Xref.rbtreeIx tr_{t} program {key} {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
+  else if ix.field.reftype == .Thash then
+    s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+  else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
+
+/-- The field context term of an index's `IxSpec`. -/
+def ixCtxTerm (ix : Indexed) : String :=
+  let t := s!"{ix.ctx.owner}_{ix.ctx.fld}"
+  if ix.field.reftype == .Rbtree then s!"tr_{t}.c"
+  else if ix.field.reftype == .Thash then s!"th_{t}.c"
+  else s!"ctx_{t}"
+
+/-- An index with an `IxSpec`, outside an xref: a list, a tree, a unique hash. -/
+def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
+  match ix.field.reftype with
+  | .Llist | .Rbtree => true
+  | .Thash => match d.attr? .thash ix.ownerName ix.field.name with
+    | some (.thash _ _ u) => u
+    | _ => false
+  | _ => false
+
+/-- The indexes inside an `Inlary` field's elements that have an `IxSpec`. -/
+def inlaryInner (d : Dmmeta.Db) (ixs : List Indexed) (ix : Indexed) : List Indexed :=
+  ixs.filter (fun j => j.ctx.owner == ix.ctx.elem && hasIxSpec d j)
+
+/-- One `Inlary` field's section: the three functions, the elements'
+disjointness, and per index inside the element with an `IxSpec`, the frame
+law between elements (`Inlary.insert_keeps`, `Inlary.remove_keeps`). -/
+def inlarySection (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let n := (inlaryBound d ix).getD 0
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Inlary`, {n} elements) -/\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  for (op, term) in [("N", s!"@Inlary.n_spec ctx_{t} {n} program {t}_lk_N"),
+      ("Find", s!"@Inlary.find_spec ctx_{t} {n} program {t}_lk_Find (by decide)"),
+      ("qFind", s!"@Inlary.qFind_spec ctx_{t} program {t}_lk_qFind")] do
+    out := out ++ s!"/-- `{ix.ctx.fn op}`: `Inlary.{op.decapitalize}_spec` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- No path below element `i` overlaps one below element `j ≠ i`: `Inlary.elem_disj`. -/
+theorem {t}_disj (o : Path) \{i j : Nat} (hij : i ≠ j) (s u : List PathStep) :
+    (pathApp (Inlary.elemP o ctx_{t}.fld i) s).overlaps (pathApp (Inlary.elemP o ctx_{t}.fld j) u) = false :=
+  Inlary.elem_disj hij s u
+
+"
+  for j in inlaryInner d ixs ix do
+    let tj := tag j
+    let kb := if j.field.reftype == .Rbtree then " (key : Path → Nat)" else ""
+    let spec := ixSpecTerm j "key"
+    for (nm, thm) in [("insertKeeps", "insert_keeps"), ("removeKeeps", "remove_keeps")] do
+      let term := s!"fun O => @Inlary.{thm} program {ixCtxTerm j} ({spec}) O ctx_{t}.fld"
+      out := out ++ s!"/-- `{j.ownerName}.{j.field.name}` inside two elements of `{ix.ownerName}.{ix.field.name}`:
+`Inlary.{thm}` for that index. -/
+theorem {t}_{tj}_{nm}{kb} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- One covered element's section: the lookups, its indexes as `Xref.Ix`
 terms over the call's state, the static check (`rfl`), and the two call
 specifications. -/
@@ -312,13 +418,7 @@ def xrefSection (e : Ident) (xs : List XrefIx) : String := Id.run do
     s!" (o_{k} : Path) (v_{k} : List Path) (b_{k} : Bool) (pv_{k} : Option Path)"))
   let args := String.join (ks.map (fun (x, k) =>
     (if x.ix.field.reftype == .Rbtree then s!" key_{k}" else "") ++ s!" o_{k} v_{k} b_{k} pv_{k}"))
-  let spec (x : XrefIx) (k : Nat) : String :=
-    let t := s!"{x.ix.ctx.owner}_{x.ix.ctx.fld}"
-    if x.ix.field.reftype == .Rbtree then
-      s!"Xref.rbtreeIx tr_{t} program key_{k} {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
-    else if x.ix.field.reftype == .Thash then
-      s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
-    else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
+  let spec (x : XrefIx) (k : Nat) : String := ixSpecTerm x.ix s!"key_{k}"
   let ixs := ",\n    ".intercalate (ks.map (fun (x, k) => s!"⟨xr_{e}_{k}, {spec x k}, o_{k}, v_{k}, b_{k}, pv_{k}⟩"))
   let mut out := s!"/-! ## `{e}`: the cross-references -/\n\n"
   out := out ++ s!"theorem {e}_lk_XrefMaybe : lookupFun program \"{e}_XrefMaybe\" = .ok (xrefMaybeDef \"{e}\" xs_{e}) := by rfl\n"
@@ -352,6 +452,8 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Tpool => tpoolSection d ixs pf
   | .Thash => thashSection pf
   | .Ptr => ptrSection pf
+  | .Inlary => inlarySection d ixs pf
+  | .Tary => tarySection pf
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -457,6 +559,8 @@ import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
+import Amcc.Gen.InlaryProof
+import Amcc.Gen.TaryGrow
 
 /-!
 # `{stem}`: the generated program
@@ -512,8 +616,16 @@ s!"-/
 
 end Generated.{stem}
 "
+  let extra (pf : Proved) : String :=
+    if pf.rt == .Inlary then
+      let js := (inlaryInner d ixs pf.ix).filterMap (fun j =>
+        numbered.findSome? (fun (k, q) => if tag q.ix == tag j then some (k + 1) else none))
+      String.join (js.eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
+        (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\n")
+    else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import Amcc.Generated.{M}
+" ++ extra pf ++ s!"
 
 /-!
 # `{stem}`: `{pf.ix.ownerName}.{pf.ix.field.name}` (`{pf.rt.name}`), stated

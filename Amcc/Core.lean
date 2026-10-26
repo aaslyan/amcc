@@ -70,6 +70,9 @@ import Amcc.Gen.ThashRemove
 import Amcc.Gen.ThashGrow
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
+import Amcc.Gen.InlaryProof
+import Amcc.Gen.TaryC
+import Amcc.Gen.TaryGrow
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeModel
 import Amcc.Gen.RbtreeSide
