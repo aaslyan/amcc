@@ -6,7 +6,7 @@ specification's statement text, and every theorem's axioms.
 
 * The call specifications are the theorems `rep_*` and `valid` in
   `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`), `Xref`'s (`xrefSpecs`), `Thash`'s
-  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s, `Delete.delete_spec` and zero-is-empty (`Empty`): one per reftype
+  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s, the open `Thash`'s (`ohashSpecs`), `Delete.delete_spec` and zero-is-empty (`Empty`): one per reftype
   operation, proved once for every field. Their statements, pretty-printed, one per entry, go to stdout; the
   script diffs them against `docs/STATEMENTS.txt`.
 * Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
@@ -40,6 +40,10 @@ def inlarySpecs : List String :=
 def tarySpecs : List String :=
   ["n_spec", "find_spec", "qFind_spec", "removeAll_spec", "absReserve_spec", "reserve_spec", "alloc_spec",
    "alloc_room", "wrP_row"]
+/-- The open `Thash`'s, in `OhashC.Oh`. -/
+def ohashSpecs : List String :=
+  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "insertMaybe_spec", "insertMaybe_reserved",
+   "n_spec", "inHashQ_spec", "rep_frame"]
 /-- `Bheap`'s, in `BheapC.Bh`. -/
 def bheapSpecs : List String :=
   ["reserve_spec", "insert_spec", "insert_reserved", "remove_spec", "first_spec", "removeFirst_spec", "n_spec", "inBheapQ_spec",
@@ -55,6 +59,7 @@ def isSpec (n : Name) : Bool :=
       (r == "Empty" && s == "cleared_zeroOn")
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "ThashC") "Th") s => thashSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "BheapC") "Bh") s => bheapSpecs.contains s
+  | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "OhashC") "Oh") s => ohashSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "Empty") _) s => s == "rep_zero"
   | _ => false
 

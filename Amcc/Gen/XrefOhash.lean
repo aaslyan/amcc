@@ -43,7 +43,7 @@ theorem ohash_readable {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs)
     · rcases hcase with ⟨-, h, -⟩ | ⟨-, b, h, -⟩ <;> exact isSome_of_rdP h
     · exact isSome_of_rdP hsN
     · exact isSome_of_rdP hcnt
-  · obtain ⟨hin, kv, hk, -, hh⟩ := t.ohash_row hr hx
+  · obtain ⟨hin, kv, hk, -, hh⟩ := ohash_row t hr hx
     simp only [Oh.rowFields, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl
     · exact isSome_of_rdP hk
@@ -60,7 +60,7 @@ theorem ohash_opW {m : Mem} {o : Path} {S : Path → Prop} {w : Path} (h : t.opW
 /-- A ready row is not in the set. -/
 theorem ohash_not_mem {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) {q : Path}
     (hq : rdP m q t.inl = some (.bool false)) : q ∉ rs := fun h => by
-  rw [(t.ohash_row hr h).1] at hq; cases hq
+  rw [(ohash_row t hr h).1] at hq; cases hq
 
 /-- A path inside a block reads as the block's root does below it. -/
 theorem readMem_below (m : Mem) (b : Nat) (s : List PathStep) :
@@ -97,12 +97,12 @@ def ohashIx (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
   kFind := 1
   insert := by
     intro m o v q d hf hown hr hrdy hfit ⟨hsep, hcap⟩
-    rcases t.insertMaybe_spec hv hlkI hlkH hlkR hlkA hz hown hr hf (t.ohash_not_mem hr hrdy.1) hrdy hsep hcap d with
+    rcases t.insertMaybe_spec hv hlkI hlkH hlkR hlkA hz hown hr hf (ohash_not_mem t hr hrdy.1) hrdy hsep hcap d with
       ⟨kt, -, hc, -, -⟩ | ⟨m', w, hc, hiff, htrue, -, hpw, hblk, -⟩
     · exact Or.inr ⟨kt, hc⟩
     · have hw : w = true := hiff.mpr hfit
       subst hw
-      refine Or.inl ⟨m', hc, htrue rfl, List.mem_cons_self .., hpw.mono (fun w h => t.ohash_opW h), fun w hw' => ?_⟩
+      refine Or.inl ⟨m', hc, htrue rfl, List.mem_cons_self .., hpw.mono (fun w h => ohash_opW t h), fun w hw' => ?_⟩
       obtain ⟨b, hb, rfl⟩ := hw'
       rcases hblk b hb with h | h
       · exact Or.inl h
@@ -110,9 +110,9 @@ def ohashIx (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
   remove := by
     intro m o v q d hown hr hq
     obtain ⟨m', hc, hr', hfl, hpw, hsE, -, hhv, hkey⟩ := t.remove_spec hv hlkD hown hr hq (d + 0)
-    obtain ⟨-, kv, hk, hdk, hh⟩ := t.ohash_row hr hq
+    obtain ⟨-, kv, hk, hdk, hh⟩ := ohash_row t hr hq
     have hready : t.Ready m' q := ⟨hfl, by rw [hhv, hh]; rfl, kv, by rw [hkey]; exact hk, hdk⟩
-    exact ⟨m', hc, hr', hready, hfl, hpw.mono (fun w h => t.ohash_opW h),
+    exact ⟨m', hc, hr', hready, hfl, hpw.mono (fun w h => ohash_opW t h),
       fun w ⟨b, hb, e⟩ => ⟨b, by rw [← hsE]; exact hb, e⟩⟩
   repReads := by
     intro m m' o v hr hag
@@ -152,7 +152,7 @@ def ohashIx (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     simp only [Oh.wFields, Oh.rowFields, Oh.parFields, List.mem_append, List.mem_cons, List.not_mem_nil,
       or_false] at hf ⊢
     rcases hf with h | h | h <;> simp_all
-  repReadable := fun hr r h => t.ohash_readable hr r h
+  repReadable := fun hr r h => ohash_readable t hr r h
   readyReadable := by
     rintro m o v q ⟨h1, h2, kv, h4, -⟩ r ⟨x, f, rfl, hf, rfl⟩
     simp only [Oh.rowFields, List.mem_cons, List.not_mem_nil, or_false] at hf
@@ -162,7 +162,7 @@ def ohashIx (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     · exact isSome_of_rdP h1
   memFlag := by
     intro m o v q hr hq
-    exact (t.ohash_row hr hq).1
+    exact (ohash_row t hr hq).1
   readyFlag h := h.1
   memRows h := h
   insRows h := List.mem_cons.mp h
@@ -177,7 +177,7 @@ def ohashIx (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     cases hk
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hdec
     have hkq : t.keyN m q = some k := by unfold Oh.keyN; rw [hkv]; exact hk
-    have hqv := t.ohash_not_mem hr h1
+    have hqv := ohash_not_mem t hr h1
     refine ⟨kv, _, hkv, t.find_spec hlkF hlkH hown hr hk d, ?_, ?_⟩
     · constructor
       · intro h r hr' e

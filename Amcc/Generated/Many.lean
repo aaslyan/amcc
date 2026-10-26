@@ -4,6 +4,7 @@ import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
+import Amcc.Gen.OhashProof
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.TaryWrite
@@ -52,8 +53,8 @@ def ctx_Book_rb_ord : FieldCtx := { owner := "Book", elem := "Ord", fld := "rb_o
 
 def tr_Book_rb_ord : RbtreeC.Tr := { c := ctx_Book_rb_ord, key := "px", kt := CSubset.ScalarTy.u64 }
 
-def xr_Ord_0 : XrefIx := { ix := { ctx := { owner := "Book", elem := "Ord", fld := "zd_ord", glob := none, xf := "book_zd_ord" }, ownerName := "Book", field := { name := "zd_ord", arg := "Ord", reftype := Dmmeta.Reftype.Llist, comment := "The book's orders, arrival order" } }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_book", viaTo := "Book", uniq := none }
-def xr_Ord_1 : XrefIx := { ix := { ctx := { owner := "Book", elem := "Ord", fld := "rb_ord", glob := none, xf := "book_rb_ord" }, ownerName := "Book", field := { name := "rb_ord", arg := "Ord", reftype := Dmmeta.Reftype.Rbtree, comment := "The book's orders by price" } }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_book", viaTo := "Book", uniq := none }
+def xr_Ord_0 : XrefIx := { ix := { ctx := { owner := "Book", elem := "Ord", fld := "zd_ord", glob := none, xf := "book_zd_ord" }, ownerName := "Book", field := { name := "zd_ord", arg := "Ord", reftype := Dmmeta.Reftype.Llist, comment := "The book's orders, arrival order" }, openHash := false }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_book", viaTo := "Book", uniq := none }
+def xr_Ord_1 : XrefIx := { ix := { ctx := { owner := "Book", elem := "Ord", fld := "rb_ord", glob := none, xf := "book_rb_ord" }, ownerName := "Book", field := { name := "rb_ord", arg := "Ord", reftype := Dmmeta.Reftype.Rbtree, comment := "The book's orders by price" }, openHash := false }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_book", viaTo := "Book", uniq := none }
 /-- `Ord`'s indexes, in the order `Ord_XrefMaybe` visits them. -/
 def xs_Ord : List XrefIx := [xr_Ord_0, xr_Ord_1]
 

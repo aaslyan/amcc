@@ -3,6 +3,7 @@ import Amcc.Generated.ManySpec4
 import Amcc.Generated.ManySpec2
 import Amcc.Gen.XrefIx
 import Amcc.Gen.XrefBheap
+import Amcc.Gen.XrefOhash
 import Amcc.Gen.DeleteProof
 
 /-!

@@ -3,6 +3,7 @@ import Amcc.Generated.WideSpec1
 import Amcc.Generated.WideSpec20
 import Amcc.Gen.XrefIx
 import Amcc.Gen.XrefBheap
+import Amcc.Gen.XrefOhash
 import Amcc.Gen.DeleteProof
 
 /-!
@@ -26,7 +27,7 @@ theorem Fill_lk_Unxref : lookupFun program "Fill_Unxref" = .ok (unxrefDef "Fill"
 state of it — owner, view, the condition (or, for `Unxref`, the flag), the
 `via`. -/
 def Fill_ix (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) : List (Xref.Ix program) :=
-  [ ⟨xr_Fill_0, Xref.thashIx th_Exch_ind_fill program Exch_ind_fill_valid Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove, o_0, v_0, b_0, pv_0⟩,
+  [ ⟨xr_Fill_0, Xref.ohashIx oh_Exch_ind_fill program Exch_ind_fill_valid Exch_ind_fill_slotApart Exch_ind_fill_slotZero Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove, o_0, v_0, b_0, pv_0⟩,
     ⟨xr_Fill_1, Xref.llistIx ctx_Slot_zd_fill program Slot_zd_fill_valid Slot_zd_fill_lk_Insert Slot_zd_fill_lk_Remove, o_1, v_1, b_1, pv_1⟩ ]
 
 theorem Fill_static (o_0 : Path) (v_0 : List Path) (b_0 : Bool) (pv_0 : Option Path) (o_1 : Path) (v_1 : List Path) (b_1 : Bool) (pv_1 : Option Path) :

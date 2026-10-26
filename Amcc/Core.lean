@@ -75,6 +75,8 @@ import Amcc.Gen.TaryC
 import Amcc.Gen.TaryGrow
 import Amcc.Gen.TaryWrite
 import Amcc.Gen.EmptyProof
+import Amcc.Gen.OhashProof
+import Amcc.Gen.XrefOhash
 import Amcc.Gen.DeleteProof
 import Amcc.Gen.BheapModel
 import Amcc.Gen.BheapC

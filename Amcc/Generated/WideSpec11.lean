@@ -13,53 +13,60 @@ namespace Generated.wide
 
 open CSubset Amcc.Gen Amcc.Logic
 
-/-! ## `Exch.ind_fill` (`Thash`) -/
+/-! ## `Exch.ind_fill` (`Thash`, open) -/
 
-theorem Exch_ind_fill_valid : th_Exch_ind_fill.Valid := by decide
+theorem Exch_ind_fill_valid : oh_Exch_ind_fill.Valid := by decide
 
-theorem Exch_ind_fill_lk_Hash : lookupFun program (th_Exch_ind_fill.c.fn "Hash") = .ok (Thash.hashDef th_Exch_ind_fill.c th_Exch_ind_fill.kt) := by rfl
-theorem Exch_ind_fill_lk_AbsReserve : lookupFun program (th_Exch_ind_fill.c.fn "AbsReserve") = .ok (Thash.absReserveDef th_Exch_ind_fill.c) := by rfl
-theorem Exch_ind_fill_lk_Reserve : lookupFun program (th_Exch_ind_fill.c.fn "Reserve") = .ok (Thash.reserveDef th_Exch_ind_fill.c) := by rfl
-theorem Exch_ind_fill_lk_InsertMaybe : lookupFun program (th_Exch_ind_fill.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef th_Exch_ind_fill.c th_Exch_ind_fill.key) := by rfl
-theorem Exch_ind_fill_lk_Find : lookupFun program (th_Exch_ind_fill.c.fn "Find") = .ok (Thash.findDef th_Exch_ind_fill.c th_Exch_ind_fill.key th_Exch_ind_fill.kt) := by rfl
-theorem Exch_ind_fill_lk_Remove : lookupFun program (th_Exch_ind_fill.c.fn "Remove") = .ok (Thash.removeDef th_Exch_ind_fill.c) := by rfl
-theorem Exch_ind_fill_lk_N : lookupFun program (th_Exch_ind_fill.c.fn "N") = .ok (Thash.nDef th_Exch_ind_fill.c) := by rfl
-theorem Exch_ind_fill_lk_InHashQ : lookupFun program (th_Exch_ind_fill.c.fn "InHashQ") = .ok (Thash.inHashQDef th_Exch_ind_fill.c) := by rfl
+theorem Exch_ind_fill_slotApart : oh_Exch_ind_fill.SlotApart := by decide
+theorem Exch_ind_fill_slotZero : oh_Exch_ind_fill.SlotZero program := rfl
+
+theorem Exch_ind_fill_lk_Hash : lookupFun program (oh_Exch_ind_fill.c.fn "Hash") = .ok (Thash.hashDef oh_Exch_ind_fill.c oh_Exch_ind_fill.kt) := by rfl
+theorem Exch_ind_fill_lk_AbsReserve : lookupFun program (oh_Exch_ind_fill.c.fn "AbsReserve") = .ok (Ohash.absReserveDef oh_Exch_ind_fill.c) := by rfl
+theorem Exch_ind_fill_lk_Reserve : lookupFun program (oh_Exch_ind_fill.c.fn "Reserve") = .ok (Ohash.reserveDef oh_Exch_ind_fill.c) := by rfl
+theorem Exch_ind_fill_lk_InsertMaybe : lookupFun program (oh_Exch_ind_fill.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef oh_Exch_ind_fill.c oh_Exch_ind_fill.key) := by rfl
+theorem Exch_ind_fill_lk_Find : lookupFun program (oh_Exch_ind_fill.c.fn "Find") = .ok (Ohash.findDef oh_Exch_ind_fill.c oh_Exch_ind_fill.key oh_Exch_ind_fill.kt) := by rfl
+theorem Exch_ind_fill_lk_Remove : lookupFun program (oh_Exch_ind_fill.c.fn "Remove") = .ok (Ohash.removeDef oh_Exch_ind_fill.c) := by rfl
+theorem Exch_ind_fill_lk_N : lookupFun program (oh_Exch_ind_fill.c.fn "N") = .ok (Ohash.nDef oh_Exch_ind_fill.c) := by rfl
+theorem Exch_ind_fill_lk_InHashQ : lookupFun program (oh_Exch_ind_fill.c.fn "InHashQ") = .ok (Ohash.inHashQDef oh_Exch_ind_fill.c) := by rfl
 
 /-- `Exch_ind_fill_Hash`: `ThashC.hash_call` for this field. -/
-theorem Exch_ind_fill_Hash : type_of% (@ThashC.hash_call program th_Exch_ind_fill.c th_Exch_ind_fill.kt Exch_ind_fill_lk_Hash) :=
-  @ThashC.hash_call program th_Exch_ind_fill.c th_Exch_ind_fill.kt Exch_ind_fill_lk_Hash
+theorem Exch_ind_fill_Hash : type_of% (@ThashC.hash_call program oh_Exch_ind_fill.c oh_Exch_ind_fill.kt Exch_ind_fill_lk_Hash) :=
+  @ThashC.hash_call program oh_Exch_ind_fill.c oh_Exch_ind_fill.kt Exch_ind_fill_lk_Hash
 
-/-- `Exch_ind_fill_Find`: `ThashC.Th.find_spec` for this field. -/
-theorem Exch_ind_fill_Find : type_of% (@ThashC.Th.find_spec th_Exch_ind_fill program Exch_ind_fill_lk_Find Exch_ind_fill_lk_Hash) :=
-  @ThashC.Th.find_spec th_Exch_ind_fill program Exch_ind_fill_lk_Find Exch_ind_fill_lk_Hash
+/-- `Exch_ind_fill_Find`: `OhashC.Oh.find_spec` for this field. -/
+theorem Exch_ind_fill_Find : type_of% (@OhashC.Oh.find_spec oh_Exch_ind_fill program Exch_ind_fill_lk_Find Exch_ind_fill_lk_Hash) :=
+  @OhashC.Oh.find_spec oh_Exch_ind_fill program Exch_ind_fill_lk_Find Exch_ind_fill_lk_Hash
 
-/-- `Exch_ind_fill_Remove`: `ThashC.Th.remove_spec` for this field. -/
-theorem Exch_ind_fill_Remove : type_of% (@ThashC.Th.remove_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Remove) :=
-  @ThashC.Th.remove_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Remove
+/-- `Exch_ind_fill_Remove`: `OhashC.Oh.remove_spec` for this field. -/
+theorem Exch_ind_fill_Remove : type_of% (@OhashC.Oh.remove_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Remove) :=
+  @OhashC.Oh.remove_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Remove
 
-/-- `Exch_ind_fill_AbsReserve`: `ThashC.Th.absReserve_spec` for this field. -/
-theorem Exch_ind_fill_AbsReserve : type_of% (@ThashC.Th.absReserve_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_AbsReserve) :=
-  @ThashC.Th.absReserve_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_AbsReserve
+/-- `Exch_ind_fill_AbsReserve`: `OhashC.Oh.absReserve_spec` for this field. -/
+theorem Exch_ind_fill_AbsReserve : type_of% (@OhashC.Oh.absReserve_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero) :=
+  @OhashC.Oh.absReserve_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero
 
-/-- `Exch_ind_fill_Reserve`: `ThashC.Th.reserve_spec` for this field. -/
-theorem Exch_ind_fill_Reserve : type_of% (@ThashC.Th.reserve_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve) :=
-  @ThashC.Th.reserve_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve
+/-- `Exch_ind_fill_Reserve`: `OhashC.Oh.reserve_spec` for this field. -/
+theorem Exch_ind_fill_Reserve : type_of% (@OhashC.Oh.reserve_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero) :=
+  @OhashC.Oh.reserve_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero
 
-/-- `Exch_ind_fill_InsertMaybe`: `ThashC.Th.insertMaybe_spec` for this field. -/
-theorem Exch_ind_fill_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve) :=
-  @ThashC.Th.insertMaybe_spec th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve
+/-- `Exch_ind_fill_InsertMaybe`: `OhashC.Oh.insertMaybe_spec` for this field. -/
+theorem Exch_ind_fill_InsertMaybe : type_of% (@OhashC.Oh.insertMaybe_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero) :=
+  @OhashC.Oh.insertMaybe_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero
 
-/-- `Exch_ind_fill_InsertMaybe`: `ThashC.Th.insertMaybe_reserved` for this field. -/
-theorem Exch_ind_fill_InsertMaybeReserved : type_of% (@ThashC.Th.insertMaybe_reserved th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve) :=
-  @ThashC.Th.insertMaybe_reserved th_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve
+/-- `Exch_ind_fill_InsertMaybe`: `OhashC.Oh.insertMaybe_reserved` for this field. -/
+theorem Exch_ind_fill_InsertMaybeReserved : type_of% (@OhashC.Oh.insertMaybe_reserved oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero) :=
+  @OhashC.Oh.insertMaybe_reserved oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero
 
-/-- `Exch_ind_fill_N`: `ThashC.Th.n_spec` for this field. -/
-theorem Exch_ind_fill_N : type_of% (@ThashC.Th.n_spec th_Exch_ind_fill program Exch_ind_fill_lk_N) :=
-  @ThashC.Th.n_spec th_Exch_ind_fill program Exch_ind_fill_lk_N
+/-- `Exch_ind_fill_N`: `OhashC.Oh.n_spec` for this field. -/
+theorem Exch_ind_fill_N : type_of% (@OhashC.Oh.n_spec oh_Exch_ind_fill program Exch_ind_fill_lk_N) :=
+  @OhashC.Oh.n_spec oh_Exch_ind_fill program Exch_ind_fill_lk_N
 
-/-- `Exch_ind_fill_InHashQ`: `ThashC.Th.inHashQ_spec` for this field. -/
-theorem Exch_ind_fill_InHashQ : type_of% (@ThashC.Th.inHashQ_spec th_Exch_ind_fill program Exch_ind_fill_lk_InHashQ) :=
-  @ThashC.Th.inHashQ_spec th_Exch_ind_fill program Exch_ind_fill_lk_InHashQ
+/-- `Exch_ind_fill_InHashQ`: `OhashC.Oh.inHashQ_spec` for this field. -/
+theorem Exch_ind_fill_InHashQ : type_of% (@OhashC.Oh.inHashQ_spec oh_Exch_ind_fill program Exch_ind_fill_lk_InHashQ) :=
+  @OhashC.Oh.inHashQ_spec oh_Exch_ind_fill program Exch_ind_fill_lk_InHashQ
+
+/-- What the open table at `o` depends on: `OhashC.Oh.rep_frame` for this field. -/
+theorem Exch_ind_fill_reads : type_of% (@OhashC.Oh.rep_frame oh_Exch_ind_fill) :=
+  @OhashC.Oh.rep_frame oh_Exch_ind_fill
 
 end Generated.wide

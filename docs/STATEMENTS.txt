@@ -313,6 +313,10 @@ Amcc.Gen.Empty.Llist.rep_zero :
   ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path},
     Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.llistZ c) → Amcc.Gen.Llist.Rep c m o []
 
+Amcc.Gen.Empty.Oh.rep_zero :
+  ∀ {t : Amcc.Gen.OhashC.Oh} {m : CSubset.Mem} {o : CSubset.Path},
+    Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.ohashZ t) → t.Rep m o []
+
 Amcc.Gen.Empty.Tary.rep_zero :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {m : CSubset.Mem} {o : CSubset.Path},
     Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.taryZ c) → Amcc.Gen.Tary.RepB c structs m o none 0 []
@@ -379,7 +383,7 @@ Amcc.Gen.Inlary.frame_elems :
                     ∃ b vs,
                       w = { root := CSubset.Root.blk b, steps := [] } ∧
                         CSubset.readMem m w = some (CSubset.Value.arr vs) ∧
-                          ∀ (x : CSubset.Value), x ∈ vs → Amcc.Logic.IsPtrV x) →
+                          ∀ (x : CSubset.Value), x ∈ vs → Amcc.Logic.ElemV S.auxF x) →
                 (∀ (x y : CSubset.Path), Ri x → S.rows vj y → x.overlaps y = false) →
                   (∀ (x : CSubset.Path), Ri x → x.overlaps (Amcc.Gen.Inlary.elemP O f j) = false) →
                     (∀ (y : CSubset.Path),
@@ -610,6 +614,275 @@ Amcc.Gen.Llist.rep_removeFirst :
 
 Amcc.Gen.Llist.valid :
   ∀ (c : Amcc.Gen.FieldCtx), Amcc.Gen.Llist.Valid c
+
+Amcc.Gen.OhashC.Oh.absReserve_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "AbsReserve") = Except.ok (Amcc.Gen.Ohash.absReserveDef t.c) →
+          t.SlotZero p →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+              Amcc.Gen.OwnerAt t.c o →
+                t.Rep m o rs →
+                  m.Fresh →
+                    ∀ (n : UInt32),
+                      n.toNat ≤ 2 ^ 29 →
+                        rs.length ≤ n.toNat →
+                          ∀ (d : Nat),
+                            (∃ kt nb',
+                                Amcc.Logic.callAt p d m (t.c.fn "AbsReserve")
+                                      (Amcc.Gen.argsV t.c o ++ [CSubset.Value.u32 n]) =
+                                    Except.error (CSubset.Err.trap kt) ∧
+                                  m.al.grant m.ah
+                                        { ty := CSubset.Ty.strct (Amcc.Gen.Ohash.slotS t.c),
+                                          n := some nb' } =
+                                      false ∧
+                                    ∀ (S0 : UInt32),
+                                      Amcc.Logic.rdP m o t.sN = some (CSubset.Value.u32 S0) →
+                                        S0.toNat < 2 * n.toNat) ∨
+                              ∃ m',
+                                Amcc.Logic.callAt p d m (t.c.fn "AbsReserve")
+                                      (Amcc.Gen.argsV t.c o ++ [CSubset.Value.u32 n]) =
+                                    Except.ok (m', none) ∧
+                                  t.Rep m' o rs ∧
+                                    (∃ S,
+                                        Amcc.Logic.rdP m' o t.sN =
+                                            some (CSubset.Value.u32 (UInt32.ofNat S)) ∧
+                                          2 * n.toNat ≤ S ∧ S ≤ 2 ^ 30) ∧
+                                      Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
+                                        m'.Fresh ∧
+                                          (∀ (b' : Nat),
+                                              Amcc.Logic.rdP m' o t.sE =
+                                                  some
+                                                    (CSubset.Value.ptr
+                                                      { root := CSubset.Root.blk b',
+                                                        steps := [] }) →
+                                                t.blkW m o
+                                                    { root := CSubset.Root.blk b', steps := [] } ∨
+                                                  m.next ≤ b') ∧
+                                            ∀ (S0 : UInt32),
+                                              Amcc.Logic.rdP m o t.sN =
+                                                  some (CSubset.Value.u32 S0) →
+                                                2 * n.toNat ≤ S0.toNat → m' = m
+
+Amcc.Gen.OhashC.Oh.find_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "Find") = Except.ok (Amcc.Gen.Ohash.findDef t.c t.key t.kt) →
+      CSubset.lookupFun p (t.c.fn "Hash") = Except.ok (Amcc.Gen.Thash.hashDef t.c t.kt) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o rs →
+              ∀ {kv : CSubset.Value} {k : Nat},
+                Amcc.Gen.RbtreeC.decKey t.kt (some kv) = some k →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p (d + 1) m (t.c.fn "Find") (Amcc.Gen.argsV t.c o ++ [kv]) =
+                      Except.ok
+                        (m,
+                          some
+                            (Amcc.Gen.RbtreeC.encPtr
+                              (List.find? (fun r => t.keyN m r == some k) rs)))
+
+Amcc.Gen.OhashC.Oh.inHashQ_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "InHashQ") = Except.ok (Amcc.Gen.Ohash.inHashQDef t.c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+        t.Rep m o rs →
+          ∀ {q : CSubset.Path},
+            q ∈ rs →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p d m (t.c.fn "InHashQ") [CSubset.Value.ptr q] =
+                  Except.ok (m, some (CSubset.Value.bool true))
+
+Amcc.Gen.OhashC.Oh.insertMaybe_reserved :
+  ∀ (t : Amcc.Gen.OhashC.Oh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "InsertMaybe") =
+            Except.ok (Amcc.Gen.Ohash.insertMaybeDef t.c t.key) →
+          CSubset.lookupFun p (t.c.fn "Hash") = Except.ok (Amcc.Gen.Thash.hashDef t.c t.kt) →
+            CSubset.lookupFun p (t.c.fn "Reserve") = Except.ok (Amcc.Gen.Ohash.reserveDef t.c) →
+              CSubset.lookupFun p (t.c.fn "AbsReserve") =
+                  Except.ok (Amcc.Gen.Ohash.absReserveDef t.c) →
+                t.SlotZero p →
+                  ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+                    Amcc.Gen.OwnerAt t.c o →
+                      t.Rep m o rs →
+                        m.Fresh →
+                          ∀ {q : CSubset.Path},
+                            ¬q ∈ rs →
+                              t.Ready m q →
+                                Amcc.Gen.Rbtree.SepOn o (q :: rs) →
+                                  rs.length + 3 < 2 ^ 29 →
+                                    ∀ {S : UInt32},
+                                      Amcc.Logic.rdP m o t.sN = some (CSubset.Value.u32 S) →
+                                        2 * (rs.length + 1) ≤ S.toNat →
+                                          ∀ (d : Nat),
+                                            ∃ m' w,
+                                              Amcc.Logic.callAt p (d + 2) m (t.c.fn "InsertMaybe")
+                                                    (Amcc.Gen.argsV t.c o ++
+                                                      [CSubset.Value.ptr q]) =
+                                                  Except.ok (m', some (CSubset.Value.bool w)) ∧
+                                                (w = true ↔
+                                                    ∀ (r : CSubset.Path),
+                                                      r ∈ rs → t.keyN m r ≠ t.keyN m q) ∧
+                                                  (w = true → t.Rep m' o (q :: rs)) ∧
+                                                    (w = false → t.Rep m' o rs) ∧
+                                                      Amcc.Logic.PWrites
+                                                          (t.opW m o fun x => x = q ∨ x ∈ rs) m m' ∧
+                                                        Amcc.Logic.rdP m' o t.sN =
+                                                          Amcc.Logic.rdP m o t.sN
+
+Amcc.Gen.OhashC.Oh.insertMaybe_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "InsertMaybe") =
+            Except.ok (Amcc.Gen.Ohash.insertMaybeDef t.c t.key) →
+          CSubset.lookupFun p (t.c.fn "Hash") = Except.ok (Amcc.Gen.Thash.hashDef t.c t.kt) →
+            CSubset.lookupFun p (t.c.fn "Reserve") = Except.ok (Amcc.Gen.Ohash.reserveDef t.c) →
+              CSubset.lookupFun p (t.c.fn "AbsReserve") =
+                  Except.ok (Amcc.Gen.Ohash.absReserveDef t.c) →
+                t.SlotZero p →
+                  ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+                    Amcc.Gen.OwnerAt t.c o →
+                      t.Rep m o rs →
+                        m.Fresh →
+                          ∀ {q : CSubset.Path},
+                            ¬q ∈ rs →
+                              t.Ready m q →
+                                Amcc.Gen.Rbtree.SepOn o (q :: rs) →
+                                  rs.length + 3 < 2 ^ 29 →
+                                    ∀ (d : Nat),
+                                      (∃ kt nb',
+                                          Amcc.Logic.callAt p (d + 2) m (t.c.fn "InsertMaybe")
+                                                (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q]) =
+                                              Except.error (CSubset.Err.trap kt) ∧
+                                            m.al.grant m.ah
+                                                  {
+                                                    ty :=
+                                                      CSubset.Ty.strct (Amcc.Gen.Ohash.slotS t.c),
+                                                    n := some nb' } =
+                                                false ∧
+                                              ∀ (S0 : UInt32),
+                                                Amcc.Logic.rdP m o t.sN =
+                                                    some (CSubset.Value.u32 S0) →
+                                                  S0.toNat < 2 * (rs.length + 1)) ∨
+                                        ∃ m' w,
+                                          Amcc.Logic.callAt p (d + 2) m (t.c.fn "InsertMaybe")
+                                                (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q]) =
+                                              Except.ok (m', some (CSubset.Value.bool w)) ∧
+                                            (w = true ↔
+                                                ∀ (r : CSubset.Path),
+                                                  r ∈ rs → t.keyN m r ≠ t.keyN m q) ∧
+                                              (w = true → t.Rep m' o (q :: rs)) ∧
+                                                (w = false → t.Rep m' o rs) ∧
+                                                  Amcc.Logic.PWrites
+                                                      (t.opW m o fun x => x = q ∨ x ∈ rs) m m' ∧
+                                                    (∀ (b' : Nat),
+                                                        Amcc.Logic.rdP m' o t.sE =
+                                                            some
+                                                              (CSubset.Value.ptr
+                                                                { root := CSubset.Root.blk b',
+                                                                  steps := [] }) →
+                                                          t.blkW m o
+                                                              { root := CSubset.Root.blk b',
+                                                                steps := [] } ∨
+                                                            m.next ≤ b') ∧
+                                                      ∀ (S0 : UInt32),
+                                                        Amcc.Logic.rdP m o t.sN =
+                                                            some (CSubset.Value.u32 S0) →
+                                                          2 * (rs.length + 1) ≤ S0.toNat →
+                                                            Amcc.Logic.rdP m' o t.sN =
+                                                              Amcc.Logic.rdP m o t.sN
+
+Amcc.Gen.OhashC.Oh.n_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "N") = Except.ok (Amcc.Gen.Ohash.nDef t.c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          t.Rep m o rs →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (t.c.fn "N") (Amcc.Gen.argsV t.c o) =
+                Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat rs.length)))
+
+Amcc.Gen.OhashC.Oh.remove_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Remove") = Except.ok (Amcc.Gen.Ohash.removeDef t.c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              t.Rep m o rs →
+                ∀ {q : CSubset.Path},
+                  q ∈ rs →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p d m (t.c.fn "Remove")
+                              (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q]) =
+                            Except.ok (m', none) ∧
+                          t.Rep m' o (rs.erase q) ∧
+                            Amcc.Logic.rdP m' q t.inl = some (CSubset.Value.bool false) ∧
+                              Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
+                                Amcc.Logic.rdP m' o t.sE = Amcc.Logic.rdP m o t.sE ∧
+                                  Amcc.Logic.rdP m' o t.sN = Amcc.Logic.rdP m o t.sN ∧
+                                    Amcc.Logic.rdP m' q t.hv = Amcc.Logic.rdP m q t.hv ∧
+                                      Amcc.Logic.rdP m' q t.key = Amcc.Logic.rdP m q t.key
+
+Amcc.Gen.OhashC.Oh.rep_frame :
+  ∀ (t : Amcc.Gen.OhashC.Oh) {m m' : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+    t.Rep m o rs →
+      (∀ (r : CSubset.Path), t.repFp m o rs r → CSubset.readMem m' r = CSubset.readMem m r) →
+        t.Rep m' o rs
+
+Amcc.Gen.OhashC.Oh.reserve_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Reserve") = Except.ok (Amcc.Gen.Ohash.reserveDef t.c) →
+          CSubset.lookupFun p (t.c.fn "AbsReserve") = Except.ok (Amcc.Gen.Ohash.absReserveDef t.c) →
+            t.SlotZero p →
+              ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+                Amcc.Gen.OwnerAt t.c o →
+                  t.Rep m o rs →
+                    m.Fresh →
+                      ∀ (k : UInt32),
+                        rs.length + k.toNat ≤ 2 ^ 29 →
+                          ∀ (d : Nat),
+                            (∃ kt nb',
+                                Amcc.Logic.callAt p (d + 1) m (t.c.fn "Reserve")
+                                      (Amcc.Gen.argsV t.c o ++ [CSubset.Value.u32 k]) =
+                                    Except.error (CSubset.Err.trap kt) ∧
+                                  m.al.grant m.ah
+                                        { ty := CSubset.Ty.strct (Amcc.Gen.Ohash.slotS t.c),
+                                          n := some nb' } =
+                                      false ∧
+                                    ∀ (S0 : UInt32),
+                                      Amcc.Logic.rdP m o t.sN = some (CSubset.Value.u32 S0) →
+                                        S0.toNat < 2 * (rs.length + k.toNat)) ∨
+                              ∃ m',
+                                Amcc.Logic.callAt p (d + 1) m (t.c.fn "Reserve")
+                                      (Amcc.Gen.argsV t.c o ++ [CSubset.Value.u32 k]) =
+                                    Except.ok (m', none) ∧
+                                  t.Rep m' o rs ∧
+                                    (∃ S,
+                                        Amcc.Logic.rdP m' o t.sN =
+                                            some (CSubset.Value.u32 (UInt32.ofNat S)) ∧
+                                          2 * (rs.length + k.toNat) ≤ S ∧ S ≤ 2 ^ 30) ∧
+                                      Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
+                                        m'.Fresh ∧
+                                          (∀ (b' : Nat),
+                                              Amcc.Logic.rdP m' o t.sE =
+                                                  some
+                                                    (CSubset.Value.ptr
+                                                      { root := CSubset.Root.blk b',
+                                                        steps := [] }) →
+                                                t.blkW m o
+                                                    { root := CSubset.Root.blk b', steps := [] } ∨
+                                                  m.next ≤ b') ∧
+                                            ∀ (S0 : UInt32),
+                                              Amcc.Logic.rdP m o t.sN =
+                                                  some (CSubset.Value.u32 S0) →
+                                                2 * (rs.length + k.toNat) ≤ S0.toNat → m' = m
 
 Amcc.Gen.Ptr.get_set :
   ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
