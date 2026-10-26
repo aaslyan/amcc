@@ -2,6 +2,7 @@ import Amcc.Generated.Wide
 import Amcc.Generated.WideSpec1
 import Amcc.Generated.WideSpec2
 import Amcc.Gen.XrefIx
+import Amcc.Gen.XrefBheap
 
 
 /-!

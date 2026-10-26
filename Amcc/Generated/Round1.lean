@@ -272,8 +272,8 @@ def program : Program :=
 * `Root_record_RemoveAll` — Tary `Root.record`, operation `RemoveAll` — call specification in `Round1Spec10`
 * `Item_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec14`
 * `Item_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec14`
-* `Bucket_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
-* `Bucket_Unxref` — xref: remove from every index, clear the `via`s — not covered
+* `Bucket_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered (one of its indexes is an `Atree`)
+* `Bucket_Unxref` — xref: remove from every index, clear the `via`s — not covered (one of its indexes is an `Atree`)
 * `Owner_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec15`
 * `Owner_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec15`
 * `Root_item_pool_AllocMaybe` — Tpool `Root.item_pool`, operation `AllocMaybe` — call specification in `Round1Spec11`

@@ -389,8 +389,8 @@ def program : Program :=
 * `Account_zd_hold_InLlistQ` — Llist `Account.zd_hold`, operation `InLlistQ` — call specification in `WideSpec22`
 * `Account_zd_hold_N` — Llist `Account.zd_hold`, operation `N` — call specification in `WideSpec22`
 * `Account_zd_hold_EmptyQ` — Llist `Account.zd_hold`, operation `EmptyQ` — call specification in `WideSpec22`
-* `Order_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
-* `Order_Unxref` — xref: remove from every index, clear the `via`s — not covered
+* `Order_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered (one of its indexes is an `Atree`)
+* `Order_Unxref` — xref: remove from every index, clear the `via`s — not covered (one of its indexes is an `Atree`)
 * `Account_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `WideSpec23`
 * `Account_Unxref` — xref: remove from every index, clear the `via`s — call specification in `WideSpec23`
 * `Fill_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `WideSpec24`

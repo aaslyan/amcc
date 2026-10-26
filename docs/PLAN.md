@@ -78,11 +78,20 @@ elements; the rest have an `Atree` or a `Bheap` index. The acceptance
 check `scripts/schema-proofs.sh` builds every accepted schema's Lean files
 (standard axioms only) and random ones (`scripts/randschema.py`, `--random`
 seeds); `scripts/ssim/library.ssim` was written from its domain, not from
-the templates. Next: phase 3.
+the templates.
 
-**Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
-`docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶
-rows; gprof only).
+**Phase 3 (`PHASE-3.md`).** Done: `Bheap` (`BheapModel` … `BheapProof`,
+`XrefBheap`: heap order, growth inside `Insert`, an `IxSpec`, so xref covers
+Bheap-indexed elements); `Tary` (`TaryC`, `TaryGrow`: rows by their leaves,
+growth by leaf copy, `Alloc` traps only when full); `Inlary` of a ctype
+(`InlaryProof`: the elements and the frame law between them over any
+`IxSpec`); `Ptr` (`PtrProof`); `Delete` = `Unxref` then the free list
+(`DeleteProof`, one theorem; it needed every index's remove to leave the row
+ready to go in again, now in `IxSpec`); `docs/BENCH.md`. The fuzzer skips
+struct-valued fields and keys its C handles by address and struct.
+`schema-proofs.sh` passes every test schema and random seeds 1–30; what stays
+"not covered" is the `Atree` and the xref of an element with an `Atree`
+index (round1's `Bucket`, wide's `Order`), marked so in the generated list.
 
 ## Earlier work that stays
 

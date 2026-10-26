@@ -161,7 +161,7 @@ and the side's seven fields of the rows `S` (not the key).
 | Theorem | Call | Result | New state | Writes |
 | --- | --- | --- | --- | --- |
 | `rep_insert` | `Insert(o, q)`, `q ∉ zs`, `q`'s flag clear, `q` separated, its node encoded | — | `Rep … (insertBy key true q zs)` | `sideFp o (q :: zs)` |
-| `rep_remove` | `Remove(o, q)`, `q ∈ zs` | — | `Rep … (zs.erase q)`, `q`'s flag clear | `sideFp o zs` |
+| `rep_remove` | `Remove(o, q)`, `q ∈ zs` | — | `Rep … (zs.erase q)`, `q`'s flag clear; `q` still a node (its tree links cleared), its list links `NULL` | `sideFp o zs` |
 | `rep_first` / `rep_last` | `First(o)` / `Last(o)` | `zs.head?` / `zs.getLast?` | unchanged | nothing |
 | `rep_n` / `rep_emptyQ` | `N(o)` / `EmptyQ(o)` | `zs.length` (as `u32`) / `zs.isEmpty` | unchanged | nothing |
 | `rep_next` / `rep_prev` | `Next(q)` / `Prev(q)`, `q ∈ zs` | the row after / before `q`, or `NULL` | unchanged | nothing |
@@ -233,7 +233,7 @@ fields, the link, hash and flag of the rows `S`, and the bucket block.
 | `hash_call` | `Hash(kv)` | `hashV kv` (`hi32(k · 0x9E3779B97F4A7C15)`) | unchanged | nothing |
 | `find_spec` | `Find(o, kv)`, `kv` a key of value `k` | the row of `rs` with key `k`, or `NULL` | unchanged | nothing |
 | `insertMaybe_spec` | `InsertMaybe(o, q)`, `q ∉ rs` ready (flag clear, link and hash readable, key decodes) | `true` exactly when no row of `rs` has `q`'s key | `true`: `Rep … (q :: rs)`; `false`: `Rep … rs` | `opW m o (q :: rs)`; or a trap when the growth it needs is refused |
-| `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear | `opW m o rs` |
+| `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear, its link `NULL`, its stored hash and key unchanged | `opW m o rs` |
 | `reserve_spec` / `absReserve_spec` | `Reserve(o, k)` / `AbsReserve(o, n)`, `≤ 2^30` | — | `Rep … rs` with at least `n + k` / `n` buckets | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array |
 | `n_spec` | `N(o)` | `rs.length` | unchanged | nothing |
 | `inHashQ_spec` | `InHashQ(q)`, `q ∈ rs` | `true` | unchanged | nothing |
@@ -290,6 +290,74 @@ room for more than one row past `max`. The frame (fact 5): `rep_frame` —
 the block). As an xref index (`Xref.bheapIx`, `Amcc/Gen/XrefBheap.lean`) a
 heap is not unique; its insert may trap.
 
+## `Tary` (`Amcc.Gen.Tary`, `Amcc/Gen/TaryC.lean`, `Amcc/Gen/TaryGrow.lean`)
+
+Proved once, for every field (`c : FieldCtx`, `structs` the program's
+structs); a schema's Lean file states each one for each of its `Tary` fields,
+with `decide` for `Tpool.ZOk` (the element's clearing writes are disjoint and
+agree with its zero) and `rfl` lookups.
+
+A row is what it holds: `leaves m q`, the values at the element's leaf paths
+(`Tpool.Zw`: every scalar and pointer, inline arrays unrolled), in order. That
+is the view a client reads through the pointer `Find` returns, and what
+growth preserves (it copies leaf by leaf). `RepB c structs m o B mx es` —
+memory `m` holds the rows `es` at owner `o`: `<f>_n = |es|`, `<f>_max = mx ≤
+2^30`, `<f>_elems` `NULL` (`B = none`, `mx = 0`) or block `b` (`B = some b`)
+holding `mx` elements with readable leaves, element `i < |es|` being `es[i]`.
+`atV B i`: element `i` of the block. `zrow`: a cleared row (every leaf zero).
+`opW m o`: the owner's three fields, and the block it held (whole).
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `alloc_spec` | `Alloc(o)`, `|es| < 2^29` | `atV B' |es|` (the new last row) | `RepB … B' mx' (es ++ [zrow])`, `mx ≤ mx'`; with room (`|es| < mx`) `B' = B`, `mx' = mx` | `opW m o` (a new block is fresh); a trap only when full (`mx ≤ |es|`) and the allocator refuses |
+| `alloc_room` | `Alloc(o)`, `|es| < mx` | `atV B |es|` | `RepB … B mx (es ++ [zrow])` | `opW m o`; never traps |
+| `reserve_spec` | `Reserve(o, k)`, `|es| + k ≤ 2^29` | — | `RepB … B' mx' es`, `|es| + k ≤ mx'`; nothing changes when it already fits | `opW m o`; a trap when growth is refused |
+| `absReserve_spec` | `AbsReserve(o, n)`, `n ≤ 2^29` | — | as `Reserve`, with `n ≤ mx'` | as `Reserve` |
+| `find_spec` | `Find(o, i)` | `atV B i` when `i < |es|` (its row is `es[i]`: `RepB.atV_row`), else `NULL` | unchanged | nothing |
+| `qFind_spec` | `qFind(o, i)`, `i < |es|` | `atV B i` | unchanged | nothing |
+| `n_spec` | `N(o)` | `|es|` | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)` | — | `RepB … B mx []` (the block stays for reuse) | `<f>_n` only |
+
+Hypotheses: `OwnerAt c o`, `RepB`, the lookups; for growth `m.Fresh` and
+`ZOk`. Growth moves the elements (a pointer into a `Tary` does not survive an
+`Alloc` that grows), as `amc`'s does; `AbsReserve` grows to `max(2·max, n,
+4)` by allocate, copy, free.
+
+## `Inlary` of a ctype (`Amcc.Gen.Inlary`, `Amcc/Gen/InlaryProof.lean`)
+
+Proved once, for every field (`min = max = N`). `elemP o f i`: element `i` of
+the inline array `f` on the object at `o` (the owner's path with `.f[i]`).
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `n_spec` | `N()` | `N` | unchanged |
+| `find_spec` | `Find(o, i)`, the array readable with `N` elements | `elemP o f i` when `i < N`, else `NULL` | unchanged |
+| `qFind_spec` | `qFind(o, i)`, `i < N` | `elemP o f i` | unchanged |
+
+**The elements are disjoint.** `elem_disj`: no path below element `i`
+overlaps a path below element `j ≠ i`. An element is an ordinary owner, so an
+index inside it has its call specifications at owner `elemP o f i` with no
+change, and `frame_elems` is the frame law between elements, proved once over
+any index's `Xref.IxSpec` from its footprint by name: a change of memory that
+writes only what an operation of the index at element `i` writes keeps the
+same index's `Rep` at element `j ≠ i`, when the rows written at `i` are apart
+from element `j`'s, no row is inside the array, and the two own different
+blocks. `insert_keeps`, `remove_keeps`: the index's insert and remove at
+element `i` keep element `j`'s view. A schema's Lean file states these for
+every index inside its `Inlary` elements (`<Owner>_<f>_<Index>_insertKeeps`,
+`…_removeKeeps`), so a client treats `owner.arr[i].tree` as a field indexed
+by `i` — two symmetric halves in an `Inlary` of 2 never disturb each other.
+
+## `Ptr` (`Amcc.Gen.Ptr`, `Amcc/Gen/PtrProof.lean`)
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `get_spec` | `Get(o)` | the field's value | unchanged | nothing |
+| `set_spec` | `Set(o, v)` | — | `wrP m o f v` | the field alone (`set_writes`) |
+| `get_set` | `Get(o)` after `Set(o, v)` | `v` | unchanged | nothing |
+
+No ownership and no xref, as `amc`'s `Ptr`.
+
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 
 Proved once, for every element ctype and any list of indexes over it. An
@@ -317,7 +385,7 @@ condition holds has another row with `q`'s key.
 | Theorem | Call | Result | New state | Writes |
 | --- | --- | --- | --- | --- |
 | `xrefMaybe_spec` | `E_XrefMaybe(q)`, each condition evaluating to `b`, each `via` reading `pv` | `false` if `Blocked` or `Dup`; else `true`, or a trap when an index's growth is refused | `false`: memory unchanged. `true`: every reachable index's view is `ins v q` where its condition held, `v` elsewhere | the inserts' footprints (`insW`), blocks included |
-| `unxref_spec` | `E_Unxref(q)`, each flag `b`, a set flag meaning `q ∈ v` | — | every reachable index's view is `del v q` where the flag was set, `v` elsewhere; every flag clear; every `via` `NULL` | the removals' footprints and the `via`s |
+| `unxref_spec` | `E_Unxref(q)`, each flag `b`, a set flag meaning `q ∈ v` | — | every reachable index's view is `del v q` where the flag was set, `v` elsewhere; every flag clear; every `via` `NULL`; `q` ready to go back into each index it left | the removals' footprints and the `via`s |
 
 Hypotheses beyond the static check: the owners, `q` and the indexes' rows
 pairwise the same object or disjoint (`Objs`); objects of different ctypes
@@ -332,3 +400,27 @@ pointers, so names and blocks never collide; only blocks against blocks need
 `AuxApart`, which the inserts keep (a grown block is fresh). All or nothing
 is `docs/DIVERGENCE.md` §1. Fact 6 of `docs/ROUND-1.md`; the caller sets the
 `via`, as accepted in phase 1.
+
+An index's `remove` leaves the row ready to go in again (`IxSpec.remove`'s
+`Ready`): for a list its links `NULL`; for a tree a decodable node, links
+`NULL`, key unchanged; for a hash link `NULL`, stored hash and key unchanged;
+for a heap `idx` readable, key unchanged; every flag clear.
+
+## `Delete` (`Amcc.Gen.Delete`, `Amcc/Gen/DeleteProof.lean`)
+
+`<Pool>_Delete(row)` is the element's `Unxref`, then the row back on the free
+list. `delete_spec` composes the two, once, for every element whose indexes
+all have an `IxSpec`; a schema's Lean file states it per pool as
+`<Pool>_DeleteX`, with `DelOk` decided (`<Pool>_delOk`: the pool's names are
+none of the indexes' or `via`s', and no leaf of the row lies below a field an
+index or a `via` writes).
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `delete_spec` | `Delete(o, q)`, `q = rowP b` live in the pool (`b ∈ L`), each flag `b_i` | — | every reachable index's view is `del v q` (the row leaves every index it was in); every flag clear; every `via` `NULL`; `PoolRep … (b :: F) (L.erase b)` (no longer live) | the removals' footprints, the `via`s, `q`'s free link, the pool's head |
+
+Hypotheses: `Unxref`'s; `PoolRep` with `b ∈ L` and the row clearable
+(`Tpool.Clearable`: its leaves can be read); the pool's owner the same object
+as, or disjoint from, each of the call's objects; no free row is one of the
+call's objects. The row stays clearable through `Unxref` because each index
+leaves it ready, and `DelOk` says nothing below a written field is lost.

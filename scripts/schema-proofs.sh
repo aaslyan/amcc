@@ -76,8 +76,10 @@ check() {
   local nthm cov nc
   nthm="$(echo "$ax" | sed -n 's/^theorems: //p')"
   cov="$(grep -c 'call specification in\|internal; proved inside' "Amcc/Generated/${mod}.lean" || true)"
-  nc="$(grep -c ' — not covered$' "Amcc/Generated/${mod}.lean" || true)"
-  echo "schema-proofs: $stem OK — $nthm theorems, standard axioms; $cov functions covered, $nc listed as not covered"
+  nc="$(grep -c ' — not covered' "Amcc/Generated/${mod}.lean" || true)"
+  # what round 1 leaves unproved: the AVL tree (`Atree`), and the xref of an element with an `Atree` index
+  other="$(grep ' — not covered' "Amcc/Generated/${mod}.lean" | grep -v 'Atree' | sed 's/^\* `\([^`]*\)`.*/\1/' | tr '\n' ' ' || true)"
+  echo "schema-proofs: $stem OK — $nthm theorems, standard axioms; $cov functions covered, $nc listed as not covered${other:+ (not Atree: $other)}"
 }
 
 for spec in scripts/ssim/*.ssim; do check "$spec"; done

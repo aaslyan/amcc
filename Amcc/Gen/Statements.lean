@@ -672,7 +672,10 @@ def program : Program :=
       | some (_, _, _, false), some k => s!" — call specification in `{M}Spec{k}`"
       | some (_, _, _, true), some k => s!" — internal; proved inside the call specifications of `{M}Spec{k}`"
       | none, some k => s!" — call specification in `{M}Spec{k}`"
-      | _, _ => " — not covered"
+      | _, _ =>
+        let atreeX := xrefs.any (fun (e, xs) => (f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref") &&
+          xs.any (fun x => x.ix.field.reftype == Dmmeta.Reftype.Atree))
+        if atreeX then " — not covered (one of its indexes is an `Atree`)" else " — not covered"
     s!"* `{f}` — {origin ixs f}{st}\n")) ++
 s!"-/
 
@@ -683,7 +686,7 @@ end Generated.{stem}
       let js := (inlaryInner d ixs pf.ix).filterMap (fun j =>
         numbered.findSome? (fun (k, q) => if tag q.ix == tag j then some (k + 1) else none))
       String.join (js.eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
-        (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\n")
+        (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\n")
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import Amcc.Generated.{M}
