@@ -113,6 +113,14 @@ for spec in scripts/ssim/round1.ssim scripts/ssim/wide.ssim; do
   cc "${CFLAGS[@]}" -Iruntime -I"$tmp/s_$stem" -c -o "$tmp/${stem}_hdr_only.o" "$tmp/${stem}_hdr_only.c"
   lake exe amcc --parse-back "$spec" "$tmp/s_$stem" 2>/dev/null
   # the Lean file lake build checks is the one the generator writes
-  diff "$tmp/s_$stem/${stem}_gen.lean" "Amcc/Generated/$(echo "${stem:0:1}" | tr a-z A-Z)${stem:1}.lean"
-  echo "smoke: $stem OK — reads and round-trips; generated C compiles, header alone too; parses back to the term; its Lean file is the checked-in one"
+  mod="$(echo "${stem:0:1}" | tr a-z A-Z)${stem:1}"
+  # the Lean files lake build checks are the ones the generator writes
+  for f in "$tmp/s_$stem"/*.lean; do diff "$f" "Amcc/Generated/$(basename "$f")"; done
+  for f in Amcc/Generated/${mod}.lean Amcc/Generated/${mod}Spec*.lean Amcc/Generated/${mod}Check.lean; do
+    [ -f "$tmp/s_$stem/$(basename "$f")" ] || { echo "smoke: $f is not generated any more"; exit 1; }
+  done
+  # the program in them is the generator's (the slow re-run, kept out of lake build)
+  lake build "Amcc.Generated.${mod}Specs" >/dev/null
+  lake env lean "Amcc/Generated/${mod}Check.lean"
+  echo "smoke: $stem OK — reads and round-trips; generated C compiles, header alone too; parses back to the term; its Lean files are the checked-in ones and their program the generator's"
 done

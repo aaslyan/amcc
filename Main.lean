@@ -172,8 +172,10 @@ def runGen (path dir : String) : IO UInt32 := do
       | [] =>
         let name := specStem path
         deliver (.dir dir) name p
-        IO.FS.writeFile (System.FilePath.mk dir / s!"{name}_gen.lean") (Amcc.Gen.Statements.emit name text d p)
-        IO.eprintln s!"amcc: wrote {dir}/{name}_gen.lean"
+        let files := Amcc.Gen.Statements.emit name text d p
+        for (fn, body) in files do
+          IO.FS.writeFile (System.FilePath.mk dir / fn) body
+        IO.eprintln s!"amcc: wrote {files.length} Lean files in {dir} ({String.intercalate ", " (files.map (·.1))})"
         return 0
       | errs => do
         IO.eprintln s!"{path}: the generated program is not well-formed:"
