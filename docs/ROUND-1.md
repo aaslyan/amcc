@@ -136,3 +136,31 @@ and `PROMPT-EXCHANGE-ROUND.md` describe an earlier, wrong direction.
 - Move any reftype fact worth keeping from `EXCHANGE-API.md` into
   `docs/API.md`, stated generically.
 - Update `README-VENDORED.md` and `docs/PLAN.md` to this round.
+
+## Acceptance: every table in the schema gets its Lean properties
+
+The round is done only when this holds for **any** schema the checker
+accepts, not just the test schemas:
+
+1. `amcc --ssim <spec> --out <dir>` writes, next to the C, a Lean file with
+   the properties of every table and field in the schema. For each index
+   field (Llist, Rbtree, Thash, Bheap, Tary, Inlary) and each row type
+   (Tpool, Upptr, Ptr, Xref), that is facts 1–8 above, stated for that field
+   and proved.
+2. Those proofs are **instantiations only**: the per-reftype theorems
+   applied to that schema's fields, closed by `rfl`, `decide` or
+   application. There is not one hand-written proof line per schema.
+3. `lake build` on the generated file succeeds with no `sorry` and standard
+   axioms. Changing the schema (adding a field or a table, changing a sort
+   field, adding an xref) and regenerating gives a new Lean file that builds
+   the same way, with no proof edits.
+4. **A check enforces it:** `scripts/schema-proofs.sh` generates and builds
+   the Lean file for every schema in `scripts/ssim/`, including at least
+   one written without looking at the templates. Add a random-schema mode:
+   draw a schema from the in-scope reftypes and records with random tables,
+   fields and xrefs, accept it, generate it and build it, for several seeds.
+   A failure means a per-reftype theorem is too narrow; fix the theorem, not
+   the schema.
+
+A field whose reftype isn't proved yet gets no theorem. The generated file
+lists it under "not covered" by name, so nothing is silently unproved.
