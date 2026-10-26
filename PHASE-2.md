@@ -87,11 +87,22 @@ pools, so two threads would share both.
   emitted. A child row reaches its root through its own fields or the call's
   `db`, never through a global. amc's `_db` global is a divergence to
   record in DIVERGENCE.md.
-- **Allocator per instance:** each root instance owns its allocator context,
-  its own TLSF heap and size-class pools, from the verified allocator (which
-  is one heap per thread by design). `amcc_alloc` and `amcc_free` take that
-  context. `Alloc.lean`'s oracle is per instance, so two instances' blocks
-  are disjoint by construction.
+- **Allocator: one per program, shared.** There is exactly one TLSF heap in
+  the program, and it is the only thing that calls the region source.
+  Pools take their chunks from that heap, with one pool per row size,
+  shared by every instance and every row type of that size. An instance owns
+  only its root; it doesn't own an allocator. `amcc_alloc` and `amcc_free`
+  stay program-wide, and `Alloc.lean`'s oracle stays one oracle for the
+  whole program. Two instances' rows are disjoint because the pool never
+  hands out a live row twice (the pool's laws), not because they have
+  separate heaps.
+- **Threads:** the verified allocator is proved for one thread. With
+  instances on several threads sharing the heap and the pools, every heap
+  and pool operation must be serialised. The default is one lock around the
+  shared allocator, taken inside `amcc_alloc` and `amcc_free`; a pool's chunk
+  refill from the heap happens under the same lock. Measure the contention
+  in BENCH.md. If it shows on the hot path, stop and report the numbers
+  before changing the design.
 - **Theorems:** every theorem is stated for one instance. Add the frame fact
   "an operation on instance A leaves every other instance's memory
   unchanged".
