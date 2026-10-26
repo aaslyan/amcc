@@ -35,7 +35,8 @@ round 1.
      fields read the same (the `rep_reads` form Llist and Rbtree already
      have).
 
-6. **An open-addressing Thash, for speed.** A client measured the chained
+6. **Deferred (client decision, 2026-10-26): not this round.** Performance work waits until the client's integration has landed. Keep any work in progress on a branch; don't merge it.
+   **An open-addressing Thash, for speed.** A client measured the chained
    Thash at about 170 ns per `Find` against 83 ns for an open-addressed table
    with the same keys. Walking a chain reads the key and the next pointer
    from scattered rows.
