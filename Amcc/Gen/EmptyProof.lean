@@ -4,6 +4,7 @@ import Amcc.Gen.ThashC
 import Amcc.Gen.BheapC
 import Amcc.Gen.TaryC
 import Amcc.Gen.InlaryProof
+import Amcc.Gen.OhashC
 
 /-!
 # Zero is empty, for every index reftype
@@ -16,7 +17,7 @@ new parent without proving anything about representations.
 * `ZeroOn m o fs`: the owner's fields `fs` hold their zeros (`Z`: `NULL` or
   a `u32` zero).
 * `Llist.rep_zero`, `Tr.rep_zero` (`Rbtree`), `Th.rep_zero` (`Thash`),
-  `Bh.rep_zero` (`Bheap`), `Tary.rep_zero`: each reftype's owner fields at
+  `Oh.rep_zero` (open `Thash`), `Bh.rep_zero` (`Bheap`), `Tary.rep_zero`: each reftype's owner fields at
   zero give the empty view (`zeros` names them).
 * `cleared_zeroOn`: in a cleared pool row, an index whose owner sits at
   steps `s` below the row (`[]` for the row itself, `[.fld g, .idx i]` for
@@ -103,6 +104,15 @@ theorem Th.rep_zero {t : ThashC.Th} {m : Mem} {o : Path} (h : ZeroOn m o (thashZ
   ⟨0, [], h.rd (z := .zero) (by simp [thashZ]), h.rd (z := .zero) (by simp [thashZ]),
     Or.inl ⟨rfl, h.rd (z := .null) (by simp [thashZ]), rfl⟩, List.Perm.nil, List.nodup_nil,
     fun r hr => absurd hr List.not_mem_nil, List.Pairwise.nil, fun x y hx hy => sep_nil x y hx hy, by decide⟩
+
+/-- The open-addressed `Thash`'s owner fields and their zeros. -/
+def ohashZ (t : OhashC.Oh) : List (Ident × Z) := [(t.sE, .null), (t.sN, .zero), (t.cnt, .zero)]
+
+/-- **Open `Thash`: zero is the empty set** — no slot array yet. -/
+theorem Oh.rep_zero {t : OhashC.Oh} {m : Mem} {o : Path} (h : ZeroOn m o (ohashZ t)) : t.Rep m o [] :=
+  ⟨0, [], h.rd (z := .zero) (by simp [ohashZ]), h.rd (z := .zero) (by simp [ohashZ]),
+    Or.inl ⟨rfl, h.rd (z := .null) (by simp [ohashZ]), rfl⟩, fun r hr => absurd hr List.not_mem_nil,
+    List.Pairwise.nil, fun x y hx hy => sep_nil x y hx hy, by decide⟩
 
 /-- `Bheap`'s owner fields and their zeros. -/
 def bheapZ (t : BheapC.Bh) : List (Ident × Z) := [(t.eE, .null), (t.nN, .zero), (t.mX, .zero)]
