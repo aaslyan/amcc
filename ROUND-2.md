@@ -27,6 +27,14 @@ round 1.
    generated Lean files' imports under `P` instead of `Amcc.Generated.`, so a
    client can check the files into its own tree unchanged.
 
+5. **Tary, write through `Find`'s pointer.**
+   - Writing a field of row `i` through the pointer `Find`/`qFind` returns
+     keeps the representation, with row `i` replaced by its new value and
+     every other row unchanged.
+   - The representation is kept by any memory change under which its own
+     fields read the same (the `rep_reads` form Llist and Rbtree already
+     have).
+
 As before: call specifications per `METHODOLOGY.md` §3, instantiated in
 every schema's generated file, `docs/API.md` entries, and
 `scripts/schema-proofs.sh` passing on every test schema and random seeds.
