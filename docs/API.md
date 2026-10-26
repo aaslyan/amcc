@@ -249,6 +249,47 @@ frame (fact 5): `rep_frame` — `Rep` reads only `repFp` (the owner's three,
 the rows' four, the block); with `PWrites` this is the frame law. A refused
 allocation traps, as `amc`'s `FatalErrorExit` stops the process.
 
+## `Bheap` (`Amcc.Gen.BheapC`, `Amcc/Gen/BheapModel.lean` … `BheapProof.lean`)
+
+Proved once, for every field (`t : BheapC.Bh`: its `FieldCtx`, sort key
+`t.key` and key type `t.kt`); a schema's Lean file states each one for each
+of its `Bheap` fields, with `decide` for `t.Valid` (the field's six names are
+distinct) and `rfl` lookups.
+
+`t.Rep m o rs` — memory `m` holds the set `rs` (a duplicate-free list whose
+order means nothing) at owner `o`: an array `hs` of its rows, a permutation of
+`rs`, in heap order by key (`BheapModel.Heap`: every row's key at least its
+parent's, the parent of `i` being `(i - 1) / 2`); `<f>_n` is its length,
+`<f>_max` the block's length (`0` with no block; a block is never empty),
+`<f>_elems` the block, each slot below `n` pointing at its row and each row's
+`$xfname_idx` its slot; every row's flag is set and its key decodes; the owner
+and the rows are separate. `kf m r`: row `r`'s key as a number. `Ready m q`:
+`q`'s flag clear, its `idx` readable, its key decodable. `opW m o S`: the
+owner's three fields, the `idx` and flag of the rows `S`, and the block.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `insert_spec` | `Insert(o, q)`, `q ∉ rs` ready | — | `Rep … (q :: rs)` | `opW m o (q :: rs)` (a new block is fresh); or a trap when the growth it needs is refused |
+| `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`; `q` ready again, its key unchanged | `opW m o rs`; the block stays |
+| `first_spec` | `First(o)` | `NULL` when `rs = []`, else a row `q ∈ rs` with `kf m q ≤ kf m r` for every `r ∈ rs` | unchanged | nothing |
+| `removeFirst_spec` | `RemoveFirst(o)` | as `First` | as `Remove` of that row (unchanged when empty) | as `Remove` |
+| `reserve_spec` | `Reserve(o, r)`, `|rs| + r ≤ 2^29` | — | `Rep … rs`; `max` at least `|rs| + 1` when `r > 0` | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array |
+| `n_spec` | `N(o)` | `rs.length` | unchanged | nothing |
+| `inBheapQ_spec` | `InBheapQ(q)` | `q`'s flag (`true` for `q ∈ rs`, `false` for a ready row) | unchanged | nothing |
+
+Hypotheses: `t.Valid`, the program's functions under the field's names are
+the generated ones (`lookupFun`), `OwnerAt t.c o`, `t.Rep m o rs`; for
+`Insert` and `Reserve`, `m.Fresh`; for `Insert`, `q` separated from the owner
+and the rows and room for three more rows below `2^29`. `Upheap` and
+`Downheap` are internal: `upheap_call` and `downheap_call` say they run as
+`BheapModel.up` and `BheapModel.down` over the array, and `insert_heap`,
+`remove_heap` that the result is a heap of the right rows. `Reserve` grows as
+`amc`'s does, to `max(2·max, 4)` in one step, so a single call may not make
+room for more than one row past `max`. The frame (fact 5): `rep_frame` —
+`Rep` reads only `repFp` (the owner's three, the rows' key, `idx` and flag,
+the block). As an xref index (`Xref.bheapIx`, `Amcc/Gen/XrefBheap.lean`) a
+heap is not unique; its insert may trap.
+
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 
 Proved once, for every element ctype and any list of indexes over it. An
@@ -258,7 +299,7 @@ rows, and `aux`, the blocks it owns besides (a hash's bucket array). A unique
 index also offers its `Find`, and `Fit` (no other row has the key). Each
 reftype gives its own from its call specifications: `llistIx` (the list of
 rows), `rbtreeIx key` (the rows in key order), `thashIx` (the set of rows; a
-unique index). A call's index is an `Ix`: the spec with the call's owner
+unique index), `bheapIx` (the set of rows; its block the heap array). A call's index is an `Ix`: the spec with the call's owner
 `o`, view `v`, condition value `b` (for `Unxref`, the row's flag) and `via`
 value `pv`. A schema's Lean file lists an element's indexes as `<E>_ix` over
 those values, proves `staticOkB … = true` by `rfl`, and states both
@@ -284,7 +325,8 @@ are different objects (`Typed`); the indexes' blocks are pairwise distinct
 (`AuxApart`); `OwnerAt` and `Rep` for reachable indexes; for `XrefMaybe` a
 row ready for each index whose condition holds (`Ready`: for a list, links
 readable and flag clear; for a tree, also a decodable node with key
-`key q`; for a hash, link and stored hash readable, key decodable) with
+`key q`; for a hash, link and stored hash readable, key decodable; for a
+heap, flag clear, `idx` readable, key decodable) with
 room (`Ok`), and `m.Fresh`. A readable field is never inside a block of
 pointers, so names and blocks never collide; only blocks against blocks need
 `AuxApart`, which the inserts keep (a grown block is fresh). All or nothing

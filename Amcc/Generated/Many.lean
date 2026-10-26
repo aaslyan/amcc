@@ -7,6 +7,7 @@ import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.TaryGrow
+import Amcc.Gen.BheapProof
 
 /-!
 # `many`: the generated program

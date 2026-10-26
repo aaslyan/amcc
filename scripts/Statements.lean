@@ -6,7 +6,7 @@ specification's statement text, and every theorem's axioms.
 
 * The call specifications are the theorems `rep_*` and `valid` in
   `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`), `Xref`'s (`xrefSpecs`), `Thash`'s
-  (`thashSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s and `Delete.delete_spec`: one per reftype
+  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s and `Delete.delete_spec`: one per reftype
   operation, proved once for every field. Their statements, pretty-printed, one per entry, go to stdout; the
   script diffs them against `docs/STATEMENTS.txt`.
 * Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
@@ -39,6 +39,10 @@ def inlarySpecs : List String :=
 def tarySpecs : List String :=
   ["n_spec", "find_spec", "qFind_spec", "removeAll_spec", "absReserve_spec", "reserve_spec", "alloc_spec",
    "alloc_room"]
+/-- `Bheap`'s, in `BheapC.Bh`. -/
+def bheapSpecs : List String :=
+  ["reserve_spec", "insert_spec", "remove_spec", "first_spec", "removeFirst_spec", "n_spec", "inBheapQ_spec",
+   "rep_frame"]
 
 def isSpec (n : Name) : Bool :=
   match n with
@@ -48,6 +52,7 @@ def isSpec (n : Name) : Bool :=
       (r == "Ptr" && ptrSpecs.contains s) || (r == "Inlary" && inlarySpecs.contains s) ||
       (r == "Tary" && tarySpecs.contains s) || (r == "Delete" && s == "delete_spec")
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "ThashC") "Th") s => thashSpecs.contains s
+  | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "BheapC") "Bh") s => bheapSpecs.contains s
   | _ => false
 
 def checked (n : Name) : Bool :=

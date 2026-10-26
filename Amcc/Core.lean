@@ -74,6 +74,15 @@ import Amcc.Gen.InlaryProof
 import Amcc.Gen.TaryC
 import Amcc.Gen.TaryGrow
 import Amcc.Gen.DeleteProof
+import Amcc.Gen.BheapModel
+import Amcc.Gen.BheapC
+import Amcc.Gen.BheapUp
+import Amcc.Gen.BheapDown
+import Amcc.Gen.BheapGrow
+import Amcc.Gen.BheapIns
+import Amcc.Gen.BheapRem
+import Amcc.Gen.BheapProof
+import Amcc.Gen.XrefBheap
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeModel
 import Amcc.Gen.RbtreeSide

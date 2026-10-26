@@ -91,6 +91,24 @@ def tpoolSpecs : List (String × String × List String) :=
   , ("Alloc_trap", "alloc_trap", ["Alloc"])
   , ("Reserve", "reserve_spec", ["!S", "Reserve", "!Z", "!N"]) ]
 
+/-- `Bheap`'s functions: the operation, the term that builds it from the
+field's `bh` (written `B`), and whether it is internal. -/
+def bheapOps : List (String × String × Bool) :=
+  [ ("Reserve", "Bheap.reserveDef B.c", false), ("Upheap", "Bheap.upheapDef B.c B.key", true)
+  , ("Downheap", "Bheap.downheapDef B.c B.key", true), ("Insert", "Bheap.insertDef B.c", false)
+  , ("Remove", "Bheap.removeDef B.c", false), ("First", "Bheap.firstDef B.c", false)
+  , ("RemoveFirst", "Bheap.removeFirstDef B.c", false), ("InBheapQ", "Bheap.inQDef B.c", false)
+  , ("N", "Bheap.nDef B.c", false) ]
+
+/-- `Bheap`'s call specifications: the operation, the theorem (in
+`BheapC.Bh`), and its arguments after the field (`!V`: `Valid`, else a
+lookup). -/
+def bheapSpecs : List (String × String × List String) :=
+  [ ("Reserve", "reserve_spec", ["!V", "Reserve"]), ("Insert", "insert_spec", ["!V", "Insert", "Reserve", "Upheap"])
+  , ("Remove", "remove_spec", ["!V", "Remove", "Upheap", "Downheap"]), ("First", "first_spec", ["First"])
+  , ("RemoveFirst", "removeFirst_spec", ["!V", "RemoveFirst", "First", "Remove", "Upheap", "Downheap"])
+  , ("N", "n_spec", ["N"]), ("InBheapQ", "inBheapQ_spec", ["InBheapQ"]) ]
+
 /-- `Thash`'s functions: the operation and the term that builds it from the
 field's `th` (written `T`). -/
 def thashOps : List (String × String) :=
@@ -147,6 +165,7 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
       some ⟨ix, .Tpool, [("AllocMaybe", s!"Tpool.allocMaybeDef ctx_{t} structs", false),
         ("Alloc", s!"Tpool.allocDef ctx_{t}", false), ("Delete", s!"Tpool.deleteDef ctx_{t} ({pr unx})", false),
         ("Reserve", s!"Tpool.reserveDef ctx_{t}", false)]⟩
+    | .Bheap => some ⟨ix, .Bheap, bheapOps.map (fun (op, tm, i) => (op, tm.replace "B." s!"bh_{t}.", i))⟩
     | .Ptr => some ⟨ix, .Ptr, [("Get", s!"Ptr.getDef ctx_{t}", false), ("Set", s!"Ptr.setDef ctx_{t}", false)]⟩
     | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
@@ -279,6 +298,30 @@ theorem {t}_{nm} : type_of% ({term}) :=
 "
   return out
 
+/-- One `Bheap` field's section. -/
+def bheapSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let bh := s!"bh_{t}"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Bheap`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {bh}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{bh}.c" ++ "\n"
+  for (op, thm, as) in bheapSpecs do
+    let lks := " ".intercalate ((as.filter (· != "!V")).map (fun a => s!"{t}_lk_{a}"))
+    let term := if as.head? == some "!V" then s!"@BheapC.Bh.{thm} {bh} {t}_valid program {lks}"
+      else s!"@BheapC.Bh.{thm} {bh} program {lks}"
+    out := out ++ s!"/-- `{ix.ctx.fn op}`: `BheapC.Bh.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- What the heap at `o` depends on: `BheapC.Bh.rep_frame` for this field. -/
+theorem {t}_reads : type_of% (@BheapC.Bh.rep_frame {bh}) :=
+  @BheapC.Bh.rep_frame {bh}
+
+"
+  return out
+
 /-- One `Ptr` field's section. -/
 def ptrSection (pf : Proved) : String := Id.run do
   let ix := pf.ix
@@ -331,6 +374,7 @@ def ixDepth : Dmmeta.Reftype → Option Nat
   | .Llist => some 0
   | .Rbtree => some 4
   | .Thash => some 2
+  | .Bheap => some 1
   | _ => none
 
 /-- An index has an `IxSpec`: a list, a tree, or a unique hash. -/
@@ -346,6 +390,8 @@ def ixSpecTerm (ix : Indexed) (key : String) : String :=
   let t := s!"{ix.ctx.owner}_{ix.ctx.fld}"
   if ix.field.reftype == .Rbtree then
     s!"Xref.rbtreeIx tr_{t} program {key} {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
+  else if ix.field.reftype == .Bheap then
+    s!"Xref.bheapIx bh_{t} program {t}_valid {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove"
   else if ix.field.reftype == .Thash then
     s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
@@ -354,13 +400,14 @@ def ixSpecTerm (ix : Indexed) (key : String) : String :=
 def ixCtxTerm (ix : Indexed) : String :=
   let t := s!"{ix.ctx.owner}_{ix.ctx.fld}"
   if ix.field.reftype == .Rbtree then s!"tr_{t}.c"
+  else if ix.field.reftype == .Bheap then s!"bh_{t}.c"
   else if ix.field.reftype == .Thash then s!"th_{t}.c"
   else s!"ctx_{t}"
 
 /-- An index with an `IxSpec`, outside an xref: a list, a tree, a unique hash. -/
 def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   match ix.field.reftype with
-  | .Llist | .Rbtree => true
+  | .Llist | .Rbtree | .Bheap => true
   | .Thash => match d.attr? .thash ix.ownerName ix.field.name with
     | some (.thash _ _ u) => u
     | _ => false
@@ -464,6 +511,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Ptr => ptrSection pf
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
+  | .Bheap => bheapSection pf
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -478,7 +526,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Llist => some s!"(Llist.emit ctx_{t}).funs"
   | .Rbtree => some s!"(Rbtree.emit tr_{t}.c tr_{t}.key tr_{t}.kt).funs"
   | .Atree => let (k, kt) := key .sortfld; some s!"(Atree.emit ctx_{t} {k.quote} {pr kt}).funs"
-  | .Bheap => let (k, _) := key .sortfld; some s!"(Bheap.emit ctx_{t} {k.quote}).funs"
+  | .Bheap => some s!"(Bheap.emit bh_{t}.c bh_{t}.key).funs"
   | .Thash => some s!"(Thash.emit th_{t}.c th_{t}.key th_{t}.kt).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
@@ -551,6 +599,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) : List (String 
     else if ix.field.reftype == .Thash then
       let (k, kt) := hashKey d ix
       s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+    else if ix.field.reftype == .Bheap then
+      let (k, kt) := sortKey d ix
+      s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -571,6 +622,7 @@ import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.TaryGrow
+import Amcc.Gen.BheapProof
 
 /-!
 # `{stem}`: the generated program
@@ -656,6 +708,7 @@ open CSubset Amcc.Gen Amcc.Logic
   let xspecs := xcov.map (fun (e, xs, k) =>
     (s!"{M}Spec{k}.lean", String.join (((xs.filterMap fieldSpec) ++ (poolsOf e).map (·.1)).eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
       s!"import Amcc.Gen.XrefIx
+import Amcc.Gen.XrefBheap
 import Amcc.Gen.DeleteProof
 
 /-!
