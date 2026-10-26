@@ -109,7 +109,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
-| `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | phase 2 |
+| `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree` (`Thash` next) |
 
 ## `Llist` (`Amcc.Gen.Llist`, `Amcc/Gen/LlistProof.lean`)
 
@@ -210,3 +210,37 @@ and inline arrays) holds its zero.
 Fact 7 of `docs/ROUND-1.md`: `Alloc` returns a fresh row distinct from every
 live row (`b ∉ L`, or a new block), or fails as a value when the allocator
 refuses (`allocMaybe_refused`); `Delete` returns the row to the free list.
+
+## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
+
+Proved once, for every element ctype and any list of indexes over it. An
+index enters as an `IxSpec`: its view, `Rep`, what its insert and remove do,
+and the names it owns (`on`, on the owner), writes (`wn`) and reads (`rn`)
+on rows. Each reftype gives its own from its call specifications:
+`llistIx` (view: the list of rows) and `rbtreeIx key` (view: the rows in key
+order, `key` the rows' keys before the call). A call's index is an
+`Ix`: the spec with the call's owner `o`, view `v`, condition value `b`
+(for `Unxref`, the row's flag), and `via` value `pv`. A schema's Lean file
+lists an element's indexes as `<E>_ix` over those values, proves
+`staticOkB … = true` by `rfl`, and states both theorems as
+`Generated.<stem>.<E>_XrefMaybe` / `<E>_Unxref`.
+
+`staticOkB is D` (decided): the fields are distinct and their names apart
+(no index writes a name another reads), each insert is the one the generator
+calls, call depths fit in `D`, no unique hash (until `Thash`), every non-root
+index has a `via`, and no index reads or writes a `via`'s name.
+`Ix.Live`: the index is under the root or its `via` is set. `Blocked is`:
+some index's condition holds while its `via` is `NULL`.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `xrefMaybe_spec` | `E_XrefMaybe(q)`, each condition evaluating to `b`, each `via` reading `pv` | `false` if `Blocked`; else `true` | `Blocked`: memory unchanged. Otherwise every reachable index's view is `ins v q` where its condition held, `v` elsewhere | the inserts' footprints only (`insW`) |
+| `unxref_spec` | `E_Unxref(q)`, each flag `b`, a set flag meaning `q ∈ v` | — | every reachable index's view is `del v q` where the flag was set, `v` elsewhere; every flag clear; every `via` `NULL` | the removals' footprints and the `via`s |
+
+Hypotheses beyond the static check: the owners, `q` and the indexes' rows
+pairwise the same object or disjoint (`Objs`), `OwnerAt` for reachable
+indexes, each index's `Rep`; for `XrefMaybe` a row ready for each index
+whose condition holds (`Ready`: for a list, links readable and flag clear;
+for a tree, also a decodable node with key `key q`) with room (`Ok`). All or
+nothing is `docs/DIVERGENCE.md` §1. Fact 6 of `docs/ROUND-1.md` (the unique-insert
+failure comes with `Thash`; the caller sets the `via`, as accepted in phase 1).

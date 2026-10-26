@@ -49,6 +49,7 @@ structure Indexed where
   /-- The schema's owner and field, for the attribute records. -/
   ownerName : CSubset.Ident
   field : Field
+  deriving Repr
 
 /-- The membership flag an index keeps on the element. -/
 def memberFlag (ix : Indexed) : CSubset.Ident := ix.ctx.xfN "in"
@@ -84,6 +85,7 @@ structure XrefIx where
   viaTo : CSubset.Ident := ""
   /-- `some (key, type)` for a unique hash. -/
   uniq : Option CSubset.Ident
+  deriving Repr
 
 def xk (k : Nat) (s : String) : CSubset.Ident := s!"_{s}{k}"
 

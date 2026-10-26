@@ -49,6 +49,18 @@ theorem nextAfter_mem {α : Type} [DecidableEq α] {b : α} :
     · exact List.mem_cons_of_mem _ (List.mem_of_mem_head? h)
     · exact List.mem_cons_of_mem _ (nextAfter_mem h)
 
+/-- What `prevB` returns is the start or on the list. -/
+theorem prevB_mem {α : Type} [DecidableEq α] {x : α} :
+    ∀ {b : Option α} {xs : List α} {q : α}, prevB b xs q = some x → b = some x ∨ x ∈ xs
+  | _, [], _, h => by cases h
+  | b, a :: r, q, h => by
+    simp only [prevB] at h
+    split at h
+    · exact Or.inl h
+    · rcases prevB_mem h with h | h
+      · cases h; exact Or.inr (List.mem_cons_self ..)
+      · exact Or.inr (List.mem_cons_of_mem _ h)
+
 /-- A total function updated at one point. -/
 def upd {α β : Type} [DecidableEq α] (f : α → β) (a : α) (b : β) : α → β :=
   fun x => if x = a then b else f x

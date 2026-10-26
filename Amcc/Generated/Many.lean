@@ -46,6 +46,11 @@ def ctx_Book_rb_ord : FieldCtx := { owner := "Book", elem := "Ord", fld := "rb_o
 
 def tr_Book_rb_ord : RbtreeC.Tr := { c := ctx_Book_rb_ord, key := "px", kt := CSubset.ScalarTy.u64 }
 
+def xr_Ord_0 : XrefIx := { ix := { ctx := { owner := "Book", elem := "Ord", fld := "zd_ord", glob := none, xf := "book_zd_ord" }, ownerName := "Book", field := { name := "zd_ord", arg := "Ord", reftype := Dmmeta.Reftype.Llist, comment := "The book's orders, arrival order" } }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_book", viaTo := "Book", uniq := none }
+def xr_Ord_1 : XrefIx := { ix := { ctx := { owner := "Book", elem := "Ord", fld := "rb_ord", glob := none, xf := "book_rb_ord" }, ownerName := "Book", field := { name := "rb_ord", arg := "Ord", reftype := Dmmeta.Reftype.Rbtree, comment := "The book's orders by price" } }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_book", viaTo := "Book", uniq := none }
+/-- `Ord`'s indexes, in the order `Ord_XrefMaybe` visits them. -/
+def xs_Ord : List XrefIx := [xr_Ord_0, xr_Ord_1]
+
 /-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := [{ name := "Venue", fields := [("book_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("ord_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Book", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("book_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("zd_ord_head", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("zd_ord_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("zd_ord_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_ord_root", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("rb_ord_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_ord_head", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("rb_ord_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Ord", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("px", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("p_book", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("ord_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("book_rb_ord_left", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_right", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_up", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("book_rb_ord_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool))] }]
 
@@ -97,8 +102,8 @@ def program : Program :=
 * `Book_rb_ord_EmptyQ` — Rbtree `Book.rb_ord`, operation `EmptyQ` — call specification in `ManySpec4`
 * `Book_rb_ord_FirstGe` — Rbtree `Book.rb_ord`, operation `FirstGe` — call specification in `ManySpec4`
 * `Book_rb_ord_Find` — Rbtree `Book.rb_ord`, operation `Find` — call specification in `ManySpec4`
-* `Ord_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered
-* `Ord_Unxref` — xref: remove from every index, clear the `via`s — not covered
+* `Ord_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `ManySpec5`
+* `Ord_Unxref` — xref: remove from every index, clear the `via`s — call specification in `ManySpec5`
 * `Venue_book_pool_AllocMaybe` — Tpool `Venue.book_pool`, operation `AllocMaybe` — call specification in `ManySpec1`
 * `Venue_book_pool_Alloc` — Tpool `Venue.book_pool`, operation `Alloc` — call specification in `ManySpec1`
 * `Venue_book_pool_Delete` — Tpool `Venue.book_pool`, operation `Delete` — call specification in `ManySpec1`

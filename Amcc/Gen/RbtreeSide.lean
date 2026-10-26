@@ -611,6 +611,39 @@ def insertBy (key : α → Nat) (ws : Bool) (l : α) : List α → List α
   | [] => [l]
   | x :: rest => if ahead ws (key l) (key x) then l :: x :: rest else x :: insertBy key ws l rest
 
+theorem mem_insertBy {key : α → Nat} {ws : Bool} {l x : α} :
+    ∀ {xs : List α}, x ∈ insertBy key ws l xs ↔ x = l ∨ x ∈ xs
+  | [] => by simp [insertBy]
+  | y :: rest => by
+    simp only [insertBy]
+    split
+    · simp
+    · simp only [List.mem_cons, mem_insertBy (xs := rest)]
+      constructor
+      · rintro (h | h | h) <;> simp [h]
+      · rintro (h | h | h) <;> simp [h]
+
+theorem length_insertBy {key : α → Nat} {ws : Bool} {l : α} :
+    ∀ (xs : List α), (insertBy key ws l xs).length = xs.length + 1
+  | [] => rfl
+  | y :: rest => by
+    simp only [insertBy]
+    split
+    · simp
+    · simp [length_insertBy rest]
+
+/-- `insertBy` reads the key only on the list and the new element. -/
+theorem insertBy_congr {key key' : α → Nat} {ws : Bool} {l : α} :
+    ∀ {xs : List α}, (∀ a, a = l ∨ a ∈ xs → key a = key' a) → insertBy key ws l xs = insertBy key' ws l xs
+  | [], _ => rfl
+  | y :: rest, h => by
+    simp only [insertBy]
+    rw [h l (Or.inl rfl), h y (Or.inr (List.mem_cons_self ..)),
+      insertBy_congr (xs := rest) (fun a ha => h a (by
+        rcases ha with ha | ha
+        · exact Or.inl ha
+        · exact Or.inr (List.mem_cons_of_mem _ ha)))]
+
 /-- `insertBy` puts `l` after every element it is not ahead of and before
 the first it is ahead of. -/
 theorem insertBy_split (key : α → Nat) (ws : Bool) (l : α) :

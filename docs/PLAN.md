@@ -64,8 +64,12 @@ instantiated in both schemas' Lean files with no per-schema proof beyond
 (`docs/STATEMENTS.txt`). `Tpool` (`Amcc/Gen/TpoolProof.lean`, on
 `ZeroProof.lean`) for every field and any allocator. Many instances on one
 thread: `scripts/ssim/many.ssim` (two thousand Book rows in the fuzzer).
-Next: `xref`, `Thash`; then the acceptance check (`scripts/schema-proofs.sh`,
-random schemas); then phase 3.
+`xref` (`Amcc/Gen/XrefProof.lean`, `XrefIx.lean`): `XrefMaybe` and `Unxref`
+for any element whose indexes all have an `IxSpec` (`Llist`, `Rbtree`),
+instantiated per element (`many.ssim`'s `Ord`; three of the exchange's).
+Next: `Thash` (its `IxSpec`, the unique-insert failure in `XrefMaybe`); then
+the acceptance check (`scripts/schema-proofs.sh`, random schemas); then
+phase 3.
 
 **Phase 3.** `Bheap`, `Tary` and `Inlary` of a ctype, with their facts;
 `docs/BENCH.md` (ns/op for the hot operations on `round1.ssim` at 10³ to 10⁶

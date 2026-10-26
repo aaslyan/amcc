@@ -124,7 +124,7 @@ structure FieldCtx where
   schema's Lean file holds it as a literal and `decide` can compare names
   (`String.map` does not reduce in the kernel). -/
   xf    : String
-  deriving Repr, Inhabited
+  deriving Repr, Inhabited, DecidableEq
 
 namespace FieldCtx
 

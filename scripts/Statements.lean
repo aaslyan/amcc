@@ -5,7 +5,7 @@ import Amcc
 specification's statement text, and every theorem's axioms.
 
 * The call specifications are the theorems `rep_*` and `valid` in
-  `Amcc.Gen.<Reftype>`, and `Tpool`'s (`tpoolSpecs`): one per reftype
+  `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`) and `Xref`'s (`xrefSpecs`): one per reftype
   operation, proved once for every field. Their statements, pretty-printed, one per entry, go to stdout; the
   script diffs them against `docs/STATEMENTS.txt`.
 * Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
@@ -23,10 +23,14 @@ def tpoolSpecs : List String :=
   ["allocMaybe_pop", "allocMaybe_new", "allocMaybe_refused", "alloc_ok", "alloc_trap", "delete_spec",
    "delete_after", "reserve_spec"]
 
+/-- `xref`'s: the two functions of every element, over its indexes' specs. -/
+def xrefSpecs : List String := ["xrefMaybe_spec", "unxref_spec"]
+
 def isSpec (n : Name) : Bool :=
   match n with
   | .str (.str (.str (.str .anonymous "Amcc") "Gen") r) s =>
-    s.startsWith "rep_" || s == "valid" || (r == "Tpool" && tpoolSpecs.contains s)
+    s.startsWith "rep_" || s == "valid" || (r == "Tpool" && tpoolSpecs.contains s) ||
+      (r == "Xref" && xrefSpecs.contains s)
   | _ => false
 
 def checked (n : Name) : Bool :=

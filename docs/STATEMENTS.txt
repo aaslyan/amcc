@@ -464,3 +464,78 @@ Amcc.Gen.Tpool.reserve_spec :
                           (k < n.toNat → ∃ r rest, m'.ah = CSubset.AllocEv.refuse r :: rest) ∧
                             Amcc.Logic.PWrites (Amcc.Gen.Tpool.ReserveW c o m) m m'
 
+Amcc.Gen.Xref.unxref_spec :
+  ∀ {p : CSubset.Program} {elem : CSubset.Ident} {is : List (Amcc.Gen.Xref.Ix p)} {q : CSubset.Path}
+    {D : Nat} {m : CSubset.Mem},
+    CSubset.lookupFun p (toString elem ++ toString "_Unxref") =
+        Except.ok (Amcc.Gen.unxrefDef elem (List.map (fun x => x.x) is)) →
+      Amcc.Gen.Xref.staticOkB is D = true →
+        (∀ (a b : CSubset.Path),
+            Amcc.Gen.Xref.Objs is q a → Amcc.Gen.Xref.Objs is q b → Amcc.Logic.Sep a b) →
+          (∀ (i : Amcc.Gen.Xref.Ix p), i ∈ is → i.Live → Amcc.Gen.OwnerAt i.x.ix.ctx i.o) →
+            (∀ (i : Amcc.Gen.Xref.Ix p), i ∈ is → i.b = true → i.Live) →
+              (∀ (i : Amcc.Gen.Xref.Ix p),
+                  i ∈ is →
+                    Amcc.Logic.rdP m q (i.x.ix.ctx.xfN "in") = some (CSubset.Value.bool i.b)) →
+                (∀ (i : Amcc.Gen.Xref.Ix p), i ∈ is → i.b = true → i.S.mem i.v q) →
+                  (∀ (i : Amcc.Gen.Xref.Ix p),
+                      i ∈ is →
+                        ∀ (v : CSubset.Ident),
+                          i.x.via = some v →
+                            Amcc.Logic.rdP m q v = some (Amcc.Gen.RbtreeC.encPtr i.pv)) →
+                    (∀ (i : Amcc.Gen.Xref.Ix p),
+                        i ∈ is → ∀ (o : CSubset.Path), i.pv = some o → o = i.o) →
+                      (∀ (i : Amcc.Gen.Xref.Ix p), i ∈ is → i.Live → i.S.Rep m i.o i.v) →
+                        ∃ m',
+                          Amcc.Logic.callAt p (D + 1) m (toString elem ++ toString "_Unxref")
+                                [CSubset.Value.ptr q] =
+                              Except.ok (m', none) ∧
+                            (∀ (i : Amcc.Gen.Xref.Ix p),
+                                i ∈ is → i.Live → i.S.Rep m' i.o (i.dl q)) ∧
+                              (∀ (i : Amcc.Gen.Xref.Ix p),
+                                  i ∈ is →
+                                    Amcc.Logic.rdP m' q (i.x.ix.ctx.xfN "in") =
+                                      some (CSubset.Value.bool false)) ∧
+                                (∀ (i : Amcc.Gen.Xref.Ix p),
+                                    i ∈ is →
+                                      ∀ (v : CSubset.Ident),
+                                        i.x.via = some v →
+                                          Amcc.Logic.rdP m' q v = some CSubset.Value.null) ∧
+                                  Amcc.Logic.PWrites
+                                    (fun w =>
+                                      Amcc.Gen.Xref.insW is q w ∨
+                                        ∃ i,
+                                          i ∈ is ∧ ∃ v, i.x.via = some v ∧ w = CSubset.fldPath q v)
+                                    m m'
+
+Amcc.Gen.Xref.xrefMaybe_spec :
+  ∀ {p : CSubset.Program} {elem : CSubset.Ident} {is : List (Amcc.Gen.Xref.Ix p)} {q : CSubset.Path}
+    {D : Nat} {m : CSubset.Mem},
+    CSubset.lookupFun p (toString elem ++ toString "_XrefMaybe") =
+        Except.ok (Amcc.Gen.xrefMaybeDef elem (List.map (fun x => x.x) is)) →
+      Amcc.Gen.Xref.staticOkB is D = true →
+        (∀ (a b : CSubset.Path),
+            Amcc.Gen.Xref.Objs is q a → Amcc.Gen.Xref.Objs is q b → Amcc.Logic.Sep a b) →
+          (∀ (i : Amcc.Gen.Xref.Ix p), i ∈ is → i.Live → Amcc.Gen.OwnerAt i.x.ix.ctx i.o) →
+            (∀ (i : Amcc.Gen.Xref.Ix p), i ∈ is → Amcc.Gen.Xref.condV m q i.x.cond = some i.b) →
+              (∀ (i : Amcc.Gen.Xref.Ix p),
+                  i ∈ is →
+                    ∀ (v : CSubset.Ident),
+                      i.x.via = some v →
+                        Amcc.Logic.rdP m q v = some (Amcc.Gen.RbtreeC.encPtr i.pv)) →
+                (∀ (i : Amcc.Gen.Xref.Ix p),
+                    i ∈ is → ∀ (o : CSubset.Path), i.pv = some o → o = i.o) →
+                  (∀ (i : Amcc.Gen.Xref.Ix p), i ∈ is → i.Live → i.S.Rep m i.o i.v) →
+                    (∀ (i : Amcc.Gen.Xref.Ix p),
+                        i ∈ is → i.b = true → i.Live → i.S.Ready m q ∧ i.S.Ok i.o i.v q) →
+                      ∃ m' w,
+                        Amcc.Logic.callAt p (D + 1) m (toString elem ++ toString "_XrefMaybe")
+                              [CSubset.Value.ptr q] =
+                            Except.ok (m', some w) ∧
+                          (Amcc.Gen.Xref.Blocked is → m' = m ∧ w = CSubset.Value.bool false) ∧
+                            (¬Amcc.Gen.Xref.Blocked is →
+                              w = CSubset.Value.bool true ∧
+                                (∀ (i : Amcc.Gen.Xref.Ix p),
+                                    i ∈ is → i.Live → i.S.Rep m' i.o (i.upd q)) ∧
+                                  Amcc.Logic.PWrites (Amcc.Gen.Xref.insW is q) m m')
+

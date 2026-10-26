@@ -217,6 +217,58 @@ theorem {t}_{nm} : type_of% ({term}) :=
 "
   return out
 
+/-- The reftypes whose `IxSpec` exists (`Amcc/Gen/XrefIx.lean`), with the
+call depth their insert and remove need. -/
+def ixDepth : Dmmeta.Reftype → Option Nat
+  | .Llist => some 0
+  | .Rbtree => some 4
+  | _ => none
+
+/-- An element is covered when every one of its indexes has an `IxSpec`. -/
+def xrefCovered (xs : List XrefIx) : Bool := xs.all (fun x => (ixDepth x.ix.field.reftype).isSome)
+
+/-- One covered element's section: the lookups, its indexes as `Xref.Ix`
+terms over the call's state, the static check (`rfl`), and the two call
+specifications. -/
+def xrefSection (e : Ident) (xs : List XrefIx) : String := Id.run do
+  let ks := xs.zipIdx
+  let D := (xs.map (fun x => (ixDepth x.ix.field.reftype).getD 0)).foldl max 0
+  let binders := String.join (ks.map (fun (x, k) =>
+    (if x.ix.field.reftype == .Rbtree then s!" (key_{k} : Path → Nat)" else "") ++
+    s!" (o_{k} : Path) (v_{k} : List Path) (b_{k} : Bool) (pv_{k} : Option Path)"))
+  let args := String.join (ks.map (fun (x, k) =>
+    (if x.ix.field.reftype == .Rbtree then s!" key_{k}" else "") ++ s!" o_{k} v_{k} b_{k} pv_{k}"))
+  let spec (x : XrefIx) (k : Nat) : String :=
+    let t := s!"{x.ix.ctx.owner}_{x.ix.ctx.fld}"
+    if x.ix.field.reftype == .Rbtree then
+      s!"Xref.rbtreeIx tr_{t} program key_{k} {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
+    else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
+  let ixs := ",\n    ".intercalate (ks.map (fun (x, k) => s!"⟨xr_{e}_{k}, {spec x k}, o_{k}, v_{k}, b_{k}, pv_{k}⟩"))
+  let mut out := s!"/-! ## `{e}`: the cross-references -/\n\n"
+  out := out ++ s!"theorem {e}_lk_XrefMaybe : lookupFun program \"{e}_XrefMaybe\" = .ok (xrefMaybeDef \"{e}\" xs_{e}) := by rfl\n"
+  out := out ++ s!"theorem {e}_lk_Unxref : lookupFun program \"{e}_Unxref\" = .ok (unxrefDef \"{e}\" xs_{e}) := by rfl\n\n"
+  out := out ++ s!"/-- `{e}`'s indexes in an xref call: each index's `IxSpec`, and the call's
+state of it — owner, view, the condition (or, for `Unxref`, the flag), the
+`via`. -/
+def {e}_ix{binders} : List (Xref.Ix program) :=
+  [ {ixs} ]
+
+theorem {e}_static{binders} :
+    Xref.staticOkB ({e}_ix{args}) {D} = true := by rfl
+
+/-- `{e}_XrefMaybe`: `Xref.xrefMaybe_spec` for this element. -/
+theorem {e}_XrefMaybe{binders} (q : Path) (m : Mem) :
+    type_of% (@Xref.xrefMaybe_spec program \"{e}\" ({e}_ix{args}) q {D} m {e}_lk_XrefMaybe ({e}_static{args})) :=
+  @Xref.xrefMaybe_spec program \"{e}\" ({e}_ix{args}) q {D} m {e}_lk_XrefMaybe ({e}_static{args})
+
+/-- `{e}_Unxref`: `Xref.unxref_spec` for this element. -/
+theorem {e}_Unxref{binders} (q : Path) (m : Mem) :
+    type_of% (@Xref.unxref_spec program \"{e}\" ({e}_ix{args}) q {D} m {e}_lk_Unxref ({e}_static{args})) :=
+  @Xref.unxref_spec program \"{e}\" ({e}_ix{args}) q {D} m {e}_lk_Unxref ({e}_static{args})
+
+"
+  return out
+
 /-- The emitter call that builds a field's functions, as text (`none`: the
 field has none). The arguments are `emitField`'s. -/
 def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) : Option String :=
@@ -300,9 +352,16 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) : List (String 
       let (k, kt) := sortKey d ix
       s!"def tr_{tag ix} : RbtreeC.Tr := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
     else "")))
+  let xdecls := String.join (xrefs.map (fun (e, xs) =>
+    String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
+    s!"/-- `{e}`'s indexes, in the order `{e}_XrefMaybe` visits them. -/\ndef xs_{e} : List XrefIx := [{", ".intercalate (xs.zipIdx.map (fun (_, k) => s!"xr_{e}_{k}"))}]\n\n"))
   let numbered := (List.range ps.length).zip ps
+  let fieldSpec (x : XrefIx) : Option Nat :=
+    numbered.findSome? (fun (k, pf) => if tag pf.ix == tag x.ix then some (k + 1) else none)
+  let xcov := (xrefs.filter (fun (_, xs) => xrefCovered xs)).zipIdx.map (fun ((e, xs), i) => (e, xs, ps.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
-    numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)
+    (numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
+      (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -337,7 +396,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ decls ++
+" ++ decls ++ xdecls ++
 s!"/-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := {pr p.structs}
 
@@ -356,6 +415,7 @@ def program : Program :=
     let st := match template ps f, specOf f with
       | some (_, _, _, false), some k => s!" — call specification in `{M}Spec{k}`"
       | some (_, _, _, true), some k => s!" — internal; proved inside the call specifications of `{M}Spec{k}`"
+      | none, some k => s!" — call specification in `{M}Spec{k}`"
       | _, _ => " — not covered"
     s!"* `{f}` — {origin ixs f}{st}\n")) ++
 s!"-/
@@ -379,10 +439,28 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ (match pf.rt with | .Rbtree => rbtreeSection pf | .Tpool => tpoolSection d ixs pf | _ => llistSection pf) ++ s!"end Generated.{stem}
 "))
-  let index := String.join (numbered.map (fun (k, _) => s!"import Amcc.Generated.{M}Spec{k + 1}\n")) ++
+  let xspecs := xcov.map (fun (e, xs, k) =>
+    (s!"{M}Spec{k}.lean", String.join ((xs.filterMap fieldSpec).eraseDups.map (fun j => s!"import Amcc.Generated.{M}Spec{j}\n")) ++
+      s!"import Amcc.Gen.XrefIx
+
+/-!
+# `{stem}`: `{e}`'s cross-references (`xref`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ xrefSection e xs ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length)).map (fun k => s!"import Amcc.Generated.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p)]
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p)]
 
 end Amcc.Gen.Statements

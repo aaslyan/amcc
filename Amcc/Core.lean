@@ -70,6 +70,8 @@ import Amcc.Gen.LlistModel
 import Amcc.Gen.Calls
 import Amcc.Gen.ZeroProof
 import Amcc.Gen.TpoolProof
+import Amcc.Gen.XrefProof
+import Amcc.Gen.XrefIx
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeModel
 import Amcc.Gen.RbtreeSide

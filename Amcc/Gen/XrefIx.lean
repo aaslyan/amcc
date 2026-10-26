@@ -1,0 +1,385 @@
+import Amcc.Gen.XrefProof
+import Amcc.Gen.LlistProof
+import Amcc.Gen.RbtreeProof
+
+/-!
+# The indexes `xref` composes
+
+Each reftype that can index an element offers its `IxSpec`
+(`Amcc/Gen/XrefProof.lean`), built from its own call specifications: what
+`Rep` means, what `Insert` and `Remove` do to it, and which names they touch.
+With these, `xrefMaybe_spec` and `unxref_spec` hold for any element whose
+indexes are all of these reftypes.
+
+* `Llist`: the view is the list of rows; a ready row has its links readable
+  and its flag clear; an insert appends.
+* `Rbtree`: the view is the rows in key order; the spec is given the key
+  function (the rows' keys, read before the call), so an insert is
+  `insertBy key`; a ready row decodes as a node, its links are readable, its
+  flag is clear and its key is the one given. No index writes a key, so the
+  keys stay put across the call.
+-/
+
+set_option linter.unusedSectionVars false
+
+namespace Amcc.Gen.Xref
+
+open CSubset Amcc.Logic Amcc.Gen Amcc.Containers
+
+/-! ## `Llist` -/
+
+section llist
+open Amcc.Gen.Llist
+
+variable (c : FieldCtx)
+
+theorem fp_nameFp {o : Path} {R : Path → Prop} {w : Path} (h : fp c o R w) :
+    NameFp (· = o) (ownerNames c) w ∨ NameFp R (rowNames c) w := by
+  rcases h with ⟨f, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩
+  · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+  · exact Or.inr ⟨x, f, hx, hf, rfl⟩
+
+theorem nameFp_fp {o : Path} {R : Path → Prop} {w : Path}
+    (h : NameFp (· = o) (ownerNames c) w ∨ NameFp R (rowNames c) w) : fp c o R w := by
+  rcases h with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩
+  · exact Or.inl ⟨f, hf, rfl⟩
+  · exact Or.inr ⟨x, f, hx, hf, rfl⟩
+
+theorem isSome_of_rdP {m : Mem} {q : Path} {f : Ident} {w : Value} (h : rdP m q f = some w) :
+    (readMem m (fldPath q f)).isSome := by
+  simp only [rdP] at h; simp [h]
+
+/-- A row ready for a list: its links readable, its flag clear. -/
+def LReady (m : Mem) (q : Path) : Prop := ∃ k : Link Path, EncE c m q k ∧ k.inl = false
+
+theorem lready_reads (q : Path) : PReads (NameFp (· = q) (rowNames c)) (fun m => LReady c m q) := by
+  intro m m' hag ⟨k, ⟨h1, h2, h3⟩, hk⟩
+  have hR : ∀ f, f ∈ rowNames c → rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
+  exact ⟨k, ⟨(hR _ (by simp [rowNames])).trans h1, (hR _ (by simp [rowNames])).trans h2,
+    (hR _ (by simp [rowNames])).trans h3⟩, hk⟩
+
+theorem llist_flag_of_rep {m : Mem} {o : Path} {qs : List Path} (hr : Rep c m o qs) {q : Path} (hq : q ∈ qs) :
+    rdP m q (c.xfN "in") = some (.bool true) := by
+  obtain ⟨s, hc, he, -⟩ := hr
+  have := (he.2 q hq).2.2
+  rw [show (s.elem q).inl = true from hc.flag q hq] at this
+  exact this
+
+/-- **A list as an index.** -/
+def llistIx (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .ok (insertDef c))
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (removeDef c)) : IxSpec p c where
+  V := List Path
+  Rep := Rep c
+  mem v q := q ∈ v
+  ins v q := v ++ [q]
+  del v q := v.erase q
+  rows v x := x ∈ v
+  on := ownerNames c
+  wn := rowNames c
+  rn := rowNames c
+  Ready := LReady c
+  Ok o v q := SepOn o (· ∈ q :: v)
+  insOp := "Insert"
+  insRet := none
+  kIns := 0
+  kRem := 0
+  insert := by
+    intro m o v q d hown hr ⟨k, hk, hkf⟩ hsep
+    have hq : q ∉ v := fun h => by
+      have h1 := llist_flag_of_rep c hr h
+      have h2 : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
+      rw [hkf] at h2; rw [h1] at h2; cases h2
+    obtain ⟨m', hcall, hr', hw⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
+    exact ⟨m', hcall, hr', by simp, hw.mono (fun w h => by
+      rcases fp_nameFp c h with h | ⟨x, f, hx, hf, e⟩
+      · exact Or.inl h
+      · refine Or.inr ⟨x, f, ?_, hf, e⟩
+        rcases hx with hx | hx
+        · exact Or.inl hx
+        · exact Or.inr (List.mem_of_getLast? hx))⟩
+  remove := by
+    intro m o v q d hown hr hq
+    obtain ⟨m', hcall, hr', ⟨-, -, hfl⟩, hw⟩ := rep_remove hv hlkR hown hr hq (d + 0)
+    exact ⟨m', hcall, hr', hfl, hw.mono (fun w h => by
+      rcases fp_nameFp c h with h | ⟨x, f, hx, hf, e⟩
+      · exact Or.inl h
+      · refine Or.inr ⟨x, f, ?_, hf, e⟩
+        rcases hx with rfl | hx | hx
+        · exact hq
+        · rcases prevB_mem hx with h | h
+          · cases h
+          · exact h
+        · exact nextAfter_mem hx)⟩
+  repReads o v := fun m m' hag h => rep_reads (c := c) o v m m' (fun r hr => hag r (fp_nameFp c hr)) h
+  readyReads q := lready_reads c q
+  repReadable := by
+    intro m o v hr r h
+    obtain ⟨s, -, ⟨⟨h1, h2, h3⟩, he⟩, -⟩ := hr
+    rcases h with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩
+    · simp only [ownerNames, List.mem_cons, List.not_mem_nil, or_false] at hf
+      rcases hf with rfl | rfl | rfl
+      · exact isSome_of_rdP h1
+      · exact isSome_of_rdP h2
+      · exact isSome_of_rdP h3
+    · obtain ⟨k1, k2, k3⟩ := he x hx
+      simp only [rowNames, List.mem_cons, List.not_mem_nil, or_false] at hf
+      rcases hf with rfl | rfl | rfl
+      · exact isSome_of_rdP k1
+      · exact isSome_of_rdP k2
+      · exact isSome_of_rdP k3
+  readyReadable := by
+    rintro m q ⟨k, ⟨k1, k2, k3⟩, -⟩ r ⟨x, f, hx, hf, e⟩
+    subst hx; subst e
+    simp only [rowNames, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl
+    · exact isSome_of_rdP k1
+    · exact isSome_of_rdP k2
+    · exact isSome_of_rdP k3
+  memFlag hr hq := llist_flag_of_rep c hr hq
+  readyFlag := by
+    intro m q ⟨k, hk, hkf⟩
+    have h : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
+    rw [hkf] at h; exact h
+  memRows h := h
+  insRows h := by
+    rcases List.mem_append.mp h with h | h
+    · exact Or.inr h
+    · simp at h; exact Or.inl h
+  delRows h := List.mem_of_mem_erase h
+  inW := by simp [rowNames, inF]
+  wnR _ h := h
+
+end llist
+
+/-! ## `Rbtree` -/
+
+section rbtree
+open Amcc.Gen.RbtreeC Amcc.Gen.Rbtree
+open Amcc.Gen.Rbtree.Tree (Node keyOf)
+open Amcc.Gen.Rbtree.Side (insertBy mem_insertBy length_insertBy insertBy_congr)
+
+variable (t : Tr)
+
+theorem sideFp_nameFp {o : Path} {S : List Path} {w : Path} (h : t.sideFp o S w) :
+    NameFp (· = o) t.parFields w ∨ NameFp (· ∈ S) t.wFields w := by
+  rcases h with ⟨a, f, ha, hf, rfl⟩ | ⟨f, hf, rfl⟩
+  · exact Or.inr ⟨a, f, ha, hf, rfl⟩
+  · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+
+theorem key_not_written (hv : t.Valid) : t.key ∉ t.wFields ++ t.parFields :=
+  (List.nodup_cons.mp (show (t.key :: (t.wFields ++ t.parFields)).Nodup from hv)).1
+
+/-- A row's key is kept by a side function on rows separated from it. -/
+theorem key_keep (hv : t.Valid) {m m' : Mem} {o a : Path} {S : List Path} (hw : PWrites (t.sideFp o S) m m')
+    (hsep : SepOn o (a :: S)) (hs : (rdP m a t.key).isSome) : rdP m' a t.key = rdP m a t.key :=
+  rd_keep hw (fun w hw' => by
+    have hfp : NameFp (· = a) [t.key] (fldPath a t.key) := ⟨a, t.key, rfl, by simp, rfl⟩
+    have hk := key_not_written t hv
+    rcases sideFp_nameFp t hw' with h | h
+    · exact nameFp_disj (S := (· = o)) (T := (· = a))
+        (fun x y (hx : x = o) (hy : y = a) => hsep x y (Or.inl hx) (Or.inr (by simp [hy])))
+        (fun f hf hf' => by simp at hf'; subst hf'; exact hk (List.mem_append_right _ hf)) w _ h hfp
+    · exact nameFp_disj (S := (· ∈ S)) (T := (· = a))
+        (fun x y (hx : x ∈ S) (hy : y = a) => hsep x y (Or.inr (List.mem_cons_of_mem _ hx)) (Or.inr (by simp [hy])))
+        (fun f hf hf' => by simp at hf'; subst hf'; exact hk (List.mem_append_left _ hf)) w _ h hfp) hs
+
+theorem keyOf_keep {m m' : Mem} {a : Path} (hn : ∃ n, node t m a = some n) (hn' : ∃ n, node t m' a = some n)
+    (hk : rdP m' a t.key = rdP m a t.key) : keyOf (node t m') a = keyOf (node t m) a := by
+  obtain ⟨n, h⟩ := hn
+  obtain ⟨n', h'⟩ := hn'
+  have e := (Lens.node_some h).1
+  have e' := (Lens.node_some h').1
+  rw [hk, e] at e'
+  have : n'.key = n.key := (Option.some.inj e').symm
+  simp [keyOf, h, h', this]
+
+theorem keyOf_congr {m m' : Mem} {a : Path} (h : node t m' a = node t m a) :
+    keyOf (node t m') a = keyOf (node t m) a := by simp [keyOf, h]
+
+theorem isSome_node_key {m : Mem} {a : Path} (hn : ∃ n, node t m a = some n) : (rdP m a t.key).isSome := by
+  obtain ⟨n, h⟩ := hn
+  have := (Lens.node_some h).1
+  cases e : rdP m a t.key with
+  | none => rw [e] at this; cases t.kt <;> simp [decKey] at this
+  | some _ => rfl
+
+/-- A tree with its rows' keys pinned to `key`, and room for one more. -/
+def RRep (key : Path → Nat) (m : Mem) (o : Path) (zs : List Path) : Prop :=
+  t.Rep m o zs ∧ (∀ a ∈ zs, keyOf (node t m) a = key a) ∧ zs.length + 1 < 2 ^ 32
+
+/-- A row ready for a tree, with key `key q`. -/
+def RReady (key : Path → Nat) (m : Mem) (q : Path) : Prop :=
+  (∃ nq, node t m q = some nq) ∧ IsP (rdP m q t.next) ∧ IsP (rdP m q t.prev) ∧
+    rdP m q t.inl = some (.bool false) ∧ keyOf (node t m) q = key q
+
+/-- What a node's decoding reads. -/
+theorem node_reads {m m' : Mem} {a : Path} (h : ∀ f ∈ t.rowFields, rdP m' a f = rdP m a f) :
+    node t m' a = node t m a := by
+  unfold node
+  rw [h t.key (by simp [Tr.rowFields]), h t.left (by simp [Tr.rowFields]), h t.right (by simp [Tr.rowFields]),
+    h t.parent (by simp [Tr.rowFields]), h t.red (by simp [Tr.rowFields])]
+
+theorem isSome_of_isP {o : Option Value} (h : IsP o) : o.isSome := by obtain ⟨v, rfl⟩ := h; rfl
+theorem isSome_of_isB {o : Option Value} (h : IsB o) : o.isSome := by obtain ⟨v, rfl⟩ := h; rfl
+theorem isSome_of_isU {o : Option Value} (h : IsU o) : o.isSome := by obtain ⟨v, rfl⟩ := h; rfl
+
+/-- The five fields a decoded node reads are readable. -/
+theorem node_readable {m : Mem} {a : Path} (hn : ∃ n, node t m a = some n) :
+    ∀ f ∈ [t.key, t.left, t.right, t.parent, t.red], (rdP m a f).isSome := by
+  obtain ⟨n, h⟩ := hn
+  obtain ⟨h1, h2, h3, h4, h5⟩ := Lens.node_some h
+  intro f hf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl
+  · exact isSome_node_key t ⟨n, h⟩
+  · rw [h2]; rfl
+  · rw [h3]; rfl
+  · rw [h4]; rfl
+  · rw [h5]; rfl
+
+/-- **An ordered tree as an index**, its rows keyed by `key`. -/
+def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesOk p t)
+    (hlkII : lookupFun p (t.c.fn "InsertImpl") = .ok (insertImplDef t.c))
+    (hlkI : lookupFun p (t.c.fn "Insert") = .ok (insertDef t.c))
+    (hlkRI : lookupFun p (t.c.fn "RemoveImpl") = .ok (removeImplDef t.c))
+    (hlkR : lookupFun p (t.c.fn "Remove") = .ok (removeDef t.c)) : IxSpec p t.c where
+  V := List Path
+  Rep := RRep t key
+  mem v q := q ∈ v
+  ins v q := insertBy key true q v
+  del v q := v.erase q
+  rows v x := x ∈ v
+  on := t.parFields
+  wn := t.wFields
+  rn := t.rowFields
+  Ready := RReady t key
+  Ok o v q := SepOn o (q :: v) ∧ v.length + 2 < 2 ^ 32
+  insOp := "Insert"
+  insRet := none
+  kIns := 3
+  kRem := 4
+  insert := by
+    rintro m o v q d hown ⟨hr, hkeys, -⟩ ⟨hn, hP, hQ, hI, hkq⟩ ⟨hsep, hc⟩
+    have hq : q ∉ v := fun h => by have := hr.flag h; rw [hI] at this; cases this
+    obtain ⟨nq, hnq⟩ := hn
+    obtain ⟨m', hcall, hr', hw⟩ := rep_insert hv hok hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
+    have hcg : insertBy (keyOf (node t m)) true q v = insertBy key true q v :=
+      insertBy_congr (fun a ha => by
+        rcases ha with rfl | ha
+        · exact hkq
+        · exact hkeys a ha)
+    rw [hcg] at hr'
+    refine ⟨m', hcall, ⟨hr', fun a ha => ?_, by rw [length_insertBy]; omega⟩, mem_insertBy.mpr (Or.inl rfl),
+      hw.mono (fun w h => by
+        rcases sideFp_nameFp t h with h | ⟨x, f, hx, hf, e⟩
+        · exact Or.inl h
+        · exact Or.inr ⟨x, f, by simpa using hx, hf, e⟩)⟩
+    have haq : a = q ∨ a ∈ v := mem_insertBy.mp ha
+    have hn0 : ∃ n, node t m a = some n := by
+      rcases haq with rfl | ha'
+      · exact ⟨nq, hnq⟩
+      · exact Tr.Rep.node hr ha'
+    have hsepa : SepOn o (a :: q :: v) := fun x y hx hy => hsep x y
+      (by rcases hx with hx | hx
+          · exact Or.inl hx
+          · rcases List.mem_cons.mp hx with rfl | hx
+            · rcases haq with rfl | h <;> simp_all
+            · exact Or.inr hx)
+      (by rcases hy with hy | hy
+          · exact Or.inl hy
+          · rcases List.mem_cons.mp hy with rfl | hy
+            · rcases haq with rfl | h <;> simp_all
+            · exact Or.inr hy)
+    rw [keyOf_keep t hn0 (Tr.Rep.node hr' ha) (key_keep t hv hw hsepa (isSome_node_key t hn0))]
+    rcases haq with rfl | ha'
+    · exact hkq
+    · exact hkeys a ha'
+  remove := by
+    intro m o v q d hown ⟨hr, hkeys, hc⟩ hq
+    obtain ⟨m', hcall, hr', hfl, hw⟩ := rep_remove hv hok hlkRI hlkR hown hr hq hc d
+    have hsep := hr.2.2.1
+    refine ⟨m', hcall, ⟨hr', fun a ha => ?_, by
+        have := List.length_erase_le (l := v) (a := q); omega⟩, hfl,
+      hw.mono (fun w h => by
+        rcases sideFp_nameFp t h with h | h
+        · exact Or.inl h
+        · exact Or.inr h)⟩
+    have ha' : a ∈ v := List.mem_of_mem_erase ha
+    have hsepa : SepOn o (a :: v) := fun x y hx hy => hsep x y
+      (by rcases hx with hx | hx
+          · exact Or.inl hx
+          · rcases List.mem_cons.mp hx with rfl | hx
+            · exact Or.inr ha'
+            · exact Or.inr hx)
+      (by rcases hy with hy | hy
+          · exact Or.inl hy
+          · rcases List.mem_cons.mp hy with rfl | hy
+            · exact Or.inr ha'
+            · exact Or.inr hy)
+    have hn0 := Tr.Rep.node hr ha'
+    rw [keyOf_keep t hn0 (Tr.Rep.node hr' ha) (key_keep t hv hw hsepa (isSome_node_key t hn0))]
+    exact hkeys a ha'
+  repReads o v := by
+    intro m m' hag ⟨hr, hkeys, hc⟩
+    have hag' : ∀ r, repFp t o v r → readMem m' r = readMem m r := fun r hr' => hag r (by
+      rcases hr' with ⟨f, hf, rfl⟩ | ⟨a, f, ha, hf, rfl⟩
+      · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+      · exact Or.inr ⟨a, f, ha, hf, rfl⟩)
+    refine ⟨rep_reads (t := t) o v m m' hag' hr, fun a ha => ?_, hc⟩
+    rw [keyOf_congr t (node_reads t (fun f hf => hag' _ (Or.inr ⟨a, f, ha, hf, rfl⟩)))]
+    exact hkeys a ha
+  readyReads q := by
+    intro m m' hag ⟨hn, hP, hQ, hI, hk⟩
+    have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
+    have hnd := node_reads t hR
+    refine ⟨by rw [hnd]; exact hn, ?_, ?_, ?_, by rw [keyOf_congr t hnd]; exact hk⟩
+    · rw [hR _ (by simp [Tr.rowFields])]; exact hP
+    · rw [hR _ (by simp [Tr.rowFields])]; exact hQ
+    · rw [hR _ (by simp [Tr.rowFields])]; exact hI
+  repReadable := by
+    rintro m o v ⟨hr, -, -⟩ r h
+    have hok0 := hr.2.1
+    rcases h with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩
+    · simp only [Tr.parFields, List.mem_cons, List.not_mem_nil, or_false] at hf
+      rcases hf with rfl | rfl | rfl | rfl
+      · exact isSome_of_isP hok0.root
+      · exact isSome_of_isU hok0.cnt
+      · exact isSome_of_isP hok0.head
+      · exact isSome_of_isP hok0.tail
+    · have hn := node_readable t (Tr.Rep.node hr hx)
+      simp only [Tr.rowFields, List.mem_cons, List.not_mem_nil, or_false] at hf
+      rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · exact hn _ (by simp)
+      · exact hn _ (by simp)
+      · exact hn _ (by simp)
+      · exact hn _ (by simp)
+      · exact hn _ (by simp)
+      · exact isSome_of_isP (hok0.next x hx)
+      · exact isSome_of_isP (hok0.prev x hx)
+      · exact isSome_of_isB (hok0.inl x hx)
+  readyReadable := by
+    rintro m q ⟨hnq, hP, hQ, hI, -⟩ r ⟨x, f, rfl, hf, rfl⟩
+    have hn := node_readable t hnq
+    simp only [Tr.rowFields, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact hn _ (by simp)
+    · exact hn _ (by simp)
+    · exact hn _ (by simp)
+    · exact hn _ (by simp)
+    · exact hn _ (by simp)
+    · exact isSome_of_isP hP
+    · exact isSome_of_isP hQ
+    · show (rdP m x _).isSome; rw [hI]; rfl
+  memFlag hr hq := hr.1.flag hq
+  readyFlag h := h.2.2.2.1
+  memRows h := h
+  insRows h := mem_insertBy.mp h
+  delRows h := List.mem_of_mem_erase h
+  inW := by simp [Tr.wFields, Rbtree.I]
+  wnR f h := by
+    simp only [Tr.wFields, Tr.rowFields, List.mem_cons, List.not_mem_nil, or_false] at h ⊢
+    rcases h with h | h | h | h | h | h | h <;> simp [h]
+
+end rbtree
+
+end Amcc.Gen.Xref
