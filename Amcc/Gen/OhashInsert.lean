@@ -14,10 +14,9 @@ hypothesis, `reserveOut` (its call specification's conclusion, verbatim), so
 statement. `insertMaybe_spec` and `insertMaybe_reserved`
 (`Amcc/Gen/OhashInsertSpec.lean`) apply it to `reserve_spec`.
 
-Besides the chained table's hypotheses, `insertMaybe_core` takes that the
-row's stored-hash field is not a slot record's field name (`hsn`): it is
-what says a row is outside the slot array (`Amcc.Logic.fld_not_elemarr`);
-for a generated field it holds (`hv_not_slot`).
+That a row is outside the slot array follows from its stored-hash field
+being no slot record's field (`hv_not_slot`, `out_slots`, by
+`Amcc.Logic.fld_not_elemarr`), so the hypotheses are the chained table's.
 -/
 
 set_option linter.unusedSectionVars false
@@ -49,7 +48,7 @@ namespace Oh
 variable (t : Oh)
 
 /-- A generated field's stored hash (`<xf>_hashval`) is not a slot record's
-field (`row`, `hash`). -/
+field (`_row`, `_hash`). -/
 theorem hv_not_slot : t.hv ∉ slotNames := by
   intro h
   simp only [slotNames, List.mem_cons, List.not_mem_nil, or_false] at h
@@ -58,8 +57,8 @@ theorem hv_not_slot : t.hv ∉ slotNames := by
     simp [Ohash.hashF, FieldCtx.xfN, Ohash.rowF, Ohash.hcF] at this
     have h1 : (toString "_").length = 1 := rfl
     have h2 : (toString "hashval").length = 7 := rfl
-    have h3 : "row".length = 3 := rfl
-    have h4 : "hash".length = 4 := rfl
+    have h3 : "_row".length = 4 := rfl
+    have h4 : "_hash".length = 5 := rfl
     omega
 
 /-- **What `Reserve(o, k)` does**: its call specification's conclusion
