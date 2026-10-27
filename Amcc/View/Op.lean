@@ -69,7 +69,7 @@ structure NamesOk : Prop where
   ixx : ∀ k k', k ≠ k' → ∀ f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).wn) → f ∉ (V.ix k').on ∧ f ∉ (V.ix k').rn
   onrn : ∀ k, ∀ f ∈ (V.ix k).on, f ∉ (V.ix k).rn
   wnrn : ∀ k, ∀ f ∈ (V.ix k).wn, f ∈ (V.ix k).rn
-  vals : ∀ k f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).rn) → f ∉ V.valNames
+  vals : ∀ k f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).wn) → f ∉ V.valNames
   inlI : ∀ k f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).rn) → f ∉ V.inlNames
   inlV : ∀ f ∈ V.inlNames, f ∉ V.valNames
   free : ∀ k t, Tpool.freeF (V.pool t) ∉ (V.ix k).on
@@ -78,6 +78,10 @@ structure NamesOk : Prop where
   nonrootI : ∀ k t f n, V.own k = .inl t f n → (V.ixc k).glob = none
   ownInl : ∀ k t f n, V.own k = .inl t f n → (f, n) ∈ V.inls t
   inlElem : ∀ k t f n, V.own k = .inl t f n → V.elem k ≠ t
+  /-- An ordered index reads its key. -/
+  keyIn : ∀ k f, V.keyF k = some f → f ∈ (V.ix k).rn
+  /-- No root value is a pool's head. -/
+  freeV : ∀ t, Tpool.freeF (V.pool t) ∉ V.rootVals
 
 /-- An object whose inline array, if it is an inline element, is one of the schema's. -/
 def InlOk (y : Obj) : Prop := ∀ r a i, y = .inl r a i → a ∈ V.inlNames
@@ -303,7 +307,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
           subst e1; subst e2
           rcases hx with ⟨-, hf⟩ | ⟨r, -, -, hf⟩
           · exact hN.vals k f (Or.inl hf) (V.valAt_name hy)
-          · exact hN.vals k f (Or.inr (hN.wnrn k f hf)) (V.valAt_name hy)))
+          · exact hN.vals k f (Or.inr hf) (V.valAt_name hy)))
       (fun y' g' ⟨e1, e2⟩ => by
         subst e1; subst e2; have := hA.val _ _ hy; simp only [rdP] at this; rw [this]; rfl)
       (fun y' g' ⟨e1, e2⟩ => by subst e1; subst e2; exact V.valAt_afree hy _)
