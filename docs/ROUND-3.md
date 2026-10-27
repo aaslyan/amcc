@@ -1,0 +1,61 @@
+# Round 3: how the database view is built
+
+*Implementation design for `ROUND-3-STATEMENTS.md` (the statements, accepted
+by the user on 2026-10-27, "as drafted"). `docs/GOALS.md` stays canonical.*
+
+## Why
+
+A client today composes per-container call specifications on `Mem` and proves
+every frame itself. The exchange's `spec/Store/A` does that for one schema in
+about 17,500 lines, of which about 8,000 are container facts restated (its
+`Coupling`, `Keep`, `Paths`, `Reads`, `Init*`, `Queue`, `Side`, `Index`,
+`Heap*`, `StopIx`, `Stops`, `Order*`, `Level*`). Those belong here, proved once
+for every accepted schema. After round 3 a client never mentions `Mem`.
+
+## Decisions
+
+1. **One generic `State`, not a generated structure per schema.** The theorems
+   are proved once over every schema, so they need one type. Each schema's
+   Lean file adds typed accessors (`S.Order.qty s r : UInt64`) as definitions
+   over it, so a client reads names, not strings.
+2. **Every index is an `IxSpec`.** `Llist`, `Rbtree`, `Thash` (chained and
+   open) and `Bheap` already have one (`Gen/XrefIx.lean`, `XrefBheap`,
+   `XrefOhash`), all with view `List Path`. The view layer is built on these
+   and on nothing reftype-specific, so a new index reftype joins by giving its
+   `IxSpec`. An `Rbtree`'s spec takes the rows' keys; the view supplies them
+   from the state's values.
+3. **Ghosts are hidden by `Abs`.** The pools' free lists, the live lists'
+   order and the hash and heap orders are existential in `Abs`; `State` is
+   what a client may rely on.
+4. **The frame law is by object and name**, ported from the exchange's
+   `Store/A/Paths.lean` (`Obj`, `Clash`, `keep`) and generalized: objects are
+   rows, the root global, elements of inline arrays (of rows or of the root),
+   and elements of array blocks. Whole blocks are written only when new or
+   when they hold records of an index's `auxF` names.
+5. **Disjointness is decided per schema.** That two parts' names are distinct
+   (an index's owner and row names, the value fields, the pools' names) is a
+   finite check, `decide`d in the schema's file; the generic frame theorem
+   takes it as a hypothesis.
+
+## Modules (`Amcc/View/`)
+
+| Module | What |
+| --- | --- |
+| `Obj` | objects, `Clash`, the frame law `keep` |
+| `Sch` | the view of a schema: its tables (pools), value fields, indexes (`IxSpec` per field with its owner kind), Tarys; the decidable side conditions |
+| `State` | `State`, `Wf` (members are live rows of the element's table; a row is in at most one owner's view of an index; views have no duplicates) |
+| `Abs` | `Abs sch m s`: pools, values, every index's `Rep` at every owner, readiness of rows outside an index, the separation facts; its read set by part |
+| `Frame` | an operation that writes one part's footprint keeps every other part: the one generic frame theorem |
+| `Llist`, `Rbtree`, `Thash`, `Bheap`, `Tpool`, `Tary`, `Xref` | each generated function as a function on `State` (`ROUND-3-STATEMENTS.md` §3) |
+| `Field` | field read and write (§4), `FieldFree` |
+| `Triple` | the three rules (§5): seq, field write, call of a generated function |
+
+## Order of work
+
+1. `Obj`, `Sch`, `State`, `Abs`, `Frame`; then `Llist` (insert, remove,
+   reads) with field access and the three rules.
+2. The acceptance proof on the exchange's `store.ssim`: `qPush`
+   (`st_q_push`) from §§2–5 alone, about 30 lines, no `Mem`.
+3. `Rbtree`, `Thash`, `Bheap`, `Tpool`, `Xref`, `Tary`, `abs_init`; the
+   schemas' files emit the view statements; `API.md`.
+4. The exchange's `Store/A` rebuilt on it (in the exchange's repository).
