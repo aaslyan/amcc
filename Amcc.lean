@@ -2,7 +2,9 @@ import Amcc.Core
 import Amcc.Generated.Round1Specs
 import Amcc.Generated.WideSpecs
 import Amcc.Generated.ManySpecs
-import Amcc.Generated.ManyView
+import Amcc.View.Accept
+import Amcc.Generated.Round1View
+import Amcc.Generated.WideView
 
 /-!
 # AMCC — a verified schema-to-C generator

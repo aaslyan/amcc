@@ -11,6 +11,14 @@ namespace Amcc.View
 
 open CSubset Amcc.Gen
 
+/-- A scalar as a key. -/
+def natOfV : Value → Nat
+  | .u8 x => x.toNat
+  | .u32 x => x.toNat
+  | .u64 x => x.toNat
+  | .bool b => if b then 1 else 0
+  | _ => 0
+
 namespace VSch
 
 variable {p : Program} (V : VSch p)
@@ -27,7 +35,10 @@ def namesOkB : Bool :=
   let ks := List.finRange V.ni
   let ts := List.finRange V.np
   ks.all (fun k => ks.all (fun k' => k == k' ||
-    ((V.ix k).on ++ (V.ix k).wn).all (fun f => !(V.ix k').on.contains f && !(V.ix k').rn.contains f))) &&
+    ((V.ix k).on ++ (V.ix k).wn).all (fun f => !(V.ix k').rn.contains f))) &&
+  ks.all (fun k => ks.all (fun k' => k == k' || (V.ix k).wn.all (fun f => !(V.ix k').on.contains f))) &&
+  ks.all (fun k => ks.all (fun k' => k == k' ||
+    (V.ix k).on.all (fun f => !(V.ix k').on.contains f || V.ownApart k k'))) &&
   ks.all (fun k => (V.ix k).on.all (fun f => !(V.ix k).rn.contains f)) &&
   ks.all (fun k => (V.ix k).wn.all (fun f => (V.ix k).rn.contains f)) &&
   ks.all (fun k => ((V.ix k).on ++ (V.ix k).wn).all (fun f => !V.valNames.contains f)) &&
@@ -42,10 +53,12 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
   simp only [namesOkB, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, forall_const,
     Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     decide_eq_true_eq, List.mem_append] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
   have hown : ∀ k, V.ownOkB k = true := h8
   refine
     { ixx := fun k k' hne f hf => ?_
+      ixxW := fun k k' hne f hf => ?_
+      ixxO := fun k k' hne f hf hf' => ?_
       onrn := fun k f hf => h2 k f hf
       wnrn := fun k f hf => h3 k f hf
       vals := fun k f hf => h4 k f hf
@@ -62,6 +75,12 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
   · rcases h1 k k' with e | h
     · exact absurd e hne
     · exact h f hf
+  · rcases h1w k k' with e | h
+    · exact absurd e hne
+    · exact h f hf
+  · rcases h1o k k' with e | h
+    · exact absurd e hne
+    · exact (h f hf).resolve_left (fun h' => h' hf')
   · have := hown k; simp only [ownOkB, hk, beq_iff_eq] at this; exact this
   · have := hown k; simp only [ownOkB, hk, beq_iff_eq] at this; exact this
   · have := hown k

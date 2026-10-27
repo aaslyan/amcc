@@ -45,14 +45,6 @@ theorem mem_insN (k : Fin V.ni) (key : Path → Nat) (v : List Nat) (b r : Nat) 
   rw [← mem_map_rowP, (V.ix k).insN_map, (V.ix k).mem_insL, mem_map_rowP]
   exact ⟨fun h => h.imp_left rowP_inj, fun h => h.imp_left (congrArg rowP)⟩
 
-/-- A row is in one pool. -/
-theorem live_apart {s : State V.np V.ni} {F : Fin V.np → List Nat}
-    (h : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup) {t t' : Fin V.np} {b : Nat}
-    (hb : b ∈ s.live t) (hb' : b ∈ s.live t') : t = t' := by
-  refine Classical.byContradiction fun e => ?_
-  exact flatMap_apart (f := fun t => F t ++ s.live t) (List.mem_finRange t) (List.mem_finRange t') e h
-    (List.mem_append_right _ hb) (List.mem_append_right _ hb')
-
 theorem ownerAt (hN : V.NamesOk) {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) :
     OwnerAt (V.ixc k) o.path := by
   unfold Owner at ho

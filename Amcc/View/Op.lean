@@ -64,9 +64,20 @@ def valNames : List Ident :=
 /-- Every inline array's name. -/
 def inlNames : List Ident := (List.finRange V.np).flatMap (fun t => (V.inls t).map (·.1))
 
+/-- Two indexes' owners are never the same object: different pools, or different inline arrays. -/
+def ownApart (k k' : Fin V.ni) : Bool :=
+  match V.own k, V.own k' with
+  | .root, .root => false
+  | .rows t, .rows t' => t != t'
+  | .inl t a _, .inl t' a' _ => t != t' || a != a'
+  | _, _ => true
+
 /-- **The schema's names keep its parts apart.** -/
 structure NamesOk : Prop where
-  ixx : ∀ k k', k ≠ k' → ∀ f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).wn) → f ∉ (V.ix k').on ∧ f ∉ (V.ix k').rn
+  ixx : ∀ k k', k ≠ k' → ∀ f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).wn) → f ∉ (V.ix k').rn
+  ixxW : ∀ k k', k ≠ k' → ∀ f ∈ (V.ix k).wn, f ∉ (V.ix k').on
+  /-- Two indexes share an owner name only when their owners are never the same object. -/
+  ixxO : ∀ k k', k ≠ k' → ∀ f ∈ (V.ix k).on, f ∈ (V.ix k').on → V.ownApart k k' = true
   onrn : ∀ k, ∀ f ∈ (V.ix k).on, f ∉ (V.ix k).rn
   wnrn : ∀ k, ∀ f ∈ (V.ix k).wn, f ∈ (V.ix k).rn
   vals : ∀ k f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).wn) → f ∉ V.valNames
@@ -146,6 +157,43 @@ theorem live_not_free {s : State V.np V.ni} {F : Fin V.np → List Nat}
   · exact flatMap_apart (f := fun t => F t ++ s.live t) (List.mem_finRange t) (List.mem_finRange t') e h
       (List.mem_append_left _ hf) (List.mem_append_right _ hb)
 
+/-- A row is in one pool. -/
+theorem live_apart {s : State V.np V.ni} {F : Fin V.np → List Nat}
+    (h : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup) {t t' : Fin V.np} {b : Nat}
+    (hb : b ∈ s.live t) (hb' : b ∈ s.live t') : t = t' := by
+  refine Classical.byContradiction fun e => ?_
+  exact flatMap_apart (f := fun t => F t ++ s.live t) (List.mem_finRange t) (List.mem_finRange t') e h
+    (List.mem_append_right _ hb) (List.mem_append_right _ hb')
+
+/-- Owners of indexes whose owners are apart are different objects. -/
+theorem owner_apart {s : State V.np V.ni} {F : Fin V.np → List Nat}
+    (h : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup) {k k' : Fin V.ni} {o : Obj}
+    (h1 : V.Owner s k o) (h2 : V.Owner s k' o) (ha : V.ownApart k k' = true) : False := by
+  unfold Owner at h1 h2
+  unfold ownApart at ha
+  cases hk : V.own k <;> cases hk' : V.own k' <;> rw [hk] at h1 <;> rw [hk'] at h2 <;> simp only [hk, hk'] at ha
+  · cases ha
+  · obtain ⟨b, -, rfl⟩ := h2; cases h1
+  · obtain ⟨b, -, i, -, rfl⟩ := h2; cases h1
+  · obtain ⟨b, -, rfl⟩ := h1; cases h2
+  · next t t' =>
+    obtain ⟨b, hb, rfl⟩ := h1
+    obtain ⟨b', hb', e⟩ := h2
+    cases e
+    simp only [bne_iff_ne, ne_eq] at ha
+    exact ha (V.live_apart h hb hb')
+  · obtain ⟨b, -, rfl⟩ := h1; obtain ⟨b', -, i, -, e⟩ := h2; cases e
+  · obtain ⟨b, -, i, -, rfl⟩ := h1; cases h2
+  · obtain ⟨b, -, i, -, rfl⟩ := h1; obtain ⟨b', -, e⟩ := h2; cases e
+  · next t a n t' a' n' =>
+    obtain ⟨b, hb, i, -, rfl⟩ := h1
+    obtain ⟨b', hb', i', -, e⟩ := h2
+    cases e
+    simp only [Bool.or_eq_true, bne_iff_ne, ne_eq] at ha
+    rcases ha with ha | ha
+    · exact ha (V.live_apart h hb hb')
+    · exact ha (by simp)
+
 /-- An owner's object starts at the root global or at a live row. -/
 theorem owner_root {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) :
     o.path.root = .glob V.g ∨ ∃ t b, b ∈ s.live t ∧ o.path.root = .blk b := by
@@ -184,7 +232,9 @@ section frame
 variable {p : Program} {V : VSch p} {m m' : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
 
 /-- The writes on index `k` at `o` clash with no field of another instance's representation. -/
-theorem opWS_noclash_rep (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {R : Nat → Prop}
+theorem opWS_noclash_rep (hN : V.NamesOk)
+    (hnd : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup)
+    {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {R : Nat → Prop}
     (hRo : ∀ r o', R r → r ∈ s.ix k o' → o' = o) {k' : Fin V.ni} {o' : Obj} (ho' : V.Owner s k' o')
     (hne : ¬ (k' = k ∧ o' = o)) : NoClash (V.opWS k o R) (V.repRS s k' o') := by
   refine V.noclash_of ?_ ?_ ?_ ?_ ?_
@@ -210,11 +260,11 @@ theorem opWS_noclash_rep (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner
       · exact hN.onrn k' f hg (hN.wnrn k' f hf)
       · cases e1; exact hoo (hRo r o' hr hr')
     · have hkk : k ≠ k' := fun e => hk e.symm
-      rcases hx with ⟨-, hf⟩ | ⟨r, -, -, hf⟩ <;> rcases hy with ⟨-, hg⟩ | ⟨r', -, -, hg⟩
-      · exact (hN.ixx k k' hkk f (Or.inl hf)).1 hg
-      · exact (hN.ixx k k' hkk f (Or.inl hf)).2 hg
-      · exact (hN.ixx k k' hkk f (Or.inr hf)).1 hg
-      · exact (hN.ixx k k' hkk f (Or.inr hf)).2 hg
+      rcases hx with ⟨rfl, hf⟩ | ⟨r, -, -, hf⟩ <;> rcases hy with ⟨e1, hg⟩ | ⟨r', -, -, hg⟩
+      · subst e1; exact V.owner_apart hnd ho ho' (hN.ixxO k k' hkk f hf hg)
+      · exact hN.ixx k k' hkk f (Or.inl hf) hg
+      · exact hN.ixxW k k' hkk f hf hg
+      · exact hN.ixx k k' hkk f (Or.inr hf) hg
 
 /-- **The frame theorem of the view.** An operation that changes index `k`
 at owner `o` alone, writing its owner names there, the names it writes on the
@@ -266,7 +316,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
   -- an owner's own names, for the blocks
   have hauxK : ∀ k' o', V.Owner s k' o' → ¬ (k' = k ∧ o' = o) →
       ∀ w, (V.ix k').aux m' o'.path w ↔ (V.ix k').aux m o'.path w := fun k' o' ho' hne =>
-    aux_keep (hA.rep k' o' ho') ho' hw ((opWS_noclash_rep hN ho hRo ho' hne).mono
+    aux_keep (hA.rep k' o' ho') ho' hw ((opWS_noclash_rep hN hA.nodup ho hRo ho' hne).mono
       (fun y g h => Or.inl h))
   have hold : ∀ k' o' w, V.Owner s k' o' → (V.ix k').aux m o'.path w → ∀ b, w = ⟨.blk b, []⟩ → b < m.next := by
     intro k' o' w ho' ha b e
@@ -320,7 +370,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
     · have hv : V.viewOf (s.setIx k o l) k' o' = V.viewOf s k' o' := by
         simp only [VSch.viewOf, VSch.key_setIx, State.setIx_other _ _ e]
       rw [hv]
-      exact rep_keep hA ho' hw (opWS_noclash_rep hN ho hRo ho' e) hwo
+      exact rep_keep hA ho' hw (opWS_noclash_rep hN hA.nodup ho hRo ho' e) hwo
         (fun b h1 h2 => hA.apart k o k' o' ho ho' (fun e' => e ⟨(Prod.mk.inj e').1.symm,
           (Prod.mk.inj e').2.symm⟩) _ h1 h2)
   · -- empty at a non-owner
@@ -369,8 +419,8 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       refine ready_keep hw (hA.ready k' b hb hold') (V.noclash_of hwN hwI
         (fun _ g ⟨_, hg⟩ => hN.inlI k' g (Or.inr hg)) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
       rintro x f (⟨-, hf⟩ | ⟨r, -, -, hf⟩) ⟨-, hg⟩
-      · exact (hN.ixx k k' hkk f (Or.inl hf)).2 hg
-      · exact (hN.ixx k k' hkk f (Or.inr hf)).2 hg
+      · exact hN.ixx k k' hkk f (Or.inl hf) hg
+      · exact hN.ixx k k' hkk f (Or.inr hf) hg
   · -- the blocks
     rw [VSch.owner_setIx] at h1 h2
     by_cases e1 : k1 = k ∧ o1 = o <;> by_cases e2 : k2 = k ∧ o2 = o
