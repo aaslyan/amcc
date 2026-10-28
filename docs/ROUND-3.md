@@ -59,3 +59,39 @@ for every accepted schema. After round 3 a client never mentions `Mem`.
 3. `Rbtree`, `Thash`, `Bheap`, `Tpool`, `Xref`, `Tary`, `abs_init`; the
    schemas' files emit the view statements; `API.md`.
 4. The exchange's `Store/A` rebuilt on it (in the exchange's repository).
+
+## Status (2026-10-27)
+
+Done, for every schema, standard axioms only:
+- `Obj`, `Ix` (`VIx` for `Llist`, `Rbtree`, `Thash`, open `Thash`, `Bheap`),
+  `Abs`, `Frame`, `Op` (`op_frame`, the one frame theorem), `Ins`
+  (`ix_insert`, `ix_remove`), `Field` (`field_read`, `field_write`),
+  `Check` (`namesOkB`, `fieldFreeB`), `Triple` (`VEx`, `VEval`; rules for
+  insert, remove, field write, cond, skip, trap).
+- Every schema's files include `<Stem>View.lean`: its `VSch`, `view_names`
+  by `decide`, pools and indexes by name. `round1`, `wide`, `many` and the
+  exchange's `store.ssim` (8 indexes: inline-owned trees, open hashes, the
+  heap) pass.
+- Acceptance shape: `View/Accept.lean` on `many`; the exchange's
+  `st_q_push` body proved from the rules alone in about 15 lines (scratch;
+  it goes into the exchange with the migration).
+
+Decisions recorded:
+- Two indexes may share owner names when their owners are never the same
+  object (`ownApart`: different pools or different inline arrays).
+- Inline array names are checked per row, not globally (`inlVRow`).
+- A key field is written only through the keyed index's own rule (below);
+  `field_write` covers fields no index reads.
+
+Next:
+1. Reads on the view: `First`/`Next`/`Last`/`Prev`/`N`/`EmptyQ`/`InXQ`
+   (`Llist`, `Rbtree`), `Find` (hashes, as a view-level `Fit`), `First`
+   (`Bheap`).
+2. `Tpool` `Alloc`/`Delete` on the view; `abs_init`.
+3. `XrefMaybe`/`Unxref` on the view.
+4. `Tary` in the view (the exchange's scratch); key writes for a row outside
+   its keyed indexes.
+5. The call rule for a client function (its body's `VEx` gives its
+   `callAt`), so a client's proof is modular per function.
+6. `API.md`, the statements fingerprint, the smoke test's file list.
+7. The exchange: re-vendor, `Store/A` rebuilt on the view.
