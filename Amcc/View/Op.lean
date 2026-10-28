@@ -219,6 +219,71 @@ theorem owner_apart {s : State V.np V.ni} {F : Fin V.np → List Nat}
     · exact ha (V.live_apart h hb hb')
     · exact ha (by simp)
 
+theorem leafB_cases {t : Fin V.np} {st : List PathStep} (h : V.LeafB t st = true) :
+    (∃ g, st = [.fld g] ∧ ∀ n, (g, n) ∉ V.inls t) ∨
+      (∃ a n i g, (a, n) ∈ V.inls t ∧ i < n ∧ st = [.fld a, .idx i, .fld g]) := by
+  unfold LeafB at h
+  split at h
+  · next g =>
+    refine Or.inl ⟨g, rfl, fun n hn => ?_⟩
+    simp only [Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at h
+    exact h _ hn rfl
+  · next a i g =>
+    simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨⟨a', n⟩, hn, rfl, hi⟩ := h
+    exact Or.inr ⟨a', n, i, g, hn, hi, rfl⟩
+  · cases h
+
+/-- **A written field that overlaps a leaf of a live row is that leaf.** -/
+theorem leaf_eq {s : State V.np V.ni} {F : Fin V.np → List Nat}
+    (h : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup) {t : Fin V.np} {b : Nat}
+    (hb : b ∈ s.live t) {st : List PathStep} (hst : V.LeafB t st = true) {x : Obj} {f : Ident}
+    (hf : V.NotInl s x f) (hx : V.InlOk s x)
+    (ho : (fldPath x.path f).overlaps (pathApp (Tpool.rowP b) st) = true) :
+    fldPath x.path f = pathApp (Tpool.rowP b) st := by
+  rcases V.leafB_cases hst with ⟨g, rfl, hg⟩ | ⟨a, n, i, g, hn, hi, rfl⟩
+  · cases x with
+    | row b' =>
+      simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho ⊢
+      exact ⟨ho.1, ho.2.elim id Eq.symm⟩
+    | inl r a' i' =>
+      obtain ⟨b'', rfl, t'', hb'', n', hn'⟩ := hx _ a' i' rfl
+      simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
+      obtain ⟨rfl, rfl⟩ := ho
+      obtain rfl := V.live_apart h hb hb''
+      exact absurd hn' (hg n')
+    | glob g' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps] at ho
+    | elem b' i' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
+  · cases x with
+    | row b' =>
+      simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
+      obtain ⟨rfl, rfl⟩ := ho
+      exact absurd ⟨t, hb, n, hn⟩ (hf _ rfl)
+    | inl r a' i' =>
+      obtain ⟨b'', rfl, -⟩ := hx _ a' i' rfl
+      simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho ⊢
+      obtain ⟨rfl, h⟩ := ho
+      rcases h with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> simp
+    | glob g' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps] at ho
+    | elem b' i' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
+
+/-- **Clearability is kept** by writes after which every written leaf of a live row is readable. -/
+theorem clear_keep {s : State V.np V.ni} {m m' : Mem}
+    (hc : ∀ t, V.flatB t = true → ∀ b ∈ s.live t, Tpool.Clearable (V.pool t) V.structs m b) {W : Path → Prop}
+    (hw : PWrites W m m')
+    (hW : ∀ w, W w → ∀ t, V.flatB t = true → ∀ b, b ∈ s.live t → ∀ z ∈ Tpool.Zw V.structs (V.pool t).elem,
+      w.overlaps (pathApp (Tpool.rowP b) z.1) = true → (readMem m' (pathApp (Tpool.rowP b) z.1)).isSome) :
+    ∀ t, V.flatB t = true → ∀ b ∈ s.live t, Tpool.Clearable (V.pool t) V.structs m' b := by
+  intro t ht b hb z hz
+  by_cases h : ∃ w, W w ∧ w.overlaps (pathApp (Tpool.rowP b) z.1) = true
+  · obtain ⟨w, hw', ho⟩ := h
+    exact hW w hw' t ht b hb z hz ho
+  · rw [hw.2 _ (fun w hw' => by
+      cases e : w.overlaps (pathApp (Tpool.rowP b) z.1)
+      · rfl
+      · exact absurd ⟨w, hw', e⟩ h) (hc t ht b hb z hz)]
+    exact hc t ht b hb z hz
+
 /-- An owner's object starts at the root global or at a live row. -/
 theorem owner_root {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) :
     o.path.root = .glob V.g ∨ ∃ t b, b ∈ s.live t ∧ o.path.root = .blk b := by
@@ -355,6 +420,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       pool := fun t => ?_
       nodup := hA.nodup
       freeN := hA.freeN
+      clear := V.clear_keep hA.clear hpw (fun w hwW t ht b hb z hz hov => ?_)
       val := fun y g hy => ?_
       rep := fun k' o' ho' => ?_
       empty := fun k' o' hno => ?_
@@ -375,6 +441,31 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       · cases e
       · have hrb : r = b := by simpa [Obj.path] using e
         subst hrb; exact V.live_not_free hA.nodup (hRl r hr) hbF
+  · -- the clearable rows
+    have hzl := V.flat_leaf ht z hz
+    rcases hwW with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, ⟨r, hr, rfl⟩, hf, rfl⟩ | hx
+    · rw [← V.leaf_eq hA.nodup hb hzl (x := o) (V.notInl_of_name (hN.inlI k f (Or.inl hf)))
+        (V.owner_inlOk hN ho) hov]
+      exact (V.spec s k).repReadable hrep _ (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)
+    · rw [← V.leaf_eq hA.nodup hb hzl (x := .row r)
+        (V.notInl_of_name (hN.inlI k f (Or.inr (hN.wnrn k f hf)))) (V.inlOk_row r) hov]
+      by_cases hl' : r ∈ l
+      · exact (V.spec s k).repReadable hrep _ (Or.inr ⟨rowP r, f,
+          ((V.ix k).rows_tv _ _ _).mpr (List.mem_map_of_mem hl'), by rw [(V.ix k).rn_eq]; exact hN.wnrn k f hf, rfl⟩)
+      · have hS : (V.spec s k).Ready m' (rowP r) ((V.ix k).tv _ []) (rowP r) :=
+          ((V.ix k).ready_tv _ _ _ _ _).mpr (hrdy r hr hl')
+        exact (V.spec s k).readyReadable hS _ ⟨rowP r, f, rfl, by rw [(V.ix k).rn_eq]; exact hN.wnrn k f hf, rfl⟩
+    · exfalso
+      obtain ⟨b', vs, rfl, hvs, -⟩ := (V.spec s k).auxPtr hRep _ ((hauxE _).mpr hx)
+      obtain ⟨g, rest, hg⟩ := Delete.Zw_head V.structs (V.pool t).elem z hz
+      have hne := Delete.fldHead_not_arr hvs (x := pathApp (rowP b) z.1) (f := g) (s := rest) (by simp [pathApp, rowP, hg])
+        (hA.clear t ht b hb z hz)
+      rcases Bool.eq_false_or_eq_true (decide (b = b')) with e | e
+      · simp at e; subst e; exact hne (by simp [pathApp, rowP])
+      · simp at e
+        have : (⟨.blk b', []⟩ : Path).overlaps (pathApp (rowP b) z.1) = false :=
+          overlaps_of_root_ne (by simp [pathApp, rowP]; exact fun h => e h.symm)
+        rw [this] at hov; cases hov
   · -- the values
     have hag := hw.agree (RS := fun y' g' => y' = y ∧ g' = g)
       (V.noclash_of hwN hwI (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.notInl_val hN hA.nodup hy)

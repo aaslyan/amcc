@@ -79,6 +79,9 @@ structure VIx (p : Program) (c : FieldCtx) where
   oz : List (Ident × Value)
   repZero : ∀ key m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → (S key).Rep m o (tv key [])
   auxZero : ∀ m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → ∀ w, ¬ aux m o w
+  /-- Only the members' keys matter to the representation, and only the row's to its readiness. -/
+  rep_key : ∀ key key' m o v, (∀ a ∈ v, key a = key' a) → (S key).Rep m o (tv key v) → (S key').Rep m o (tv key' v)
+  rready_key : ∀ key key' m q, key q = key' q → RReady key m q → RReady key' m q
 
 section llist
 open Amcc.Gen.Llist
@@ -109,6 +112,8 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   oz := (Empty.llistZ c).map (fun x => (x.1, x.2.val))
   repZero _ m o h := Empty.Llist.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
   auxZero _ _ _ _ h := h
+  rep_key _ _ _ _ _ _ h := h
+  rready_key _ _ _ _ _ h := h
   on := ownerNames c
   wn := rowNames c
   rn := rowNames c
@@ -173,6 +178,8 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok : TreeNamesOk p t) (hkz : decKey t
   oz := (Empty.rbtreeZ t).map (fun x => (x.1, x.2.val))
   repZero _ m o h := ⟨Empty.Tr.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx)), by simp, by decide⟩
   auxZero _ _ _ _ h := h
+  rep_key _ _ _ _ _ hk h := ⟨h.1, fun a ha => (h.2.1 a ha).trans (hk a ha), h.2.2⟩
+  rready_key _ _ _ _ hk h := ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.trans hk⟩
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -232,6 +239,8 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     rw [h (t.bE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
       (a := (t.bE, Empty.Z.null)) (List.mem_cons_self ..))] at hb
     cases hb
+  rep_key _ _ _ _ _ _ h := h
+  rready_key _ _ _ _ _ h := h
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -292,6 +301,8 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     rw [h (t.sE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
       (a := (t.sE, Empty.Z.null)) (List.mem_cons_self ..))] at hb
     cases hb
+  rep_key _ _ _ _ _ _ h := h
+  rready_key _ _ _ _ _ h := h
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -350,6 +361,8 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     rw [h (t.eE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
       (a := (t.eE, Empty.Z.null)) (List.mem_cons_self ..))] at hb
     cases hb
+  rep_key _ _ _ _ _ _ h := h
+  rready_key _ _ _ _ _ h := h
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields

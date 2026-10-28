@@ -305,6 +305,7 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
     { fresh := hf'
       pool := fun t' => ?_
       freeN := fun t' => ?_
+      clear := fun t' ht' b' hb' => ?_
       nodup := ?_
       val := fun y f hy => ?_
       rep := fun k o ho => ?_
@@ -332,6 +333,14 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
     by_cases e : t' = t
     · subst e; have := hA.freeN t'; rw [hF] at this; simp [VSch.alloc]; simp at this; omega
     · simp [VSch.alloc, e, hA.freeN t']
+  · -- every live row can be cleared
+    intro zz hzz
+    by_cases e : b' = b
+    · subst e; obtain rfl := hbt _ hb'; rw [hcl zz hzz]; rfl
+    · have hb0 : b' ∈ s.live t' := ((hlive' _ _).mp hb').resolve_left (fun ⟨_, e'⟩ => e e')
+      have hr0 := hA.clear t' ht' b' hb0 zz hzz
+      rw [away _ (by simpa [pathApp, rowP] using e) (overlaps_of_root_ne (by simp [pathApp, rowP, fldPath, VSch.gP])) hr0]
+      exact hr0
   · -- no row twice
     have hp : ((List.finRange V.np).flatMap fun t' =>
         (if t' = t then rest else F t') ++ (V.alloc s t b).live t').Perm

@@ -59,6 +59,8 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
     have := hA.val y g hy; simp only [rdP] at this; rw [this]; rfl
   have hw : Wr V.A m (wrP m y.path g v) (fun x f => x = y ∧ f = g) (fun _ => False) :=
     Wr.wrP hA.fresh y g v
+  have hpw : PWrites (fun w => w = fldPath y.path g) m (wrP m y.path g v) :=
+    ⟨by rw [wrP_next]; exact Nat.le_refl _, fun r hr _ => readMem_wrP_of (hr _ rfl)⟩
   have hwN : ∀ x f, (x = y ∧ f = g) → V.NotInl s x f := fun _ _ ⟨e1, e2⟩ => by
     subst e1; subst e2; exact V.notInl_val hN hA.nodup hy
   have hwI : ∀ x f, (x = y ∧ f = g) → V.InlOk s x := fun _ _ ⟨e, _⟩ => e ▸ V.valAt_inlOk hy
@@ -80,6 +82,7 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
       pool := fun t => pool_keep hw (hA.pool t) (fun x f ⟨ex, ef⟩ => ?_)
       nodup := hA.nodup
       freeN := hA.freeN
+      clear := V.clear_keep hA.clear hpw (fun w hwW t ht b hb z hz hov => ?_)
       val := fun y' g' hy' => ?_
       rep := fun k o ho => ?_
       empty := hA.empty
@@ -99,6 +102,10 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
       | .inl (.blk a) _ _, ⟨t', ha, _⟩ =>
         have : a = b := by simpa [Obj.path] using e
         subst this; exact V.live_not_free hA.nodup ha hbF
+  · subst hwW
+    rw [← V.leaf_eq hA.nodup hb (V.flat_leaf ht z hz) (V.notInl_val hN hA.nodup hy) (V.valAt_inlOk hy) hov]
+    have := rdP_wrP_self (m := m) (q := y.path) (f := g) (by simpa [rdP] using hrd) v
+    simp only [rdP] at this; rw [this]; rfl
   · by_cases e : y' = y ∧ g' = g
     · obtain ⟨rfl, rfl⟩ := e
       simp only [State.setVal_self]

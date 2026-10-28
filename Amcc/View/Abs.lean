@@ -1,6 +1,7 @@
 import Amcc.View.Obj
 import Amcc.View.Ix
 import Amcc.Gen.TpoolProof
+import Amcc.Gen.DeleteProof
 
 /-!
 # The database view of a schema, and what it means for memory to hold it
@@ -115,11 +116,26 @@ abbrev spec (s : State V.np V.ni) (k : Fin V.ni) : Xref.IxSpec p (V.ixc k) := (V
 abbrev viewOf (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) : (V.spec s k).V :=
   (V.ix k).tv (V.key s k) ((s.ix k o).map rowP)
 
+/-- A leaf of pool `t`'s rows: a field that is no inline array, or a field of an inline element. -/
+def LeafB (t : Fin V.np) : List PathStep → Bool
+  | [.fld g] => !(V.inls t).any (fun a => a.1 == g)
+  | [.fld a, .idx i, .fld _] => (V.inls t).any (fun x => x.1 == a && decide (i < x.2))
+  | _ => false
+
+/-- Pool `t`'s rows are flat: every leaf the clearing writes is a field, or a field of an inline element. -/
+def flatB (t : Fin V.np) : Bool := (Tpool.Zw V.structs (V.pool t).elem).all (fun w => V.LeafB t w.1)
+
+theorem flat_leaf {t : Fin V.np} (h : V.flatB t = true) : ∀ w ∈ Tpool.Zw V.structs (V.pool t).elem, V.LeafB t w.1 = true := by
+  simpa [flatB] using h
+
 /-- **Memory `m` holds the database `s`**, with the pools' free lists `F`. -/
 structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) : Prop where
   fresh : m.Fresh
   pool : ∀ t, Tpool.PoolRep (V.pool t) V.structs m V.gP (F t) (s.live t)
   freeN : ∀ t, (F t).length = s.free t
+  /-- Every live row of a pool with flat rows can be cleared (every leaf the clearing writes is
+  there), so it can go back to its pool. -/
+  clear : ∀ t, V.flatB t = true → ∀ b ∈ s.live t, Tpool.Clearable (V.pool t) V.structs m b
   nodup : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup
   val : ∀ o f, V.ValAt s o f → rdP m o.path f = some (s.val o f)
   rep : ∀ k o, V.Owner s k o → (V.spec s k).Rep m o.path (V.viewOf s k o)
