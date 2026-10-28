@@ -404,6 +404,7 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
       ready := fun k b' hb' hno => ?_
       room := fun k o ho => ?_
       ary := fun c w hcw o ho => ?_
+      apos := fun c w hcw o bb ho hb => ?_
       aapart := fun c w c' w' o o' bb hcw hcw' ho ho' hne hb1 hb2 => ?_
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · -- the pools
@@ -553,6 +554,11 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
         obtain rfl := hbt _ hb'
         obtain ⟨h1, h2⟩ := hZ.tzI c _ a n hcw i hi x hx
         have := zero_inl _ _ _ h1; rw [h2] at this; exact this
+  · -- an array with a block has room
+    rcases ownerK_alloc w o ho with ho0 | hob
+    · obtain ⟨-, e2, e3⟩ := ary_alloc_other (ownerK_not w o ho0) c (s := s) (t := t)
+      rw [e2] at hb; rw [e3]; exact hA.apos c w hcw o bb ho0 hb
+    · rw [(ary_alloc_new hob c (s := s) (t := t)).2.1] at hb; cases hb
   · -- different arrays, different blocks
     rcases ownerK_alloc w o ho with ho0 | hob
     · rcases ownerK_alloc w' o' ho' with ho0' | hob'
@@ -642,6 +648,7 @@ theorem abs_nowrite (hA : V.AbsF m s F) {m' : Mem} (hw : PWrites (fun _ => False
         rw [(V.ix k).room_reads m m' o.path (fun f hf => ownR k o ho f (by rw [(V.ix k).on_eq]; exact hf))]
         exact hA.room k o ho
       ary := fun c w hcw o ho => ary_keep (hA.ary c w hcw o ho) hw (fun _ h => h.elim)
+      apos := hA.apos
       aapart := hA.aapart
       apart := fun k o k' o' ho ho' hne w a1 a2 =>
         hA.apart k o k' o' ho ho' hne w ((auxS k o ho w).mp a1) ((auxS k' o' ho' w).mp a2) }

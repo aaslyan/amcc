@@ -132,6 +132,7 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       ready := fun k b hb hno => ?_
       room := fun k o ho => ?_
       ary := fun c w hcw o' ho' => ?_
+      apos := hA.apos
       aapart := hA.aapart
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · subst ex; subst ef

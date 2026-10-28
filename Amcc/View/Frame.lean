@@ -244,14 +244,18 @@ theorem obj_fld_idx {x : Obj} (hx : ∀ b i, x ≠ .elem b i) (f : Ident) (b i :
   | elem a j => exact absurd rfl (hx a j)
 
 /-- A block holds a struct or an array, not both. -/
-theorem blk_fld_idx {m : Mem} {b : Nat} {f : Ident} {i : Nat} {st : List PathStep}
-    (h1 : (readMem m ⟨.blk b, [.fld f]⟩).isSome) (h2 : (readMem m ⟨.blk b, .idx i :: st⟩).isSome) : False := by
+theorem blk_fld_idx' {m : Mem} {b : Nat} {f : Ident} {s1 : List PathStep} {i : Nat} {st : List PathStep}
+    (h1 : (readMem m ⟨.blk b, .fld f :: s1⟩).isSome) (h2 : (readMem m ⟨.blk b, .idx i :: st⟩).isSome) : False := by
   simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore] at h1 h2
   cases e : m.hp.get? b with
   | none => simp [e] at h1
   | some v =>
     simp only [e] at h1 h2
     cases v <;> simp [Value.getPath, Value.getStep] at h1 h2
+
+theorem blk_fld_idx {m : Mem} {b : Nat} {f : Ident} {i : Nat} {st : List PathStep}
+    (h1 : (readMem m ⟨.blk b, [.fld f]⟩).isSome) (h2 : (readMem m ⟨.blk b, .idx i :: st⟩).isSome) : False :=
+  blk_fld_idx' h1 h2
 
 /-- **An array keeps its representation** under writes overlapping neither its owner's three
 fields nor its elements. -/

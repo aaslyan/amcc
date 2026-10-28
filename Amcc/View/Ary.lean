@@ -158,6 +158,7 @@ theorem ary_write (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V
       room := fun k o' ho' => by
         rw [(V.ix k).room_reads m m' o'.path (ownNames k o' ho')]; exact hA.room k o' ho'
       ary := fun c' w' hcw' o' ho' => ?_
+      apos := hA.apos
       aapart := hA.aapart
       apart := fun k o1 k' o2 h1 h2 hne w0 a1 a2 => ?_ }
   · by_cases e : c' = c ∧ o' = o
@@ -187,6 +188,342 @@ theorem ary_write (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V
       rw [(V.ix k).aux_eq] at this
       exact this
     exact hA.apart k o1 k' o2 h1 h2 hne w0 ((k1 k o1 h1 w0).mp a1) ((k1 k' o2 h2 w0).mp a2)
+
+namespace VSch
+
+variable (V : VSch p)
+
+/-- `s` with the array `c` at `o` holding `es` in block `B` of `mx` rows. -/
+def tupd (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    State V.np V.ni :=
+  { s with ary := fun c' o' => if c' = c ∧ o' = o then es else s.ary c' o',
+           ablk := fun c' o' => if c' = c ∧ o' = o then B else s.ablk c' o',
+           amax := fun c' o' => if c' = c ∧ o' = o then mx else s.amax c' o' }
+
+end VSch
+
+/-- **An array's own operation** (reserve, append): its owner's three fields and its old block
+written, its new representation given; every other part of the database is kept. -/
+theorem ary_op (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys)
+    {o : Obj} (ho : V.OwnerK s w o) {m' : Mem} {B' : Option Nat} {mx' : Nat} {es' : List Tary.Row}
+    (hT' : Tary.RepB c V.structs m' o.path B' mx' es') (hpw : PWrites (Tary.opW c m o.path) m m')
+    (hf' : m'.Fresh) (hB' : B' = s.ablk c o ∨ ∀ b', B' = some b' → m.next ≤ b')
+    (hpos : ∀ b', B' = some b' → 0 < mx') :
+    V.AbsF m' (V.tupd s c o es' B' mx') F := by
+  have hT := hA.ary c w hcw o ho
+  have tn := hN.tnames c w hcw
+  -- the old block, if any, has an element
+  have hold : ∀ b0, s.ablk c o = some b0 → ∀ r : Nat, ∀ f s1, (readMem m ⟨.blk r, .fld f :: s1⟩).isSome → r ≠ b0 := by
+    intro b0 hb0 r f s1 hr e; subst e
+    have hp := hA.apos c w hcw o r ho hb0
+    rw [hb0] at hT
+    exact blk_fld_idx' hr ((hT.arr r rfl).1 0 hp).1
+  have hW : ∀ w0, Tary.opW c m o.path w0 →
+      (∃ f, (f = Tary.eF c ∨ f = Tary.nF c ∨ f = Tary.mF c) ∧ w0 = fldPath o.path f) ∨
+      ∃ b0, s.ablk c o = some b0 ∧ w0 = ⟨.blk b0, []⟩ := by
+    rintro w0 (rfl | rfl | rfl | ⟨b, hb, rfl⟩)
+    · exact Or.inl ⟨_, Or.inl rfl, rfl⟩
+    · exact Or.inl ⟨_, Or.inr (Or.inl rfl), rfl⟩
+    · exact Or.inl ⟨_, Or.inr (Or.inr rfl), rfl⟩
+    · right
+      have he := hT.elems
+      rw [hb] at he
+      cases hB : s.ablk c o with
+      | none => rw [hB] at he; simp [Tary.blkV] at he
+      | some b0 => rw [hB] at he; simp [Tary.blkV] at he; subst he; exact ⟨b, rfl, rfl⟩
+  have hnc : ∀ (y : Obj) (g : Ident), V.NotInl s y g → V.InlOk s y →
+      (g ≠ Tary.eF c ∧ g ≠ Tary.nF c ∧ g ≠ Tary.mF c) →
+      ∀ f, (f = Tary.eF c ∨ f = Tary.nF c ∨ f = Tary.mF c) → ¬ Clash o f y g := by
+    intro y g hgN hyI hg f hf
+    refine V.noclash_of (WS := fun x f' => x = o ∧ f' = f) (RS := fun y' g' => y' = y ∧ g' = g)
+      (fun _ f' ⟨_, e⟩ => e ▸ V.notInl_of_name (tn f (by rcases hf with rfl | rfl | rfl <;> simp)).1)
+      (fun _ _ ⟨e, _⟩ => e ▸ V.ownerK_inlOk hN hcw ho)
+      (fun _ _ ⟨e1, e2⟩ => e1 ▸ e2 ▸ hgN) (fun _ _ ⟨e, _⟩ => e ▸ hyI)
+      (fun x f' ⟨e1, e2⟩ ⟨e3, e4⟩ => by
+        subst e2; subst e4
+        rcases hf with rfl | rfl | rfl
+        · exact hg.1 rfl
+        · exact hg.2.1 rfl
+        · exact hg.2.2 rfl) o f y g ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
+  -- an object's field, read away from the writes
+  have awayF : ∀ (y : Obj) (g : Ident), (∀ b i, y ≠ .elem b i) → V.NotInl s y g → V.InlOk s y →
+      (g ≠ Tary.eF c ∧ g ≠ Tary.nF c ∧ g ≠ Tary.mF c) → (readMem m (fldPath y.path g)).isSome →
+      rdP m' y.path g = rdP m y.path g := by
+    intro y g hy hgN hyI hg hr
+    refine hpw.2 _ (fun w0 hw0 => ?_) hr
+    rcases hW w0 hw0 with ⟨f, hf, rfl⟩ | ⟨b0, hb0, rfl⟩
+    · cases e : (fldPath o.path f).overlaps (fldPath y.path g)
+      · rfl
+      · exact absurd (ofp_clash o y f g e) (hnc y g hgN hyI hg f hf)
+    · apply overlaps_of_root_ne
+      intro e
+      cases y with
+      | row a => simp [Obj.path, fldPath] at e; subst e
+                 exact hold _ hb0 _ g [] (by simpa [fldPath, Obj.path] using hr) rfl
+      | glob a => simp [Obj.path, fldPath] at e
+      | inl r a j =>
+        cases r with
+        | glob _ => simp [Obj.path, fldPath] at e
+        | blk a' => simp [Obj.path, fldPath] at e; subst e
+                    exact hold _ hb0 _ a _ (by simpa [fldPath, Obj.path] using hr) rfl
+      | elem a j => exact hy a j rfl
+  have tnN : ∀ g, (g = Tary.eF c ∨ g = Tary.nF c ∨ g = Tary.mF c) → g ∉ V.valNames ∧ g ∉ V.inlNames :=
+    fun g hg => ⟨(tn g (by rcases hg with rfl | rfl | rfl <;> simp)).2.1, (tn g (by rcases hg with rfl | rfl | rfl <;> simp)).1⟩
+  have notT : ∀ g, (g ∈ V.valNames ∨ (∃ k, g ∈ (V.ix k).on ∨ g ∈ (V.ix k).rn)) →
+      (g ≠ Tary.eF c ∧ g ≠ Tary.nF c ∧ g ≠ Tary.mF c) := by
+    intro g hg
+    have h : ∀ f, (f = Tary.eF c ∨ f = Tary.nF c ∨ f = Tary.mF c) → g ≠ f := by
+      intro f hf e; subst e
+      have := tn g (by rcases hf with rfl | rfl | rfl <;> simp)
+      rcases hg with hg | ⟨k, hg | hg⟩
+      · exact this.2.1 hg
+      · exact (this.2.2.2.1 k).1 hg
+      · exact hN.tnamesR c w hcw g (by rcases hf with rfl | rfl | rfl <;> simp) k hg
+    exact ⟨h _ (Or.inl rfl), h _ (Or.inr (Or.inl rfl)), h _ (Or.inr (Or.inr rfl))⟩
+  have ro : ∀ f, (f = Tary.eF c ∨ f = Tary.nF c ∨ f = Tary.mF c) → (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) := by
+    rintro f (h | h | h)
+    · exact Or.inr (Or.inr h)
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+  have onrd : ∀ f, (f = Tary.eF c ∨ f = Tary.nF c ∨ f = Tary.mF c) → (rdP m' o.path f).isSome := by
+    rintro f (rfl | rfl | rfl)
+    · rw [hT'.elems]; rfl
+    · rw [hT'.n]; rfl
+    · rw [hT'.max]; rfl
+  -- a whole block of an index or another array is not the old block, and not an owner field
+  have blkAway : ∀ (b' : Nat) (vs : List Value) (Fn : List Ident), readMem m ⟨.blk b', []⟩ = some (.arr vs) →
+      (∀ v ∈ vs, ElemV Fn v) → (∀ f, (f = Tary.eF c ∨ f = Tary.nF c ∨ f = Tary.mF c) → f ∉ Fn) →
+      (∀ b0, s.ablk c o = some b0 → b' ≠ b0) → readMem m' ⟨.blk b', []⟩ = readMem m ⟨.blk b', []⟩ := by
+    intro b' vs Fn hvs hp hFn hne
+    refine hpw.2 _ (fun w0 hw0 => ?_) (by rw [hvs]; rfl)
+    rcases hW w0 hw0 with ⟨f, hf, rfl⟩ | ⟨b0, hb0, rfl⟩
+    · have hrf : (readMem m (fldPath o.path f)).isSome := by
+        rcases hf with rfl | rfl | rfl
+        · have := hT.elems; simp only [rdP] at this; rw [this]; rfl
+        · have := hT.n; simp only [rdP] at this; rw [this]; rfl
+        · have := hT.max; simp only [rdP] at this; rw [this]; rfl
+      exact overlaps_of_root_ne (fun e => fld_not_elemarr hvs hp hrf (hFn f hf) e)
+    · exact overlaps_of_root_ne (by simp; exact fun e => hne b0 hb0 e.symm)
+  have ownerAway : ∀ k o', V.Owner s k o' → ∀ g ∈ (V.ix k).on, rdP m' o'.path g = rdP m o'.path g := by
+    intro k o' ho' g hg
+    exact awayF o' g (V.ownerK_not_elem (w := V.own k) (by unfold VSch.Owner at ho'; exact ho'))
+      (V.notInl_of_name (hN.inlI k g (Or.inl hg))) (V.owner_inlOk hN ho') (notT g (Or.inr ⟨k, Or.inl hg⟩))
+      ((V.spec s k).repReadable (hA.rep k o' ho') _ (Or.inl ⟨o'.path, g, rfl, by rw [(V.ix k).on_eq]; exact hg, rfl⟩))
+  have auxIx : ∀ k o' (w' : Path), V.Owner s k o' → (V.ix k).aux m o'.path w' → readMem m' w' = readMem m w' := by
+    intro k o' w' ho' hw'
+    obtain ⟨b', vs, rfl, hvs, hp⟩ := (V.spec s k).auxPtr (hA.rep k o' ho') _ (by rw [(V.ix k).aux_eq]; exact hw')
+    refine blkAway b' vs _ hvs hp (fun f hf h => (tn f (by rcases hf with rfl | rfl | rfl <;> simp)).2.2.1
+      (V.auxF_sub_A k f (by rw [← (V.ix k).auxF_eq (V.key s k)]; exact h))) (fun b0 hb0 e => ?_)
+    subst e
+    have hT0 := hT; rw [hb0] at hT0
+    obtain ⟨z0, hz0, st0, g0, hst0, hg0⟩ := hN.tleaf c w hcw
+    exact ary_not_arr hT0 rfl (hA.apos c w hcw o _ ho hb0) ⟨z0, hz0, st0, g0, hst0, fun h => hg0 (V.auxF_sub_A k g0
+      (by rw [← (V.ix k).auxF_eq (V.key s k)]; exact h))⟩ hvs hp rfl
+  refine
+    { fresh := hf'
+      pool := fun t => pool_keepW (hA.pool t) hpw hf' (fun w0 hw0 => ?_) (fun w0 hw0 b hb => ?_)
+      freeN := hA.freeN
+      clear := V.clear_keep hA.clear hpw (fun w0 hw0 t ht b hb z hz hov => ?_)
+      nodup := hA.nodup
+      val := fun y g hy => ?_
+      rep := fun k o' ho' => (V.spec s k).repReads (hA.rep k o' ho') (fun r hr => ?_)
+      empty := hA.empty
+      live := hA.live
+      uniq := hA.uniq
+      ready := fun k b hb hno => (V.ix k).rready_reads _ m m' _ (hA.ready k b hb hno) (fun r ⟨x, g, hx, hg, e⟩ => ?_)
+      room := fun k o' ho' => by
+        rw [(V.ix k).room_reads m m' o'.path (fun f hf => ownerAway k o' ho' f hf)]
+        exact hA.room k o' ho'
+      ary := fun c' w' hcw' o' ho' => ?_
+      apos := fun c' w' hcw' o' b ho' hb => ?_
+      aapart := fun c1 w1 c2 w2 o1 o2 bb h1 h2 ho1 ho2 hne hb1 hb2 => ?_
+      apart := fun k o1 k' o2 h1 h2 hne w0 a1 a2 => ?_ }
+  · -- the pools: their heads
+    rcases hW w0 hw0 with ⟨f, hf, rfl⟩ | ⟨b0, -, rfl⟩
+    · rcases V.owner_root' ho with e | ⟨t', b', hb', e⟩
+      · have : o = .glob V.g := by
+          unfold VSch.OwnerK at ho
+          cases w with
+          | root => exact ho
+          | rows _ => obtain ⟨_, _, rfl⟩ := ho; simp [Obj.path] at e
+          | inl _ _ _ => obtain ⟨_, _, _, _, rfl⟩ := ho; simp [Obj.path] at e
+        subst this
+        exact fldPath_ne_disjoint (fun e' => (tn f (by rcases hf with rfl | rfl | rfl <;> simp)).2.2.2.2 t e')
+      · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, e])
+    · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP])
+  · -- the pools: their free rows
+    rcases hW w0 hw0 with ⟨f, hf, rfl⟩ | ⟨b0, hb0, rfl⟩
+    · rcases V.owner_root' ho with e | ⟨t', b', hb', e⟩
+      · simp [fldPath, e]
+      · simp only [fldPath, e, ne_eq, Root.blk.injEq]
+        intro e'; subst e'; exact V.live_not_free hA.nodup hb' hb
+    · simp only [ne_eq, Root.blk.injEq]
+      intro e'; subst e'
+      have h1 := Tpool.FreeSeg.readable (hA.pool t).seg b0 hb
+      exact hold b0 hb0 b0 _ [] (by simpa [rdP, fldPath, rowP] using h1) rfl
+  · -- the clearable rows
+    rcases hW w0 hw0 with ⟨f, hf, rfl⟩ | ⟨b0, hb0, rfl⟩
+    · rw [← V.leaf_eq hA.nodup hb (V.flat_leaf ht z hz) (x := o) (V.notInl_of_name (tnN f hf).2)
+        (V.ownerK_inlOk hN hcw ho) hov]
+      exact onrd f hf
+    · exfalso
+      obtain ⟨g, rest, hg⟩ := Delete.Zw_head V.structs (V.pool t).elem z hz
+      have hr := hA.clear t ht b hb z hz
+      rw [hg] at hr
+      have hbb := hold b0 hb0 b g rest (by simpa [pathApp, rowP] using hr)
+      rw [show (⟨.blk b0, []⟩ : Path).overlaps (pathApp (rowP b) z.1) = false from
+        overlaps_of_root_ne (by simp [pathApp, rowP]; exact fun e => hbb e.symm)] at hov
+      cases hov
+  · -- the values
+    show rdP m' y.path g = some (s.val y g)
+    rw [awayF y g (fun b i e => by subst e; exact hy.elim) (V.notInl_val hN hA.nodup hy) (V.valAt_inlOk hy)
+      (notT g (Or.inl (V.valAt_name hy))) (by have := hA.val y g hy; simp only [rdP] at this; rw [this]; rfl)]
+    exact hA.val y g hy
+  · -- the representations
+    rcases hr with ⟨x, g, rfl, hg, rfl⟩ | ⟨x, g, hx, hg, rfl⟩ | hx
+    · exact ownerAway k o' ho' g (by rw [← (V.ix k).on_eq (V.key s k)]; exact hg)
+    · obtain ⟨a, -, rfl⟩ := List.mem_map.mp (((V.ix k).rows_tv _ _ _).mp hx)
+      exact awayF (.row a) g (fun _ _ e => by cases e) (V.notInl_of_name (hN.inlI k g (Or.inr (by
+          rw [← (V.ix k).rn_eq (V.key s k)]; exact hg)))) (V.inlOk_row a)
+        (notT g (Or.inr ⟨k, Or.inr (by rw [← (V.ix k).rn_eq (V.key s k)]; exact hg)⟩))
+        ((V.spec s k).repReadable (hA.rep k o' ho') _ (Or.inr ⟨rowP a, g, hx, hg, rfl⟩))
+    · exact auxIx k o' r ho' (by rw [← (V.ix k).aux_eq (V.key s k)]; exact hx)
+  · -- readiness
+    subst hx; subst e
+    have hS : (V.spec s k).Ready m (rowP b) ((V.ix k).tv _ []) (rowP b) :=
+      ((V.ix k).ready_tv _ _ _ _ _).mpr (hA.ready k b hb hno)
+    exact awayF (.row b) g (fun _ _ e => by cases e) (V.notInl_of_name (hN.inlI k g (Or.inr (by
+        rw [← (V.ix k).rn_eq (V.key s k)]; exact hg)))) (V.inlOk_row b)
+      (notT g (Or.inr ⟨k, Or.inr (by rw [← (V.ix k).rn_eq (V.key s k)]; exact hg)⟩))
+      ((V.spec s k).readyReadable hS _ ⟨rowP b, g, rfl, hg, rfl⟩)
+  · -- the arrays
+    by_cases e : c' = c ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := e
+      simp only [VSch.tupd, and_self, if_true]
+      exact hT'
+    · simp only [VSch.tupd, if_neg e]
+      have hT2 := hA.ary c' w' hcw' o' ho'
+      refine ary_keep hT2 hpw (fun w0 hw0 => ?_)
+      rcases hW w0 hw0 with ⟨f, hf, rfl⟩ | ⟨b0, hb0, rfl⟩
+      · refine ⟨fun f' hf' => ?_, fun b2 hB2 j hj => ⟨obj_fld_idx (V.ownerK_not_elem ho) f b2 j [],
+          fun z _ => obj_fld_idx (V.ownerK_not_elem ho) f b2 j z.1⟩⟩
+        cases e2 : (fldPath o.path f).overlaps (fldPath o'.path f')
+        · rfl
+        · exfalso
+          rcases ofp_clash o o' f f' e2 with ⟨rfl, rfl⟩ | ⟨r, i, rfl, rfl⟩ | ⟨r, i, rfl, rfl⟩
+          · by_cases hcc : c' = c
+            · exact e ⟨hcc, rfl⟩
+            · have := hN.tdist c w c' w' hcw hcw' (Ne.symm hcc) f (ro f hf)
+              rcases hf' with rfl | rfl | rfl
+              · exact this.1 rfl
+              · exact this.2.1 rfl
+              · exact this.2.2 rfl
+          · obtain ⟨b, -, hin⟩ := V.ownerK_inlOk hN hcw' ho' r f i rfl
+            exact (tnN f hf).2 (V.inlAt_name hin)
+          · obtain ⟨b, -, hin⟩ := V.ownerK_inlOk hN hcw ho r f' i rfl
+            have hf2 : f' = Tary.nF c' ∨ f' = Tary.mF c' ∨ f' = Tary.eF c' := by
+              rcases hf' with h | h | h
+              · exact Or.inl h
+              · exact Or.inr (Or.inl h)
+              · exact Or.inr (Or.inr h)
+            exact (hN.tnames c' w' hcw' f' hf2).1 (V.inlAt_name hin)
+      · refine ⟨fun f' hf' => ?_, fun b2 hB2 j hj => ⟨?_, fun z _ => ?_⟩⟩
+        · have hrd : (readMem m (fldPath o'.path f')).isSome := by
+            rcases hf' with rfl | rfl | rfl
+            · have := hT2.n; simp only [rdP] at this; rw [this]; rfl
+            · have := hT2.max; simp only [rdP] at this; rw [this]; rfl
+            · have := hT2.elems; simp only [rdP] at this; rw [this]; rfl
+          apply overlaps_of_root_ne
+          intro e2
+          cases o' with
+          | row a => simp [Obj.path, fldPath] at e2; subst e2
+                     exact hold _ hb0 _ f' [] (by simpa [fldPath, Obj.path] using hrd) rfl
+          | glob a => simp [Obj.path, fldPath] at e2
+          | inl r a j =>
+            cases r with
+            | glob _ => simp [Obj.path, fldPath] at e2
+            | blk a' => simp [Obj.path, fldPath] at e2; subst e2
+                        exact hold _ hb0 _ a _ (by simpa [fldPath, Obj.path] using hrd) rfl
+          | elem a j => exact V.ownerK_not_elem ho' a j rfl
+        · have hne : b2 ≠ b0 := fun e2 => hA.aapart c w c' w' o o' b0 hcw hcw' ho ho'
+            (fun h => e ⟨(Prod.mk.inj h).1.symm, (Prod.mk.inj h).2.symm⟩) hb0 (e2 ▸ hB2)
+          exact overlaps_of_root_ne (by simp [Tary.elemP]; exact fun e2 => hne e2.symm)
+        · have hne : b2 ≠ b0 := fun e2 => hA.aapart c w c' w' o o' b0 hcw hcw' ho ho'
+            (fun h => e ⟨(Prod.mk.inj h).1.symm, (Prod.mk.inj h).2.symm⟩) hb0 (e2 ▸ hB2)
+          exact overlaps_of_root_ne (by simp [Tary.elemP, pathApp]; exact fun e2 => hne e2.symm)
+  · -- an array with a block has room
+    by_cases e : c' = c ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := e
+      simp only [VSch.tupd, and_self, if_true] at hb ⊢
+      exact hpos b hb
+    · simp only [VSch.tupd, if_neg e] at hb ⊢
+      exact hA.apos c' w' hcw' o' b ho' hb
+  · -- different arrays, different blocks
+    have oldlt : ∀ c3 w3 o3 b3, (c3, w3) ∈ V.tarys → V.OwnerK s w3 o3 → s.ablk c3 o3 = some b3 → b3 < m.next := by
+      intro c3 w3 o3 b3 h3 ho3 hb3
+      have hT3 := hA.ary c3 w3 h3 o3 ho3
+      rw [hb3] at hT3
+      exact readMem_root_lt hA.fresh (P := Tary.elemP b3 0) rfl ((hT3.arr b3 rfl).1 0 (hA.apos c3 w3 h3 o3 b3 ho3 hb3)).1
+    by_cases e1 : c1 = c ∧ o1 = o <;> by_cases e2 : c2 = c ∧ o2 = o
+    · exact hne (by rw [e1.1, e1.2, e2.1, e2.2])
+    · obtain ⟨rfl, rfl⟩ := e1
+      simp only [VSch.tupd, and_self, if_true, if_neg e2] at hb1 hb2
+      rcases hB' with hB0 | hnew
+      · rw [hB0] at hb1; exact hA.aapart c1 w1 c2 w2 o1 o2 bb h1 h2 ho1 ho2 hne hb1 hb2
+      · have := hnew bb hb1; have := oldlt c2 w2 o2 bb h2 ho2 hb2; omega
+    · obtain ⟨rfl, rfl⟩ := e2
+      simp only [VSch.tupd, and_self, if_true, if_neg e1] at hb1 hb2
+      rcases hB' with hB0 | hnew
+      · rw [hB0] at hb2; exact hA.aapart c1 w1 c2 w2 o1 o2 bb h1 h2 ho1 ho2 hne hb1 hb2
+      · have := hnew bb hb2; have := oldlt c1 w1 o1 bb h1 ho1 hb1; omega
+    · simp only [VSch.tupd, if_neg e1, if_neg e2] at hb1 hb2
+      exact hA.aapart c1 w1 c2 w2 o1 o2 bb h1 h2 ho1 ho2 hne hb1 hb2
+  · -- the indexes' blocks
+    have k1 : ∀ k o', V.Owner s k o' → ∀ w, (V.ix k).aux m' o'.path w ↔ (V.ix k).aux m o'.path w := by
+      intro k o' ho' w
+      have := (V.spec s k).auxReads (m := m) (m' := m') (o := o'.path) (fun r ⟨x, g, hx, hg, e⟩ => by
+        subst hx; subst e; exact ownerAway k o' ho' g (by rw [← (V.ix k).on_eq (V.key s k)]; exact hg)) w
+      rw [(V.ix k).aux_eq] at this
+      exact this
+    exact hA.apart k o1 k' o2 h1 h2 hne w0 ((k1 k o1 h1 w0).mp a1) ((k1 k' o2 h2 w0).mp a2)
+
+/-- **Reserving room in an array, on the database**: the call returns with room for at least `n`
+rows, or traps exactly when the allocator refuses. -/
+theorem ary_absReserve (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "AbsReserve") = .ok (Tary.absReserveDef c V.structs)) (hz : Tpool.ZOk c V.structs p)
+    (n : UInt32) (hn : n.toNat ≤ 2 ^ 29) (d : Nat) :
+    (∃ k nm, callAt p d m (c.fn "AbsReserve") (argsV c o.path ++ [.u32 n]) = .error (.trap k) ∧
+      m.al.grant m.ah ⟨.strct c.elem, some nm⟩ = false) ∨
+    ∃ m' B' mx', callAt p d m (c.fn "AbsReserve") (argsV c o.path ++ [.u32 n]) = .ok (m', none) ∧
+      n.toNat ≤ mx' ∧ V.AbsF m' (V.tupd s c o (s.ary c o) B' mx') F := by
+  rcases Tary.absReserve_spec hlk hz hown (hA.ary c w hcw o ho) hA.fresh n hn d with
+    ⟨k, nm, hc, hg, -⟩ | ⟨m', B', mx', hc, hT', hnmx, hmx, hpw, hf', heq, hB'⟩
+  · exact Or.inl ⟨k, nm, hc, hg⟩
+  refine Or.inr ⟨m', B', mx', hc, hnmx, ary_op hN hA hcw ho hT' hpw hf' hB' (fun b' hb' => ?_)⟩
+  by_cases hle : n.toNat ≤ s.amax c o
+  · obtain ⟨-, rfl, rfl⟩ := heq hle
+    exact hA.apos c w hcw o b' ho hb'
+  · omega
+
+/-- **Appending a row to an array, on the database**: a zero row at the end; the call returns a
+pointer to it, or traps exactly when the allocator refuses. -/
+theorem ary_alloc (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "Alloc") = .ok (Tary.allocDef c V.structs))
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Tary.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Tary.absReserveDef c V.structs)) (hz : Tpool.ZOk c V.structs p)
+    (hlen : (s.ary c o).length < 2 ^ 29) (d : Nat) :
+    (∃ k nm, callAt p (d + 2) m (c.fn "Alloc") (argsV c o.path) = .error (.trap k) ∧
+      m.al.grant m.ah ⟨.strct c.elem, some nm⟩ = false) ∨
+    ∃ m' B' mx', callAt p (d + 2) m (c.fn "Alloc") (argsV c o.path) =
+        .ok (m', some (Tary.atV B' (s.ary c o).length)) ∧
+      V.AbsF m' (V.tupd s c o (s.ary c o ++ [Tary.zrow c V.structs]) B' mx') F := by
+  rcases Tary.alloc_spec hlk hlkR hlkA hz hown (hA.ary c w hcw o ho) hA.fresh hlen d with
+    ⟨k, nm, hc, hg, -⟩ | ⟨m', B', mx', hc, hT', hpw, hf', hmx, -, hB'⟩
+  · exact Or.inl ⟨k, nm, hc, hg⟩
+  refine Or.inr ⟨m', B', mx', hc, ary_op hN hA hcw ho hT' hpw hf' hB' (fun b' _ => ?_)⟩
+  have := hT'.le; simp at this; omega
 
 section rules
 

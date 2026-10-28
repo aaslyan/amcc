@@ -114,6 +114,10 @@ structure NamesOk : Prop where
   tnames : ∀ c w, (c, w) ∈ V.tarys → ∀ f, (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) →
     f ∉ V.inlNames ∧ f ∉ V.valNames ∧ f ∉ V.A ∧ (∀ k, f ∉ (V.ix k).on ∧ f ∉ (V.ix k).wn) ∧
       ∀ t, f ≠ Tpool.freeF (V.pool t)
+  tnamesR : ∀ c w, (c, w) ∈ V.tarys → ∀ f, (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) →
+    ∀ k, f ∉ (V.ix k).rn
+  tdist : ∀ c w c' w', (c, w) ∈ V.tarys → (c', w') ∈ V.tarys → c ≠ c' →
+    ∀ f, (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) → f ≠ Tary.nF c' ∧ f ≠ Tary.mF c' ∧ f ≠ Tary.eF c'
   tOwnInl : ∀ c t a n, (c, Own.inl t a n) ∈ V.tarys → (a, n) ∈ V.inls t
   /-- An array's elements have a leaf named unlike any index's block records. -/
   tleaf : ∀ c w, (c, w) ∈ V.tarys → ∃ z ∈ Tpool.Zw V.structs c.elem, ∃ st g, z.1 = st ++ [.fld g] ∧ g ∉ V.A
@@ -496,6 +500,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       ready := fun k' b hb hno => ?_
       room := fun k' o' ho' => ?_
       ary := fun c w hcw o' ho' => ?_
+      apos := hA.apos
       aapart := hA.aapart
       apart := fun k1 o1 k2 o2 h1 h2 hne w a1 a2 => ?_ }
   · -- the pools

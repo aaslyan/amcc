@@ -163,6 +163,8 @@ structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) : Pro
   /-- Every array instance holds its rows in its block; different instances have different blocks. -/
   ary : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK s w o →
     Tary.RepB c V.structs m o.path (s.ablk c o) (s.amax c o) (s.ary c o)
+  /-- An array with a block has room for a row in it. -/
+  apos : ∀ c w, (c, w) ∈ V.tarys → ∀ o b, V.OwnerK s w o → s.ablk c o = some b → 0 < s.amax c o
   aapart : ∀ c w c' w' o o' b, (c, w) ∈ V.tarys → (c', w') ∈ V.tarys → V.OwnerK s w o → V.OwnerK s w' o' →
     (c, o) ≠ (c', o') → s.ablk c o = some b → s.ablk c' o' ≠ some b
   apart : ∀ k o k' o', V.Owner s k o → V.Owner s k' o' → (k, o) ≠ (k', o') →

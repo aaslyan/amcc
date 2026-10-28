@@ -164,6 +164,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       ready := fun k b' hb' hno => ?_
       room := fun k o ho => ?_
       ary := fun c w hcw o ho => ?_
+      apos := fun c w hcw o bb ho hb => hA.apos c w hcw o bb (ownerK_d w o ho).1 hb
       aapart := fun c w c' w' o o' bb hcw hcw' ho ho' hne hb1 => ?_
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · -- the pools

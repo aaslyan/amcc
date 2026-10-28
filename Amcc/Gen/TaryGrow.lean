@@ -711,7 +711,7 @@ theorem alloc_spec {p : Program} (hlk : lookupFun p (c.fn "Alloc") = .ok (allocD
       m.al.grant m.ah ⟨.strct c.elem, some nm⟩ = false ∧ mx ≤ es.length) ∨
     ∃ m' B' mx', callAt p (d + 2) m (c.fn "Alloc") (argsV c o) = .ok (m', some (atV B' es.length)) ∧
       RepB c structs m' o B' mx' (es ++ [zrow c structs]) ∧ PWrites (opW c m o) m m' ∧ m'.Fresh ∧ mx ≤ mx' ∧
-      (es.length < mx → B' = B ∧ mx' = mx) := by
+      (es.length < mx → B' = B ∧ mx' = mx) ∧ (B' = B ∨ ∀ b', B' = some b' → m.next ≤ b') := by
   have hg := hr.glob hown
   have hfr := frame_fnPV (c := c) (m := m) hown hg (op := "Alloc") (ps := []) (r := some c.eT)
     (ls := [u32L "_i", arrL c "_a"])
@@ -873,7 +873,7 @@ theorem alloc_spec {p : Program} (hlk : lookupFun p (c.fn "Alloc") = .ok (allocD
             (by rw [e1]; exact hs), e1]
         rw [← hm3]; exact hm2.wrP (Or.inr (Or.inl rfl)) _
       · rw [← hm3, wrP_eq_wrAt]; exact wrAt_fresh (hfr2 hfr1) _ _)
-  refine ⟨m', some b, mx1, hc', hRep, hpw', hfr', hmx1, fun h => ?_⟩
+  refine ⟨m', some b, mx1, hc', hRep, hpw', hfr', hmx1, fun h => ?_, by rw [← hB1]; exact hnew⟩
   obtain ⟨-, e1, e2⟩ := hsame (by omega)
   exact ⟨by rw [← e1, hB1], e2⟩
 
@@ -887,7 +887,7 @@ theorem alloc_room {p : Program} (hlk : lookupFun p (c.fn "Alloc") = .ok (allocD
     (hroom : es.length < mx) (d : Nat) :
     ∃ m', callAt p (d + 2) m (c.fn "Alloc") (argsV c o) = .ok (m', some (atV B es.length)) ∧
       RepB c structs m' o B mx (es ++ [zrow c structs]) ∧ PWrites (opW c m o) m m' ∧ m'.Fresh := by
-  rcases alloc_spec hlk hlkR hlkA hz hown hr hfresh hlen d with ⟨_, _, _, _, h⟩ | ⟨m', B', mx', hc, hr', hpw, hf, -, h⟩
+  rcases alloc_spec hlk hlkR hlkA hz hown hr hfresh hlen d with ⟨_, _, _, _, h⟩ | ⟨m', B', mx', hc, hr', hpw, hf, -, h, -⟩
   · omega
   · obtain ⟨rfl, rfl⟩ := h hroom
     exact ⟨m', hc, hr', hpw, hf⟩
