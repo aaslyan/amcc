@@ -213,6 +213,21 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
     (hg : V.FieldFree g) (v : Value) : V.AbsF (wrP m y.path g v) (s.setVal y g v) F :=
   field_writeW hN hA hy (V.writeOk_of_free hg s y v)
 
+/-- **Writing a value field the value it holds**: memory and database unchanged. -/
+theorem field_write_same (hA : V.AbsF m s F) {y : Obj} {g : Ident} (hy : V.ValAt s y g) {v : Value}
+    (hv : s.val y g = v) : V.AbsF (wrP m y.path g v) (s.setVal y g v) F := by
+  have hr := field_read hA hy
+  rw [hv] at hr
+  rw [wrP_self hr]
+  have e : s.setVal y g v = s := by
+    cases s
+    simp only [State.setVal, State.mk.injEq, and_true, true_and]
+    funext y' g'
+    split
+    · next h => obtain ⟨rfl, rfl⟩ := h; exact hv.symm
+    · rfl
+  rw [e]; exact hA
+
 /-- **A `Ptr` field's generated `Set(v)`, on the database**: the call writes the
 field (no index reads it) and memory holds the database with that value. -/
 theorem ptr_set (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx}
