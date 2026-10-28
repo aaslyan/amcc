@@ -60,6 +60,10 @@ structure ZeroOk : Prop where
     V.hasZ t [.fld a, .idx i, .fld x.1] = true ∧ V.zeroAt t [.fld a, .idx i, .fld x.1] = x.2
   free : ∀ t t', t ≠ t' → freeF (V.pool t) ≠ freeF (V.pool t')
   root : ∀ t, (V.pool t).glob = some V.g
+  tzR : ∀ c t, (c, Own.rows t) ∈ V.tarys → ∀ x ∈ Empty.taryZ c,
+    V.hasZ t [.fld x.1] = true ∧ V.zeroAt t [.fld x.1] = x.2.val
+  tzI : ∀ c t a n, (c, Own.inl t a n) ∈ V.tarys → ∀ i < n, ∀ x ∈ Empty.taryZ c,
+    V.hasZ t [.fld a, .idx i, .fld x.1] = true ∧ V.zeroAt t [.fld a, .idx i, .fld x.1] = x.2.val
 
 /-- The database after pool `t` hands out row `b`. -/
 def alloc (s : State V.np V.ni) (t : Fin V.np) (b : Nat) : State V.np V.ni where
@@ -74,6 +78,18 @@ def alloc (s : State V.np V.ni) (t : Fin V.np) (b : Nat) : State V.np V.ni where
     | .row b' => if b' = b then (V.ix k).roomZ else s.cap k o
     | .inl (.blk b') _ _ => if b' = b then (V.ix k).roomZ else s.cap k o
     | _ => s.cap k o
+  ary c o := match o with
+    | .row b' => if b' = b then [] else s.ary c o
+    | .inl (.blk b') _ _ => if b' = b then [] else s.ary c o
+    | _ => s.ary c o
+  ablk c o := match o with
+    | .row b' => if b' = b then none else s.ablk c o
+    | .inl (.blk b') _ _ => if b' = b then none else s.ablk c o
+    | _ => s.ablk c o
+  amax c o := match o with
+    | .row b' => if b' = b then 0 else s.amax c o
+    | .inl (.blk b') _ _ => if b' = b then 0 else s.amax c o
+    | _ => s.amax c o
 
 end VSch
 
@@ -145,6 +161,22 @@ theorem cap_alloc_other {t : Fin V.np} {b : Nat} {o : Obj} (h : ¬ OfRow b o) (k
 
 theorem cap_alloc_new {t : Fin V.np} {b : Nat} {o : Obj} (h : OfRow b o) (k : Fin V.ni) :
     (V.alloc s t b).cap k o = (V.ix k).roomZ := by
+  match o, h with
+  | .row b', h => simp only [OfRow] at h; subst h; simp [VSch.alloc]
+  | .inl (.blk b') a i, h => simp only [OfRow] at h; subst h; simp [VSch.alloc]
+
+theorem ary_alloc_other {t : Fin V.np} {b : Nat} {o : Obj} (h : ¬ OfRow b o) (c : FieldCtx) :
+    (V.alloc s t b).ary c o = s.ary c o ∧ (V.alloc s t b).ablk c o = s.ablk c o ∧
+      (V.alloc s t b).amax c o = s.amax c o := by
+  match o, h with
+  | .row b', h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
+  | .inl (.blk b') a i, h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
+  | .inl (.glob _) _ _, _ => exact ⟨rfl, rfl, rfl⟩
+  | .glob _, _ => exact ⟨rfl, rfl, rfl⟩
+  | .elem _ _, _ => exact ⟨rfl, rfl, rfl⟩
+
+theorem ary_alloc_new {t : Fin V.np} {b : Nat} {o : Obj} (h : OfRow b o) (c : FieldCtx) :
+    (V.alloc s t b).ary c o = [] ∧ (V.alloc s t b).ablk c o = none ∧ (V.alloc s t b).amax c o = 0 := by
   match o, h with
   | .row b', h => simp only [OfRow] at h; subst h; simp [VSch.alloc]
   | .inl (.blk b') a i, h => simp only [OfRow] at h; subst h; simp [VSch.alloc]
@@ -237,6 +269,28 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
     · simp [e]
   have hbt : ∀ t', b ∈ (V.alloc s t b).live t' → t' = t := fun t' h =>
     ((hlive' t' b).mp h).elim (·.1) (fun h => absurd h (hbl t'))
+  have ownerK_alloc : ∀ w o, V.OwnerK (V.alloc s t b) w o → V.OwnerK s w o ∨ OfRow b o := by
+    intro w o ho
+    unfold VSch.OwnerK at ho ⊢
+    cases w with
+    | root => exact Or.inl ho
+    | rows t' =>
+      obtain ⟨b', hb', rfl⟩ := ho
+      rcases (hlive' _ b').mp hb' with ⟨-, rfl⟩ | h
+      · exact Or.inr rfl
+      · exact Or.inl ⟨b', h, rfl⟩
+    | inl t' f n =>
+      obtain ⟨b', hb', i, hi, rfl⟩ := ho
+      rcases (hlive' _ b').mp hb' with ⟨-, rfl⟩ | h
+      · exact Or.inr rfl
+      · exact Or.inl ⟨b', h, i, hi, rfl⟩
+  have ownerK_not : ∀ w o, V.OwnerK s w o → ¬ OfRow b o := by
+    intro w o ho h
+    unfold VSch.OwnerK at ho
+    cases w with
+    | root => subst ho; exact h
+    | rows t' => obtain ⟨b', hb', rfl⟩ := ho; simp [OfRow] at h; subst h; exact hbl _ hb'
+    | inl t' f n => obtain ⟨b', hb', i, -, rfl⟩ := ho; simp [OfRow] at h; subst h; exact hbl _ hb'
   have owner_alloc : ∀ k o, V.Owner (V.alloc s t b) k o → V.Owner s k o ∨ OfRow b o := by
     intro k o ho
     unfold VSch.Owner at ho ⊢
@@ -333,6 +387,8 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
       uniq := hA.uniq
       ready := fun k b' hb' hno => ?_
       room := fun k o ho => ?_
+      ary := fun c w hcw o ho => ?_
+      aapart := fun c w c' w' o o' bb hcw hcw' ho ho' hne hb1 hb2 => ?_
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · -- the pools
     by_cases e : t' = t
@@ -439,6 +495,63 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
           (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
       exact hA.room k o ho0
     · rw [cap_alloc_new hob]; exact (V.ix k).roomZero m' o.path (new_zero k o ho hob)
+  · -- the arrays
+    rcases ownerK_alloc w o ho with ho0 | hob
+    · obtain ⟨e1, e2, e3⟩ := ary_alloc_other (ownerK_not w o ho0) c (s := s) (t := t)
+      rw [e1, e2, e3]
+      have hT := hA.ary c w hcw o ho0
+      have tn := hN.tnames c w hcw
+      refine ary_keep hT hpw (fun w0 hw0 => ⟨fun f hf => ?_, fun b' hB i hi => ⟨?_, fun z hz => ?_⟩⟩)
+      · rcases hw0 with rfl | ⟨z0, hz0, rfl⟩
+        · rcases V.owner_root' ho0 with e | ⟨t', b'', hb'', e⟩
+          · have : o = .glob V.g := by
+              unfold VSch.OwnerK at ho0
+              cases w with
+              | root => exact ho0
+              | rows _ => obtain ⟨_, _, rfl⟩ := ho0; simp [Obj.path] at e
+              | inl _ _ _ => obtain ⟨_, _, _, _, rfl⟩ := ho0; simp [Obj.path] at e
+            subst this
+            exact fldPath_ne_disjoint (fun e' => (tn f hf).2.2.2.2 t e'.symm)
+          · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, e])
+        · obtain ⟨g0, rest, hg0⟩ := Delete.Zw_head V.structs (V.pool t).elem z0 hz0
+          rcases V.owner_root' ho0 with e | ⟨t', b'', hb'', e⟩
+          · exact overlaps_of_root_ne (by simp [pathApp, rowP, fldPath, e])
+          · exact overlaps_of_root_ne (by
+              simp [pathApp, rowP, fldPath, e]; intro e'; subst e'; exact hbl _ hb'')
+      · rcases hw0 with rfl | ⟨z0, hz0, rfl⟩
+        · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, Tary.elemP])
+        · obtain ⟨g0, rest, hg0⟩ := Delete.Zw_head V.structs (V.pool t).elem z0 hz0
+          simpa [pathApp, rowP, hg0, Tary.elemP] using fld_idx_disj (.blk b) (.blk b') g0 i rest []
+      · rcases hw0 with rfl | ⟨z0, hz0, rfl⟩
+        · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, pathApp, Tary.elemP])
+        · obtain ⟨g0, rest, hg0⟩ := Delete.Zw_head V.structs (V.pool t).elem z0 hz0
+          simpa [pathApp, rowP, hg0, Tary.elemP] using fld_idx_disj (.blk b) (.blk b') g0 i rest z.1
+    · obtain ⟨e1, e2, e3⟩ := ary_alloc_new hob c (s := s) (t := t)
+      rw [e1, e2, e3]
+      refine Empty.Tary.rep_zero (fun x hx => ?_)
+      unfold VSch.OwnerK at ho
+      cases w with
+      | root => subst ho; exact hob.elim
+      | rows t'' =>
+        obtain ⟨b', hb', rfl⟩ := ho
+        simp only [OfRow] at hob; subst hob
+        obtain rfl := hbt _ hb'
+        obtain ⟨h1, h2⟩ := hZ.tzR c _ hcw x hx
+        have := zero_row _ h1; rw [h2] at this; exact this
+      | inl t'' a n =>
+        obtain ⟨b', hb', i, hi, rfl⟩ := ho
+        simp only [OfRow] at hob; subst hob
+        obtain rfl := hbt _ hb'
+        obtain ⟨h1, h2⟩ := hZ.tzI c _ a n hcw i hi x hx
+        have := zero_inl _ _ _ h1; rw [h2] at this; exact this
+  · -- different arrays, different blocks
+    rcases ownerK_alloc w o ho with ho0 | hob
+    · rcases ownerK_alloc w' o' ho' with ho0' | hob'
+      · rw [(ary_alloc_other (ownerK_not w o ho0) c (s := s) (t := t)).2.1] at hb1
+        rw [(ary_alloc_other (ownerK_not w' o' ho0') c' (s := s) (t := t)).2.1] at hb2
+        exact hA.aapart c w c' w' o o' bb hcw hcw' ho0 ho0' hne hb1 hb2
+      · rw [(ary_alloc_new hob' c' (s := s) (t := t)).2.1] at hb2; cases hb2
+    · rw [(ary_alloc_new hob c (s := s) (t := t)).2.1] at hb1; cases hb1
   · -- the blocks
     rcases owner_alloc k o ho with ho0 | hob
     · rcases owner_alloc k' o' ho' with ho0' | hob'
@@ -491,12 +604,16 @@ def zeroOkB : Bool :=
     | .inl t a n => (List.range n).all (fun i => (V.ix k).oz.all (fun x => zx t [.fld a, .idx i, .fld x.1] x.2))
     | .root => true) &&
   ts.all (fun t => ts.all (fun t' => t == t' || freeF (V.pool t) != freeF (V.pool t'))) &&
-  ts.all (fun t => (V.pool t).glob == some V.g)
+  ts.all (fun t => (V.pool t).glob == some V.g) &&
+  V.tarys.all (fun cw => match cw.2 with
+    | .rows t => (Empty.taryZ cw.1).all (fun x => zx t [.fld x.1] x.2.val)
+    | .inl t a n => (List.range n).all (fun i => (Empty.taryZ cw.1).all (fun x => zx t [.fld a, .idx i, .fld x.1] x.2.val))
+    | .root => true)
 
 theorem zeroOk_of (h : V.zeroOkB = true) : V.ZeroOk := by
   simp only [zeroOkB, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, forall_const, List.mem_range,
     Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
   refine
     { row := h1
       inl := fun t a n hn i hi g hg => h2 t (a, n) hn i hi g hg
@@ -510,7 +627,13 @@ theorem zeroOk_of (h : V.zeroOkB = true) : V.ZeroOk := by
         simp only [List.all_eq_true, List.mem_range, Bool.and_eq_true] at this
         exact ⟨(this i hi x hx).1, valEqB_eq (this i hi x hx).2⟩
       free := fun t t' hne => (h6 t t').resolve_left hne
-      root := h7 }
+      root := h7
+      tzR := fun c t hc x hx => by
+        have := h8 _ hc; simp only [List.all_eq_true, Bool.and_eq_true] at this
+        exact ⟨(this x hx).1, valEqB_eq (this x hx).2⟩
+      tzI := fun c t a n hc i hi x hx => by
+        have := h8 _ hc; simp only [List.all_eq_true, List.mem_range, Bool.and_eq_true] at this
+        exact ⟨(this i hi x hx).1, valEqB_eq (this i hi x hx).2⟩ }
 
 end VSch
 

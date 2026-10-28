@@ -39,13 +39,21 @@ def namesOkB : Bool :=
   ks.all (fun k => ts.all (fun t => !(V.ix k).on.contains (Tpool.freeF (V.pool t)))) &&
   ks.all V.ownOkB &&
   ks.all (fun k => match V.keyF k with | some f => (V.ix k).rn.contains f | none => true) &&
-  ts.all (fun t => !V.rootVals.contains (Tpool.freeF (V.pool t)))
+  ts.all (fun t => !V.rootVals.contains (Tpool.freeF (V.pool t))) &&
+  V.tarys.all (fun cw => [Tary.nF cw.1, Tary.mF cw.1, Tary.eF cw.1].all (fun f =>
+    !V.inlNames.contains f && !V.valNames.contains f && !V.A.contains f &&
+    ks.all (fun k => !(V.ix k).on.contains f && !(V.ix k).wn.contains f) &&
+    ts.all (fun t => Tpool.freeF (V.pool t) != f))) &&
+  V.tarys.all (fun cw => match cw.2 with | .inl t a n => (V.inls t).contains (a, n) | _ => true) &&
+  V.tarys.all (fun cw => (Tpool.Zw V.structs cw.1.elem).any (fun z => match z.1.getLast? with
+    | some (.fld g) => !V.A.contains g
+    | _ => false))
 
 theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
   simp only [namesOkB, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, forall_const,
     Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     decide_eq_true_eq, List.mem_append] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩ := h
   have hown : ∀ k, V.ownOkB k = true := h8
   refine
     { ixx := fun k k' hne f hf => ?_
@@ -63,7 +71,23 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
       ownInl := fun k t f n hk => ?_
       inlElem := fun k t f n hk => ?_
       keyIn := fun k f hk => ?_
-      freeV := fun t => h10 t }
+      freeV := fun t => h10 t
+      tnames := fun c w hcw f hf => by
+        have := h11 (c, w) hcw f (by rcases hf with rfl | rfl | rfl <;> simp)
+        exact ⟨this.1.1.1.1, this.1.1.1.2, this.1.1.2, fun k => this.1.2 k, fun t e => by
+          have h := this.2 t; rw [e] at h; simp at h⟩
+      tOwnInl := fun c t a n hcw => by have := h12 _ hcw; simpa using this
+      tleaf := fun c w hcw => by
+        obtain ⟨z, hz, hl⟩ := List.any_eq_true.mp (h13 _ hcw)
+        cases e : z.1.getLast? with
+        | none => rw [e] at hl; cases hl
+        | some st =>
+          rw [e] at hl
+          cases st with
+          | idx _ => cases hl
+          | fld g =>
+            obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp e
+            exact ⟨z, hz, ys, g, hys, by simpa using hl⟩ }
   · rcases h1 k k' with e | h
     · exact absurd e hne
     · exact h f hf

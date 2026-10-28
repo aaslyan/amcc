@@ -131,6 +131,8 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       uniq := hA.uniq
       ready := fun k b hb hno => ?_
       room := fun k o ho => ?_
+      ary := fun c w hcw o' ho' => ?_
+      aapart := hA.aapart
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · subst ex; subst ef
     refine ⟨fun e hf => ?_, fun i e => ?_, fun b hbF e => ?_⟩
@@ -187,6 +189,19 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       (fun y' g' ⟨e1, _⟩ => by subst e1; exact V.owner_afree ho _ g')
     rw [(V.ix k).room_reads _ _ o.path (fun f hf => hon o f ⟨rfl, hf⟩)]
     exact hA.room k o ho
+  · have hT := hA.ary c w hcw o' ho'
+    have tn := hN.tnames c w hcw
+    have hnc : NoClash (fun x f => x = y ∧ f = g)
+        (fun y' g' => y' = o' ∧ (g' = Tary.nF c ∨ g' = Tary.mF c ∨ g' = Tary.eF c)) :=
+      V.noclash_of hwN hwI (fun y' g' ⟨_, hg'⟩ => V.notInl_of_name (tn g' hg').1)
+        (fun y' g' ⟨e', _⟩ => e' ▸ V.ownerK_inlOk hN hcw ho')
+        (fun x f' ⟨e1, e2⟩ ⟨e3, hf'⟩ => by subst e2; exact (tn _ hf').2.1 (V.valAt_name hy))
+    refine ary_keep hT hpw (fun w0 hw0 => ⟨fun f hf => ?_, fun b hB i hi => ⟨?_, fun z hz => ?_⟩⟩) <;> subst hw0
+    · cases e : (fldPath y.path g).overlaps (fldPath o'.path f)
+      · rfl
+      · exact absurd (ofp_clash y o' g f e) (hnc y g o' f ⟨rfl, rfl⟩ ⟨rfl, hf⟩)
+    · exact obj_fld_idx (fun b' i' e => by subst e; exact hy.elim) g b i []
+    · exact obj_fld_idx (fun b' i' e => by subst e; exact hy.elim) g b i z.1
   · have k1 := aux_keep (hA.rep k o ho) ho hw ((hreps k o ho).mono (fun _ _ h => Or.inl h)) w
     have k2 := aux_keep (hA.rep k' o' ho') ho' hw ((hreps k' o' ho').mono (fun _ _ h => Or.inl h)) w
     exact hA.apart k o k' o' ho ho' hne w (k1.mp a1) (k2.mp a2)

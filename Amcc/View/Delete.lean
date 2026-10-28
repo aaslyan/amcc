@@ -68,6 +68,24 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       exact ⟨⟨b', ((hlive' _ _).mp hb').1, rfl⟩, notb _ _ hb'⟩
     · obtain ⟨b', hb', i, hi, rfl⟩ := ho
       exact ⟨⟨b', ((hlive' _ _).mp hb').1, i, hi, rfl⟩, notb _ _ hb'⟩
+  have ownerK_d : ∀ w o, V.OwnerK (V.dealloc s t b) w o → V.OwnerK s w o ∧ ¬ OfRow b o := by
+    intro w o ho
+    unfold VSch.OwnerK at ho ⊢
+    cases w with
+    | root => exact ⟨ho, by subst ho; simp [OfRow]⟩
+    | rows t' =>
+      obtain ⟨b', hb', rfl⟩ := ho
+      exact ⟨⟨b', ((hlive' _ _).mp hb').1, rfl⟩, notb _ _ hb'⟩
+    | inl t' f n =>
+      obtain ⟨b', hb', i, hi, rfl⟩ := ho
+      exact ⟨⟨b', ((hlive' _ _).mp hb').1, i, hi, rfl⟩, notb _ _ hb'⟩
+  have ownK_root : ∀ w o, V.OwnerK s w o → ¬ OfRow b o → o.path.root ≠ .blk b := by
+    intro w o ho hob e
+    unfold VSch.OwnerK at ho
+    cases w with
+    | root => subst ho; simp [Obj.path] at e
+    | rows t' => obtain ⟨b', -, rfl⟩ := ho; simp [Obj.path] at e; subst e; exact hob rfl
+    | inl t' f n => obtain ⟨b', -, i, -, rfl⟩ := ho; simp [Obj.path] at e; subst e; exact hob rfl
   -- a field of an object that is not the row's, read away from the writes
   have awayF : ∀ (y : Obj) (g : Ident), y.path.root ≠ .blk b → (y = .glob V.g → g ≠ freeF (V.pool t)) →
       (∀ a i, y ≠ .inl (.glob V.g) a i) → (readMem m (fldPath y.path g)).isSome →
@@ -145,6 +163,8 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       uniq := hA.uniq
       ready := fun k b' hb' hno => ?_
       room := fun k o ho => ?_
+      ary := fun c w hcw o ho => ?_
+      aapart := fun c w c' w' o o' bb hcw hcw' ho ho' hne hb1 => ?_
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · -- the pools
     by_cases e : t' = t
@@ -226,6 +246,43 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       (V.owner_not_inl_glob ho0) ((V.spec s k).repReadable (hA.rep k o ho0) _
         (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
     exact hA.room k o ho0
+  · -- the arrays
+    obtain ⟨ho0, hob⟩ := ownerK_d w o ho
+    have hT := hA.ary c w hcw o ho0
+    have tn := hN.tnames c w hcw
+    refine ary_keep hT hw (fun w0 hw0 => ⟨fun f hf => ?_, fun b' hB i hi => ⟨?_, fun z hz => ?_⟩⟩)
+    · rcases hW w0 hw0 with e | rfl
+      · exact overlaps_of_root_ne (by rw [e]; simp [fldPath]; exact fun e' => ownK_root w o ho0 hob e'.symm)
+      · rcases V.owner_root' ho0 with e | ⟨t', b'', hb'', e⟩
+        · have : o = .glob V.g := by
+            unfold VSch.OwnerK at ho0
+            cases w with
+            | root => exact ho0
+            | rows _ => obtain ⟨_, _, rfl⟩ := ho0; simp [Obj.path] at e
+            | inl _ _ _ => obtain ⟨_, _, _, _, rfl⟩ := ho0; simp [Obj.path] at e
+          subst this
+          exact fldPath_ne_disjoint (fun e' => (tn f hf).2.2.2.2 t e'.symm)
+        · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, e])
+    · rcases hW w0 hw0 with e | rfl
+      · have hbb : b' ≠ b := by
+          intro e'; subst e'
+          obtain ⟨z0, hz0, hz1⟩ := hn
+          have h1 := hA.clear t hflat b' hb z0 hz0
+          rw [hz1] at h1
+          exact blk_fld_idx (st := []) h1 ((hT.arr b' hB).1 i hi).1
+        exact overlaps_of_root_ne (by rw [e]; simp [Tary.elemP]; intro e'; exact hbb e'.symm)
+      · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, Tary.elemP])
+    · rcases hW w0 hw0 with e | rfl
+      · have hbb : b' ≠ b := by
+          intro e'; subst e'
+          obtain ⟨z0, hz0, hz1⟩ := hn
+          have h1 := hA.clear t hflat b' hb z0 hz0
+          rw [hz1] at h1
+          exact blk_fld_idx (st := []) h1 ((hT.arr b' hB).1 i hi).1
+        exact overlaps_of_root_ne (by rw [e]; simp [pathApp, Tary.elemP]; intro e'; exact hbb e'.symm)
+      · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, pathApp, Tary.elemP])
+  · -- different arrays, different blocks
+    exact hA.aapart c w c' w' o o' bb hcw hcw' (ownerK_d w o ho).1 (ownerK_d w' o' ho').1 hne hb1
   · -- the blocks
     obtain ⟨ho0, hob⟩ := owner_d k o ho
     obtain ⟨ho0', hob'⟩ := owner_d k' o' ho'

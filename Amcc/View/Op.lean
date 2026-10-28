@@ -94,6 +94,13 @@ structure NamesOk : Prop where
   keyIn : ∀ k f, V.keyF k = some f → f ∈ (V.ix k).rn
   /-- No root value is a pool's head. -/
   freeV : ∀ t, Tpool.freeF (V.pool t) ∉ V.rootVals
+  /-- An array's owner fields are no other part's names. -/
+  tnames : ∀ c w, (c, w) ∈ V.tarys → ∀ f, (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) →
+    f ∉ V.inlNames ∧ f ∉ V.valNames ∧ f ∉ V.A ∧ (∀ k, f ∉ (V.ix k).on ∧ f ∉ (V.ix k).wn) ∧
+      ∀ t, f ≠ Tpool.freeF (V.pool t)
+  tOwnInl : ∀ c t a n, (c, Own.inl t a n) ∈ V.tarys → (a, n) ∈ V.inls t
+  /-- An array's elements have a leaf named unlike any index's block records. -/
+  tleaf : ∀ c w, (c, w) ∈ V.tarys → ∃ z ∈ Tpool.Zw V.structs c.elem, ∃ st g, z.1 = st ++ [.fld g] ∧ g ∉ V.A
 
 /-- `a` is an inline array of the live row `b`. -/
 def InlAt (s : State V.np V.ni) (b : Nat) (a : Ident) : Prop := ∃ t, b ∈ s.live t ∧ ∃ n, (a, n) ∈ V.inls t
@@ -125,6 +132,35 @@ theorem owner_inlOk (hN : V.NamesOk) {s : State V.np V.ni} {k : Fin V.ni} {o : O
     obtain ⟨b, hb, j, -, rfl⟩ := ho
     obtain ⟨rfl, rfl, -⟩ := Obj.inl.inj e
     exact ⟨b, rfl, t, hb, n, hN.ownInl k t f n hk⟩
+
+theorem ownerK_inlOk (hN : V.NamesOk) {s : State V.np V.ni} {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys)
+    {o : Obj} (ho : V.OwnerK s w o) : V.InlOk s o := by
+  intro r a i e
+  unfold OwnerK at ho
+  cases w with
+  | root => subst ho; cases e
+  | rows t => obtain ⟨b, -, rfl⟩ := ho; cases e
+  | inl t f n =>
+    obtain ⟨b, hb, j, -, rfl⟩ := ho
+    obtain ⟨rfl, rfl, -⟩ := Obj.inl.inj e
+    exact ⟨b, rfl, t, hb, n, hN.tOwnInl c t f n hcw⟩
+
+theorem ownerK_afree {s : State V.np V.ni} {w : Own V.np} {o : Obj} (ho : V.OwnerK s w o) (B : List Ident)
+    (g : Ident) : AFree B o g := by
+  unfold OwnerK at ho
+  cases w with
+  | root => subst ho; exact AFree.glob B _ g
+  | rows t => obtain ⟨b, -, rfl⟩ := ho; exact AFree.row B b g
+  | inl t f n => obtain ⟨b, -, i, -, rfl⟩ := ho; exact AFree.inl B _ _ _ g
+
+theorem ownerK_not_elem {s : State V.np V.ni} {w : Own V.np} {o : Obj} (ho : V.OwnerK s w o) :
+    ∀ b i, o ≠ .elem b i := by
+  intro b i e; subst e
+  unfold OwnerK at ho
+  cases w with
+  | root => cases ho
+  | rows t => obtain ⟨_, -, e⟩ := ho; cases e
+  | inl t f n => obtain ⟨_, -, _, -, e⟩ := ho; cases e
 
 theorem valAt_inlOk {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y g) : V.InlOk s y := by
   intro r a i e
@@ -293,6 +329,14 @@ theorem owner_root {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} (ho : V.Owner 
   | rows t => rw [hk] at ho; obtain ⟨b, hb, rfl⟩ := ho; exact Or.inr ⟨t, b, hb, rfl⟩
   | inl t f n => rw [hk] at ho; obtain ⟨b, hb, i, -, rfl⟩ := ho; exact Or.inr ⟨t, b, hb, rfl⟩
 
+theorem owner_root' {s : State V.np V.ni} {w : Own V.np} {o : Obj} (ho : V.OwnerK s w o) :
+    o.path.root = .glob V.g ∨ ∃ t b, b ∈ s.live t ∧ o.path.root = .blk b := by
+  unfold OwnerK at ho
+  cases w with
+  | root => subst ho; exact Or.inl rfl
+  | rows t => obtain ⟨b, hb, rfl⟩ := ho; exact Or.inr ⟨t, b, hb, rfl⟩
+  | inl t f n => obtain ⟨b, hb, i, -, rfl⟩ := ho; exact Or.inr ⟨t, b, hb, rfl⟩
+
 theorem owner_not_inl_glob {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (a : Ident)
     (i : Nat) : o ≠ .inl (.glob V.g) a i := by
   intro e; subst e
@@ -429,6 +473,8 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       uniq := fun k' o1 o2 b h1 h2 => ?_
       ready := fun k' b hb hno => ?_
       room := fun k' o' ho' => ?_
+      ary := fun c w hcw o' ho' => ?_
+      aapart := hA.aapart
       apart := fun k1 o1 k2 o2 h1 h2 hne w a1 a2 => ?_ }
   · -- the pools
     refine pool_keep hw (hA.pool t) (fun x f hx => ?_)
@@ -551,6 +597,52 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
         (fun y g ⟨e1, _⟩ => by subst e1; exact V.owner_afree ho' _ g)
       rw [(V.ix k').room_reads m m' o'.path (fun f hf => hon o' f ⟨rfl, hf⟩)]
       exact hA.room k' o' ho'
+  · -- the arrays
+    have hT := hA.ary c w hcw o' ho'
+    have tn := hN.tnames c w hcw
+    have hrd : ∀ f, (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) → (readMem m (fldPath o'.path f)).isSome := by
+      rintro f (rfl | rfl | rfl)
+      · have := hT.n; simp only [rdP] at this; rw [this]; rfl
+      · have := hT.max; simp only [rdP] at this; rw [this]; rfl
+      · have := hT.elems; simp only [rdP] at this; rw [this]; rfl
+    have hnc : NoClash (V.opWS k o R) (fun y g => y = o' ∧ (g = Tary.nF c ∨ g = Tary.mF c ∨ g = Tary.eF c)) :=
+      V.noclash_of hwN hwI (fun y g ⟨_, hg⟩ => V.notInl_of_name (tn g hg).1)
+        (fun y g ⟨e, _⟩ => e ▸ V.ownerK_inlOk hN hcw ho')
+        (fun x f hx ⟨e, hf⟩ => by
+          subst e
+          rcases hx with ⟨-, hf'⟩ | ⟨r, -, -, hf'⟩
+          · exact ((tn f hf).2.2.2.1 k).1 hf'
+          · exact ((tn f hf).2.2.2.1 k).2 hf')
+    refine ary_keep hT hpw (fun w0 hw0 => ⟨fun f hf => ?_, fun b hB i hi => ⟨?_, fun z hz => ?_⟩⟩)
+    · rcases hw0 with ⟨x, g, rfl, hg, rfl⟩ | ⟨x, g, ⟨r, hr, rfl⟩, hg, rfl⟩ | hx
+      · cases e : (fldPath o.path g).overlaps (fldPath o'.path f)
+        · rfl
+        · exact absurd (ofp_clash o o' g f e) (hnc o g o' f (Or.inl ⟨rfl, hg⟩) ⟨rfl, hf⟩)
+      · show (fldPath (Obj.row r).path g).overlaps (fldPath o'.path f) = false
+        cases e : (fldPath (Obj.row r).path g).overlaps (fldPath o'.path f)
+        · rfl
+        · exact absurd (ofp_clash (.row r) o' g f e) (hnc (.row r) g o' f (Or.inr ⟨r, hr, rfl, hg⟩) ⟨rfl, hf⟩)
+      · obtain ⟨b', vs, rfl, hvs, hp⟩ := (V.spec s k).auxPtr hRep _ ((hauxE _).mpr hx)
+        exact overlaps_of_root_ne (fun e => fld_not_elemarr hvs hp (hrd f hf)
+          (fun h => (tn f hf).2.2.1 (V.auxF_sub_A k f (by rw [← (V.ix k).auxF_eq (V.key s k)]; exact h))) e.symm)
+    · rcases hw0 with ⟨x, g, rfl, hg, rfl⟩ | ⟨x, g, ⟨r, hr, rfl⟩, hg, rfl⟩ | hx
+      · exact obj_fld_idx (V.ownerK_not_elem (w := V.own k) (by
+          unfold VSch.Owner at ho; unfold VSch.OwnerK; exact ho)) g b i []
+      · exact obj_fld_idx (x := .row r) (fun _ _ e => by cases e) g b i []
+      · obtain ⟨b', vs, rfl, hvs, hp⟩ := (V.spec s k).auxPtr hRep _ ((hauxE _).mpr hx)
+        obtain ⟨z0, hz0, st0, g0, hst0, hg0⟩ := hN.tleaf c w hcw
+        have hbb := ary_not_arr hT hB hi ⟨z0, hz0, st0, g0, hst0, fun h => hg0 (V.auxF_sub_A k g0
+          (by rw [← (V.ix k).auxF_eq (V.key s k)]; exact h))⟩ hvs hp
+        exact overlaps_of_root_ne (by simp [Tary.elemP]; exact fun e => hbb e.symm)
+    · rcases hw0 with ⟨x, g, rfl, hg, rfl⟩ | ⟨x, g, ⟨r, hr, rfl⟩, hg, rfl⟩ | hx
+      · exact obj_fld_idx (V.ownerK_not_elem (w := V.own k) (by
+          unfold VSch.Owner at ho; unfold VSch.OwnerK; exact ho)) g b i z.1
+      · exact obj_fld_idx (x := .row r) (fun _ _ e => by cases e) g b i z.1
+      · obtain ⟨b', vs, rfl, hvs, hp⟩ := (V.spec s k).auxPtr hRep _ ((hauxE _).mpr hx)
+        obtain ⟨z0, hz0, st0, g0, hst0, hg0⟩ := hN.tleaf c w hcw
+        have hbb := ary_not_arr hT hB hi ⟨z0, hz0, st0, g0, hst0, fun h => hg0 (V.auxF_sub_A k g0
+          (by rw [← (V.ix k).auxF_eq (V.key s k)]; exact h))⟩ hvs hp
+        exact overlaps_of_root_ne (by simp [pathApp, Tary.elemP]; exact fun e => hbb e.symm)
   · -- the blocks
     rw [VSch.owner_setIx] at h1 h2
     by_cases e1 : k1 = k ∧ o1 = o <;> by_cases e2 : k2 = k ∧ o2 = o

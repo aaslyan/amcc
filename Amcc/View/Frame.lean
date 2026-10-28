@@ -225,6 +225,71 @@ theorem aux_keep {k : Fin V.ni} {o : Obj} (hR : (V.spec s k).Rep m o.path (V.vie
   rw [hax] at this
   exact this
 
+/-! ## The arrays -/
+
+/-- A path that starts with a field step never overlaps one that starts with an index step. -/
+theorem fld_idx_disj (r r' : Root) (f : Ident) (i : Nat) (s1 s2 : List PathStep) :
+    (⟨r, .fld f :: s1⟩ : Path).overlaps ⟨r', .idx i :: s2⟩ = false := by
+  simp only [Path.overlaps, List.isPrefixOf, Bool.and_eq_false_iff, Bool.or_eq_false_iff]
+  right; simp
+
+/-- A field of an object other than an array element starts with a field step, so it never
+overlaps a path into an array block's elements. -/
+theorem obj_fld_idx {x : Obj} (hx : ∀ b i, x ≠ .elem b i) (f : Ident) (b i : Nat) (st : List PathStep) :
+    (fldPath x.path f).overlaps ⟨.blk b, .idx i :: st⟩ = false := by
+  cases x with
+  | row a => simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf]
+  | glob g => simp [Obj.path, fldPath, Path.overlaps]
+  | inl r a j => cases r <;> simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf]
+  | elem a j => exact absurd rfl (hx a j)
+
+/-- A block holds a struct or an array, not both. -/
+theorem blk_fld_idx {m : Mem} {b : Nat} {f : Ident} {i : Nat} {st : List PathStep}
+    (h1 : (readMem m ⟨.blk b, [.fld f]⟩).isSome) (h2 : (readMem m ⟨.blk b, .idx i :: st⟩).isSome) : False := by
+  simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore] at h1 h2
+  cases e : m.hp.get? b with
+  | none => simp [e] at h1
+  | some v =>
+    simp only [e] at h1 h2
+    cases v <;> simp [Value.getPath, Value.getStep] at h1 h2
+
+/-- **An array keeps its representation** under writes overlapping neither its owner's three
+fields nor its elements. -/
+theorem ary_keep {c : FieldCtx} {structs : List StructDef} {o : Path} {B : Option Nat} {mx : Nat}
+    {es : List Tary.Row} {m m' : Mem} {W : Path → Prop} (hr : Tary.RepB c structs m o B mx es)
+    (hw : PWrites W m m')
+    (hW : ∀ w, W w → (∀ f, (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) → w.overlaps (fldPath o f) = false) ∧
+      ∀ b, B = some b → ∀ i < mx, w.overlaps (Tary.elemP b i) = false ∧
+        ∀ z ∈ Tpool.Zw structs c.elem, w.overlaps (pathApp (Tary.elemP b i) z.1) = false) :
+    Tary.RepB c structs m' o B mx es := by
+  refine Tary.rep_reads o B mx es m m' (fun r hr' => hw.2 r (fun w hww => ?_) ?_) hr
+  · rcases hr' with rfl | rfl | rfl | ⟨b, hB, i, hi, rfl | ⟨z, hz, rfl⟩⟩
+    · exact (hW w hww).1 _ (Or.inl rfl)
+    · exact (hW w hww).1 _ (Or.inr (Or.inl rfl))
+    · exact (hW w hww).1 _ (Or.inr (Or.inr rfl))
+    · exact ((hW w hww).2 b hB i hi).1
+    · exact ((hW w hww).2 b hB i hi).2 z hz
+  · rcases hr' with rfl | rfl | rfl | ⟨b, hB, i, hi, rfl | ⟨z, hz, rfl⟩⟩
+    · have := hr.n; simp only [rdP] at this; rw [this]; rfl
+    · have := hr.max; simp only [rdP] at this; rw [this]; rfl
+    · have := hr.elems; simp only [rdP] at this; rw [this]; rfl
+    · exact ((hr.arr b hB).1 i hi).1
+    · exact ((hr.arr b hB).1 i hi).2 z hz
+
+/-- An array's block is no block of records of names `F`, when its elements have a leaf named outside `F`. -/
+theorem ary_not_arr {c : FieldCtx} {structs : List StructDef} {o : Path} {B : Option Nat} {mx : Nat}
+    {es : List Tary.Row} {m : Mem} (hr : Tary.RepB c structs m o B mx es) {b : Nat} (hB : B = some b)
+    {i : Nat} (hi : i < mx) {F : List Ident}
+    (hl : ∃ z ∈ Tpool.Zw structs c.elem, ∃ st g, z.1 = st ++ [.fld g] ∧ g ∉ F)
+    {b' : Nat} {vs : List Value} (hb' : readMem m ⟨.blk b', []⟩ = some (.arr vs)) (hp : ∀ v ∈ vs, ElemV F v) :
+    b ≠ b' := by
+  obtain ⟨z, hz, st, g, hst, hg⟩ := hl
+  have hrd := ((hr.arr b hB).1 i hi).2 z hz
+  rw [hst] at hrd
+  have := fld_not_elemarr hb' hp (x := pathApp (Tary.elemP b i) st) (f := g)
+    (by simpa [pathApp, fldPath, Tary.elemP] using hrd) hg
+  simpa [pathApp, Tary.elemP] using this
+
 end keeps
 
 end Amcc.View

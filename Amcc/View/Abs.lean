@@ -2,6 +2,7 @@ import Amcc.View.Obj
 import Amcc.View.Ix
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.DeleteProof
+import Amcc.Gen.TaryWrite
 
 /-!
 # The database view of a schema, and what it means for memory to hold it
@@ -60,6 +61,8 @@ structure VSch (p : Program) where
   /-- The inline arrays of pool `t`'s rows: field and length. -/
   inls : Fin np → List (Ident × Nat)
   inlVals : Fin np → Ident → List Ident
+  /-- The arrays (`Tary`): each field and who owns its instances. -/
+  tarys : List (FieldCtx × Own np) := []
 
 /-- **A database.** -/
 structure State (np ni : Nat) where
@@ -70,6 +73,10 @@ structure State (np ni : Nat) where
   ix : Fin ni → Obj → List Nat
   /-- Each index instance's room: how many rows it holds without growing. -/
   cap : Fin ni → Obj → Nat
+  /-- Each array instance's rows, its block, and how many rows its block holds. -/
+  ary : FieldCtx → Obj → List Tary.Row := fun _ _ => []
+  ablk : FieldCtx → Obj → Option Nat := fun _ _ => none
+  amax : FieldCtx → Obj → Nat := fun _ _ => 0
 
 namespace VSch
 
@@ -81,6 +88,13 @@ def gP : Path := ⟨.glob V.g, []⟩
 /-- `o` owns an instance of index `k` in `s`. -/
 def Owner (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) : Prop :=
   match V.own k with
+  | .root => o = .glob V.g
+  | .rows t => ∃ b ∈ s.live t, o = .row b
+  | .inl t f n => ∃ b ∈ s.live t, ∃ i < n, o = .inl (.blk b) f i
+
+/-- `o` owns an instance of the array of owner kind `w` in `s`. -/
+def OwnerK (s : State V.np V.ni) (w : Own V.np) (o : Obj) : Prop :=
+  match w with
   | .root => o = .glob V.g
   | .rows t => ∃ b ∈ s.live t, o = .row b
   | .inl t f n => ∃ b ∈ s.live t, ∃ i < n, o = .inl (.blk b) f i
@@ -146,6 +160,11 @@ structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) : Pro
   uniq : ∀ k o o' b, b ∈ s.ix k o → b ∈ s.ix k o' → o = o'
   ready : ∀ k b, b ∈ s.live (V.elem k) → (∀ o, b ∉ s.ix k o) → (V.ix k).RReady (V.key s k) m (rowP b)
   room : ∀ k o, V.Owner s k o → (V.ix k).room m o.path = s.cap k o
+  /-- Every array instance holds its rows in its block; different instances have different blocks. -/
+  ary : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK s w o →
+    Tary.RepB c V.structs m o.path (s.ablk c o) (s.amax c o) (s.ary c o)
+  aapart : ∀ c w c' w' o o' b, (c, w) ∈ V.tarys → (c', w') ∈ V.tarys → V.OwnerK s w o → V.OwnerK s w' o' →
+    (c, o) ≠ (c', o') → s.ablk c o = some b → s.ablk c' o' ≠ some b
   apart : ∀ k o k' o', V.Owner s k o → V.Owner s k' o' → (k, o) ≠ (k', o') →
     ∀ w, (V.ix k).aux m o.path w → (V.ix k').aux m o'.path w → False
 
