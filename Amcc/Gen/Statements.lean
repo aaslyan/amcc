@@ -745,7 +745,7 @@ def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String :
   let np := pools.length
   let ni := vixs.length
   let mut out := s!"import {pre}.{M}Specs
-import Amcc.View.Triple
+import Amcc.View.Alloc
 
 /-!
 # `{stem}`: the database view
@@ -788,6 +788,9 @@ def view : VSch program where
 
 /-- The names keep the view's parts apart. -/
 theorem view_names : view.NamesOk := view.namesOk_of (by decide)
+
+/-- A new row of every pool holds its zeros where the view needs them. -/
+theorem view_zero : view.ZeroOk := view.zeroOk_of (by decide)
 
 "
   for (q, i) in pools.zipIdx do

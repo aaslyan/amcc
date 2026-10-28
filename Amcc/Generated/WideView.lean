@@ -1,5 +1,5 @@
 import Amcc.Generated.WideSpecs
-import Amcc.View.Triple
+import Amcc.View.Alloc
 
 /-!
 # `wide`: the database view
@@ -67,6 +67,9 @@ def view : VSch program where
 
 /-- The names keep the view's parts apart. -/
 theorem view_names : view.NamesOk := view.namesOk_of (by decide)
+
+/-- A new row of every pool holds its zeros where the view needs them. -/
+theorem view_zero : view.ZeroOk := view.zeroOk_of (by decide)
 
 /-- The pool `Exch.order_pool` (`Order` rows). -/
 def p_Order : Fin view.np := ⟨0, by decide⟩

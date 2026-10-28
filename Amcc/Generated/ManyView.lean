@@ -1,5 +1,5 @@
 import Amcc.Generated.ManySpecs
-import Amcc.View.Triple
+import Amcc.View.Alloc
 
 /-!
 # `many`: the database view
@@ -45,6 +45,9 @@ def view : VSch program where
 
 /-- The names keep the view's parts apart. -/
 theorem view_names : view.NamesOk := view.namesOk_of (by decide)
+
+/-- A new row of every pool holds its zeros where the view needs them. -/
+theorem view_zero : view.ZeroOk := view.zeroOk_of (by decide)
 
 /-- The pool `Venue.book_pool` (`Book` rows). -/
 def p_Book : Fin view.np := ⟨0, by decide⟩
