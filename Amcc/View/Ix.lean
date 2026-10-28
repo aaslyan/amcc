@@ -111,6 +111,13 @@ structure VIx (p : Program) (c : FieldCtx) where
     ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧ room m' o = room m o
   remRoom : ∀ key m m' o v q d, OwnerAt c o → (S key).Rep m o (tv key v) → q ∈ v →
     callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) → room m' o = room m o
+  /-- The owner field holding the count, and the one holding the room, when there is one. -/
+  cntF : Option Ident
+  cntRead : ∀ key m o v f, cntF = some f → (S key).Rep m o (tv key v) →
+    rdP m o f = some (.u32 (UInt32.ofNat v.length))
+  roomF : Option Ident
+  roomRead : ∀ key m o v f, roomF = some f → (S key).Rep m o (tv key v) →
+    rdP m o f = some (.u32 (UInt32.ofNat (room m o)))
 
 section llist
 open Amcc.Gen.Llist
@@ -162,6 +169,13 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
     exact ⟨m', _, hcall, rfl⟩
   remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
+  cntF := some (c.pfN "n")
+  cntRead _ m o v f hf hr := by
+    cases hf
+    obtain ⟨st, hc, he, -⟩ := hr
+    rw [he.1.2.2, ← vlens_par, hc.count]
+  roomF := none
+  roomRead _ _ _ _ _ h := by cases h
   on := ownerNames c
   wn := rowNames c
   rn := rowNames c
@@ -262,6 +276,10 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hok' hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
     exact ⟨m', _, hcall, rfl⟩
   remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
+  cntF := some t.cnt
+  cntRead _ m o v f hf hr := by cases hf; exact hr.1.cnt
+  roomF := none
+  roomRead _ _ _ _ _ h := by cases h
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -355,6 +373,10 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     obtain ⟨m'', hc', -, -, -, -, -, -, -, hbn⟩ := t.remove_spec hv hlkD hown hr hq d
     rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
     simp only [hbn]
+  cntF := some t.cnt
+  cntRead _ m o v f hf hr := by cases hf; obtain ⟨_, _, _, h, -⟩ := hr; exact h
+  roomF := none
+  roomRead _ _ _ _ _ h := by cases h
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -449,6 +471,10 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     obtain ⟨m'', hc', -, -, -, -, hsn, -, -⟩ := t.remove_spec hv hlkD hown hr hq d
     rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
     simp only [hsn]
+  cntF := some t.cnt
+  cntRead _ m o v f hf hr := by cases hf; obtain ⟨_, _, _, h, -⟩ := hr; exact h
+  roomF := none
+  roomRead _ _ _ _ _ h := by cases h
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -541,6 +567,17 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     obtain ⟨m'', hc', -, -, -, -, -, hmx, -⟩ := t.remove_spec hv hlkM hlkU hlkD hown hr hq d
     rw [hc] at hc'; cases hc'
     simp only [hmx]
+  cntF := some t.nN
+  cntRead _ m o v f hf hr := by
+    cases hf
+    obtain ⟨hs, mx, hnN, -, -, -, -, hperm, -⟩ := hr
+    rw [hnN, hperm.length_eq]
+  roomF := some t.mX
+  roomRead _ m o v f hf hr := by
+    cases hf
+    obtain ⟨hs, mx, -, hmX, -, -, hmx30, -⟩ := hr
+    simp only [hmX]
+    rw [UInt32.ofNat_toNat]
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields

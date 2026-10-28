@@ -224,6 +224,30 @@ theorem vex_tset (hN : V.NamesOk) {cc : Cl} {c : FieldCtx} {w : Own V.np} (hcw :
   obtain ⟨w0, hw0'⟩ := Option.isSome_iff_exists.mp (((hT.arr b rfl).1 i hmx).2 _ hw0)
   exact ext_cons (x_set_pq hx hw0' (he m ⟨F, hA⟩)) (hk _ ⟨F, ary_write hN hA hcw ho hB hi ⟨e0, v0, hw0⟩ hz v⟩)
 
+/-- **Reading an index instance's count.** -/
+theorem veval_ixCnt {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {f : Ident} (hf : (V.ix k).cntF = some f)
+    {x : Ident} (hx : loc.get? x = some (.ptr o.path)) :
+    V.VEval s loc (.rd (.fld (.deref x) f)) (.u32 (UInt32.ofNat (s.ix k o).length)) := by
+  intro m ⟨_, hA⟩
+  have := (V.ix k).cntRead _ m o.path _ f hf (hA.rep k o ho)
+  rw [List.length_map] at this
+  exact ev_pq hx this
+
+/-- **Reading an index instance's room**, where the reftype keeps it in a field. -/
+theorem veval_ixRoom {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {f : Ident} (hf : (V.ix k).roomF = some f)
+    {x : Ident} (hx : loc.get? x = some (.ptr o.path)) :
+    V.VEval s loc (.rd (.fld (.deref x) f)) (.u32 (UInt32.ofNat (s.cap k o))) := by
+  intro m ⟨_, hA⟩
+  have := (V.ix k).roomRead _ m o.path _ f hf (hA.rep k o ho)
+  rw [hA.room k o ho] at this
+  exact ev_pq hx this
+
+/-- **Reading an array's length.** -/
+theorem veval_aryN {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o)
+    {x : Ident} (hx : loc.get? x = some (.ptr o.path)) :
+    V.VEval s loc (.rd (.fld (.deref x) (Tary.nF c))) (.u32 (UInt32.ofNat (s.ary c o).length)) :=
+  fun m ⟨_, hA⟩ => ev_pq hx (hA.ary c w hcw o ho).n
+
 end rules
 
 end Amcc.View
