@@ -645,6 +645,16 @@ theorem insertBy_sorted {key : α → Nat} (l : α) :
       · omega
       · exact hp.1 b hb
 
+/-- The keyed insert is a permutation of the row and the list. -/
+theorem insertBy_perm {key : α → Nat} {ws : Bool} {l : α} :
+    ∀ (xs : List α), (insertBy key ws l xs).Perm (l :: xs)
+  | [] => .refl _
+  | y :: rest => by
+    simp only [insertBy]
+    split
+    · exact .refl _
+    · exact ((insertBy_perm rest).cons y).trans (.swap l y rest)
+
 theorem length_insertBy {key : α → Nat} {ws : Bool} {l : α} :
     ∀ (xs : List α), (insertBy key ws l xs).length = xs.length + 1
   | [] => rfl
