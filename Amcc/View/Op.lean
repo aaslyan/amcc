@@ -21,18 +21,34 @@ namespace Amcc.View
 open CSubset Amcc.Logic Amcc.Gen Amcc.Gen.Xref
 open Amcc.Gen.Tpool (rowP)
 
+/-- `s` with index `k`'s list at `o` replaced by `l` and its room there set to `c`. -/
+def State.setIxC {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) (c : Nat) : State np ni :=
+  { s with ix := fun k' o' => if k' = k ∧ o' = o then l else s.ix k' o',
+           cap := fun k' o' => if k' = k ∧ o' = o then c else s.cap k' o' }
+
 /-- `s` with index `k`'s list at `o` replaced by `l`. -/
 def State.setIx {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) : State np ni :=
-  { s with ix := fun k' o' => if k' = k ∧ o' = o then l else s.ix k' o' }
+  s.setIxC k o l (s.cap k o)
+
+@[simp] theorem State.setIxC_live {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) (c : Nat) :
+    (s.setIxC k o l c).live = s.live := rfl
+@[simp] theorem State.setIxC_val {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) (c : Nat) :
+    (s.setIxC k o l c).val = s.val := rfl
+@[simp] theorem State.setIxC_self {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) (c : Nat) :
+    (s.setIxC k o l c).ix k o = l := by simp [State.setIxC]
+theorem State.setIxC_other {np ni : Nat} (s : State np ni) {k k' : Fin ni} {o o' : Obj} (l : List Nat) (c : Nat)
+    (h : ¬ (k' = k ∧ o' = o)) : (s.setIxC k o l c).ix k' o' = s.ix k' o' := by simp [State.setIxC, h]
+theorem State.setIxC_capOther {np ni : Nat} (s : State np ni) {k k' : Fin ni} {o o' : Obj} (l : List Nat) (c : Nat)
+    (h : ¬ (k' = k ∧ o' = o)) : (s.setIxC k o l c).cap k' o' = s.cap k' o' := by simp [State.setIxC, h]
 
 @[simp] theorem State.setIx_live {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) :
     (s.setIx k o l).live = s.live := rfl
 @[simp] theorem State.setIx_val {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) :
     (s.setIx k o l).val = s.val := rfl
 @[simp] theorem State.setIx_self {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List Nat) :
-    (s.setIx k o l).ix k o = l := by simp [State.setIx]
+    (s.setIx k o l).ix k o = l := by simp [State.setIx, State.setIxC]
 theorem State.setIx_other {np ni : Nat} (s : State np ni) {k k' : Fin ni} {o o' : Obj} (l : List Nat)
-    (h : ¬ (k' = k ∧ o' = o)) : (s.setIx k o l).ix k' o' = s.ix k' o' := by simp [State.setIx, h]
+    (h : ¬ (k' = k ∧ o' = o)) : (s.setIx k o l).ix k' o' = s.ix k' o' := by simp [State.setIx, State.setIxC, h]
 
 theorem nodup_of_flatMap {α β : Type} {f : α → List β} {x : α} :
     ∀ {l : List α}, x ∈ l → (l.flatMap f).Nodup → (f x).Nodup
@@ -352,6 +368,12 @@ theorem key_setIx (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) (l : List Nat) 
 theorem owner_setIx (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) (l : List Nat) :
     V.Owner (s.setIx k o l) = V.Owner s := rfl
 
+theorem key_setIxC (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) (l : List Nat) (c : Nat) :
+    V.key (s.setIxC k o l c) = V.key s := rfl
+
+theorem owner_setIxC (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) (l : List Nat) (c : Nat) :
+    V.Owner (s.setIxC k o l c) = V.Owner s := rfl
+
 /-- The writes of an operation on index `k` at owner `o`, on its rows `R`. -/
 def opWS (k : Fin V.ni) (o : Obj) (R : Nat → Prop) (x : Obj) (f : Ident) : Prop :=
   (x = o ∧ f ∈ (V.ix k).on) ∨ (∃ r, R r ∧ x = .row r ∧ f ∈ (V.ix k).wn)
@@ -416,8 +438,8 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
     (hl : ∀ r ∈ l, r ∈ s.live (V.elem k))
     (hlu : ∀ r ∈ l, ∀ o', o' ≠ o → r ∉ s.ix k o')
     (hrdy : ∀ r, R r → r ∉ l → (V.ix k).RReady (V.key s k) m' (rowP r))
-    (hroom : (V.ix k).room m' o.path = s.cap k o) :
-    V.AbsF m' (s.setIx k o l) F := by
+    {c' : Nat} (hroom : (V.ix k).room m' o.path = c') :
+    V.AbsF m' (s.setIxC k o l c') F := by
   have hRep := hA.rep k o ho
   have hauxE : ∀ w, (V.spec s k).aux m o.path w ↔ (V.ix k).aux m o.path w := by
     intro w; rw [(V.ix k).aux_eq]
@@ -531,9 +553,9 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
   · -- the representations
     by_cases e : k' = k ∧ o' = o
     · obtain ⟨rfl, rfl⟩ := e
-      simpa [VSch.viewOf, VSch.spec, VSch.key_setIx] using hrep
-    · have hv : V.viewOf (s.setIx k o l) k' o' = V.viewOf s k' o' := by
-        simp only [VSch.viewOf, VSch.key_setIx, State.setIx_other _ _ e]
+      simpa [VSch.viewOf, VSch.spec, VSch.key_setIxC] using hrep
+    · have hv : V.viewOf (s.setIxC k o l c') k' o' = V.viewOf s k' o' := by
+        simp only [VSch.viewOf, VSch.key_setIxC, State.setIxC_other _ _ _ e]
       rw [hv]
       exact rep_keep hA ho' hw (opWS_noclash_rep hN hA.nodup ho hRo ho' e) hwo
         (fun b h1 h2 => hA.apart k o k' o' ho ho' (fun e' => e ⟨(Prod.mk.inj e').1.symm,
@@ -541,29 +563,29 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
   · -- empty at a non-owner
     by_cases e : k' = k ∧ o' = o
     · obtain ⟨rfl, rfl⟩ := e; exact absurd ho hno
-    · rw [State.setIx_other _ _ e]; exact hA.empty k' o' hno
+    · rw [State.setIxC_other _ _ _ e]; exact hA.empty k' o' hno
   · -- members are live
     by_cases e : k' = k ∧ o' = o
     · obtain ⟨rfl, rfl⟩ := e
-      simp only [State.setIx_self] at hb
+      simp only [State.setIxC_self] at hb
       exact hl b hb
-    · rw [State.setIx_other _ _ e] at hb; exact hA.live k' o' b hb
+    · rw [State.setIxC_other _ _ _ e] at hb; exact hA.live k' o' b hb
   · -- one owner per member
     by_cases e1 : k' = k ∧ o1 = o <;> by_cases e2 : k' = k ∧ o2 = o
     · exact e1.2.trans e2.2.symm
     · obtain ⟨rfl, rfl⟩ := e1
-      simp only [State.setIx_self] at h1
-      rw [State.setIx_other _ _ e2] at h2
+      simp only [State.setIxC_self] at h1
+      rw [State.setIxC_other _ _ _ e2] at h2
       exact absurd h2 (hlu b h1 o2 (fun e => e2 ⟨rfl, e⟩))
     · obtain ⟨rfl, rfl⟩ := e2
-      simp only [State.setIx_self] at h2
-      rw [State.setIx_other _ _ e1] at h1
+      simp only [State.setIxC_self] at h2
+      rw [State.setIxC_other _ _ _ e1] at h1
       exact absurd h1 (hlu b h2 o1 (fun e => e1 ⟨rfl, e⟩))
-    · rw [State.setIx_other _ _ e1] at h1
-      rw [State.setIx_other _ _ e2] at h2
+    · rw [State.setIxC_other _ _ _ e1] at h1
+      rw [State.setIxC_other _ _ _ e2] at h2
       exact hA.uniq k' o1 o2 b h1 h2
   · -- readiness
-    rw [VSch.key_setIx]
+    rw [VSch.key_setIxC]
     by_cases hk : k' = k
     · subst hk
       by_cases hR : R b
@@ -572,14 +594,14 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
           intro o' hb'
           by_cases eo : o' = o
           · subst eo; exact hR (hRv b hb')
-          · exact hno o' (by rw [State.setIx_other _ _ (fun e => eo e.2)]; exact hb')
+          · exact hno o' (by rw [State.setIxC_other _ _ _ (fun e => eo e.2)]; exact hb')
         refine ready_keep hw (hA.ready k' b hb hold') (V.noclash_of hwN hwI
           (fun _ g ⟨_, hg⟩ => V.notInl_of_name (hN.inlI k' g (Or.inr hg))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
         rintro x f (⟨rfl, hf⟩ | ⟨r, hr, rfl, hf⟩) ⟨e, hg⟩
         · exact hN.onrn k' f hf hg
         · cases e; exact hR hr
     · have hold' : ∀ o', b ∉ s.ix k' o' := fun o' hb' =>
-        hno o' (by rw [State.setIx_other _ _ (fun e => hk e.1)]; exact hb')
+        hno o' (by rw [State.setIxC_other _ _ _ (fun e => hk e.1)]; exact hb')
       have hkk : k ≠ k' := fun e => hk e.symm
       refine ready_keep hw (hA.ready k' b hb hold') (V.noclash_of hwN hwI
         (fun _ g ⟨_, hg⟩ => V.notInl_of_name (hN.inlI k' g (Or.inr hg))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
@@ -588,14 +610,14 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       · exact hN.ixx k k' hkk f (Or.inr hf) hg
   · -- the rooms
     by_cases e : k' = k ∧ o' = o
-    · obtain ⟨rfl, rfl⟩ := e; exact hroom
+    · obtain ⟨rfl, rfl⟩ := e; simp [State.setIxC, hroom]
     · have hon := hw.agree (RS := fun y g => y = o' ∧ g ∈ (V.ix k').on)
         ((opWS_noclash_rep hN hA.nodup ho hRo ho' e).mono (fun y g h => Or.inl h))
         (fun y g ⟨e1, hg⟩ => by
           subst e1; exact (V.spec s k').repReadable (hA.rep k' y ho') _ (Or.inl ⟨y.path, g, rfl,
             by rw [(V.ix k').on_eq]; exact hg, rfl⟩))
         (fun y g ⟨e1, _⟩ => by subst e1; exact V.owner_afree ho' _ g)
-      rw [(V.ix k').room_reads m m' o'.path (fun f hf => hon o' f ⟨rfl, hf⟩)]
+      rw [(V.ix k').room_reads m m' o'.path (fun f hf => hon o' f ⟨rfl, hf⟩), State.setIxC_capOther _ _ _ e]
       exact hA.room k' o' ho'
   · -- the arrays
     have hT := hA.ary c w hcw o' ho'
@@ -644,7 +666,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
           (by rw [← (V.ix k).auxF_eq (V.key s k)]; exact h))⟩ hvs hp
         exact overlaps_of_root_ne (by simp [pathApp, Tary.elemP]; exact fun e => hbb e.symm)
   · -- the blocks
-    rw [VSch.owner_setIx] at h1 h2
+    rw [VSch.owner_setIxC] at h1 h2
     by_cases e1 : k1 = k ∧ o1 = o <;> by_cases e2 : k2 = k ∧ o2 = o
     · exact hne (by rw [e1.1, e1.2, e2.1, e2.2])
     · obtain ⟨rfl, rfl⟩ := e1
