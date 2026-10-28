@@ -108,6 +108,14 @@ theorem vex_set (hN : V.NamesOk) {x : Ident} {y : Obj} {g : Ident} {e : Expr} {v
   intro m ⟨F, hA⟩
   exact ext_cons (x_set_pq hx (field_read hA hy) (he m ⟨F, hA⟩)) (hk _ ⟨F, field_write hN hA hy hg v⟩)
 
+/-- **Writing a value field under `WriteOk`** (a key of indexes the row is not in). -/
+theorem vex_setW (hN : V.NamesOk) {x : Ident} {y : Obj} {g : Ident} {e : Expr} {v : Value}
+    (hx : loc.get? x = some (.ptr y.path)) (hy : V.ValAt s y g) (hg : V.WriteOk s y g v)
+    (he : V.VEval s loc e v) (hk : V.VEx c as (s.setVal y g v) loc Q) :
+    V.VEx c (.assign (.fld (.deref x) g) e :: as) s loc Q := by
+  intro m ⟨F, hA⟩
+  exact ext_cons (x_set_pq hx (field_read hA hy) (he m ⟨F, hA⟩)) (hk _ ⟨F, field_writeW hN hA hy hg⟩)
+
 theorem vex_cond {e : Expr} {a b : Stmt} {β : Bool} (he : V.VEval s loc e (.bool β))
     (hk : V.VEx c ((if β then a else b) :: as) s loc Q) : V.VEx c (.cond e a b :: as) s loc Q := by
   intro m hA

@@ -21,6 +21,14 @@ namespace Amcc.View
 open CSubset Amcc.Logic Amcc.Gen Amcc.Gen.Xref
 open Amcc.Gen.Tpool (rowP)
 
+/-- A scalar as a key. -/
+def natOfV : Value → Nat
+  | .u8 x => x.toNat
+  | .u32 x => x.toNat
+  | .u64 x => x.toNat
+  | .bool b => if b then 1 else 0
+  | _ => 0
+
 /-- An ordered insert commutes with renaming the rows. -/
 theorem insertBy_map {α β : Type} (f : α → β) (key : β → Nat) (ws : Bool) (l : α) :
     ∀ xs : List α, (Rbtree.Side.insertBy key ws (f l) (xs.map f)) =
@@ -82,6 +90,13 @@ structure VIx (p : Program) (c : FieldCtx) where
   /-- Only the members' keys matter to the representation, and only the row's to its readiness. -/
   rep_key : ∀ key key' m o v, (∀ a ∈ v, key a = key' a) → (S key).Rep m o (tv key v) → (S key').Rep m o (tv key' v)
   rready_key : ∀ key key' m q, key q = key' q → RReady key m q → RReady key' m q
+  /-- A row outside the index stays ready when its key field is written with a key `n`. -/
+  kOk : Ident → Value → Nat → Prop
+  /-- The key field and its type (`none`: no key). -/
+  kT : Option (Ident × ScalarTy)
+  kOk_of : ∀ f st v, kT = some (f, st) → RbtreeC.decKey st (some v) = some (natOfV v) → kOk f v (natOfV v)
+  rreadyWrite : ∀ key key' m q f v n, f ∈ rn → f ∉ wn → kOk f v n → key' q = n → RReady key m q →
+    (rdP m q f).isSome → RReady key' (wrP m q f v) q
 
 section llist
 open Amcc.Gen.Llist
@@ -114,6 +129,10 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   auxZero _ _ _ _ h := h
   rep_key _ _ _ _ _ _ h := h
   rready_key _ _ _ _ _ h := h
+  kOk _ _ _ := False
+  kT := none
+  kOk_of _ _ _ h := by cases h
+  rreadyWrite _ _ _ _ _ _ _ _ _ h := h.elim
   on := ownerNames c
   wn := rowNames c
   rn := rowNames c
@@ -180,6 +199,26 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok : TreeNamesOk p t) (hkz : decKey t
   auxZero _ _ _ _ h := h
   rep_key _ _ _ _ _ hk h := ⟨h.1, fun a ha => (h.2.1 a ha).trans (hk a ha), h.2.2⟩
   rready_key _ _ _ _ hk h := ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.trans hk⟩
+  kOk f v n := f = t.key ∧ decKey t.kt (some v) = some n
+  kT := some (t.key, t.kt)
+  kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
+    obtain ⟨rfl, hd⟩ := hk
+    obtain ⟨⟨nq, hnq⟩, hP, hQ, hI, -⟩ := hr
+    have hR : ∀ g ∈ t.wFields, rdP (wrP m q t.key v) q g = rdP m q g := fun g hg =>
+      rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
+    have hK : rdP (wrP m q t.key v) q t.key = some v := rdP_wrP_self hrd v
+    obtain ⟨nq', hn', hk'⟩ : ∃ nq', node t (wrP m q t.key v) q = some nq' ∧ nq'.key = n := by
+      unfold node at hnq ⊢
+      rw [hK, hd, hR _ (by simp [Tr.wFields]), hR _ (by simp [Tr.wFields]), hR _ (by simp [Tr.wFields]),
+        hR _ (by simp [Tr.wFields])]
+      split at hnq
+      · rename_i k l r pa b h1 h2 h3 h4 h5
+        rw [h2, h3, h4, h5]; exact ⟨_, rfl, rfl⟩
+      · cases hnq
+    refine ⟨⟨_, hn'⟩, by rw [hR _ (by simp [Tr.wFields])]; exact hP, by rw [hR _ (by simp [Tr.wFields])]; exact hQ,
+      by rw [hR _ (by simp [Tr.wFields])]; exact hI, ?_⟩
+    simp [Rbtree.Tree.keyOf, hn', hk', hn]
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -241,6 +280,16 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     cases hb
   rep_key _ _ _ _ _ _ h := h
   rready_key _ _ _ _ _ h := h
+  kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
+  kT := some (t.key, t.kt)
+  kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
+    obtain ⟨rfl, hd⟩ := hk
+    obtain ⟨h1, h2, h3, -⟩ := hr
+    have hR : ∀ g ∈ t.wFields, rdP (wrP m q t.key v) q g = rdP m q g := fun g hg =>
+      rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
+    exact ⟨by rw [hR _ (by simp [Th.wFields])]; exact h1, by rw [hR _ (by simp [Th.wFields])]; exact h2,
+      by rw [hR _ (by simp [Th.wFields])]; exact h3, v, rdP_wrP_self hrd v, by rw [hd]; rfl⟩
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -303,6 +352,16 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     cases hb
   rep_key _ _ _ _ _ _ h := h
   rready_key _ _ _ _ _ h := h
+  kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
+  kT := some (t.key, t.kt)
+  kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
+    obtain ⟨rfl, hd⟩ := hk
+    obtain ⟨h1, h2, -⟩ := hr
+    have hR : ∀ g ∈ t.wFields, rdP (wrP m q t.key v) q g = rdP m q g := fun g hg =>
+      rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
+    exact ⟨by rw [hR _ (by simp [Oh.wFields])]; exact h1, by rw [hR _ (by simp [Oh.wFields])]; exact h2,
+      v, rdP_wrP_self hrd v, by rw [hd]; rfl⟩
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -363,6 +422,16 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     cases hb
   rep_key _ _ _ _ _ _ h := h
   rready_key _ _ _ _ _ h := h
+  kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
+  kT := some (t.key, t.kt)
+  kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
+    obtain ⟨rfl, hd⟩ := hk
+    obtain ⟨h1, h2, -⟩ := hr
+    have hR : ∀ g ∈ t.wFields, rdP (wrP m q t.key v) q g = rdP m q g := fun g hg =>
+      rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
+    refine ⟨by rw [hR _ (by simp [Bh.wFields])]; exact h1, by rw [hR _ (by simp [Bh.wFields])]; exact h2, ?_⟩
+    unfold Bh.keyN; rw [rdP_wrP_self hrd v, hd]; rfl
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields

@@ -11,14 +11,6 @@ namespace Amcc.View
 
 open CSubset Amcc.Gen
 
-/-- A scalar as a key. -/
-def natOfV : Value → Nat
-  | .u8 x => x.toNat
-  | .u32 x => x.toNat
-  | .u64 x => x.toNat
-  | .bool b => if b then 1 else 0
-  | _ => 0
-
 namespace VSch
 
 variable {p : Program} (V : VSch p)

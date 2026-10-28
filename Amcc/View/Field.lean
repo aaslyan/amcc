@@ -44,6 +44,45 @@ theorem key_setVal (hN : V.NamesOk) {g : Ident} (hg : V.FieldFree g) (s : State 
     have hfg : f ≠ g := fun e => (hg k).2 (e ▸ hN.keyIn k f hk)
     simp [State.setVal, hfg]
 
+/-- **Writing `g` of `y` with `v` keeps every index**: no index's owner names `g`, and an index that
+reads `g` (its key) holds no row `y`, and `v` is a key for it. -/
+def WriteOk (s : State V.np V.ni) (y : Obj) (g : Ident) (v : Value) : Prop :=
+  ∀ k, g ∉ (V.ix k).on ∧ (g ∈ (V.ix k).rn → ∀ b, y = .row b →
+    (∀ o, b ∉ s.ix k o) ∧ V.keyF k = some g ∧ (V.ix k).kOk g v (V.keyN k v))
+
+theorem writeOk_of_free {g : Ident} (hg : V.FieldFree g) (s : State V.np V.ni) (y : Obj) (v : Value) :
+    V.WriteOk s y g v := fun k => ⟨(hg k).1, fun h => absurd h (hg k).2⟩
+
+/-- `g` is, for every index that reads it, a `u64` key: decided per schema. -/
+def keyWriteB (g : Ident) : Bool :=
+  (List.finRange V.ni).all (fun k => !(V.ix k).on.contains g &&
+    (!(V.ix k).rn.contains g || (V.keyF k == some g && (V.ix k).kT == some (g, .u64))))
+
+/-- **Writing a `u64` key** of a row that is in none of the indexes it keys. -/
+theorem writeOk_u64 {g : Ident} (hst : V.keyWriteB g = true) (hkn : ∀ k v, V.keyN k v = natOfV v)
+    {s : State V.np V.ni} {b : Nat} (hmem : ∀ k, g ∈ (V.ix k).rn → ∀ o, b ∉ s.ix k o) (x : UInt64) :
+    V.WriteOk s (.row b) g (.u64 x) := by
+  intro k
+  simp only [keyWriteB, List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.not_eq_true',
+    List.contains_eq_mem, decide_eq_false_iff_not, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hst
+  obtain ⟨h1, h2⟩ := hst k
+  refine ⟨h1, fun hg b' e => ?_⟩
+  cases e
+  rcases h2 with h2 | ⟨hk, hkt⟩
+  · exact absurd hg h2
+  · refine ⟨hmem k hg, hk, ?_⟩
+    rw [hkn]
+    exact (V.ix k).kOk_of g .u64 _ hkt rfl
+
+theorem key_setVal' (hN : V.NamesOk) (s : State V.np V.ni) (y : Obj) (g : Ident) (v : Value) (k : Fin V.ni)
+    (q : Path) (h : ¬ (V.keyF k = some g ∧ Obj.ofPath q = y)) : V.key (s.setVal y g v) k q = V.key s k q := by
+  unfold key
+  cases hk : V.keyF k with
+  | none => rfl
+  | some f =>
+    simp only [State.setVal]
+    rw [if_neg (fun ⟨e1, e2⟩ => h ⟨by rw [hk, e2], e1⟩)]
+
 end VSch
 
 variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
@@ -52,9 +91,10 @@ variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.n
 theorem field_read (hA : V.AbsF m s F) {y : Obj} {g : Ident} (hy : V.ValAt s y g) :
     rdP m y.path g = some (s.val y g) := hA.val y g hy
 
-/-- **Writing a value field no index reads.** -/
-theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (hy : V.ValAt s y g)
-    (hg : V.FieldFree g) (v : Value) : V.AbsF (wrP m y.path g v) (s.setVal y g v) F := by
+/-- **Writing a value field**, under `WriteOk`: no index reads it, or only as the key of indexes
+the row is not in. -/
+theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (hy : V.ValAt s y g)
+    {v : Value} (hg : V.WriteOk s y g v) : V.AbsF (wrP m y.path g v) (s.setVal y g v) F := by
   have hrd : (readMem m (fldPath y.path g)).isSome := by
     have := hA.val y g hy; simp only [rdP] at this; rw [this]; rfl
   have hw : Wr V.A m (wrP m y.path g v) (fun x f => x = y ∧ f = g) (fun _ => False) :=
@@ -64,7 +104,8 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
   have hwN : ∀ x f, (x = y ∧ f = g) → V.NotInl s x f := fun _ _ ⟨e1, e2⟩ => by
     subst e1; subst e2; exact V.notInl_val hN hA.nodup hy
   have hwI : ∀ x f, (x = y ∧ f = g) → V.InlOk s x := fun _ _ ⟨e, _⟩ => e ▸ V.valAt_inlOk hy
-  have hkey := V.key_setVal hN hg s y v
+  have hkey := V.key_setVal' hN s y g v
+  have hwn : ∀ k, g ∉ (V.ix k).wn := fun k h => hN.vals k g (Or.inr h) (V.valAt_name hy)
   have hreps : ∀ k o, V.Owner s k o → NoClash (fun x f => x = y ∧ f = g) (V.repRS s k o) := by
     intro k o ho
     refine V.noclash_of hwN hwI ?_ ?_ ?_
@@ -74,9 +115,9 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
     · rintro y' g' (⟨rfl, -⟩ | ⟨r, -, rfl, -⟩)
       · exact V.owner_inlOk hN ho
       · exact V.inlOk_row r
-    · rintro x f ⟨-, rfl⟩ (⟨-, hf⟩ | ⟨r, -, -, hf⟩)
+    · rintro x f ⟨rfl, rfl⟩ (⟨-, hf⟩ | ⟨r, hr, e, hf⟩)
       · exact (hg k).1 hf
-      · exact (hg k).2 hf
+      · exact ((hg k).2 hf r e).1 o hr
   refine
     { fresh := hw.fresh'
       pool := fun t => pool_keep hw (hA.pool t) (fun x f ⟨ex, ef⟩ => ?_)
@@ -120,15 +161,31 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
       simp [State.setVal, e]
   · have h := rep_keep hA ho hw (hreps k o ho)
       (fun x f ⟨ex, _⟩ => Or.inl ⟨g, ex ▸ hrd, ex ▸ V.valAt_afree hy _⟩) (fun _ h => h.elim)
-    show ((V.ix k).S (V.key (s.setVal y g v) k)).Rep _ _ ((V.ix k).tv (V.key (s.setVal y g v) k) _)
-    rw [hkey]; exact h
-  · rw [hkey]
-    refine ready_keep hw (hA.ready k b hb hno) (V.noclash_of hwN hwI
-      (fun _ g' ⟨_, hg'⟩ => V.notInl_of_name (hN.inlI k g' (Or.inr hg'))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
-    rintro x f ⟨-, rfl⟩ ⟨-, hf⟩
-    exact (hg k).2 hf
+    refine (V.ix k).rep_key _ _ _ _ _ (fun a ha => (hkey k a ?_).symm) h
+    rintro ⟨hk, e⟩
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ha
+    exact ((hg k).2 (hN.keyIn k g hk) r (by simpa using e.symm)).1 o hr
+  · by_cases hyb : y = .row b ∧ g ∈ (V.ix k).rn
+    · obtain ⟨rfl, hgr⟩ := hyb
+      obtain ⟨-, hkf, hok⟩ := (hg k).2 hgr b rfl
+      refine (V.ix k).rreadyWrite _ _ _ _ g v _ hgr (hwn k) hok ?_ (hA.ready k b hb hno) (by simpa [rdP] using hrd)
+      unfold VSch.key
+      rw [hkf]
+      show V.keyN k ((s.setVal (Obj.row b) g v).val (Obj.ofPath (rowP b)) g) = V.keyN k v
+      rw [Obj.ofPath_rowP, State.setVal_self]
+    · have h1 := ready_keep hw (hA.ready k b hb hno) (V.noclash_of hwN hwI
+        (fun _ g' ⟨_, hg'⟩ => V.notInl_of_name (hN.inlI k g' (Or.inr hg'))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b)
+        (fun x f ⟨e1, e2⟩ ⟨e3, hf⟩ => hyb ⟨e1.symm.trans e3, e2 ▸ hf⟩))
+      refine (V.ix k).rready_key _ _ _ _ (hkey k _ ?_).symm h1
+      rintro ⟨hk, e⟩
+      exact hyb ⟨by simpa using e.symm, hN.keyIn k g hk⟩
   · have k1 := aux_keep (hA.rep k o ho) ho hw ((hreps k o ho).mono (fun _ _ h => Or.inl h)) w
     have k2 := aux_keep (hA.rep k' o' ho') ho' hw ((hreps k' o' ho').mono (fun _ _ h => Or.inl h)) w
     exact hA.apart k o k' o' ho ho' hne w (k1.mp a1) (k2.mp a2)
+
+/-- **Writing a value field no index reads.** -/
+theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (hy : V.ValAt s y g)
+    (hg : V.FieldFree g) (v : Value) : V.AbsF (wrP m y.path g v) (s.setVal y g v) F :=
+  field_writeW hN hA hy (V.writeOk_of_free hg s y v)
 
 end Amcc.View
