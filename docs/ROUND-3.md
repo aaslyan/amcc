@@ -83,15 +83,24 @@ Decisions recorded:
 - A key field is written only through the keyed index's own rule (below);
   `field_write` covers fields no index reads.
 
-Next:
-1. Reads on the view: `First`/`Next`/`Last`/`Prev`/`N`/`EmptyQ`/`InXQ`
-   (`Llist`, `Rbtree`), `Find` (hashes, as a view-level `Fit`), `First`
-   (`Bheap`).
-2. `Tpool` `Alloc`/`Delete` on the view; `abs_init`.
-3. `XrefMaybe`/`Unxref` on the view.
-4. `Tary` in the view (the exchange's scratch); key writes for a row outside
-   its keyed indexes.
-5. The call rule for a client function (its body's `VEx` gives its
-   `callAt`), so a client's proof is modular per function.
-6. `API.md`, the statements fingerprint, the smoke test's file list.
-7. The exchange: re-vendor, `Store/A` rebuilt on the view.
+Done since (2026-10-28), every schema, standard axioms only:
+- Reads (`Read.lean`): list and tree first/next, tree and open-hash find,
+  heap first; a call that changes nothing (`vex_read`).
+- Pools (`Alloc.lean`, `Delete.lean`): take a row off the free list, or a new
+  one from the allocator (or a refusal); give a row back (its `Unxref` on a
+  row in no index: `Gen/UnxrefOff.lean`); the empty-pool test.
+- Key writes (`WriteOk`, `vex_setW`): an index's key on a row outside it.
+- Room: each index instance's capacity in the state; an insert with room
+  returns; removes keep it; `AbsReserve` on the hashes; count and room reads.
+- Arrays (`Ary.lean`): in the view, kept by every operation; find, read and
+  write an element's field, reserve, append, length.
+- The empty database (`abs_init`).
+- Statement changes (strengthenings): `BheapC.Bh.remove_spec` states the
+  heap's `max` is unchanged; `Tary.alloc_spec` states a grown block is new.
+
+Scope recorded: the view covers pools whose rows are flat (fields, and
+fields of inline elements) for deletion and clearability; a growing insert
+(an index without room) is not on the view; `Atree` and non-unique `Thash`
+have no `VIx`. Each is a later addition, not a restriction of the target.
+
+Next: the exchange's `Store/A` rebuilt on the view (in its repository).

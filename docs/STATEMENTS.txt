@@ -159,7 +159,8 @@ Amcc.Gen.BheapC.Bh.remove_spec :
                                 Amcc.Logic.rdP m' q t.key = Amcc.Logic.rdP m q t.key ∧
                                   Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
                                     Amcc.Logic.rdP m' o t.eE = Amcc.Logic.rdP m o t.eE ∧
-                                      (m.Fresh → m'.Fresh)
+                                      Amcc.Logic.rdP m' o t.mX = Amcc.Logic.rdP m o t.mX ∧
+                                        (m.Fresh → m'.Fresh)
 
 Amcc.Gen.BheapC.Bh.rep_frame :
   ∀ (t : Amcc.Gen.BheapC.Bh) {m m' : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
@@ -1178,7 +1179,10 @@ Amcc.Gen.Tary.alloc_spec :
                               Amcc.Gen.Tary.RepB c structs m' o B' mx'
                                   (es ++ [Amcc.Gen.Tary.zrow c structs]) ∧
                                 Amcc.Logic.PWrites (Amcc.Gen.Tary.opW c m o) m m' ∧
-                                  m'.Fresh ∧ mx ≤ mx' ∧ (es.length < mx → B' = B ∧ mx' = mx)
+                                  m'.Fresh ∧
+                                    mx ≤ mx' ∧
+                                      (es.length < mx → B' = B ∧ mx' = mx) ∧
+                                        (B' = B ∨ ∀ (b' : Nat), B' = some b' → m.next ≤ b')
 
 Amcc.Gen.Tary.find_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
