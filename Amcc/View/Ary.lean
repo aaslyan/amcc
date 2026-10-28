@@ -525,6 +525,87 @@ theorem ary_alloc (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V
   refine Or.inr ⟨m', B', mx', hc, ary_op hN hA hcw ho hT' hpw hf' hB' (fun b' _ => ?_)⟩
   have := hT'.le; simp at this; omega
 
+namespace VSch
+
+variable (V : VSch p)
+
+/-- **The empty database**: no rows, no free rows, the root's values `rz`, every index and
+array empty with its zero room. -/
+def empty (rz : Ident → Value) : State V.np V.ni where
+  live _ := []
+  free _ := 0
+  val y f := if y = .glob V.g then rz f else .null
+  ix _ _ := []
+  cap k _ := (V.ix k).roomZ
+  ary _ _ := []
+  ablk _ _ := none
+  amax _ _ := 0
+
+end VSch
+
+/-- **A memory with the root's zeros holds the empty database.** -/
+theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
+    (hfree : ∀ t, rdP m V.gP (Tpool.freeF (V.pool t)) = some .null)
+    (hroot : ∀ f ∈ V.rootVals, rdP m V.gP f = some (rz f))
+    (hoz : ∀ k, V.own k = .root → ∀ x ∈ (V.ix k).oz, rdP m V.gP x.1 = some x.2)
+    (htz : ∀ c, (c, Own.root) ∈ V.tarys → ∀ x ∈ Empty.taryZ c, rdP m V.gP x.1 = some x.2.val) :
+    V.Abs m (V.empty rz) := by
+  have own0 : ∀ k o, V.Owner (V.empty rz) k o → V.own k = .root ∧ o = .glob V.g := by
+    intro k o ho
+    unfold VSch.Owner at ho
+    cases hk : V.own k <;> rw [hk] at ho
+    · exact ⟨rfl, ho⟩
+    · obtain ⟨_, h, -⟩ := ho; cases h
+    · obtain ⟨_, h, -⟩ := ho; cases h
+  have ownK0 : ∀ w o, V.OwnerK (V.empty rz) w o → w = .root ∧ o = .glob V.g := by
+    intro w o ho
+    unfold VSch.OwnerK at ho
+    cases w with
+    | root => exact ⟨rfl, ho⟩
+    | rows _ => obtain ⟨_, h, -⟩ := ho; cases h
+    | inl _ _ _ => obtain ⟨_, h, -⟩ := ho; cases h
+  have hpool : ∀ t, Tpool.PoolRep (V.pool t) V.structs m V.gP [] [] := fun t => by
+    refine ⟨by simpa [Tpool.encR] using hfree t, rfl, ?_, by simp, ?_, ?_, hf⟩
+    · intro b h; cases h
+    · intro b h; simp at h
+    · intro b h; simp at h
+  refine ⟨fun _ => [], ?_⟩
+  refine
+    { fresh := hf
+      pool := hpool
+      freeN := fun _ => rfl
+      clear := fun _ _ b hb => by cases hb
+      nodup := by
+        have : ∀ l : List (Fin V.np), (l.flatMap fun _ => ([] : List Nat)) = [] := fun l => by
+          induction l with
+          | nil => rfl
+          | cons _ _ ih => simp [ih]
+        show (((List.finRange V.np).flatMap fun _ => ([] : List Nat) ++ [])).Nodup
+        simp only [List.append_nil, this]; exact List.nodup_nil
+      val := fun y f hy => ?_
+      rep := fun k o ho => ?_
+      empty := fun _ _ _ => rfl
+      live := fun _ _ _ h => by cases h
+      uniq := fun _ _ _ _ h => by cases h
+      ready := fun _ _ hb => by cases hb
+      room := fun k o ho => ?_
+      ary := fun c w hcw o ho => ?_
+      apos := fun _ _ _ _ _ _ h => by cases h
+      aapart := fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h
+      apart := fun k o _ _ ho _ _ w a1 _ => ?_ }
+  · match y, hy with
+    | .glob _, ⟨rfl, hf'⟩ => simp only [VSch.empty, if_true]; exact hroot f hf'
+    | .row _, ⟨_, h, _⟩ => cases h
+    | .inl (.blk _) _ _, ⟨_, h, _⟩ => cases h
+  · obtain ⟨hk, rfl⟩ := own0 k o ho
+    exact (V.ix k).repZero _ m _ (hoz k hk)
+  · obtain ⟨hk, rfl⟩ := own0 k o ho
+    exact (V.ix k).roomZero m _ (hoz k hk)
+  · obtain ⟨rfl, rfl⟩ := ownK0 w o ho
+    exact Empty.Tary.rep_zero (fun x hx => htz c hcw x hx)
+  · obtain ⟨hk, rfl⟩ := own0 k o ho
+    exact (V.ix k).auxZero m _ (hoz k hk) w a1
+
 section rules
 
 variable {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop} {as : List Stmt}
