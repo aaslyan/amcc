@@ -76,6 +76,11 @@ theorem veval_un {o : UnOp} {a : Expr} {va w : Value} (ha : V.VEval s loc a va) 
     V.VEval s loc (.un o a) w :=
   fun m hA => by rw [ev_un (ha m hA), hw]
 
+/-- `(t) e`. -/
+theorem veval_cast {t : ScalarTy} {e : Expr} {v w : Value} (he : V.VEval s loc e v) (hw : evalCast t v = .ok w) :
+    V.VEval s loc (.cast t e) w :=
+  fun m hA => by simp only [evalExpr, he m hA, bind, Except.bind, hw]
+
 /-- `c ? a : b`. -/
 theorem veval_cond {c a b : Expr} {y : Bool} {va vb : Value} (hc : V.VEval s loc c (.bool y))
     (ha : V.VEval s loc a va) (hb : V.VEval s loc b vb) : V.VEval s loc (.cond c a b) (if y then va else vb) :=
