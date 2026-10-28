@@ -1,19 +1,25 @@
 import Amcc.View.Check
 import Amcc.Logic.Ex
+import Amcc.Logic.ProgExt
 
 /-!
 # A client's code, on the database
 
-`VEx V c ss s loc Q`: the block `ss`, run with locals `loc` from any memory
-that holds the database `s`, ends in a memory holding some `s'` with
-`Q s' loc' o`, or stops at a trap (a refused allocation; fail-stop). A
-client proves its code with the rules below and never sees memory:
+`VEx V q c ss s loc Q T`: the block `ss`, run in program `q` (the client's,
+holding the generated functions: `ExtOf p q`) with locals `loc` from any
+memory that holds the database `s`, ends in a memory holding some `s'` with
+`Q s' loc' o`, the trace and the host as they were, or stops at a trap whose
+code `T` allows (`T := fun _ => False`: no trap). A client proves its code
+with the rules below and never sees memory:
 
-* `vex_nil`: the empty block;
+* `vex_nil`, `vex_ret`: the end of the block, a return;
 * `vex_insert`, `vex_remove`: a call of an index's generated `Insert` or
   `Remove`: the database with the row added or erased;
 * `vex_set`: a write of a value field no index reads;
+* `vex_svar`: a write of a local;
 * `vex_cond`, `vex_skip`, `vex_trap`: control.
+
+`vcall` runs a client function proved this way.
 
 Expressions are evaluated on the database (`VEval`): locals, value fields
 (`veval_fld`), and operators on them.
@@ -26,10 +32,16 @@ open Amcc.Gen.Tpool (rowP)
 
 variable {p : Program}
 
+/-- What a block ends in, from memory `m`: the trace and the host kept, and a
+memory holding a database that `Q` accepts. -/
+def VSch.Post (V : VSch p) (m : Mem) (Q : State V.np V.ni → Env → Outcome → Prop) :
+    CSubset.Store → Outcome → Prop :=
+  fun σ o => σ.tr = m.tr ∧ σ.host = m.host ∧ ∃ s', V.Abs σ.toMem s' ∧ Q s' σ.loc o
+
 /-- **A block, on the database.** -/
-def VSch.VEx (V : VSch p) (c : Cl) (ss : List Stmt) (s : State V.np V.ni) (loc : Env)
-    (Q : State V.np V.ni → Env → Outcome → Prop) : Prop :=
-  ∀ m, V.Abs m s → ExT p c ss (m.toStore loc) (fun σ o => ∃ s', V.Abs σ.toMem s' ∧ Q s' σ.loc o)
+def VSch.VEx (V : VSch p) (q : Program) (c : Cl) (ss : List Stmt) (s : State V.np V.ni) (loc : Env)
+    (Q : State V.np V.ni → Env → Outcome → Prop) (T : Nat → Prop := fun _ => True) : Prop :=
+  ∀ m, V.Abs m s → ExK q c ss (m.toStore loc) (V.Post m Q) T
 
 /-- **An expression, on the database**: it evaluates to `v` in every memory holding `s`. -/
 def VSch.VEval (V : VSch p) (s : State V.np V.ni) (loc : Env) (e : Expr) (v : Value) : Prop :=
@@ -39,8 +51,8 @@ def VSch.VEval (V : VSch p) (s : State V.np V.ni) (loc : Env) (e : Expr) (v : Va
 def VSch.VArgs (V : VSch p) (s : State V.np V.ni) (loc : Env) (es : List Expr) (vs : List Value) : Prop :=
   ∀ m, V.Abs m s → es.mapM (evalExpr (m.toStore loc)) = .ok vs
 
-variable {V : VSch p} {c : Cl} {s : State V.np V.ni} {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop}
-  {as : List Stmt}
+variable {V : VSch p} {q : Program} {c : Cl} {s : State V.np V.ni} {loc : Env}
+  {Q : State V.np V.ni → Env → Outcome → Prop} {T : Nat → Prop} {as : List Stmt}
 
 section eval
 
@@ -72,62 +84,106 @@ theorem vargs_cons {e : Expr} {es : List Expr} {v : Value} {vs : List Value} (h 
 
 end eval
 
-theorem vex_nil (h : Q s loc .normal) : V.VEx c [] s loc Q :=
-  fun m hA => Or.inl (ex_nil ⟨s, by rwa [Mem.toStore_toMem], h⟩)
+theorem post_mono {m m' : Mem} (h : m'.tr = m.tr ∧ m'.host = m.host) {σ : CSubset.Store} {o : Outcome}
+    (hp : V.Post m' Q σ o) : V.Post m Q σ o :=
+  ⟨hp.1.trans h.1, hp.2.1.trans h.2, hp.2.2⟩
+
+/-- A statement that returns normally into a memory holding `s'`. -/
+theorem vex_step {m m' : Mem} {loc' : Env} {s' : State V.np V.ni} {a : Stmt}
+    (hx : execAt q c a (m.toStore loc) = .ok (m'.toStore loc', .normal)) (hio : m'.tr = m.tr ∧ m'.host = m.host)
+    (hA : V.Abs m' s') (hk : V.VEx q c as s' loc' Q T) : ExK q c (a :: as) (m.toStore loc) (V.Post m Q) T :=
+  exk_cons hx (exk_mono (hk m' hA) (fun _ _ h => post_mono hio h))
+
+/-- A field write keeps the trace and the host. -/
+theorem wrP_io (m : Mem) (r : Path) (f : Ident) (w : Value) : (wrP m r f w).tr = m.tr ∧ (wrP m r f w).host = m.host := by
+  unfold wrP
+  split
+  · next σ h => have := writePath_io h; exact ⟨this.2, this.1⟩
+  · exact ⟨rfl, rfl⟩
+
+theorem vex_nil (h : Q s loc .normal) : V.VEx q c [] s loc Q T :=
+  fun m hA => Or.inl (ex_nil ⟨rfl, rfl, s, by rwa [Mem.toStore_toMem], h⟩)
+
+/-- **Returning a value.** -/
+theorem vex_ret {e : Expr} {v : Value} (he : V.VEval s loc e v) (h : Q s loc (.ret (some v))) :
+    V.VEx q c (.ret (some e) :: as) s loc Q T :=
+  fun m hA => exk_ret (by simp only [execAt, he m hA, bind, Except.bind]; rfl)
+    ⟨rfl, rfl, s, by rwa [Mem.toStore_toMem], h⟩
+
+/-- **Writing a local.** -/
+theorem vex_svar {x : Ident} {e : Expr} {v : Value} (hx : (loc.get? x).isSome) (he : V.VEval s loc e v)
+    (hk : V.VEx q c as s (loc.set x v) Q T) : V.VEx q c (.assign (.var x) e :: as) s loc Q T := by
+  intro m hA
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact vex_step (x_set_var hv0 (he m hA)) ⟨rfl, rfl⟩ hA hk
 
 /-- **Calling an index's insert.** -/
-theorem vex_insert (hN : V.NamesOk) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
+theorem vex_insert (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
     (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (s.ix k o).length + 3 < 2 ^ 29)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
     {f : Ident} (hf : f = (V.ixc k).fn (V.spec s k).insOp)
     {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
-    (hk : V.VEx (cl p (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) loc Q) :
-    V.VEx (cl p (d + (V.ix k).kIns + 1)) (.call none f args :: as) s loc Q := by
+    (hk : V.VEx q (cl q (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) loc Q T) :
+    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call none f args :: as) s loc Q T := by
   intro m ⟨F, hA⟩
   subst hf
   obtain ⟨m', hc, hA'⟩ := ix_insert hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen hroom d
-  exact ext_cons (x_call_none (hargs m ⟨F, hA⟩) hc) (hk m' ⟨F, hA'⟩)
+  exact vex_step (x_call_none (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) ⟨F, hA'⟩ hk
 
 /-- **Calling an index's remove.** -/
-theorem vex_remove (hN : V.NamesOk) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
+theorem vex_remove (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
     (ho : V.Owner s k o) (hb : b ∈ s.ix k o) {f : Ident} (hf : f = (V.ixc k).fn "Remove")
     {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
-    (hk : V.VEx (cl p (d + (V.ix k).kRem + 1)) as (s.setIx k o ((s.ix k o).erase b)) loc Q) :
-    V.VEx (cl p (d + (V.ix k).kRem + 1)) (.call none f args :: as) s loc Q := by
+    (hk : V.VEx q (cl q (d + (V.ix k).kRem + 1)) as (s.setIx k o ((s.ix k o).erase b)) loc Q T) :
+    V.VEx q (cl q (d + (V.ix k).kRem + 1)) (.call none f args :: as) s loc Q T := by
   intro m ⟨F, hA⟩
   subst hf
   obtain ⟨m', hc, hA'⟩ := ix_remove hN hA ho hb d
-  exact ext_cons (x_call_none (hargs m ⟨F, hA⟩) hc) (hk m' ⟨F, hA'⟩)
+  exact vex_step (x_call_none (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) ⟨F, hA'⟩ hk
 
 /-- **Writing a value field no index reads.** -/
 theorem vex_set (hN : V.NamesOk) {x : Ident} {y : Obj} {g : Ident} {e : Expr} {v : Value}
     (hx : loc.get? x = some (.ptr y.path)) (hy : V.ValAt s y g) (hg : V.FieldFree g)
-    (he : V.VEval s loc e v) (hk : V.VEx c as (s.setVal y g v) loc Q) :
-    V.VEx c (.assign (.fld (.deref x) g) e :: as) s loc Q := by
+    (he : V.VEval s loc e v) (hk : V.VEx q c as (s.setVal y g v) loc Q T) :
+    V.VEx q c (.assign (.fld (.deref x) g) e :: as) s loc Q T := by
   intro m ⟨F, hA⟩
-  exact ext_cons (x_set_pq hx (field_read hA hy) (he m ⟨F, hA⟩)) (hk _ ⟨F, field_write hN hA hy hg v⟩)
+  exact vex_step (x_set_pq hx (field_read hA hy) (he m ⟨F, hA⟩)) (wrP_io _ _ _ _)
+    ⟨F, field_write hN hA hy hg v⟩ hk
 
 /-- **Writing a value field under `WriteOk`** (a key of indexes the row is not in). -/
 theorem vex_setW (hN : V.NamesOk) {x : Ident} {y : Obj} {g : Ident} {e : Expr} {v : Value}
     (hx : loc.get? x = some (.ptr y.path)) (hy : V.ValAt s y g) (hg : V.WriteOk s y g v)
-    (he : V.VEval s loc e v) (hk : V.VEx c as (s.setVal y g v) loc Q) :
-    V.VEx c (.assign (.fld (.deref x) g) e :: as) s loc Q := by
+    (he : V.VEval s loc e v) (hk : V.VEx q c as (s.setVal y g v) loc Q T) :
+    V.VEx q c (.assign (.fld (.deref x) g) e :: as) s loc Q T := by
   intro m ⟨F, hA⟩
-  exact ext_cons (x_set_pq hx (field_read hA hy) (he m ⟨F, hA⟩)) (hk _ ⟨F, field_writeW hN hA hy hg⟩)
+  exact vex_step (x_set_pq hx (field_read hA hy) (he m ⟨F, hA⟩)) (wrP_io _ _ _ _)
+    ⟨F, field_writeW hN hA hy hg⟩ hk
 
 theorem vex_cond {e : Expr} {a b : Stmt} {β : Bool} (he : V.VEval s loc e (.bool β))
-    (hk : V.VEx c ((if β then a else b) :: as) s loc Q) : V.VEx c (.cond e a b :: as) s loc Q := by
-  intro m hA
-  rcases hk m hA with h | h
-  · exact Or.inl (ex_cond (he m hA) h)
-  · exact Or.inr (tp_cond (he m hA) h)
+    (hk : V.VEx q c ((if β then a else b) :: as) s loc Q T) : V.VEx q c (.cond e a b :: as) s loc Q T :=
+  fun m hA => exk_cond (he m hA) (hk m hA)
 
-theorem vex_skip (hk : V.VEx c as s loc Q) : V.VEx c (.skip :: as) s loc Q :=
-  fun m hA => ext_cons rfl (hk m hA)
+theorem vex_blk {ss : List Stmt} (hk : V.VEx q c (ss ++ as) s loc Q T) : V.VEx q c (Stmt.block ss :: as) s loc Q T :=
+  fun m hA => exk_blk (hk m hA)
 
-theorem vex_trap (k : Nat) : V.VEx c (.trap k :: as) s loc Q :=
-  fun _ _ => Or.inr (tp_head (execAt_trap' k _))
+theorem vex_skip (hk : V.VEx q c as s loc Q T) : V.VEx q c (.skip :: as) s loc Q T :=
+  fun m hA => exk_cons rfl (hk m hA)
+
+theorem vex_trap {k : Nat} (hT : T k) : V.VEx q c (.trap k :: as) s loc Q T :=
+  fun _ _ => exk_head hT (execAt_trap' k _)
+
+/-- **A client function, on the database**: from a memory holding `s`, the call
+returns into a memory holding some `s'` with `R s' r` (`r` the value it
+returns), the trace and the host kept, or stops at a trap `T` allows. -/
+theorem vcall {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env} {ss : List Stmt}
+    {R : State V.np V.ni → Option Value → Prop}
+    (hlk : lookupFun q f = .ok fd) (hfr : ∀ m : Mem, buildFrame m fd args = .ok fr) (hb : fd.body = Stmt.block ss)
+    (h : V.VEx q (cl q d) ss s fr (fun s' _ o => R s' (outV o)) T) {m : Mem} (hA : V.Abs m s) :
+    (∃ m' r, callAt q d m f args = .ok (m', r) ∧ m'.tr = m.tr ∧ m'.host = m.host ∧ ∃ s', V.Abs m' s' ∧ R s' r) ∨
+      ∃ k, T k ∧ callAt q d m f args = .error (.trap k) :=
+  callAt_exk (R := fun m' r => m'.tr = m.tr ∧ m'.host = m.host ∧ ∃ s', V.Abs m' s' ∧ R s' r) hlk (hfr m) hb
+    (exk_mono (h m hA) (fun σ o ⟨h1, h2, s', h3, h4⟩ => ⟨h1, h2, s', h3, h4⟩))
 
 end Amcc.View

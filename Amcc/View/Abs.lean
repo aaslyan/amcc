@@ -63,6 +63,8 @@ structure VSch (p : Program) where
   inlVals : Fin np → Ident → List Ident
   /-- The arrays (`Tary`): each field and who owns its instances. -/
   tarys : List (FieldCtx × Own np) := []
+  /-- The program makes no host call: its calls keep the trace and the host. -/
+  hf : p.hostFree = true
 
 /-- **A database.** -/
 structure State (np ni : Nat) where

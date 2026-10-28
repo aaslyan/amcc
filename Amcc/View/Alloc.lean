@@ -777,6 +777,7 @@ theorem rdP_glob (m : Mem) (g f : Ident) : rdP m ⟨.glob g, []⟩ f = rdG m g f
 
 section rules
 
+variable {q : Program} {T : Nat → Prop}
 variable {p : Program} {V : VSch p} {s : State V.np V.ni} {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop}
   {as : List Stmt}
 
@@ -792,16 +793,17 @@ theorem veval_poolEmpty (t : Fin V.np) (ty : Ty) :
   | nil => rw [e] at hn; simp [Tpool.encR, ← hn]
   | cons b rest => rw [e] at hn; simp [Tpool.encR, ← hn]
 
-/-- **Taking a row**: `x = <pool>_Alloc()` on a pool with a free row; the
-block goes on with some new row `b`, live now, with its zeros. -/
-theorem vex_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) {d : Nat} {t : Fin V.np} {x : Ident}
+/-- **Taking a row**: `x = <pool>_Alloc()`. The block goes on with some new
+row `b`, live now, with its zeros; or (no free row, the allocator refuses)
+the call traps (`trapNoMem`). -/
+theorem vex_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hE : ExtOf p q) {d : Nat} {t : Fin V.np} {x : Ident}
     (hx : (loc.get? x).isSome)
     (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hlkA : lookupFun p ((V.pool t).fn "Alloc") = .ok (Tpool.allocDef (V.pool t)))
-    (hz : ZOk (V.pool t) V.structs p)
+    (hz : ZOk (V.pool t) V.structs p) (hT : T trapNoMem)
     (hk : ∀ b, (∀ t', b ∉ s.live t') →
-      V.VEx (cl p (d + 2)) as (V.alloc s t b) (loc.set x (Tpool.encR (some b))) Q) :
-    V.VEx (cl p (d + 2)) (.call (some x) ((V.pool t).fn "Alloc") [] :: as) s loc Q := by
+      V.VEx q (cl q (d + 2)) as (V.alloc s t b) (loc.set x (Tpool.encR (some b))) Q T) :
+    V.VEx q (cl q (d + 2)) (.call (some x) ((V.pool t).fn "Alloc") [] :: as) s loc Q T := by
   intro m ⟨F, hA⟩
   have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
   have hargs : (argsV (V.pool t) V.gP) = [] := by unfold argsV; rw [hZ.root t]
@@ -809,21 +811,39 @@ theorem vex_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) {d : Nat} {t : Fin V.np} {x :
   have hg := (hA.pool t).glob hown
   have got : ∀ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) =
       .ok (m', some (Tpool.encR (some b))) → (∀ t', b ∉ s.live t') → V.Abs m' (V.alloc s t b) →
-      ExT p (cl p (d + 2)) (.call (some x) ((V.pool t).fn "Alloc") [] :: as) (m.toStore loc)
-        (fun σ o => ∃ s', V.Abs σ.toMem s' ∧ Q s' σ.loc o) := by
+      ExK q (cl q (d + 2)) (.call (some x) ((V.pool t).fn "Alloc") [] :: as) (m.toStore loc) (V.Post m Q) T := by
     intro b m' hc hbl hA'
     have hcA := Tpool.alloc_ok hlkA hown hg hc
     rw [hargs] at hcA
-    exact ext_cons (x_call_some hv0 rfl hcA) (hk b hbl m' hA')
+    exact vex_step (x_call_some hv0 rfl (callAt_extOf hE hcA)) (callAt_io V.hf hcA) hA' (hk b hbl)
   by_cases hf : s.free t ≠ []
   · obtain ⟨b, rest, he⟩ := List.exists_cons_of_ne_nil (by simpa using hf)
     obtain ⟨m', hc, hbl, hA'⟩ := pool_alloc hN hZ hA he hlkM hz hown d
     exact got b m' hc hbl hA'
   · rcases pool_alloc_new hN hZ hA (by simpa using hf) hlkM hz hown d with ⟨b, m', hc, hbl, hA'⟩ | ⟨m', hc, -⟩
     · exact got b m' hc hbl hA'
-    · have hcA := Tpool.alloc_trap hlkA hown hg hc
+    · have hcA := Tpool.alloc_trap (hE.2 _ _ hlkA) hown hg (callAt_extOf hE hc)
       rw [hargs] at hcA
-      exact Or.inr (tp_call rfl hcA)
+      exact exk_head hT (x_call_trap rfl hcA)
+
+/-- **Taking the free list's head**: `x = <pool>_Alloc()` on a pool whose free
+list starts with `b`; the block goes on with `b`, live now, with its zeros. -/
+theorem vex_alloc_head (hN : V.NamesOk) (hZ : V.ZeroOk) (hE : ExtOf p q) {d : Nat} {t : Fin V.np} {x : Ident}
+    (hx : (loc.get? x).isSome) {b : Nat} {rest : List Nat} (hfree : s.free t = b :: rest)
+    (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
+    (hlkA : lookupFun p ((V.pool t).fn "Alloc") = .ok (Tpool.allocDef (V.pool t)))
+    (hz : ZOk (V.pool t) V.structs p)
+    (hk : (∀ t', b ∉ s.live t') →
+      V.VEx q (cl q (d + 2)) as (V.alloc s t b) (loc.set x (Tpool.encR (some b))) Q T) :
+    V.VEx q (cl q (d + 2)) (.call (some x) ((V.pool t).fn "Alloc") [] :: as) s loc Q T := by
+  intro m ⟨F, hA⟩
+  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
+  have hargs : (argsV (V.pool t) V.gP) = [] := by unfold argsV; rw [hZ.root t]
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  obtain ⟨m', hc, hbl, hA'⟩ := pool_alloc hN hZ hA hfree hlkM hz hown d
+  have hcA := Tpool.alloc_ok hlkA hown ((hA.pool t).glob hown) hc
+  rw [hargs] at hcA
+  exact vex_step (x_call_some hv0 rfl (callAt_extOf hE hcA)) (callAt_io V.hf hcA) hA' (hk hbl)
 
 end rules
 

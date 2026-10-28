@@ -393,12 +393,11 @@ theorem ex_forW_inv {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.
       · exact Or.inr ⟨hg, σ₁, hb', h₁⟩) hend n 0 σ (by omega) h0
   exact ex_cons (by simp only [execAt, hb, bind, Except.bind]; exact hl) (k σ' he)
 
-/-- A call that stops at a trap stops its caller. -/
-theorem tp_call {as : List Stmt} {d : Nat} {m : Mem} {loc : Env} {dst : Option Ident} {f : Ident} {args : List Expr}
+/-- A call that stops at a trap stops its caller, with the same code. -/
+theorem x_call_trap {d : Nat} {m : Mem} {loc : Env} {dst : Option Ident} {f : Ident} {args : List Expr}
     {vs : List Value} {k : Nat} (hargs : args.mapM (evalExpr (m.toStore loc)) = .ok vs)
     (hcall : callAt prog d m f vs = .error (.trap k)) :
-    Tp prog (cl prog (d + 1)) (.call dst f args :: as) (m.toStore loc) := by
-  refine tp_head (k := k) ?_
+    execAt prog (cl prog (d + 1)) (.call dst f args) (m.toStore loc) = .error (.trap k) := by
   simp only [callAt, bind, Except.bind] at hcall
   simp only [execAt, hargs, Mem.toStore_toMem, cl, bind, Except.bind]
   revert hcall
@@ -413,6 +412,13 @@ theorem tp_call {as : List Stmt} {d : Nat} {m : Mem} {loc : Env} {dst : Option I
       cases execStmt prog d fd.body (m.toStore fr) with
       | error e => intro h; simpa using h
       | ok r => obtain ⟨σ', o⟩ := r; cases o <;> intro h <;> simp at h
+
+/-- A call that stops at a trap stops its caller. -/
+theorem tp_call {as : List Stmt} {d : Nat} {m : Mem} {loc : Env} {dst : Option Ident} {f : Ident} {args : List Expr}
+    {vs : List Value} {k : Nat} (hargs : args.mapM (evalExpr (m.toStore loc)) = .ok vs)
+    (hcall : callAt prog d m f vs = .error (.trap k)) :
+    Tp prog (cl prog (d + 1)) (.call dst f args :: as) (m.toStore loc) :=
+  tp_head (x_call_trap hargs hcall)
 
 /-- Entering a function whose body stops at a trap. -/
 theorem callAt_tp {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
@@ -496,5 +502,69 @@ theorem callAt_ext {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : Fun
   rcases h with h | h
   · exact Or.inl (callAt_some hlk hfr hb h)
   · exact Or.inr (callAt_tp hlk hfr hb h)
+
+/-! ## Running to the end or to a named trap
+
+`ExK … T`: the block runs to a state satisfying `Q`, or stops at a trap whose
+code `T` allows. `T := fun _ => False` says it does not trap. -/
+
+def TpK (prog : Program) (c : Cl) (ss : List Stmt) (σ : CSubset.Store) (T : Nat → Prop) : Prop :=
+  ∃ k, T k ∧ execAt prog c (Stmt.block ss) σ = .error (.trap k)
+
+def ExK (prog : Program) (c : Cl) (ss : List Stmt) (σ : CSubset.Store) (Q : CSubset.Store → Outcome → Prop)
+    (T : Nat → Prop) : Prop :=
+  Ex prog c ss σ Q ∨ TpK prog c ss σ T
+
+section exk
+variable {c : Cl} {Q Q' : CSubset.Store → Outcome → Prop} {σ : CSubset.Store} {as : List Stmt} {T : Nat → Prop}
+
+theorem exk_mono (h : ExK prog c as σ Q T) (hq : ∀ σ' o, Q σ' o → Q' σ' o) : ExK prog c as σ Q' T := by
+  rcases h with ⟨σ', o, h1, h2⟩ | h
+  · exact Or.inl ⟨σ', o, h1, hq _ _ h2⟩
+  · exact Or.inr h
+
+theorem exk_cons {a : Stmt} {σ₁ : CSubset.Store} (h : execAt prog c a σ = .ok (σ₁, .normal))
+    (k : ExK prog c as σ₁ Q T) : ExK prog c (a :: as) σ Q T := by
+  rcases k with k | ⟨k', hk, h'⟩
+  · exact Or.inl (ex_cons h k)
+  · exact Or.inr ⟨k', hk, by rw [x_block_cons h, h']⟩
+
+theorem exk_ret {a : Stmt} {σ₁ : CSubset.Store} {v : Option Value}
+    (h : execAt prog c a σ = .ok (σ₁, .ret v)) (q : Q σ₁ (.ret v)) : ExK prog c (a :: as) σ Q T :=
+  Or.inl (ex_ret h q)
+
+theorem exk_head {a : Stmt} {k : Nat} (hk : T k) (h : execAt prog c a σ = .error (.trap k)) :
+    ExK prog c (a :: as) σ Q T := by
+  refine Or.inr ⟨k, hk, ?_⟩
+  rw [execAt_block_cons', execAt_seq']
+  simp only [h, bind, Except.bind]
+
+theorem exk_cond {e : Expr} {a b : Stmt} {β : Bool} (he : evalExpr σ e = .ok (.bool β))
+    (k : ExK prog c ((if β then a else b) :: as) σ Q T) : ExK prog c (.cond e a b :: as) σ Q T := by
+  rcases k with k | ⟨k', hk, h'⟩
+  · exact Or.inl (ex_cond he k)
+  · refine Or.inr ⟨k', hk, ?_⟩
+    rw [execAt_block_cons', execAt_seq'] at h' ⊢
+    cases β
+    · rw [x_cond_false he]; exact h'
+    · rw [x_cond_true he]; exact h'
+
+theorem exk_blk {ss : List Stmt} (k : ExK prog c (ss ++ as) σ Q T) : ExK prog c (Stmt.block ss :: as) σ Q T := by
+  rcases k with k | ⟨k', hk, h'⟩
+  · exact Or.inl (ex_blk k)
+  · exact Or.inr ⟨k', hk, by rw [x_block_flatten, h']⟩
+
+end exk
+
+/-- Entering a function whose body runs to its end or to a named trap. -/
+theorem callAt_exk {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {ss : List Stmt} {R : Mem → Option Value → Prop} {T : Nat → Prop}
+    (hlk : lookupFun prog f = .ok fd) (hfr : buildFrame m fd args = .ok fr) (hb : fd.body = Stmt.block ss)
+    (h : ExK prog (cl prog d) ss (m.toStore fr) (fun σ o => R σ.toMem (outV o)) T) :
+    (∃ m' r, callAt prog d m f args = .ok (m', r) ∧ R m' r) ∨
+      ∃ k, T k ∧ callAt prog d m f args = .error (.trap k) := by
+  rcases h with h | ⟨k, hk, h1⟩
+  · exact Or.inl (callAt_ex hlk hfr hb h)
+  · exact Or.inr ⟨k, hk, by simp only [callAt, hlk, hfr, bind, Except.bind, execStmt_cl, hb, h1]⟩
 
 end Amcc.Exec

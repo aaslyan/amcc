@@ -334,10 +334,10 @@ theorem pool_delete (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
 
 section rules
 
-variable {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop} {as : List Stmt}
+variable {q : Program} {T : Nat → Prop} {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop} {as : List Stmt}
 
 /-- **Giving a row back**: `<pool>_Delete(x)`; the block goes on without the row. -/
-theorem vex_delete (hN : V.NamesOk) (hZ : V.ZeroOk) {d : Nat} {t : Fin V.np} (hflat : V.flatB t = true)
+theorem vex_delete (hN : V.NamesOk) (hZ : V.ZeroOk) (hE : ExtOf p q) {d : Nat} {t : Fin V.np} (hflat : V.flatB t = true)
     (hn : NextIn (V.pool t) V.structs) (hz : ZOk (V.pool t) V.structs p) {b : Nat} (hb : b ∈ s.live t)
     (hout : ∀ k o, b ∉ s.ix k o) (hown0 : ∀ k o, OfRow b o → s.ix k o = [])
     {elem : Ident} {xs : List XrefIx} (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem xs))
@@ -345,13 +345,13 @@ theorem vex_delete (hN : V.NamesOk) (hZ : V.ZeroOk) {d : Nat} {t : Fin V.np} (hf
     (hxs : ∀ x ∈ xs, ∃ k, V.ixc k = x.ix.ctx ∧ V.elem k = t)
     (hvs : ∀ x ∈ xs, ∀ v, x.via = some v → v ∈ V.rowVals t)
     {args : List Expr} (hargs : V.VArgs s loc args [.ptr (rowP b)])
-    (hk : V.VEx (cl p (d + 2)) as (V.dealloc s t b) loc Q) :
-    V.VEx (cl p (d + 2)) (.call none ((V.pool t).fn "Delete") args :: as) s loc Q := by
+    (hk : V.VEx q (cl q (d + 2)) as (V.dealloc s t b) loc Q T) :
+    V.VEx q (cl q (d + 2)) (.call none ((V.pool t).fn "Delete") args :: as) s loc Q T := by
   intro m ⟨F, hA⟩
   obtain ⟨m', hc, hA'⟩ := pool_delete hN hZ hA hflat hn hz hb hout hown0 hlkU hlkD hxs hvs d
   have hargsV : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root t]
   rw [hargsV, List.nil_append] at hc
-  exact ext_cons (x_call_none (hargs m ⟨F, hA⟩) hc) (hk m' hA')
+  exact vex_step (x_call_none (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) hA' hk
 
 end rules
 

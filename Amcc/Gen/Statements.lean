@@ -787,6 +787,7 @@ def view : VSch program where
   tarys := [{", ".intercalate (taries.map (fun ix => s!"(ctx_{tag ix}, ({(ownOf ix).getD ".root"} : Own {np}))"))}]
   inlVals := fun t a => {finFun (pools.map (fun q => String.join ((inlsOf q.ctx.elem).map (fun (a, _, e) =>
       s!"if a == {a.quote} then {strs (valsOf e)} else ")) ++ "[]")) "[]" |>.replace "fun t => " ""}
+  hf := by decide
 
 /-- The names keep the view's parts apart. -/
 theorem view_names : view.NamesOk := view.namesOk_of (by decide)

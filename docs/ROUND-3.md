@@ -103,4 +103,13 @@ fields of inline elements) for deletion and clearability; a growing insert
 (an index without room) is not on the view; `Atree` and non-unique `Thash`
 have no `VIx`. Each is a later addition, not a restriction of the target.
 
+For the exchange's helpers (2026-10-28):
+- Pools expose their free lists (`State.free`); taking a row is the head
+  (`pool_alloc`, `vex_alloc_head`), giving it back pushes it.
+- `VEx V q c ss s loc Q T` runs in the client's program `q` (`ExtOf p q`,
+  `Logic/ProgExt.lean`), names the trap codes it allows (`T`, `ExK`), and
+  keeps the trace and the host (the view's program is host-free, `VSch.hf`).
+  Added rules: `vex_ret`, `vex_svar`, `vex_blk`, and `vcall` (a client
+  function proved on the view, as a call).
+
 Next: the exchange's `Store/A` rebuilt on the view (in its repository).

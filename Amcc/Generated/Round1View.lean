@@ -55,6 +55,7 @@ def view : VSch program where
   inls := fun t => match t.val with | 0 => [] | 1 => [] | 2 => [] | _ => []
   tarys := [(ctx_Root_record, (.root : Own 3))]
   inlVals := fun t a => match t.val with | 0 => [] | 1 => [] | 2 => [] | _ => []
+  hf := by decide
 
 /-- The names keep the view's parts apart. -/
 theorem view_names : view.NamesOk := view.namesOk_of (by decide)

@@ -33,6 +33,7 @@ theorem find?_congr {α : Type} {P Q : α → Bool} : ∀ {l : List α}, (∀ x 
     · rfl
     · exact find?_congr (fun x hx => h x (by simp [hx]))
 
+variable {q : Program} {T : Nat → Prop}
 variable {V : VSch p} {s : State V.np V.ni} {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop}
   {as : List Stmt}
 
@@ -42,14 +43,14 @@ def VSch.VRead (V : VSch p) (d : Nat) (s : State V.np V.ni) (f : Ident) (vs : Li
   ∀ m, V.Abs m s → ∃ w, callAt p d m f vs = .ok (m, some w) ∧ P w
 
 /-- **Calling a read.** -/
-theorem vex_read {d : Nat} {x f : Ident} {args : List Expr} {vs : List Value} {P : Value → Prop}
+theorem vex_read (hE : ExtOf p q) {d : Nat} {x f : Ident} {args : List Expr} {vs : List Value} {P : Value → Prop}
     (hx : (loc.get? x).isSome) (hargs : V.VArgs s loc args vs) (hr : V.VRead d s f vs P)
-    (hk : ∀ w, P w → V.VEx (cl p (d + 1)) as s (loc.set x w) Q) :
-    V.VEx (cl p (d + 1)) (.call (some x) f args :: as) s loc Q := by
+    (hk : ∀ w, P w → V.VEx q (cl q (d + 1)) as s (loc.set x w) Q T) :
+    V.VEx q (cl q (d + 1)) (.call (some x) f args :: as) s loc Q T := by
   intro m hA
   obtain ⟨w, hc, hw⟩ := hr m hA
   obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
-  exact ext_cons (x_call_some hv0 (hargs m hA) hc) (hk w hw m hA)
+  exact vex_step (x_call_some hv0 (hargs m hA) (callAt_extOf hE hc)) ⟨rfl, rfl⟩ hA (hk w hw)
 
 variable (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
 

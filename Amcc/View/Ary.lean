@@ -608,7 +608,7 @@ theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
 
 section rules
 
-variable {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop} {as : List Stmt}
+variable {q : Program} {T : Nat → Prop} {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop} {as : List Stmt}
 
 /-- **Finding element `i`**: `qFind(i)` returns a pointer to it, in the array's block. -/
 theorem tary_qfind {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o)
@@ -632,15 +632,15 @@ theorem vex_tset (hN : V.NamesOk) {cc : Cl} {c : FieldCtx} {w : Own V.np} (hcw :
     (ho : V.OwnerK s w o) {b : Nat} (hB : s.ablk c o = some b) {i : Nat} (hi : i < (s.ary c o).length)
     {x f : Ident} {e : Expr} {v : Value} (hx : loc.get? x = some (.ptr (Tary.elemP b i)))
     (hf : ∃ e v0, ([.fld f], e, v0) ∈ Zw V.structs c.elem) (hz : Tpool.ZOk c V.structs p)
-    (he : V.VEval s loc e v) (hk : V.VEx cc as (V.tset s c o i f v) loc Q) :
-    V.VEx cc (.assign (.fld (.deref x) f) e :: as) s loc Q := by
+    (he : V.VEval s loc e v) (hk : V.VEx q cc as (V.tset s c o i f v) loc Q T) :
+    V.VEx q cc (.assign (.fld (.deref x) f) e :: as) s loc Q T := by
   intro m ⟨F, hA⟩
   have hT := hA.ary c w hcw o ho
   rw [hB] at hT
   have hmx : i < s.amax c o := Nat.lt_of_lt_of_le hi hT.le
   obtain ⟨e0, v0, hw0⟩ := hf
   obtain ⟨w0, hw0'⟩ := Option.isSome_iff_exists.mp (((hT.arr b rfl).1 i hmx).2 _ hw0)
-  exact ext_cons (x_set_pq hx hw0' (he m ⟨F, hA⟩)) (hk _ ⟨F, ary_write hN hA hcw ho hB hi ⟨e0, v0, hw0⟩ hz v⟩)
+  exact vex_step (x_set_pq hx hw0' (he m ⟨F, hA⟩)) (wrP_io _ _ _ _) ⟨F, ary_write hN hA hcw ho hB hi ⟨e0, v0, hw0⟩ hz v⟩ hk
 
 /-- **Reading an index instance's count.** -/
 theorem veval_ixCnt {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {f : Ident} (hf : (V.ix k).cntF = some f)

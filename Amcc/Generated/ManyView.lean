@@ -43,6 +43,7 @@ def view : VSch program where
   inls := fun t => match t.val with | 0 => [] | 1 => [] | _ => []
   tarys := []
   inlVals := fun t a => match t.val with | 0 => [] | 1 => [] | _ => []
+  hf := by decide
 
 /-- The names keep the view's parts apart. -/
 theorem view_names : view.NamesOk := view.namesOk_of (by decide)

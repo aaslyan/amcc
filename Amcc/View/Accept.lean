@@ -19,10 +19,10 @@ theorem push_spec {s : State view.np view.ni} {bk o d : Nat} {loc : Env}
     (hbk : bk ∈ s.live p_Book) (ho : o ∈ s.live p_Ord) (hout : ∀ x, o ∉ s.ix i_Book_zd_ord x)
     (hlen : (s.ix i_Book_zd_ord (.row bk)).length + 3 < 2 ^ 29)
     (hb : loc.get? "b" = some (.ptr (Tpool.rowP bk))) (ho' : loc.get? "o" = some (.ptr (Tpool.rowP o))) :
-    view.VEx (cl program (d + 0 + 1)) push s loc (fun s' _ _ =>
+    view.VEx program (cl program (d + 0 + 1)) push s loc (fun s' _ _ =>
       s' = (s.setIx i_Book_zd_ord (.row bk) (s.ix i_Book_zd_ord (.row bk) ++ [o])).setVal (.row o) "p_book"
         (.ptr (Tpool.rowP bk))) := by
-  refine vex_insert view_names (k := i_Book_zd_ord) (o := .row bk) (b := o) ⟨bk, hbk, rfl⟩ ho hout
+  refine vex_insert view_names ⟨rfl, fun _ _ h => h⟩ (k := i_Book_zd_ord) (o := .row bk) (b := o) ⟨bk, hbk, rfl⟩ ho hout
     (fun _ _ => trivial) hlen (Or.inr ⟨_, rfl, by omega⟩) rfl (vargs_cons (veval_var hb) (vargs_cons (veval_var ho') vargs_nil)) ?_
   refine vex_set view_names (y := .row o) ho' ⟨p_Ord, ho, by decide⟩ (view.fieldFree_of (by decide))
     (veval_var hb) ?_
