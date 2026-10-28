@@ -120,6 +120,16 @@ structure VIx (p : Program) (c : FieldCtx) where
       (S key).Rep m' o (tv key v) ∧ n.toNat ≤ room m' o ∧
       PWrites (fun w => NameFp (· = o) on w ∨ NameFp (· ∈ v) wn w ∨ aux m o w) m m' ∧
       ∀ w, aux m' o w → aux m o w ∨ ∃ b, m.next ≤ b ∧ w = ⟨.blk b, []⟩
+  /-- Whether the reftype has `Reserve(1)`: room for one more row, by growing (the heaps). -/
+  rsv1 : Bool
+  rsv1Spec : rsv1 = true → ∀ key m o v d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) →
+    v.length + 1 ≤ 2 ^ 29 →
+    (∃ k r, callAt p d m (c.fn "Reserve") (argsV c o ++ [.u32 (UInt32.ofNat 1)]) = .error (.trap k) ∧
+      m.al.grant m.ah r = false) ∨
+    ∃ m', callAt p d m (c.fn "Reserve") (argsV c o ++ [.u32 (UInt32.ofNat 1)]) = .ok (m', none) ∧
+      (S key).Rep m' o (tv key v) ∧ v.length + 1 ≤ room m' o ∧
+      PWrites (fun w => NameFp (· = o) on w ∨ NameFp (· ∈ v) wn w ∨ aux m o w) m m' ∧
+      ∀ w, aux m' o w → aux m o w ∨ ∃ b, m.next ≤ b ∧ w = ⟨.blk b, []⟩
   /-- The owner field holding the count, and the one holding the room, when there is one. -/
   cntF : Option Ident
   cntRead : ∀ key m o v f, cntF = some f → (S key).Rep m o (tv key v) →
@@ -180,6 +190,8 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
   absRsv := false
   absRsvSpec h := by cases h
+  rsv1 := false
+  rsv1Spec h := by cases h
   cntF := some (c.pfN "n")
   cntRead _ m o v f hf hr := by
     cases hf
@@ -289,6 +301,8 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
   remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
   absRsv := false
   absRsvSpec h := by cases h
+  rsv1 := false
+  rsv1Spec h := by cases h
   cntF := some t.cnt
   cntRead _ m o v f hf hr := by cases hf; exact hr.1.cnt
   roomF := none
@@ -402,6 +416,8 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
         rcases haux b' hb' with h | h
         · exact Or.inl h
         · exact Or.inr ⟨b', h, rfl⟩
+  rsv1 := false
+  rsv1Spec h := by cases h
   cntF := some t.cnt
   cntRead _ m o v f hf hr := by cases hf; obtain ⟨_, _, _, h, -⟩ := hr; exact h
   roomF := none
@@ -517,6 +533,8 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
         rcases haux b' hb' with h | h
         · exact Or.inl h
         · exact Or.inr ⟨b', h, rfl⟩
+  rsv1 := false
+  rsv1Spec h := by cases h
   cntF := some t.cnt
   cntRead _ m o v f hf hr := by cases hf; obtain ⟨_, _, _, h, -⟩ := hr; exact h
   roomF := none
@@ -615,6 +633,23 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     simp only [hmx]
   absRsv := false
   absRsvSpec h := by cases h
+  rsv1 := true
+  rsv1Spec _ _ m o v d hf hown hr hn := by
+    rcases t.reserve_spec hv hlkR hown hr hf 1 hn d with ⟨k, nb, hc, hg, -⟩ | ⟨m', hc, hr', ⟨mx, hmx, hle, hmx30⟩, hpw, -, heE, -⟩
+    · exact Or.inl ⟨k, _, hc, hg⟩
+    · refine Or.inr ⟨m', hc, hr', ?_, hpw.mono (fun w hw => ?_), fun w ⟨b', hb', e⟩ => ?_⟩
+      · show v.length + 1 ≤ (match rdP m' o t.mX with | some (.u32 x) => x.toNat | _ => 0)
+        simp only [hmx]
+        rw [UInt32.toNat_ofNat_of_lt' (by rw [show UInt32.size = 2 ^ 32 from rfl]; omega)]
+        exact hle (by decide)
+      · rcases hw with ⟨f, hf, rfl⟩ | ⟨a, f, ha, hf, rfl⟩ | hb
+        · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+        · exact Or.inr (Or.inl ⟨a, f, ha, hf, rfl⟩)
+        · exact Or.inr (Or.inr hb)
+      · subst e
+        rcases heE b' hb' with h | h
+        · exact Or.inl h
+        · exact Or.inr ⟨b', h, rfl⟩
   cntF := some t.nN
   cntRead _ m o v f hf hr := by
     cases hf

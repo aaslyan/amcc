@@ -209,6 +209,31 @@ theorem ix_absReserve (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : O
     exact Or.inr (Or.inl ⟨rowP a, f, ⟨a, ha, rfl⟩, hf, rfl⟩)
   · exact Or.inr (Or.inr h)
 
+/-- **Reserving room for one more row, on the database** (`Reserve(1)`, the heaps): the list
+unchanged, the room more than its length; or a trap exactly when the allocator refuses. -/
+theorem ix_reserve1 (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj}
+    (ho : V.Owner s k o) (hr : (V.ix k).rsv1 = true) (hn : (s.ix k o).length + 1 ≤ 2 ^ 29) (d : Nat) :
+    (∃ kt r, callAt p d m ((V.ixc k).fn "Reserve") (argsV (V.ixc k) o.path ++ [.u32 (UInt32.ofNat 1)]) = .error (.trap kt) ∧
+      m.al.grant m.ah r = false) ∨
+    ∃ m' c', callAt p d m ((V.ixc k).fn "Reserve") (argsV (V.ixc k) o.path ++ [.u32 (UInt32.ofNat 1)]) = .ok (m', none) ∧
+      (s.ix k o).length + 1 ≤ c' ∧ V.AbsF m' (s.setIxC k o (s.ix k o) c') F := by
+  have hRep := hA.rep k o ho
+  rcases (V.ix k).rsv1Spec hr (V.key s k) m o.path ((s.ix k o).map rowP) d hA.fresh (V.ownerAt hN ho) hRep
+    (by simpa using hn) with ⟨kt, r, hc, hg⟩ | ⟨m', hc, hrep', hroom, hpw, haux⟩
+  · exact Or.inl ⟨kt, r, hc, hg⟩
+  refine Or.inr ⟨m', _, hc, by simpa using hroom, op_frame (R := fun r => r ∈ s.ix k o) hN hA ho
+    (fun r hr => hA.live k o r hr) (fun r o' hr hr' => hA.uniq k o' o r hr' hr) (fun r hr => hr)
+    (fun r hr f hf => (V.spec s k).repReadable hRep _ (Or.inr ⟨rowP r, f,
+      ((V.ix k).rows_tv _ _ _).mpr (mem_map_rowP.mpr hr), by rw [(V.ix k).rn_eq]; exact hf, rfl⟩))
+    (hpw.mono (fun w hw => ?_)) ((callAt_fresh hc).2 hA.fresh) hrep' haux
+    (fun r hr => hA.live k o r hr) (fun r hr o' hne hr' => hne (hA.uniq k o' o r hr' hr))
+    (fun r hr hn => absurd hr hn) rfl⟩
+  rcases hw with h | ⟨x, f, hx, hf, rfl⟩ | h
+  · exact Or.inl h
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+    exact Or.inr (Or.inl ⟨rowP a, f, ⟨a, ha, rfl⟩, hf, rfl⟩)
+  · exact Or.inr (Or.inr h)
+
 end ops
 
 end Amcc.View

@@ -658,7 +658,7 @@ theorem pool_alloc_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t :
     (∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
       (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b)) ∨
     ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR none)) ∧
-      V.Abs m' s := by
+      V.Abs m' s ∧ m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = false := by
   have hF : F t = [] := by
     exact (hA.freeN t).trans hf
   have hr := hA.pool t
@@ -687,7 +687,18 @@ theorem pool_alloc_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t :
     exact Nat.lt_irrefl _ (hlt t' _ h)
   | false =>
     obtain ⟨hc, hr'⟩ := Tpool.allocMaybe_refused hlk hz hown hr hg d
-    refine Or.inr ⟨_, hc, F, abs_nowrite hA ⟨Nat.le_refl _, fun r _ _ => Tpool.readMem_refuseRow m _ r⟩ hr'.fresh⟩
+    exact Or.inr ⟨_, hc, ⟨F, abs_nowrite hA ⟨Nat.le_refl _, fun r _ _ => Tpool.readMem_refuseRow m _ r⟩ hr'.fresh⟩, rfl⟩
+
+/-- **A row from an allocator that grants it**, the free list empty. -/
+theorem pool_alloc_grant (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin V.np} (hf : s.free t = [])
+    (hlk : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
+    (hz : ZOk (V.pool t) V.structs p) (hown : OwnerAt (V.pool t) V.gP)
+    (hg : m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = true) (d : Nat) :
+    ∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
+      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b) := by
+  rcases pool_alloc_new hN hZ hA hf hlk hz hown d with h | ⟨_, _, _, hg'⟩
+  · exact h
+  · rw [hg] at hg'; cases hg'
 
 end alloc
 
@@ -820,7 +831,7 @@ theorem vex_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hE : ExtOf p q) {d : Nat} {t
   · obtain ⟨b, rest, he⟩ := List.exists_cons_of_ne_nil (by simpa using hf)
     obtain ⟨m', hc, hbl, hA'⟩ := pool_alloc hN hZ hA he hlkM hz hown d
     exact got b m' hc hbl hA'
-  · rcases pool_alloc_new hN hZ hA (by simpa using hf) hlkM hz hown d with ⟨b, m', hc, hbl, hA'⟩ | ⟨m', hc, -⟩
+  · rcases pool_alloc_new hN hZ hA (by simpa using hf) hlkM hz hown d with ⟨b, m', hc, hbl, hA'⟩ | ⟨m', hc, -, -⟩
     · exact got b m' hc hbl hA'
     · have hcA := Tpool.alloc_trap (hE.2 _ _ hlkA) hown hg (callAt_extOf hE hc)
       rw [hargs] at hcA
