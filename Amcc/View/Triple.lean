@@ -79,15 +79,16 @@ theorem vex_nil (h : Q s loc .normal) : V.VEx c [] s loc Q :=
 theorem vex_insert (hN : V.NamesOk) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
     (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
-    (hlen : (s.ix k o).length + 3 < 2 ^ 29) {f : Ident} (hf : f = (V.ixc k).fn (V.spec s k).insOp)
+    (hlen : (s.ix k o).length + 3 < 2 ^ 29)
+    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
+    {f : Ident} (hf : f = (V.ixc k).fn (V.spec s k).insOp)
     {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
     (hk : V.VEx (cl p (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) loc Q) :
     V.VEx (cl p (d + (V.ix k).kIns + 1)) (.call none f args :: as) s loc Q := by
   intro m ⟨F, hA⟩
   subst hf
-  rcases ix_insert hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen d with ⟨m', hc, hA'⟩ | ⟨e, hc⟩
-  · exact ext_cons (x_call_none (hargs m ⟨F, hA⟩) hc) (hk m' ⟨F, hA'⟩)
-  · exact Or.inr (tp_call (hargs m ⟨F, hA⟩) hc)
+  obtain ⟨m', hc, hA'⟩ := ix_insert hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen hroom d
+  exact ext_cons (x_call_none (hargs m ⟨F, hA⟩) hc) (hk m' ⟨F, hA'⟩)
 
 /-- **Calling an index's remove.** -/
 theorem vex_remove (hN : V.NamesOk) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}

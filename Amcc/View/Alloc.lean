@@ -70,6 +70,10 @@ def alloc (s : State V.np V.ni) (t : Fin V.np) (b : Nat) : State V.np V.ni where
     | .inl (.blk b') a i => if b' = b then V.zeroAt t [.fld a, .idx i, .fld f] else s.val y f
     | _ => s.val y f
   ix := s.ix
+  cap k o := match o with
+    | .row b' => if b' = b then (V.ix k).roomZ else s.cap k o
+    | .inl (.blk b') _ _ => if b' = b then (V.ix k).roomZ else s.cap k o
+    | _ => s.cap k o
 
 end VSch
 
@@ -129,6 +133,21 @@ theorem val_alloc_other {t : Fin V.np} {b : Nat} {y : Obj} (h : ¬ OfRow b y) (f
   | .inl (.glob _) _ _, _ => rfl
   | .glob _, _ => rfl
   | .elem _ _, _ => rfl
+
+theorem cap_alloc_other {t : Fin V.np} {b : Nat} {o : Obj} (h : ¬ OfRow b o) (k : Fin V.ni) :
+    (V.alloc s t b).cap k o = s.cap k o := by
+  match o, h with
+  | .row b', h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
+  | .inl (.blk b') a i, h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
+  | .inl (.glob _) _ _, _ => rfl
+  | .glob _, _ => rfl
+  | .elem _ _, _ => rfl
+
+theorem cap_alloc_new {t : Fin V.np} {b : Nat} {o : Obj} (h : OfRow b o) (k : Fin V.ni) :
+    (V.alloc s t b).cap k o = (V.ix k).roomZ := by
+  match o, h with
+  | .row b', h => simp only [OfRow] at h; subst h; simp [VSch.alloc]
+  | .inl (.blk b') a i, h => simp only [OfRow] at h; subst h; simp [VSch.alloc]
 
 theorem key_alloc {t : Fin V.np} {b : Nat} (k : Fin V.ni) {q : Path} (hq : q ≠ rowP b) :
     V.key (V.alloc s t b) k q = V.key s k q := by
@@ -313,6 +332,7 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
       live := fun k o b' hb' => (hlive' _ b').mpr (Or.inr (hA.live k o b' hb'))
       uniq := hA.uniq
       ready := fun k b' hb' hno => ?_
+      room := fun k o ho => ?_
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · -- the pools
     by_cases e : t' = t
@@ -411,6 +431,14 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
         exact awayF (.row b') g (by simpa [OfRow] using e) (fun i e => by cases e) (fun e => by cases e)
           (fun _ _ e => by cases e) ((V.spec s k).readyReadable hS _ ⟨rowP b', g, rfl, hg, rfl⟩))
       exact (V.ix k).rready_key _ _ _ _ (key_alloc k (fun h => e (by simpa [rowP] using h))).symm h1
+  · -- the rooms
+    rcases owner_alloc k o ho with ho0 | hob
+    · obtain ⟨n1, n2, n3⟩ := own_not k o ho0
+      rw [cap_alloc_other n1, (V.ix k).room_reads m m' o.path (fun f hf => awayF o f n1 n2
+        (own_names k o f ho0 hf) n3 ((V.spec s k).repReadable (hA.rep k o ho0) _
+          (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
+      exact hA.room k o ho0
+    · rw [cap_alloc_new hob]; exact (V.ix k).roomZero m' o.path (new_zero k o ho hob)
   · -- the blocks
     rcases owner_alloc k o ho with ho0 | hob
     · rcases owner_alloc k' o' ho' with ho0' | hob'

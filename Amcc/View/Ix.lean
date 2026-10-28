@@ -97,6 +97,20 @@ structure VIx (p : Program) (c : FieldCtx) where
   kOk_of : ∀ f st v, kT = some (f, st) → RbtreeC.decKey st (some v) = some (natOfV v) → kOk f v (natOfV v)
   rreadyWrite : ∀ key key' m q f v n, f ∈ rn → f ∉ wn → kOk f v n → key' q = n → RReady key m q →
     (rdP m q f).isSome → RReady key' (wrP m q f v) q
+  /-- How many rows the instance at an owner holds without growing (read from the owner's fields). -/
+  room : Mem → Path → Nat
+  roomZ : Nat
+  /-- The room when it is a constant (lists, trees: they never grow). -/
+  roomC : Option Nat
+  room_const : ∀ c, roomC = some c → ∀ m o, room m o = c
+  room_reads : ∀ m m' o, (∀ f ∈ on, rdP m' o f = rdP m o f) → room m' o = room m o
+  roomZero : ∀ m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → room m o = roomZ
+  /-- With room, an insert returns, and the room is unchanged; so does a remove. -/
+  insRoom : ∀ key m o v q d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) → RReady key m q →
+    (S key).Ok o (tv key v) q → v.length + 1 ≤ room m o →
+    ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧ room m' o = room m o
+  remRoom : ∀ key m m' o v q d, OwnerAt c o → (S key).Rep m o (tv key v) → q ∈ v →
+    callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) → room m' o = room m o
 
 section llist
 open Amcc.Gen.Llist
@@ -133,6 +147,21 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   kT := none
   kOk_of _ _ _ h := by cases h
   rreadyWrite _ _ _ _ _ _ _ _ _ h := h.elim
+  room _ _ := 2 ^ 29
+  roomZ := 2 ^ 29
+  roomC := some (2 ^ 29)
+  room_const _ h _ _ := by cases h; rfl
+  room_reads _ _ _ _ := rfl
+  roomZero _ _ _ := rfl
+  insRoom _ m o v q d _ hown hr hrdy hsep _ := by
+    obtain ⟨k, hk, hkf⟩ := hrdy
+    have hq : q ∉ v := fun h => by
+      have h1 := llist_flag_of_rep c hr h
+      have h2 : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
+      rw [hkf] at h2; rw [h1] at h2; cases h2
+    obtain ⟨m', hcall, -, -⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
+    exact ⟨m', _, hcall, rfl⟩
+  remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
   on := ownerNames c
   wn := rowNames c
   rn := rowNames c
@@ -157,12 +186,12 @@ open Amcc.Gen.Rbtree.Side (insertBy mem_insertBy)
 variable (t : Tr)
 
 /-- `Rbtree`: an insert places the row after the equal keys. -/
-def rbtreeV (p : Program) (hv : t.Valid) (hok : TreeNamesOk p t) (hkz : decKey t.kt (some (zval t.kt)) = some 0)
+def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey t.kt (some (zval t.kt)) = some 0)
     (hlkII : lookupFun p (t.c.fn "InsertImpl") = .ok (insertImplDef t.c))
     (hlkI : lookupFun p (t.c.fn "Insert") = .ok (insertDef t.c))
     (hlkRI : lookupFun p (t.c.fn "RemoveImpl") = .ok (removeImplDef t.c))
     (hlkR : lookupFun p (t.c.fn "Remove") = .ok (removeDef t.c)) : VIx p t.c where
-  S key := rbtreeIx t p key hv hok hlkII hlkI hlkRI hlkR
+  S key := rbtreeIx t p key hv hok' hlkII hlkI hlkRI hlkR
   tv _ v := v
   insL key v q := insertBy key true q v
   RReady key m q := RReady t key m q
@@ -219,6 +248,20 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok : TreeNamesOk p t) (hkz : decKey t
     refine ⟨⟨_, hn'⟩, by rw [hR _ (by simp [Tr.wFields])]; exact hP, by rw [hR _ (by simp [Tr.wFields])]; exact hQ,
       by rw [hR _ (by simp [Tr.wFields])]; exact hI, ?_⟩
     simp [Rbtree.Tree.keyOf, hn', hk', hn]
+  room _ _ := 2 ^ 29
+  roomZ := 2 ^ 29
+  roomC := some (2 ^ 29)
+  room_const _ h _ _ := by cases h; rfl
+  room_reads _ _ _ _ := rfl
+  roomZero _ _ _ := rfl
+  insRoom key m o v q d _ hown hr hrdy hok _ := by
+    obtain ⟨hr, -, -⟩ := hr
+    obtain ⟨⟨nq, hnq⟩, hP, hQ, hI, -⟩ := hrdy
+    obtain ⟨hsep, hc⟩ := hok
+    have hq : q ∉ v := fun h => by have := hr.flag h; rw [hI] at this; cases this
+    obtain ⟨m', hcall, -, -⟩ := rep_insert hv hok' hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
+    exact ⟨m', _, hcall, rfl⟩
+  remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -290,6 +333,28 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
       rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
     exact ⟨by rw [hR _ (by simp [Th.wFields])]; exact h1, by rw [hR _ (by simp [Th.wFields])]; exact h2,
       by rw [hR _ (by simp [Th.wFields])]; exact h3, v, rdP_wrP_self hrd v, by rw [hd]; rfl⟩
+  room m o := match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0
+  roomZ := 0
+  roomC := none
+  room_const _ h := by cases h
+  room_reads m m' o h := by rw [h t.bN (by simp [Th.parFields])]
+  roomZero m o h := by
+    rw [h (t.bN, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.bN, Empty.Z.zero)) (by simp [Empty.thashZ]))]; rfl
+  insRoom _ m o v q d hf hown hr hrdy hok hroom := by
+    obtain ⟨hsep, hcap⟩ := hok
+    cases hb : rdP m o t.bN with
+    | none => simp [hb] at hroom
+    | some w =>
+      cases w <;> simp [hb] at hroom
+      next nb =>
+      obtain ⟨m', w, hc, -, -, -, -, hbn⟩ := t.insertMaybe_reserved hv hlkI hlkH hlkR hlkA hown hr hf
+        (thash_not_mem t hr hrdy.1) hrdy hsep hcap hb hroom d
+      exact ⟨m', _, hc, by simp only [hbn, hb]⟩
+  remRoom _ m m' o v q d hown hr hq hc := by
+    obtain ⟨m'', hc', -, -, -, -, -, -, -, hbn⟩ := t.remove_spec hv hlkD hown hr hq d
+    rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
+    simp only [hbn]
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -362,6 +427,28 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
       rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
     exact ⟨by rw [hR _ (by simp [Oh.wFields])]; exact h1, by rw [hR _ (by simp [Oh.wFields])]; exact h2,
       v, rdP_wrP_self hrd v, by rw [hd]; rfl⟩
+  room m o := match rdP m o t.sN with | some (.u32 S) => S.toNat / 2 | _ => 0
+  roomZ := 0
+  roomC := none
+  room_const _ h := by cases h
+  room_reads m m' o h := by rw [h t.sN (by simp [Oh.parFields])]
+  roomZero m o h := by
+    rw [h (t.sN, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.sN, Empty.Z.zero)) (by simp [Empty.ohashZ]))]; rfl
+  insRoom _ m o v q d hf hown hr hrdy hok hroom := by
+    obtain ⟨hsep, hcap⟩ := hok
+    cases hb : rdP m o t.sN with
+    | none => simp [hb] at hroom
+    | some w =>
+      cases w <;> simp [hb] at hroom
+      next S =>
+      obtain ⟨m', w, hc, -, -, -, -, hsn⟩ := t.insertMaybe_reserved hv hlkI hlkH hlkR hlkA hz hown hr hf
+        (ohash_not_mem t hr hrdy.1) hrdy hsep hcap hb (by omega) d
+      exact ⟨m', _, hc, by simp only [hsn, hb]⟩
+  remRoom _ m m' o v q d hown hr hq hc := by
+    obtain ⟨m'', hc', -, -, -, -, hsn, -, -⟩ := t.remove_spec hv hlkD hown hr hq d
+    rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
+    simp only [hsn]
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -432,6 +519,28 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
       rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
     refine ⟨by rw [hR _ (by simp [Bh.wFields])]; exact h1, by rw [hR _ (by simp [Bh.wFields])]; exact h2, ?_⟩
     unfold Bh.keyN; rw [rdP_wrP_self hrd v, hd]; rfl
+  room m o := match rdP m o t.mX with | some (.u32 x) => x.toNat | _ => 0
+  roomZ := 0
+  roomC := none
+  room_const _ h := by cases h
+  room_reads m m' o h := by rw [h t.mX (by simp [Bh.parFields])]
+  roomZero m o h := by
+    rw [h (t.mX, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.mX, Empty.Z.zero)) (by simp [Empty.bheapZ]))]; rfl
+  insRoom _ m o v q d hf hown hr hrdy hok hroom := by
+    obtain ⟨hsep, hcap⟩ := hok
+    cases hb : rdP m o t.mX with
+    | none => simp [hb] at hroom
+    | some w =>
+      cases w <;> simp [hb] at hroom
+      next x =>
+      obtain ⟨m', hc, -, -, -, hmx⟩ := t.insert_reserved hv hlkI hlkR hlkU hown hr hf
+        (bheap_not_mem t hr hrdy.1) hrdy hsep hcap hb hroom d
+      exact ⟨m', _, hc, by simp only [hmx, hb]⟩
+  remRoom _ m m' o v q d hown hr hq hc := by
+    obtain ⟨m'', hc', -, -, -, -, -, hmx, -⟩ := t.remove_spec hv hlkM hlkU hlkD hown hr hq d
+    rw [hc] at hc'; cases hc'
+    simp only [hmx]
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields

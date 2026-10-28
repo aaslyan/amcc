@@ -371,7 +371,8 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
     (haux : ∀ w, (V.ix k).aux m' o.path w → (V.ix k).aux m o.path w ∨ ∃ b, m.next ≤ b ∧ w = ⟨.blk b, []⟩)
     (hl : ∀ r ∈ l, r ∈ s.live (V.elem k))
     (hlu : ∀ r ∈ l, ∀ o', o' ≠ o → r ∉ s.ix k o')
-    (hrdy : ∀ r, R r → r ∉ l → (V.ix k).RReady (V.key s k) m' (rowP r)) :
+    (hrdy : ∀ r, R r → r ∉ l → (V.ix k).RReady (V.key s k) m' (rowP r))
+    (hroom : (V.ix k).room m' o.path = s.cap k o) :
     V.AbsF m' (s.setIx k o l) F := by
   have hRep := hA.rep k o ho
   have hauxE : ∀ w, (V.spec s k).aux m o.path w ↔ (V.ix k).aux m o.path w := by
@@ -427,6 +428,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       live := fun k' o' b hb => ?_
       uniq := fun k' o1 o2 b h1 h2 => ?_
       ready := fun k' b hb hno => ?_
+      room := fun k' o' ho' => ?_
       apart := fun k1 o1 k2 o2 h1 h2 hne w a1 a2 => ?_ }
   · -- the pools
     refine pool_keep hw (hA.pool t) (fun x f hx => ?_)
@@ -538,6 +540,17 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       rintro x f (⟨-, hf⟩ | ⟨r, -, -, hf⟩) ⟨-, hg⟩
       · exact hN.ixx k k' hkk f (Or.inl hf) hg
       · exact hN.ixx k k' hkk f (Or.inr hf) hg
+  · -- the rooms
+    by_cases e : k' = k ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := e; exact hroom
+    · have hon := hw.agree (RS := fun y g => y = o' ∧ g ∈ (V.ix k').on)
+        ((opWS_noclash_rep hN hA.nodup ho hRo ho' e).mono (fun y g h => Or.inl h))
+        (fun y g ⟨e1, hg⟩ => by
+          subst e1; exact (V.spec s k').repReadable (hA.rep k' y ho') _ (Or.inl ⟨y.path, g, rfl,
+            by rw [(V.ix k').on_eq]; exact hg, rfl⟩))
+        (fun y g ⟨e1, _⟩ => by subst e1; exact V.owner_afree ho' _ g)
+      rw [(V.ix k').room_reads m m' o'.path (fun f hf => hon o' f ⟨rfl, hf⟩)]
+      exact hA.room k' o' ho'
   · -- the blocks
     rw [VSch.owner_setIx] at h1 h2
     by_cases e1 : k1 = k ∧ o1 = o <;> by_cases e2 : k2 = k ∧ o2 = o

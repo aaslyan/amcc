@@ -73,7 +73,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     (d : Nat) :
     ∃ m', callAt p (d + 1) m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧
       t.Rep m' o (rs.erase q) ∧ t.Ready m' q ∧ rdP m' q t.key = rdP m q t.key ∧
-      PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.eE = rdP m o t.eE ∧ (m.Fresh → m'.Fresh) := by
+      PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.eE = rdP m o t.eE ∧ rdP m' o t.mX = rdP m o t.mX ∧ (m.Fresh → m'.Fresh) := by
   obtain ⟨hs, mx, hnN, hmX, hcase, hle, hmx30, hperm, hnd, hfl, hkey, hheap, hsep, hlen⟩ := hr
   have hqs : q ∈ hs := hperm.mem_iff.mpr hq
   have hlrs : hs.length = rs.length := hperm.length_eq
@@ -110,7 +110,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
   have hqroot : q.root ≠ .blk b := hroots q hqs
   obtain ⟨m', hcall, hP⟩ := callAt_none (P := fun m' => t.Rep m' o (rs.erase q) ∧ t.Ready m' q ∧
       rdP m' q t.key = rdP m q t.key ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.eE = rdP m o t.eE ∧
-      (m.Fresh → m'.Fresh)) hlk hfr rfl (by
+      rdP m' o t.mX = rdP m o t.mX ∧ (m.Fresh → m'.Fresh)) hlk hfr rfl (by
     refine ex_when (ev_pq hrow hinq) ?_
     simp only [if_true, remSS, List.cons_append, List.nil_append]
     -- `_old = row.idx`; `row.in = false`
@@ -202,7 +202,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
         exact (hcs i hi' (by omega)).2
       · rw [r2 x (hmemA x hx).1 _ (by simp [rowFields]) (Or.inl (hmemA x hx).2)]; exact hfl x (hmemA x hx).1
       · exact ⟨(hready m2 (fun _ _ => rfl)).1, (hready m2 (fun _ _ => rfl)).2, hpw2,
-          o2 _ (by simp [parFields]) hv.eE_nN, hf2⟩
+          o2 _ (by simp [parFields]) hv.eE_nN, o2 _ (by simp [parFields]) hv.nN_mX.symm, hf2⟩
     -- `q` was not last: the last row into the hole
     have hlt' : old < hs.length - 1 := by omega
     have hne' : (UInt32.ofNat old != UInt32.ofNat (hs.length - 1)) = true := by
@@ -339,7 +339,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
         Ex p (cl p d) [set (fx "_e" (Bheap.idxF t.c)) (rv "_ni"), set (Bheap.at_ "_a" "_ni") (rv "_e")] (M.toStore loc')
           (fun σ o' => outV o' = none ∧ (t.Rep σ.toMem o (rs.erase q) ∧ t.Ready σ.toMem q ∧
             rdP σ.toMem q t.key = rdP m q t.key ∧ PWrites (t.opW m o (· ∈ rs)) m σ.toMem ∧
-            rdP σ.toMem o t.eE = rdP m o t.eE ∧ (m.Fresh → σ.toMem.Fresh))) := by
+            rdP σ.toMem o t.eE = rdP m o t.eE ∧ rdP σ.toMem o t.mX = rdP m o t.mX ∧ (m.Fresh → σ.toMem.Fresh))) := by
       intro M Af nf loc' hni hlo hcM hRM hAfl hnf hpwM hfM hH hPF
       have heM : loc'.get? "_e" = some (.ptr e) := by rw [hlo _ (by decide)]; exact h4e
       have haM : loc'.get? "_a" = some (.ptr ⟨.blk b, []⟩) := by rw [hlo _ (by decide)]; exact h4a
@@ -394,7 +394,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
       simp only [Mem.toStore_toMem]
       refine ⟨⟨Af.set nf e, mx, ?_, ?_, Or.inr ⟨by omega, b, ?_, ⟨vM.set nf (.ptr e), ?_, by simp [hvMl], ?_, by simp; omega,
           fun i hi _ => ?_⟩, hob⟩, by simp; omega, hmx30, hPF', ?_, fun x hx => ?_, fun x hx => ?_, ?_,
-          sepOn_erase hsep q, by rw [List.length_erase_of_mem hq]; omega⟩, (hready m6 hq6).1, (hready m6 hq6).2, ?_, ?_, ?_⟩
+          sepOn_erase hsep q, by rw [List.length_erase_of_mem hq]; omega⟩, (hready m6 hq6).1, (hready m6 hq6).2, ?_, ?_, ?_, ?_⟩
       · rw [hoK _ (by simp [parFields]), hnN2]; simp [hAfl, hAl]
       · rw [hoK _ (by simp [parFields]), o2 _ (by simp [parFields]) hv.nN_mX.symm]; exact hmX
       · rw [hoK _ (by simp [parFields])]; exact hE2
@@ -426,6 +426,7 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
         · exact Or.inr (Or.inl ⟨r, t.ix, hperm.mem_iff.mp (hRH r hr').1, by simp [wFields], rfl⟩)
         · exact Or.inr (Or.inr ⟨b, hE, rfl⟩)
       · rw [hoK _ (by simp [parFields]), hE2, hE]
+      · rw [hoK _ (by simp [parFields]), o2 _ (by simp [parFields]) hv.nN_mX.symm]
       · intro h0
         rw [← hm6]
         exact ThashC.wrA_fresh (ThashC.wrP_fresh (hfM (hf2 h0)) _ _ _) (by rw [← ThashC.readMem_root, hb5]; rfl) _ _ _

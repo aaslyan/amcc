@@ -75,17 +75,17 @@ section ops
 variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
 
 /-- **Insert into an index, on the database.** A live row of the element pool
-that is in no instance of index `k` goes in at the live owner `o`, or the call
-traps. -/
+that is in no instance of index `k` goes in at the live owner `o`, which has
+room for it; the call returns. -/
 theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} {b : Nat}
     (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
-    (hlen : (s.ix k o).length + 3 < 2 ^ 29) (d : Nat) :
-    (∃ m', callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
+    (hlen : (s.ix k o).length + 3 < 2 ^ 29)
+    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
+    (d : Nat) :
+    ∃ m', callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
         (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]) = .ok (m', (V.spec s k).insRet) ∧
-      V.AbsF m' (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) F) ∨
-    ∃ e, callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
-        (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]) = .error (.trap e) := by
+      V.AbsF m' (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) F := by
   have hRep := hA.rep k o ho
   have hrdy := hA.ready k b hb hout
   have hv : ∀ r ∈ s.ix k o, r ∈ s.live (V.elem k) := fun r hr => hA.live k o r hr
@@ -104,10 +104,16 @@ theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
     · exact (V.owner_sep hN hA ho ha).symm
     · exact sep_rowP a c
   have hown := V.ownerAt hN ho
-  rw [← (V.ix k).kIns_eq (V.key s k)]
+  obtain ⟨m1, r1, hc1, hr1⟩ := (V.ix k).insRoom (V.key s k) m o.path _ (rowP b) d hA.fresh hown hRep hrdy hok
+    (by
+      rcases hroom with h | ⟨c, hc, h⟩
+      · rw [hA.room k o ho]; simpa using h
+      · rw [(V.ix k).room_const c hc]; simpa using h)
+  rw [← (V.ix k).kIns_eq (V.key s k)] at hc1 ⊢
   rcases (V.spec s k).insert d hA.fresh hown hRep (((V.ix k).ready_tv _ _ _ _ _).mpr hrdy) hfit hok with
     ⟨m', hc, hrep', -, hpw, haux⟩ | ⟨e, hc⟩
-  · refine Or.inl ⟨m', hc, ?_⟩
+  · refine ⟨m', hc, ?_⟩
+    rw [hc] at hc1; cases hc1
     have hf' := (callAt_fresh hc).2 hA.fresh
     have hmem := V.mem_insN k (V.key s k) (s.ix k o) b
     refine op_frame (R := fun r => r = b ∨ r ∈ s.ix k o) hN hA ho
@@ -118,7 +124,7 @@ theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
       (fun r hr => ((hmem r).mp hr).elim (fun e => e ▸ hb) (hv r))
       (fun r hr o' hne hr' => ((hmem r).mp hr).elim (fun e => hout o' (e ▸ hr'))
         (fun h => hne (hA.uniq k o' o r hr' h)))
-      (fun r hr hn => absurd ((hmem r).mpr hr) hn)
+      (fun r hr hn => absurd ((hmem r).mpr hr) hn) (hr1.trans (hA.room k o ho))
     · rcases hr with rfl | hr
       · exact (V.spec s k).readyReadable (((V.ix k).ready_tv _ _ o.path [] _).mpr hrdy) _
           ⟨rowP r, f, rfl, by rw [(V.ix k).rn_eq]; exact hf, rfl⟩
@@ -136,7 +142,7 @@ theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
     · intro w hw
       rw [← (V.ix k).aux_eq (V.key s k)] at hw ⊢
       exact haux w hw
-  · exact Or.inr ⟨e, hc⟩
+  · rw [hc] at hc1; cases hc1
 
 /-- **Remove from an index, on the database.** A member of index `k` at `o`
 leaves it; the call returns. -/
@@ -150,6 +156,8 @@ theorem ix_remove (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
   rw [← (V.ix k).kRem_eq (V.key s k)]
   obtain ⟨m', hc, hrep', hrdy', -, hpw, haux⟩ := (V.spec s k).remove d hown hRep
     (((V.ix k).mem_tv _ _ _).mpr (mem_map_rowP.mpr hb))
+  have hr1 := (V.ix k).remRoom (V.key s k) m m' o.path _ (rowP b) d hown hRep (mem_map_rowP.mpr hb)
+    (by rw [← (V.ix k).kRem_eq (V.key s k)]; exact hc)
   refine ⟨m', hc, ?_⟩
   have hf' := (callAt_fresh hc).2 hA.fresh
   refine op_frame (R := fun r => r ∈ s.ix k o) hN hA ho
@@ -159,7 +167,7 @@ theorem ix_remove (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
     (hpw.mono (fun w hw => ?_)) hf' ?_ (fun w hw => ?_)
     (fun r hr => hA.live k o r (List.mem_of_mem_erase hr))
     (fun r hr o' hne hr' => hne (hA.uniq k o' o r hr' (List.mem_of_mem_erase hr)))
-    (fun r hr hn => ?_)
+    (fun r hr hn => ?_) (hr1.trans (hA.room k o ho))
   · rcases hw with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | hx
     · exact Or.inl ⟨_, f, rfl, by rw [← (V.ix k).on_eq (V.key s k)]; exact hf, rfl⟩
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp (((V.ix k).rows_tv _ _ _).mp hx)

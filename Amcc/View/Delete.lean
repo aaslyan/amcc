@@ -144,6 +144,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       live := fun k o b' hb' => (hlive' _ b').mpr ⟨hA.live k o b' hb', fun ⟨_, e⟩ => hout k o (e ▸ hb')⟩
       uniq := hA.uniq
       ready := fun k b' hb' hno => ?_
+      room := fun k o ho => ?_
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · -- the pools
     by_cases e : t' = t
@@ -219,6 +220,12 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     have hS : (V.spec s k).Ready m (rowP b') ((V.ix k).tv _ []) (rowP b') := ((V.ix k).ready_tv _ _ _ _ _).mpr h0
     exact awayF (.row b') g (by simpa [Obj.path] using hbb) (fun e => by cases e) (fun _ _ e => by cases e)
       ((V.spec s k).readyReadable hS _ ⟨rowP b', g, rfl, hg, rfl⟩)
+  · -- the rooms
+    obtain ⟨ho0, hob⟩ := owner_d k o ho
+    rw [(V.ix k).room_reads m m' o.path (fun f hf => awayF o f (own_root k o ho0 hob) (own_names k o f hf)
+      (V.owner_not_inl_glob ho0) ((V.spec s k).repReadable (hA.rep k o ho0) _
+        (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
+    exact hA.room k o ho0
   · -- the blocks
     obtain ⟨ho0, hob⟩ := owner_d k o ho
     obtain ⟨ho0', hob'⟩ := owner_d k' o' ho'

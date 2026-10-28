@@ -176,7 +176,7 @@ theorem removeFirst_spec (hv : t.Valid) {p : Program}
       simp only [Bool.false_eq_true, if_false, List.nil_append]
       exact ex_ret (x_ret_some (ev_var h1)) ⟨_, rfl, rfl, rfl⟩)
     exact ⟨m', .null, by rw [hv0] at hc; exact hc, Or.inl ⟨rfl, rfl, hm'⟩⟩
-  · obtain ⟨m1, hcR, hr1, hrdy, -, hpw, -, hf⟩ := t.remove_spec hv hlkR hlkU hlkD hown hr hq d
+  · obtain ⟨m1, hcR, hr1, hrdy, -, hpw, -, -, hf⟩ := t.remove_spec hv hlkR hlkU hlkD hown hr hq d
     obtain ⟨m', v, hc, rfl, hP⟩ := callAt_some (P := fun m' v => v = .ptr q ∧ (t.Rep m' o (rs.erase q) ∧ t.Ready m' q ∧
         PWrites (t.opW m o (· ∈ rs)) m m' ∧ (m.Fresh → m'.Fresh))) hlk hfr t.removeFirst_body (by
       simp only [removeFirstSS]

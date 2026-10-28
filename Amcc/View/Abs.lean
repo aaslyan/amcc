@@ -68,6 +68,8 @@ structure State (np ni : Nat) where
   free : Fin np → Nat
   val : Obj → Ident → Value
   ix : Fin ni → Obj → List Nat
+  /-- Each index instance's room: how many rows it holds without growing. -/
+  cap : Fin ni → Obj → Nat
 
 namespace VSch
 
@@ -143,6 +145,7 @@ structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) : Pro
   live : ∀ k o b, b ∈ s.ix k o → b ∈ s.live (V.elem k)
   uniq : ∀ k o o' b, b ∈ s.ix k o → b ∈ s.ix k o' → o = o'
   ready : ∀ k b, b ∈ s.live (V.elem k) → (∀ o, b ∉ s.ix k o) → (V.ix k).RReady (V.key s k) m (rowP b)
+  room : ∀ k o, V.Owner s k o → (V.ix k).room m o.path = s.cap k o
   apart : ∀ k o k' o', V.Owner s k o → V.Owner s k' o' → (k, o) ≠ (k', o') →
     ∀ w, (V.ix k).aux m o.path w → (V.ix k').aux m o'.path w → False
 
