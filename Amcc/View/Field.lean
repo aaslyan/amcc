@@ -59,16 +59,16 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
     have := hA.val y g hy; simp only [rdP] at this; rw [this]; rfl
   have hw : Wr V.A m (wrP m y.path g v) (fun x f => x = y ∧ f = g) (fun _ => False) :=
     Wr.wrP hA.fresh y g v
-  have hwN : ∀ x f, (x = y ∧ f = g) → f ∉ V.inlNames := fun _ _ ⟨_, e⟩ hin =>
-    hN.inlV _ (e ▸ hin) (V.valAt_name hy)
-  have hwI : ∀ x f, (x = y ∧ f = g) → V.InlOk x := fun _ _ ⟨e, _⟩ => e ▸ V.valAt_inlOk hy
+  have hwN : ∀ x f, (x = y ∧ f = g) → V.NotInl s x f := fun _ _ ⟨e1, e2⟩ => by
+    subst e1; subst e2; exact V.notInl_val hN hA.nodup hy
+  have hwI : ∀ x f, (x = y ∧ f = g) → V.InlOk s x := fun _ _ ⟨e, _⟩ => e ▸ V.valAt_inlOk hy
   have hkey := V.key_setVal hN hg s y v
   have hreps : ∀ k o, V.Owner s k o → NoClash (fun x f => x = y ∧ f = g) (V.repRS s k o) := by
     intro k o ho
     refine V.noclash_of hwN hwI ?_ ?_ ?_
     · rintro y' g' (⟨-, hg'⟩ | ⟨r, -, -, hg'⟩)
-      · exact hN.inlI k g' (Or.inl hg')
-      · exact hN.inlI k g' (Or.inr hg')
+      · exact V.notInl_of_name (hN.inlI k g' (Or.inl hg'))
+      · exact V.notInl_of_name (hN.inlI k g' (Or.inr hg'))
     · rintro y' g' (⟨rfl, -⟩ | ⟨r, -, rfl, -⟩)
       · exact V.owner_inlOk hN ho
       · exact V.inlOk_row r
@@ -103,7 +103,7 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
       simp only [State.setVal_self]
       exact rdP_wrP_self (by simpa [rdP] using hrd) v
     · have hag := hw.agree (RS := fun y'' g'' => y'' = y' ∧ g'' = g')
-        (V.noclash_of hwN hwI (fun _ _ ⟨_, e'⟩ hin => hN.inlV _ (e' ▸ hin) (V.valAt_name hy'))
+        (V.noclash_of hwN hwI (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.notInl_val hN hA.nodup hy')
           (fun _ _ ⟨e', _⟩ => e' ▸ V.valAt_inlOk hy')
           (fun x f ⟨e1, e2⟩ ⟨e3, e4⟩ => e ⟨e3 ▸ e1, e4 ▸ e2⟩))
         (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; have := hA.val _ _ hy'; simp only [rdP] at this; rw [this]; rfl)
@@ -116,7 +116,7 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
     rw [hkey]; exact h
   · rw [hkey]
     refine ready_keep hw (hA.ready k b hb hno) (V.noclash_of hwN hwI
-      (fun _ g' ⟨_, hg'⟩ => hN.inlI k g' (Or.inr hg')) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
+      (fun _ g' ⟨_, hg'⟩ => V.notInl_of_name (hN.inlI k g' (Or.inr hg'))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
     rintro x f ⟨-, rfl⟩ ⟨-, hf⟩
     exact (hg k).2 hf
   · have k1 := aux_keep (hA.rep k o ho) ho hw ((hreps k o ho).mono (fun _ _ h => Or.inl h)) w

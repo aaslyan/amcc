@@ -43,7 +43,7 @@ def namesOkB : Bool :=
   ks.all (fun k => (V.ix k).wn.all (fun f => (V.ix k).rn.contains f)) &&
   ks.all (fun k => ((V.ix k).on ++ (V.ix k).wn).all (fun f => !V.valNames.contains f)) &&
   ks.all (fun k => ((V.ix k).on ++ (V.ix k).rn).all (fun f => !V.inlNames.contains f)) &&
-  V.inlNames.all (fun f => !V.valNames.contains f) &&
+  ts.all (fun t => (V.inls t).all (fun a => !(V.rowVals t).contains a.1)) &&
   ks.all (fun k => ts.all (fun t => !(V.ix k).on.contains (Tpool.freeF (V.pool t)))) &&
   ks.all V.ownOkB &&
   ks.all (fun k => match V.keyF k with | some f => (V.ix k).rn.contains f | none => true) &&
@@ -63,7 +63,7 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
       wnrn := fun k f hf => h3 k f hf
       vals := fun k f hf => h4 k f hf
       inlI := fun k f hf => h5 k f hf
-      inlV := fun f hf => h6 f hf
+      inlVRow := fun t g hg n hn => h6 t (g, n) hn hg
       free := fun k t => h7 k t
       root := fun k hk => ?_
       nonroot := fun k t hk => ?_

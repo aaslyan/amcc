@@ -82,7 +82,8 @@ structure NamesOk : Prop where
   wnrn : ∀ k, ∀ f ∈ (V.ix k).wn, f ∈ (V.ix k).rn
   vals : ∀ k f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).wn) → f ∉ V.valNames
   inlI : ∀ k f, (f ∈ (V.ix k).on ∨ f ∈ (V.ix k).rn) → f ∉ V.inlNames
-  inlV : ∀ f ∈ V.inlNames, f ∉ V.valNames
+  /-- A row's value fields are not named like its own inline arrays. -/
+  inlVRow : ∀ t g, g ∈ V.rowVals t → ∀ n, (g, n) ∉ V.inls t
   free : ∀ k t, Tpool.freeF (V.pool t) ∉ (V.ix k).on
   root : ∀ k, V.own k = .root → (V.ixc k).glob = some V.g
   nonroot : ∀ k t, V.own k = .rows t → (V.ixc k).glob = none
@@ -94,13 +95,26 @@ structure NamesOk : Prop where
   /-- No root value is a pool's head. -/
   freeV : ∀ t, Tpool.freeF (V.pool t) ∉ V.rootVals
 
-/-- An object whose inline array, if it is an inline element, is one of the schema's. -/
-def InlOk (y : Obj) : Prop := ∀ r a i, y = .inl r a i → a ∈ V.inlNames
+/-- `a` is an inline array of the live row `b`. -/
+def InlAt (s : State V.np V.ni) (b : Nat) (a : Ident) : Prop := ∃ t, b ∈ s.live t ∧ ∃ n, (a, n) ∈ V.inls t
 
-theorem inlOk_row (b : Nat) : V.InlOk (.row b) := fun _ _ _ e => by cases e
+/-- An inline element is an element of one of its live row's inline arrays. -/
+def InlOk (s : State V.np V.ni) (y : Obj) : Prop := ∀ r a i, y = .inl r a i → ∃ b, r = .blk b ∧ V.InlAt s b a
+
+/-- A field of a row that is not one of the row's inline arrays. -/
+def NotInl (s : State V.np V.ni) (x : Obj) (f : Ident) : Prop := ∀ b, x = .row b → ¬ V.InlAt s b f
+
+theorem inlAt_name {s : State V.np V.ni} {b : Nat} {a : Ident} (h : V.InlAt s b a) : a ∈ V.inlNames := by
+  obtain ⟨t, -, n, hn⟩ := h
+  exact List.mem_flatMap.mpr ⟨t, List.mem_finRange t, List.mem_map.mpr ⟨(a, n), hn, rfl⟩⟩
+
+theorem notInl_of_name {s : State V.np V.ni} {x : Obj} {f : Ident} (h : f ∉ V.inlNames) : V.NotInl s x f :=
+  fun _ _ hi => h (V.inlAt_name hi)
+
+theorem inlOk_row {s : State V.np V.ni} (b : Nat) : V.InlOk s (.row b) := fun _ _ _ e => by cases e
 
 theorem owner_inlOk (hN : V.NamesOk) {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) :
-    V.InlOk o := by
+    V.InlOk s o := by
   intro r a i e
   unfold Owner at ho
   cases hk : V.own k with
@@ -108,18 +122,18 @@ theorem owner_inlOk (hN : V.NamesOk) {s : State V.np V.ni} {k : Fin V.ni} {o : O
   | rows t => rw [hk] at ho; obtain ⟨b, -, rfl⟩ := ho; cases e
   | inl t f n =>
     rw [hk] at ho
-    obtain ⟨b, -, j, -, rfl⟩ := ho
-    obtain ⟨-, rfl, -⟩ := Obj.inl.inj e
-    exact List.mem_flatMap.mpr ⟨t, List.mem_finRange t, List.mem_map.mpr ⟨(f, n), hN.ownInl k t f n hk, rfl⟩⟩
+    obtain ⟨b, hb, j, -, rfl⟩ := ho
+    obtain ⟨rfl, rfl, -⟩ := Obj.inl.inj e
+    exact ⟨b, rfl, t, hb, n, hN.ownInl k t f n hk⟩
 
-theorem valAt_inlOk {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y g) : V.InlOk y := by
+theorem valAt_inlOk {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y g) : V.InlOk s y := by
   intro r a i e
   subst e
   cases r with
   | glob _ => exact h.elim
   | blk b =>
-    obtain ⟨t, -, n, hn, -, -⟩ := h
-    exact List.mem_flatMap.mpr ⟨t, List.mem_finRange t, List.mem_map.mpr ⟨(a, n), hn, rfl⟩⟩
+    obtain ⟨t, hb, n, hn, -, -⟩ := h
+    exact ⟨b, rfl, t, hb, n, hn⟩
 
 theorem valAt_name {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y g) : g ∈ V.valNames := by
   unfold valNames
@@ -137,14 +151,16 @@ theorem valAt_afree {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y
 
 /-- **No clash, by names.** Written and read fields clash only as the same
 field of the same object, when neither side's names are inline arrays. -/
-theorem noclash_of {WS RS : Obj → Ident → Prop}
-    (hwN : ∀ x f, WS x f → f ∉ V.inlNames) (hwI : ∀ x f, WS x f → V.InlOk x)
-    (hrN : ∀ y g, RS y g → g ∉ V.inlNames) (hrI : ∀ y g, RS y g → V.InlOk y)
+theorem noclash_of {s : State V.np V.ni} {WS RS : Obj → Ident → Prop}
+    (hwN : ∀ x f, WS x f → V.NotInl s x f) (hwI : ∀ x f, WS x f → V.InlOk s x)
+    (hrN : ∀ y g, RS y g → V.NotInl s y g) (hrI : ∀ y g, RS y g → V.InlOk s y)
     (h : ∀ x f, WS x f → RS x f → False) : NoClash WS RS := by
   rintro x f y g hx hy (⟨rfl, rfl⟩ | ⟨r, i, rfl, rfl⟩ | ⟨r, i, rfl, rfl⟩)
   · exact h x f hx hy
-  · exact hwN _ f hx (hrI _ _ hy r f i rfl)
-  · exact hrN _ g hy (hwI _ _ hx r g i rfl)
+  · obtain ⟨b, rfl, hb⟩ := hrI _ _ hy r f i rfl
+    exact hwN _ f hx b rfl hb
+  · obtain ⟨b, rfl, hb⟩ := hwI _ _ hx r g i rfl
+    exact hrN _ g hy b rfl hb
 
 /-- A live row is not free. -/
 theorem live_not_free {s : State V.np V.ni} {F : Fin V.np → List Nat}
@@ -164,6 +180,15 @@ theorem live_apart {s : State V.np V.ni} {F : Fin V.np → List Nat}
   refine Classical.byContradiction fun e => ?_
   exact flatMap_apart (f := fun t => F t ++ s.live t) (List.mem_finRange t) (List.mem_finRange t') e h
     (List.mem_append_right _ hb) (List.mem_append_right _ hb')
+
+/-- A value field of a row is not one of its inline arrays. -/
+theorem notInl_val (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → List Nat}
+    (h : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup) {y : Obj} {g : Ident}
+    (hy : V.ValAt s y g) : V.NotInl s y g := by
+  rintro b rfl ⟨t', hb', n, hn⟩
+  obtain ⟨t, hb, hg⟩ := hy
+  obtain rfl := V.live_apart h hb hb'
+  exact hN.inlVRow t g hg n hn
 
 /-- Owners of indexes whose owners are apart are different objects. -/
 theorem owner_apart {s : State V.np V.ni} {F : Fin V.np → List Nat}
@@ -237,16 +262,16 @@ theorem opWS_noclash_rep (hN : V.NamesOk)
     {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {R : Nat → Prop}
     (hRo : ∀ r o', R r → r ∈ s.ix k o' → o' = o) {k' : Fin V.ni} {o' : Obj} (ho' : V.Owner s k' o')
     (hne : ¬ (k' = k ∧ o' = o)) : NoClash (V.opWS k o R) (V.repRS s k' o') := by
-  refine V.noclash_of ?_ ?_ ?_ ?_ ?_
+  refine V.noclash_of (s := s) ?_ ?_ ?_ ?_ ?_
   · rintro x f (⟨-, hf⟩ | ⟨r, -, -, hf⟩)
-    · exact hN.inlI k f (Or.inl hf)
-    · exact hN.inlI k f (Or.inr (hN.wnrn k f hf))
+    · exact V.notInl_of_name (hN.inlI k f (Or.inl hf))
+    · exact V.notInl_of_name (hN.inlI k f (Or.inr (hN.wnrn k f hf)))
   · rintro x f (⟨rfl, -⟩ | ⟨r, -, rfl, -⟩)
     · exact V.owner_inlOk hN ho
     · exact V.inlOk_row r
   · rintro y g (⟨-, hg⟩ | ⟨r, -, -, hg⟩)
-    · exact hN.inlI k' g (Or.inl hg)
-    · exact hN.inlI k' g (Or.inr hg)
+    · exact V.notInl_of_name (hN.inlI k' g (Or.inl hg))
+    · exact V.notInl_of_name (hN.inlI k' g (Or.inr hg))
   · rintro y g (⟨rfl, -⟩ | ⟨r, -, rfl, -⟩)
     · exact V.owner_inlOk hN ho'
     · exact V.inlOk_row r
@@ -299,11 +324,11 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
       subst e
       exact Or.inr ⟨vs, hvs, fun v hv => ElemV.mono (fun f hf => V.auxF_sub_A k f
         (by rw [← (V.ix k).auxF_eq (V.key s k)]; exact hf)) (hp v hv)⟩
-  have hwN : ∀ x f, V.opWS k o R x f → f ∉ V.inlNames := by
+  have hwN : ∀ x f, V.opWS k o R x f → V.NotInl s x f := by
     rintro x f (⟨-, hf⟩ | ⟨r, -, -, hf⟩)
-    · exact hN.inlI k f (Or.inl hf)
-    · exact hN.inlI k f (Or.inr (hN.wnrn k f hf))
-  have hwI : ∀ x f, V.opWS k o R x f → V.InlOk x := by
+    · exact V.notInl_of_name (hN.inlI k f (Or.inl hf))
+    · exact V.notInl_of_name (hN.inlI k f (Or.inr (hN.wnrn k f hf)))
+  have hwI : ∀ x f, V.opWS k o R x f → V.InlOk s x := by
     rintro x f (⟨rfl, -⟩ | ⟨r, -, rfl, -⟩)
     · exact V.owner_inlOk hN ho
     · exact V.inlOk_row r
@@ -351,7 +376,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
         subst hrb; exact V.live_not_free hA.nodup (hRl r hr) hbF
   · -- the values
     have hag := hw.agree (RS := fun y' g' => y' = y ∧ g' = g)
-      (V.noclash_of hwN hwI (fun _ _ ⟨_, e⟩ hin => hN.inlV _ (e ▸ hin) (V.valAt_name hy))
+      (V.noclash_of hwN hwI (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.notInl_val hN hA.nodup hy)
         (fun _ _ ⟨e, _⟩ => e ▸ V.valAt_inlOk hy)
         (fun x f hx ⟨e1, e2⟩ => by
           subst e1; subst e2
@@ -409,7 +434,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
           · subst eo; exact hR (hRv b hb')
           · exact hno o' (by rw [State.setIx_other _ _ (fun e => eo e.2)]; exact hb')
         refine ready_keep hw (hA.ready k' b hb hold') (V.noclash_of hwN hwI
-          (fun _ g ⟨_, hg⟩ => hN.inlI k' g (Or.inr hg)) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
+          (fun _ g ⟨_, hg⟩ => V.notInl_of_name (hN.inlI k' g (Or.inr hg))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
         rintro x f (⟨rfl, hf⟩ | ⟨r, hr, rfl, hf⟩) ⟨e, hg⟩
         · exact hN.onrn k' f hf hg
         · cases e; exact hR hr
@@ -417,7 +442,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
         hno o' (by rw [State.setIx_other _ _ (fun e => hk e.1)]; exact hb')
       have hkk : k ≠ k' := fun e => hk e.symm
       refine ready_keep hw (hA.ready k' b hb hold') (V.noclash_of hwN hwI
-        (fun _ g ⟨_, hg⟩ => hN.inlI k' g (Or.inr hg)) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
+        (fun _ g ⟨_, hg⟩ => V.notInl_of_name (hN.inlI k' g (Or.inr hg))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b) ?_)
       rintro x f (⟨-, hf⟩ | ⟨r, -, -, hf⟩) ⟨-, hg⟩
       · exact hN.ixx k k' hkk f (Or.inl hf) hg
       · exact hN.ixx k k' hkk f (Or.inr hf) hg
