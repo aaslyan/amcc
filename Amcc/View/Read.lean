@@ -1,0 +1,161 @@
+import Amcc.View.Triple
+
+/-!
+# Reads, on the database
+
+A read is a call that returns a value and leaves memory as it was. The rule
+`vex_read` continues a client's block with the value in its destination
+local and the same database. Each reftype's reads give the value on the view:
+
+* `Llist`: `First` is the list's head, `Next(b)` the row after `b`;
+* `Rbtree`: `First`, `Next(b)` likewise (the list is in key order), `Find(k)`
+  the first row whose key is `k`;
+* open `Thash`: `Find(k)` the row whose key is `k`;
+* `Bheap`: `First` a row whose key is least (which one is not specified).
+
+Each takes the fact that index `k`'s spec is that reftype's (`hR`), which a
+schema's file gives by `fun _ _ _ _ h => h`.
+-/
+
+namespace Amcc.View
+
+open CSubset Amcc.Logic Amcc.Gen Amcc.Exec Amcc.Containers
+open Amcc.Gen.Tpool (rowP)
+
+variable {p : Program}
+
+/-- `find?` reads its predicate on the list's elements only. -/
+theorem find?_congr {α : Type} {P Q : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, P x = Q x) → l.find? P = l.find? Q
+  | [], _ => rfl
+  | a :: l, h => by
+    simp only [List.find?_cons, h a (by simp)]
+    split
+    · rfl
+    · exact find?_congr (fun x hx => h x (by simp [hx]))
+
+variable {V : VSch p} {s : State V.np V.ni} {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop}
+  {as : List Stmt}
+
+/-- **A read**: in every memory holding `s`, the call returns some `w` with `P w` and changes nothing. -/
+def VSch.VRead (V : VSch p) (d : Nat) (s : State V.np V.ni) (f : Ident) (vs : List Value) (P : Value → Prop) :
+    Prop :=
+  ∀ m, V.Abs m s → ∃ w, callAt p d m f vs = .ok (m, some w) ∧ P w
+
+/-- **Calling a read.** -/
+theorem vex_read {d : Nat} {x f : Ident} {args : List Expr} {vs : List Value} {P : Value → Prop}
+    (hx : (loc.get? x).isSome) (hargs : V.VArgs s loc args vs) (hr : V.VRead d s f vs P)
+    (hk : ∀ w, P w → V.VEx (cl p (d + 1)) as s (loc.set x w) Q) :
+    V.VEx (cl p (d + 1)) (.call (some x) f args :: as) s loc Q := by
+  intro m hA
+  obtain ⟨w, hc, hw⟩ := hr m hA
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact ext_cons (x_call_some hv0 (hargs m hA) hc) (hk w hw m hA)
+
+variable (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+
+section llist
+open Amcc.Gen.Llist
+
+variable (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Llist.Rep (V.ixc k) m o v)
+include hN ho hR
+
+theorem llist_first (hlk : lookupFun p ((V.ixc k).fn "First") = .ok (firstDef (V.ixc k))) :
+    V.VRead d s ((V.ixc k).fn "First") (argsV (V.ixc k) o.path)
+      (· = encP ((s.ix k o).map rowP).head?) := fun m ⟨_, hA⟩ =>
+  ⟨_, rep_first hlk (V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)) d, rfl⟩
+
+theorem llist_next (hlk : lookupFun p ((V.ixc k).fn "Next") = .ok (nextDef (V.ixc k))) {b : Nat}
+    (hb : b ∈ s.ix k o) :
+    V.VRead d s ((V.ixc k).fn "Next") [.ptr (rowP b)]
+      (· = encP (nextAfter ((s.ix k o).map rowP) (rowP b))) := fun m ⟨_, hA⟩ =>
+  ⟨_, rep_next hlk (hR _ _ _ _ (hA.rep k o ho)) (List.mem_map_of_mem hb) d, rfl⟩
+
+end llist
+
+section rbtree
+open Amcc.Gen.Rbtree Amcc.Gen.RbtreeC
+
+variable {t : Tr} (hc : V.ixc k = t.c)
+  (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+include hN ho hc hR
+
+theorem rbtree_first (hlk : lookupFun p (t.c.fn "First") = .ok (firstDef t.c)) :
+    V.VRead d s (t.c.fn "First") (argsV t.c o.path) (· = encPtr ((s.ix k o).map rowP).head?) :=
+  fun m ⟨_, hA⟩ => ⟨_, rep_first hlk (hc ▸ V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)).1 d, rfl⟩
+
+theorem rbtree_next (hlk : lookupFun p (t.c.fn "Next") = .ok (nextDef t.c)) {b : Nat} (hb : b ∈ s.ix k o) :
+    V.VRead d s (t.c.fn "Next") [.ptr (rowP b)] (· = encPtr (nextAfter ((s.ix k o).map rowP) (rowP b))) :=
+  fun m ⟨_, hA⟩ => ⟨_, rep_next hlk (hR _ _ _ _ (hA.rep k o ho)).1 (List.mem_map_of_mem hb) d, rfl⟩
+
+/-- `Find(key)`: the first row (in key order) whose key, as the view has it, is `kk`. -/
+theorem rbtree_find (hv : t.Valid) (hok : TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "Find") = .ok (findDef t.c t.key t.kt))
+    {kv : Value} {kk : Nat} (hk : decKey t.kt (some kv) = some kk) :
+    V.VRead (d + 1) s (t.c.fn "Find") (argsV t.c o.path ++ [kv])
+      (· = encPtr (((s.ix k o).map rowP).find? (fun b => V.key s k b == kk))) := by
+  intro m ⟨_, hA⟩
+  obtain ⟨hr, hkeys, hlen⟩ := hR _ _ _ _ (hA.rep k o ho)
+  refine ⟨_, rep_find hv hok hlk (hc ▸ V.ownerAt hN ho) hr hlen hk d, ?_⟩
+  congr 1
+  exact find?_congr (fun b hb => by rw [hkeys b hb])
+
+end rbtree
+
+section ohash
+open Amcc.Gen.OhashC Amcc.Gen.RbtreeC
+
+variable {t : Oh} (hc : V.ixc k = t.c)
+  (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+  (hkv : t.key ∈ V.rowVals (V.elem k))
+include hN ho hc hR hkv
+
+/-- `Find(key)`: the row whose key, as the view has it, is `kk` (`NULL` if none). -/
+theorem ohash_find (hlk : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    {kv : Value} {kk : Nat} (hk : decKey t.kt (some kv) = some kk) :
+    V.VRead (d + 1) s (t.c.fn "Find") (argsV t.c o.path ++ [kv])
+      (· = encPtr (((s.ix k o).map rowP).find?
+        (fun r => decKey t.kt (some (s.val (Obj.ofPath r) t.key)) == some kk))) := by
+  intro m ⟨_, hA⟩
+  refine ⟨_, t.find_spec hlk hlkH (hc ▸ V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)) hk d, ?_⟩
+  congr 1
+  refine find?_congr (fun r hr => ?_)
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hr
+  have hv : rdP m (rowP b) t.key = some (s.val (.row b) t.key) :=
+    field_read hA (y := .row b) ⟨V.elem k, hA.live k o b hb, hkv⟩
+  simp only [Oh.keyN, Obj.ofPath_rowP, hv]
+
+end ohash
+
+section bheap
+open Amcc.Gen.BheapC Amcc.Gen.RbtreeC
+
+variable {t : Bh} (hc : V.ixc k = t.c)
+  (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+  (hkv : t.key ∈ V.rowVals (V.elem k))
+include hN ho hc hR hkv
+
+/-- A row's heap key, as the view has it. -/
+def VSch.bhKey (t : Bh) (s : State V.np V.ni) (b : Nat) : Nat := (decKey t.kt (some (s.val (.row b) t.key))).getD 0
+
+/-- `First`: `NULL` on an empty heap, else a member whose key is least. -/
+theorem bheap_first (hlk : lookupFun p (t.c.fn "First") = .ok (Bheap.firstDef t.c)) :
+    V.VRead d s (t.c.fn "First") (argsV t.c o.path) (fun w =>
+      (s.ix k o = [] ∧ w = .null) ∨
+      ∃ b ∈ s.ix k o, w = .ptr (rowP b) ∧ ∀ r ∈ s.ix k o, V.bhKey t s b ≤ V.bhKey t s r) := by
+  intro m ⟨_, hA⟩
+  obtain ⟨w, hcall, hw⟩ := t.first_spec hlk (hc ▸ V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)) d
+  have hkf : ∀ b ∈ s.ix k o, t.kf m (rowP b) = V.bhKey t s b := fun b hb => by
+    have hv : rdP m (rowP b) t.key = some (s.val (.row b) t.key) :=
+      field_read hA (y := .row b) ⟨V.elem k, hA.live k o b hb, hkv⟩
+    simp only [Bh.kf, Bh.keyN, VSch.bhKey, hv]
+  refine ⟨w, hcall, ?_⟩
+  rcases hw with ⟨he, rfl⟩ | ⟨q, hq, rfl, hmin⟩
+  · exact Or.inl ⟨List.map_eq_nil_iff.mp he, rfl⟩
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hq
+    exact Or.inr ⟨b, hb, rfl, fun r hr => by
+      rw [← hkf b hb, ← hkf r hr]; exact hmin _ (List.mem_map_of_mem hr)⟩
+
+end bheap
+
+end Amcc.View
