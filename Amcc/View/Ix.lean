@@ -111,6 +111,15 @@ structure VIx (p : Program) (c : FieldCtx) where
     ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧ room m' o = room m o
   remRoom : ∀ key m m' o v q d, OwnerAt c o → (S key).Rep m o (tv key v) → q ∈ v →
     callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) → room m' o = room m o
+  /-- Whether the reftype has `AbsReserve(n)`: room for `n` rows, by growing. -/
+  absRsv : Bool
+  absRsvSpec : absRsv = true → ∀ key m o v (n : UInt32) d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) →
+    n.toNat ≤ 2 ^ 29 → v.length ≤ n.toNat →
+    (∃ k r, callAt p d m (c.fn "AbsReserve") (argsV c o ++ [.u32 n]) = .error (.trap k) ∧ m.al.grant m.ah r = false) ∨
+    ∃ m', callAt p d m (c.fn "AbsReserve") (argsV c o ++ [.u32 n]) = .ok (m', none) ∧
+      (S key).Rep m' o (tv key v) ∧ n.toNat ≤ room m' o ∧
+      PWrites (fun w => NameFp (· = o) on w ∨ NameFp (· ∈ v) wn w ∨ aux m o w) m m' ∧
+      ∀ w, aux m' o w → aux m o w ∨ ∃ b, m.next ≤ b ∧ w = ⟨.blk b, []⟩
   /-- The owner field holding the count, and the one holding the room, when there is one. -/
   cntF : Option Ident
   cntRead : ∀ key m o v f, cntF = some f → (S key).Rep m o (tv key v) →
@@ -169,6 +178,8 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
     exact ⟨m', _, hcall, rfl⟩
   remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
+  absRsv := false
+  absRsvSpec h := by cases h
   cntF := some (c.pfN "n")
   cntRead _ m o v f hf hr := by
     cases hf
@@ -276,6 +287,8 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hok' hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
     exact ⟨m', _, hcall, rfl⟩
   remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
+  absRsv := false
+  absRsvSpec h := by cases h
   cntF := some t.cnt
   cntRead _ m o v f hf hr := by cases hf; exact hr.1.cnt
   roomF := none
@@ -373,6 +386,22 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     obtain ⟨m'', hc', -, -, -, -, -, -, -, hbn⟩ := t.remove_spec hv hlkD hown hr hq d
     rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
     simp only [hbn]
+  absRsv := true
+  absRsvSpec _ _ m o v n d hf hown hr hn hvn := by
+    rcases t.absReserve_spec hv hlkA hown hr hf n (by omega) d with ⟨k, nb, hc, hg, -⟩ | ⟨m', hc, hr', ⟨nb, hnb, hle, hnb30⟩, hpw, haux, -⟩
+    · exact Or.inl ⟨k, _, hc, hg⟩
+    · refine Or.inr ⟨m', hc, hr', ?_, hpw.mono (fun w hw => ?_), fun w ⟨b', hb', e⟩ => ?_⟩
+      · show n.toNat ≤ (match rdP m' o t.bN with | some (.u32 nb) => nb.toNat | _ => 0)
+        simp only [hnb]
+        rw [Tary.u32_toNat (show nb < 2 ^ 32 by omega)]; exact hle
+      · rcases hw with ⟨f, hf, rfl⟩ | ⟨a, f, ha, hf, rfl⟩ | hb
+        · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+        · exact Or.inr (Or.inl ⟨a, f, ha, hf, rfl⟩)
+        · exact Or.inr (Or.inr hb)
+      · subst e
+        rcases haux b' hb' with h | h
+        · exact Or.inl h
+        · exact Or.inr ⟨b', h, rfl⟩
   cntF := some t.cnt
   cntRead _ m o v f hf hr := by cases hf; obtain ⟨_, _, _, h, -⟩ := hr; exact h
   roomF := none
@@ -471,6 +500,23 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     obtain ⟨m'', hc', -, -, -, -, hsn, -, -⟩ := t.remove_spec hv hlkD hown hr hq d
     rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
     simp only [hsn]
+  absRsv := true
+  absRsvSpec _ _ m o v n d hf hown hr hn hvn := by
+    rcases t.absReserve_spec hv hlkA hz hown hr hf n hn hvn d with ⟨k, nb, hc, hg, -⟩ | ⟨m', hc, hr', ⟨S, hS, hle, hS30⟩, hpw, -, haux, -⟩
+    · exact Or.inl ⟨k, _, hc, hg⟩
+    · refine Or.inr ⟨m', hc, hr', ?_, hpw.mono (fun w hw => ?_), fun w ⟨b', hb', e⟩ => ?_⟩
+      · show n.toNat ≤ (match rdP m' o t.sN with | some (.u32 S) => S.toNat / 2 | _ => 0)
+        simp only [hS]
+        rw [Tary.u32_toNat (show S < 2 ^ 32 by omega)]
+        exact (Nat.le_div_iff_mul_le (by decide)).mpr (by rw [Nat.mul_comm]; exact hle)
+      · rcases hw with ⟨f, hf, rfl⟩ | ⟨a, f, ha, hf, rfl⟩ | hb
+        · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+        · exact Or.inr (Or.inl ⟨a, f, ha, hf, rfl⟩)
+        · exact Or.inr (Or.inr hb)
+      · subst e
+        rcases haux b' hb' with h | h
+        · exact Or.inl h
+        · exact Or.inr ⟨b', h, rfl⟩
   cntF := some t.cnt
   cntRead _ m o v f hf hr := by cases hf; obtain ⟨_, _, _, h, -⟩ := hr; exact h
   roomF := none
@@ -567,6 +613,8 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     obtain ⟨m'', hc', -, -, -, -, -, hmx, -⟩ := t.remove_spec hv hlkM hlkU hlkD hown hr hq d
     rw [hc] at hc'; cases hc'
     simp only [hmx]
+  absRsv := false
+  absRsvSpec h := by cases h
   cntF := some t.nN
   cntRead _ m o v f hf hr := by
     cases hf

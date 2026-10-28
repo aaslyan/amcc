@@ -183,6 +183,32 @@ theorem ix_remove (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
     rw [(V.ix k).del_tv, (V.ix k).ready_tv] at hrdy'
     exact hrdy'
 
+/-- **Reserving room in an index, on the database** (`AbsReserve(n)`, the hashes): the list
+unchanged, the room at least `n`; or a trap exactly when the allocator refuses. -/
+theorem ix_absReserve (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj}
+    (ho : V.Owner s k o) (hr : (V.ix k).absRsv = true) (n : UInt32) (hn : n.toNat ≤ 2 ^ 29)
+    (hvn : (s.ix k o).length ≤ n.toNat) (d : Nat) :
+    (∃ kt r, callAt p d m ((V.ixc k).fn "AbsReserve") (argsV (V.ixc k) o.path ++ [.u32 n]) = .error (.trap kt) ∧
+      m.al.grant m.ah r = false) ∨
+    ∃ m' c', callAt p d m ((V.ixc k).fn "AbsReserve") (argsV (V.ixc k) o.path ++ [.u32 n]) = .ok (m', none) ∧
+      n.toNat ≤ c' ∧ V.AbsF m' (s.setIxC k o (s.ix k o) c') F := by
+  have hRep := hA.rep k o ho
+  rcases (V.ix k).absRsvSpec hr (V.key s k) m o.path ((s.ix k o).map rowP) n d hA.fresh (V.ownerAt hN ho) hRep hn
+    (by simpa using hvn) with ⟨kt, r, hc, hg⟩ | ⟨m', hc, hrep', hroom, hpw, haux⟩
+  · exact Or.inl ⟨kt, r, hc, hg⟩
+  refine Or.inr ⟨m', _, hc, hroom, op_frame (R := fun r => r ∈ s.ix k o) hN hA ho
+    (fun r hr => hA.live k o r hr) (fun r o' hr hr' => hA.uniq k o' o r hr' hr) (fun r hr => hr)
+    (fun r hr f hf => (V.spec s k).repReadable hRep _ (Or.inr ⟨rowP r, f,
+      ((V.ix k).rows_tv _ _ _).mpr (mem_map_rowP.mpr hr), by rw [(V.ix k).rn_eq]; exact hf, rfl⟩))
+    (hpw.mono (fun w hw => ?_)) ((callAt_fresh hc).2 hA.fresh) hrep' haux
+    (fun r hr => hA.live k o r hr) (fun r hr o' hne hr' => hne (hA.uniq k o' o r hr' hr))
+    (fun r hr hn => absurd hr hn) rfl⟩
+  rcases hw with h | ⟨x, f, hx, hf, rfl⟩ | h
+  · exact Or.inl h
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+    exact Or.inr (Or.inl ⟨rowP a, f, ⟨a, ha, rfl⟩, hf, rfl⟩)
+  · exact Or.inr (Or.inr h)
+
 end ops
 
 end Amcc.View
