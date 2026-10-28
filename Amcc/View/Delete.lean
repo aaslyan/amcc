@@ -23,7 +23,7 @@ variable {p : Program} (V : VSch p)
 /-- The database after row `b` of pool `t` goes back to it. -/
 def dealloc (s : State V.np V.ni) (t : Fin V.np) (b : Nat) : State V.np V.ni :=
   { s with live := fun t' => if t' = t then (s.live t).erase b else s.live t',
-           free := fun t' => if t' = t then s.free t + 1 else s.free t' }
+           free := fun t' => if t' = t then b :: s.free t else s.free t' }
 
 end VSch
 

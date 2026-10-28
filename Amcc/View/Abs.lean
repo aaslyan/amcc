@@ -67,8 +67,8 @@ structure VSch (p : Program) where
 /-- **A database.** -/
 structure State (np ni : Nat) where
   live : Fin np → List Nat
-  /-- How many rows each pool holds ready on its free list. -/
-  free : Fin np → Nat
+  /-- Each pool's free list, head first: the rows it hands out next. -/
+  free : Fin np → List Nat
   val : Obj → Ident → Value
   ix : Fin ni → Obj → List Nat
   /-- Each index instance's room: how many rows it holds without growing. -/
@@ -148,7 +148,7 @@ theorem flat_leaf {t : Fin V.np} (h : V.flatB t = true) : ∀ w ∈ Tpool.Zw V.s
 structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) : Prop where
   fresh : m.Fresh
   pool : ∀ t, Tpool.PoolRep (V.pool t) V.structs m V.gP (F t) (s.live t)
-  freeN : ∀ t, (F t).length = s.free t
+  freeN : ∀ t, F t = s.free t
   /-- Every live row of a pool with flat rows can be cleared (every leaf the clearing writes is
   there), so it can go back to its pool. -/
   clear : ∀ t, V.flatB t = true → ∀ b ∈ s.live t, Tpool.Clearable (V.pool t) V.structs m b

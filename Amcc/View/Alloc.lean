@@ -68,7 +68,7 @@ structure ZeroOk : Prop where
 /-- The database after pool `t` hands out row `b`. -/
 def alloc (s : State V.np V.ni) (t : Fin V.np) (b : Nat) : State V.np V.ni where
   live t' := if t' = t then b :: s.live t else s.live t'
-  free t' := if t' = t then s.free t - 1 else s.free t'
+  free t' := if t' = t then (s.free t).tail else s.free t'
   val y f := match y with
     | .row b' => if b' = b then V.zeroAt t [.fld f] else s.val y f
     | .inl (.blk b') a i => if b' = b then V.zeroAt t [.fld a, .idx i, .fld f] else s.val y f
@@ -227,7 +227,7 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
     {F' : Fin V.np → List Nat} (hbl : ∀ t', b ∉ s.live t') (hbo : ∀ t', t' ≠ t → b ∉ F t')
     (hbarr : ∀ vs, readMem m ⟨.blk b, []⟩ = some (.arr vs) → False)
     (hr' : PoolRep (V.pool t) V.structs m' V.gP (F' t) (b :: s.live t)) (hF' : ∀ t', t' ≠ t → F' t' = F t')
-    (hfr : (F' t).length = s.free t - 1)
+    (hfr : F' t = (s.free t).tail)
     (hnd : ((List.finRange V.np).flatMap fun t' => F' t' ++ (V.alloc s t b).live t').Nodup)
     (hcl : Cleared (V.pool t) V.structs m' b)
     (hpw : PWrites (fun r => r = fldPath V.gP (freeF (V.pool t)) ∨
@@ -575,22 +575,19 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
     · exact (V.ix k).auxZero m' o.path (new_zero k o ho hob) w a1
 
 /-- **Taking a row off a pool's free list, on the database.** -/
-theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin V.np} (hf : 0 < s.free t)
+theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin V.np} {b : Nat} {rest : List Nat}
+    (hf : s.free t = b :: rest)
     (hlk : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hz : ZOk (V.pool t) V.structs p) (hown : OwnerAt (V.pool t) V.gP) (d : Nat) :
-    ∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
+    ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
       (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b) := by
-  obtain ⟨b, rest, hF⟩ : ∃ b rest, F t = b :: rest := by
-    have := hA.freeN t
-    cases h : F t with
-    | nil => rw [h] at this; simp at this; omega
-    | cons b rest => exact ⟨b, rest, rfl⟩
+  have hF : F t = b :: rest := (hA.freeN t).trans hf
   have hr := hA.pool t
   rw [hF] at hr
   obtain ⟨m', hc, -, hr', hcl, hpw⟩ := Tpool.allocMaybe_pop hlk hz hown hr d
   have hbF : b ∈ F t := by rw [hF]; simp
   have hbl : ∀ t', b ∉ s.live t' := fun t' hb => V.live_not_free hA.nodup hb hbF
-  refine ⟨b, m', hc, hbl, fun t' => if t' = t then rest else F t', alloc_frame hN hZ hA hbl
+  refine ⟨m', hc, hbl, fun t' => if t' = t then rest else F t', alloc_frame hN hZ hA hbl
     (fun t' e hb' => flatMap_apart (f := fun t => F t ++ s.live t) (List.mem_finRange t) (List.mem_finRange t')
       (fun e'' => e e''.symm) hA.nodup (List.mem_append_left _ hbF) (List.mem_append_left _ hb'))
     (fun vs hvs => ?_) (by simpa using hr') (fun t' e => by simp [e]) ?_ ?_ hcl hpw⟩
@@ -601,7 +598,7 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
       have := hnext; simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore, fldPath, rowP] at this
       rw [readMem_blk_root] at hvs; simp [hvs, Value.getPath, Value.getStep] at this) hnext
       (fun i st h => by simp [rowP] at h) rfl
-  · have := hA.freeN t; rw [hF] at this; simp at this ⊢; omega
+  · simp [hf]
   · have hp : ((List.finRange V.np).flatMap fun t' =>
         (if t' = t then rest else F t') ++ (V.alloc s t b).live t').Perm
         ((List.finRange V.np).flatMap fun t' => F t' ++ s.live t') :=
@@ -655,7 +652,7 @@ theorem abs_nowrite (hA : V.AbsF m s F) {m' : Mem} (hw : PWrites (fun _ => False
 
 /-- **Taking a new row from the allocator, on the database**: the pool has no free row; the
 allocator either grants a new row, cleared and live now, or refuses (the call returns `NULL`). -/
-theorem pool_alloc_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin V.np} (hf : s.free t = 0)
+theorem pool_alloc_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin V.np} (hf : s.free t = [])
     (hlk : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hz : ZOk (V.pool t) V.structs p) (hown : OwnerAt (V.pool t) V.gP) (d : Nat) :
     (∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
@@ -663,7 +660,7 @@ theorem pool_alloc_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t :
     ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR none)) ∧
       V.Abs m' s := by
   have hF : F t = [] := by
-    have := hA.freeN t; rw [hf] at this; exact List.length_eq_zero_iff.mp this
+    exact (hA.freeN t).trans hf
   have hr := hA.pool t
   rw [hF] at hr
   have hlt : ∀ t' x, x ∈ F t' ++ s.live t' → x < m.next := fun t' x hx => (hA.pool t').lt x hx
@@ -785,7 +782,7 @@ variable {p : Program} {V : VSch p} {s : State V.np V.ni} {loc : Env} {Q : State
 
 /-- **Is the pool empty?** The test the client makes before taking a row. -/
 theorem veval_poolEmpty (t : Fin V.np) (ty : Ty) :
-    V.VEval s loc (.bin .eq (.rd (.fld (.glob V.g) (freeF (V.pool t)))) (.null ty)) (.bool (s.free t == 0)) := by
+    V.VEval s loc (.bin .eq (.rd (.fld (.glob V.g) (freeF (V.pool t)))) (.null ty)) (.bool (s.free t).isEmpty) := by
   intro m ⟨F, hA⟩
   have hh := (hA.pool t).head
   rw [VSch.gP, rdP_glob] at hh
@@ -818,10 +815,11 @@ theorem vex_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) {d : Nat} {t : Fin V.np} {x :
     have hcA := Tpool.alloc_ok hlkA hown hg hc
     rw [hargs] at hcA
     exact ext_cons (x_call_some hv0 rfl hcA) (hk b hbl m' hA')
-  by_cases hf : 0 < s.free t
-  · obtain ⟨b, m', hc, hbl, hA'⟩ := pool_alloc hN hZ hA hf hlkM hz hown d
+  by_cases hf : s.free t ≠ []
+  · obtain ⟨b, rest, he⟩ := List.exists_cons_of_ne_nil (by simpa using hf)
+    obtain ⟨m', hc, hbl, hA'⟩ := pool_alloc hN hZ hA he hlkM hz hown d
     exact got b m' hc hbl hA'
-  · rcases pool_alloc_new hN hZ hA (by omega) hlkM hz hown d with ⟨b, m', hc, hbl, hA'⟩ | ⟨m', hc, -⟩
+  · rcases pool_alloc_new hN hZ hA (by simpa using hf) hlkM hz hown d with ⟨b, m', hc, hbl, hA'⟩ | ⟨m', hc, -⟩
     · exact got b m' hc hbl hA'
     · have hcA := Tpool.alloc_trap hlkA hown hg hc
       rw [hargs] at hcA

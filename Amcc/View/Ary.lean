@@ -533,7 +533,7 @@ variable (V : VSch p)
 array empty with its zero room. -/
 def empty (rz : Ident → Value) : State V.np V.ni where
   live _ := []
-  free _ := 0
+  free _ := []
   val y f := if y = .glob V.g then rz f else .null
   ix _ _ := []
   cap k _ := (V.ix k).roomZ
