@@ -707,13 +707,13 @@ def finEqs (name ty : String) (vals : List String) : String :=
 def vixTerm (ix : Indexed) : String :=
   let t := tag ix
   if ix.field.reftype == .Rbtree then
-    s!"rbtreeV tr_{t} program {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
+    s!"rbtreeV tr_{t} program {t}_valid {t}_names (by decide) {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
   else if ix.field.reftype == .Bheap then
-    s!"bheapV bh_{t} program {t}_valid {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove"
+    s!"bheapV bh_{t} program {t}_valid (by decide) {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove"
   else if ix.field.reftype == .Thash && ix.openHash then
-    s!"ohashV oh_{t} program {t}_valid {t}_slotApart {t}_slotZero {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+    s!"ohashV oh_{t} program {t}_valid {t}_slotApart {t}_slotZero (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else if ix.field.reftype == .Thash then
-    s!"thashV th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+    s!"thashV th_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"llistV ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
 
 /-- **The schema's view file**: its `VSch`, the names check, and the pools and indexes by name. -/

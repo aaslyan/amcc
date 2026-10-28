@@ -24,7 +24,7 @@ def vixc : Fin 2 → FieldCtx
 
 def vixv : (k : Fin 2) → VIx program (vixc k)
   | ⟨0, _⟩ => llistV ctx_Book_zd_ord program Book_zd_ord_valid Book_zd_ord_lk_Insert Book_zd_ord_lk_Remove
-  | ⟨_ + 1, _⟩ => rbtreeV tr_Book_rb_ord program Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_InsertImpl Book_rb_ord_lk_Insert Book_rb_ord_lk_RemoveImpl Book_rb_ord_lk_Remove
+  | ⟨_ + 1, _⟩ => rbtreeV tr_Book_rb_ord program Book_rb_ord_valid Book_rb_ord_names (by decide) Book_rb_ord_lk_InsertImpl Book_rb_ord_lk_Insert Book_rb_ord_lk_RemoveImpl Book_rb_ord_lk_Remove
 
 def view : VSch program where
   g := "g_Venue"

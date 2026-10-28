@@ -63,6 +63,8 @@ structure VSch (p : Program) where
 /-- **A database.** -/
 structure State (np ni : Nat) where
   live : Fin np → List Nat
+  /-- How many rows each pool holds ready on its free list. -/
+  free : Fin np → Nat
   val : Obj → Ident → Value
   ix : Fin ni → Obj → List Nat
 
@@ -117,6 +119,7 @@ abbrev viewOf (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) : (V.spec s k).V :=
 structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) : Prop where
   fresh : m.Fresh
   pool : ∀ t, Tpool.PoolRep (V.pool t) V.structs m V.gP (F t) (s.live t)
+  freeN : ∀ t, (F t).length = s.free t
   nodup : ((List.finRange V.np).flatMap fun t => F t ++ s.live t).Nodup
   val : ∀ o f, V.ValAt s o f → rdP m o.path f = some (s.val o f)
   rep : ∀ k o, V.Owner s k o → (V.spec s k).Rep m o.path (V.viewOf s k o)

@@ -2,6 +2,8 @@ import Amcc.Gen.XrefIx
 import Amcc.Gen.XrefBheap
 import Amcc.Gen.XrefOhash
 import Amcc.Gen.TpoolProof
+import Amcc.Gen.EmptyProof
+import Amcc.Gen.ThashRemove
 
 /-!
 # An index, for the view
@@ -70,6 +72,13 @@ structure VIx (p : Program) (c : FieldCtx) where
   aux_eq : ∀ key, (S key).aux = aux
   kIns_eq : ∀ key, (S key).kIns = kIns
   kRem_eq : ∀ key, (S key).kRem = kRem
+  /-- A row whose index fields hold these zeros (a new row) is ready, its key `0`. -/
+  rz : List (Ident × Value)
+  readyZero : ∀ key m q, (∀ x ∈ rz, rdP m q x.1 = some x.2) → key q = 0 → RReady key m q
+  /-- An owner whose index fields hold these zeros (a new row) holds the empty index, with no blocks. -/
+  oz : List (Ident × Value)
+  repZero : ∀ key m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → (S key).Rep m o (tv key [])
+  auxZero : ∀ m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → ∀ w, ¬ aux m o w
 
 section llist
 open Amcc.Gen.Llist
@@ -94,6 +103,12 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   okOf _ o v q h _ := fun x y hx hy => h x y
     (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all)
   rready_reads _ m m' q h hag := lready_reads c q m m' hag h
+  rz := [(nextF c, .null), (prevF c, .null), (inF c, .bool false)]
+  readyZero _ m q h _ := ⟨⟨none, none, false⟩, ⟨h (nextF c, .null) (by simp), h (prevF c, .null) (by simp),
+    h (inF c, .bool false) (by simp)⟩, rfl⟩
+  oz := (Empty.llistZ c).map (fun x => (x.1, x.2.val))
+  repZero _ m o h := Empty.Llist.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
+  auxZero _ _ _ _ h := h
   on := ownerNames c
   wn := rowNames c
   rn := rowNames c
@@ -118,7 +133,7 @@ open Amcc.Gen.Rbtree.Side (insertBy mem_insertBy)
 variable (t : Tr)
 
 /-- `Rbtree`: an insert places the row after the equal keys. -/
-def rbtreeV (p : Program) (hv : t.Valid) (hok : TreeNamesOk p t)
+def rbtreeV (p : Program) (hv : t.Valid) (hok : TreeNamesOk p t) (hkz : decKey t.kt (some (zval t.kt)) = some 0)
     (hlkII : lookupFun p (t.c.fn "InsertImpl") = .ok (insertImplDef t.c))
     (hlkI : lookupFun p (t.c.fn "Insert") = .ok (insertDef t.c))
     (hlkRI : lookupFun p (t.c.fn "RemoveImpl") = .ok (removeImplDef t.c))
@@ -145,6 +160,19 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok : TreeNamesOk p t)
     · rw [hR _ (by simp [Tr.rowFields])]; exact hP
     · rw [hR _ (by simp [Tr.rowFields])]; exact hQ
     · rw [hR _ (by simp [Tr.rowFields])]; exact hI
+  rz := [(t.key, zval t.kt), (t.left, .null), (t.right, .null), (t.parent, .null), (t.red, .bool false),
+    (t.next, .null), (t.prev, .null), (t.inl, .bool false)]
+  readyZero key m q h hk := by
+    have hn : node t m q = some ⟨0, none, none, none, false⟩ := by
+      unfold node
+      rw [h (t.key, zval t.kt) (by simp), h (t.left, .null) (by simp), h (t.right, .null) (by simp), h (t.parent, .null) (by simp),
+        h (t.red, .bool false) (by simp), hkz]
+      rfl
+    refine ⟨⟨_, hn⟩, ⟨none, h (t.next, .null) (by simp)⟩, ⟨none, h (t.prev, .null) (by simp)⟩, h (t.inl, .bool false) (by simp), ?_⟩
+    simp [Rbtree.Tree.keyOf, hn, hk]
+  oz := (Empty.rbtreeZ t).map (fun x => (x.1, x.2.val))
+  repZero _ m o h := ⟨Empty.Tr.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx)), by simp, by decide⟩
+  auxZero _ _ _ _ h := h
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -168,7 +196,7 @@ open Amcc.Gen.ThashC
 variable (t : Th)
 
 /-- The chained `Thash`: an insert puts the row first. -/
-def thashV (p : Program) (hv : t.Valid)
+def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
     (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef t.c t.key))
     (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
@@ -194,6 +222,16 @@ def thashV (p : Program) (hv : t.Valid)
     have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
     exact ⟨by rw [hR _ (by simp [Th.rowFields])]; exact h1, by rw [hR _ (by simp [Th.rowFields])]; exact h2,
       by rw [hR _ (by simp [Th.rowFields])]; exact h3, kv, by rw [hR _ (by simp [Th.rowFields])]; exact h4, h5⟩
+  rz := [(t.inl, .bool false), (t.nx, .null), (t.hv, .u32 0), (t.key, zval t.kt)]
+  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.nx, .null) (by simp)]; rfl,
+    by rw [h (t.hv, .u32 0) (by simp)]; rfl, _, h (t.key, zval t.kt) (by simp), by rw [hkz]; rfl⟩
+  oz := (Empty.thashZ t).map (fun x => (x.1, x.2.val))
+  repZero _ m o h := Empty.Th.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
+  auxZero m o h w := by
+    rintro ⟨b, hb, -⟩
+    rw [h (t.bE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.bE, Empty.Z.null)) (List.mem_cons_self ..))] at hb
+    cases hb
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -218,6 +256,7 @@ variable (t : Oh)
 
 /-- The open `Thash`: an insert puts the row first. -/
 def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
     (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef t.c t.key))
     (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ohash.reserveDef t.c))
@@ -243,6 +282,16 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
     exact ⟨by rw [hR _ (by simp [Oh.rowFields])]; exact h1, by rw [hR _ (by simp [Oh.rowFields])]; exact h2,
       kv, by rw [hR _ (by simp [Oh.rowFields])]; exact h4, h5⟩
+  rz := [(t.inl, .bool false), (t.hv, .u32 0), (t.key, zval t.kt)]
+  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.hv, .u32 0) (by simp)]; rfl,
+    _, h (t.key, zval t.kt) (by simp), by rw [hkz]; rfl⟩
+  oz := (Empty.ohashZ t).map (fun x => (x.1, x.2.val))
+  repZero _ m o h := Empty.Oh.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
+  auxZero m o h w := by
+    rintro ⟨b, hb, -⟩
+    rw [h (t.sE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.sE, Empty.Z.null)) (List.mem_cons_self ..))] at hb
+    cases hb
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields
@@ -266,7 +315,7 @@ open Amcc.Gen.BheapC
 variable (t : Bh)
 
 /-- `Bheap`: an insert puts the row first (the view is a multiset). -/
-def bheapV (p : Program) (hv : t.Valid)
+def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
     (hlkI : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
     (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
@@ -291,6 +340,16 @@ def bheapV (p : Program) (hv : t.Valid)
     have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
     refine ⟨by rw [hR _ (by simp [Bh.rowFields])]; exact h1, by rw [hR _ (by simp [Bh.rowFields])]; exact h2, ?_⟩
     unfold Bh.keyN; rw [hR _ (by simp [Bh.rowFields])]; exact h3
+  rz := [(t.inl, .bool false), (t.ix, .u32 0), (t.key, zval t.kt)]
+  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.ix, .u32 0) (by simp)]; rfl,
+    by unfold Bh.keyN; rw [h (t.key, zval t.kt) (by simp), hkz]; rfl⟩
+  oz := (Empty.bheapZ t).map (fun x => (x.1, x.2.val))
+  repZero _ m o h := Empty.Bh.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
+  auxZero m o h w := by
+    rintro ⟨b, hb, -⟩
+    rw [h (t.eE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.eE, Empty.Z.null)) (List.mem_cons_self ..))] at hb
+    cases hb
   on := t.parFields
   wn := t.wFields
   rn := t.rowFields

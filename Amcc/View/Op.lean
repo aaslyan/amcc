@@ -354,6 +354,7 @@ theorem op_frame (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} (
     { fresh := hf'
       pool := fun t => ?_
       nodup := hA.nodup
+      freeN := hA.freeN
       val := fun y g hy => ?_
       rep := fun k' o' ho' => ?_
       empty := fun k' o' hno => ?_

@@ -31,12 +31,12 @@ def vixc : Fin 8 → FieldCtx
 def vixv : (k : Fin 8) → VIx program (vixc k)
   | ⟨0, _⟩ => llistV ctx_Bucket_zd_item program Bucket_zd_item_valid Bucket_zd_item_lk_Insert Bucket_zd_item_lk_Remove
   | ⟨1, _⟩ => llistV ctx_Owner_zd_item program Owner_zd_item_valid Owner_zd_item_lk_Insert Owner_zd_item_lk_Remove
-  | ⟨2, _⟩ => thashV th_Root_ind_item program Root_ind_item_valid Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_Find Root_ind_item_lk_Remove
-  | ⟨3, _⟩ => thashV th_Root_ind_owner program Root_ind_owner_valid Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_Find Root_ind_owner_lk_Remove
-  | ⟨4, _⟩ => ohashV oh_Root_ind_oitem program Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove
+  | ⟨2, _⟩ => thashV th_Root_ind_item program Root_ind_item_valid (by decide) Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_Find Root_ind_item_lk_Remove
+  | ⟨3, _⟩ => thashV th_Root_ind_owner program Root_ind_owner_valid (by decide) Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_Find Root_ind_owner_lk_Remove
+  | ⟨4, _⟩ => ohashV oh_Root_ind_oitem program Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero (by decide) Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove
   | ⟨5, _⟩ => llistV ctx_Root_zd_parked program Root_zd_parked_valid Root_zd_parked_lk_Insert Root_zd_parked_lk_Remove
-  | ⟨6, _⟩ => bheapV bh_Root_bh_item program Root_bh_item_valid Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove
-  | ⟨_ + 7, _⟩ => rbtreeV tr_Root_rb_item program Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_InsertImpl Root_rb_item_lk_Insert Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove
+  | ⟨6, _⟩ => bheapV bh_Root_bh_item program Root_bh_item_valid (by decide) Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove
+  | ⟨_ + 7, _⟩ => rbtreeV tr_Root_rb_item program Root_rb_item_valid Root_rb_item_names (by decide) Root_rb_item_lk_InsertImpl Root_rb_item_lk_Insert Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove
 
 def view : VSch program where
   g := "g_Root"

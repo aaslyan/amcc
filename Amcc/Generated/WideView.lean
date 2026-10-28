@@ -35,16 +35,16 @@ def vixc : Fin 13 → FieldCtx
 
 def vixv : (k : Fin 13) → VIx program (vixc k)
   | ⟨0, _⟩ => llistV ctx_Slot_zd_fill program Slot_zd_fill_valid Slot_zd_fill_lk_Insert Slot_zd_fill_lk_Remove
-  | ⟨1, _⟩ => rbtreeV tr_Slot_rb_fill program Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_InsertImpl Slot_rb_fill_lk_Insert Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove
+  | ⟨1, _⟩ => rbtreeV tr_Slot_rb_fill program Slot_rb_fill_valid Slot_rb_fill_names (by decide) Slot_rb_fill_lk_InsertImpl Slot_rb_fill_lk_Insert Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove
   | ⟨2, _⟩ => llistV ctx_Desk_zd_order program Desk_zd_order_valid Desk_zd_order_lk_Insert Desk_zd_order_lk_Remove
   | ⟨3, _⟩ => llistV ctx_Desk_zd_spare program Desk_zd_spare_valid Desk_zd_spare_lk_Insert Desk_zd_spare_lk_Remove
-  | ⟨4, _⟩ => bheapV bh_Desk_bh_spare program Desk_bh_spare_valid Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove
-  | ⟨5, _⟩ => thashV th_Exch_ind_order program Exch_ind_order_valid Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve Exch_ind_order_lk_Find Exch_ind_order_lk_Remove
-  | ⟨6, _⟩ => thashV th_Exch_ind_acct program Exch_ind_acct_valid Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve Exch_ind_acct_lk_Find Exch_ind_acct_lk_Remove
-  | ⟨7, _⟩ => ohashV oh_Exch_ind_fill program Exch_ind_fill_valid Exch_ind_fill_slotApart Exch_ind_fill_slotZero Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove
+  | ⟨4, _⟩ => bheapV bh_Desk_bh_spare program Desk_bh_spare_valid (by decide) Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove
+  | ⟨5, _⟩ => thashV th_Exch_ind_order program Exch_ind_order_valid (by decide) Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve Exch_ind_order_lk_Find Exch_ind_order_lk_Remove
+  | ⟨6, _⟩ => thashV th_Exch_ind_acct program Exch_ind_acct_valid (by decide) Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve Exch_ind_acct_lk_Find Exch_ind_acct_lk_Remove
+  | ⟨7, _⟩ => ohashV oh_Exch_ind_fill program Exch_ind_fill_valid Exch_ind_fill_slotApart Exch_ind_fill_slotZero (by decide) Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove
   | ⟨8, _⟩ => llistV ctx_Exch_zd_live program Exch_zd_live_valid Exch_zd_live_lk_Insert Exch_zd_live_lk_Remove
-  | ⟨9, _⟩ => rbtreeV tr_Exch_rb_order program Exch_rb_order_valid Exch_rb_order_names Exch_rb_order_lk_InsertImpl Exch_rb_order_lk_Insert Exch_rb_order_lk_RemoveImpl Exch_rb_order_lk_Remove
-  | ⟨10, _⟩ => bheapV bh_Exch_bh_order program Exch_bh_order_valid Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove
+  | ⟨9, _⟩ => rbtreeV tr_Exch_rb_order program Exch_rb_order_valid Exch_rb_order_names (by decide) Exch_rb_order_lk_InsertImpl Exch_rb_order_lk_Insert Exch_rb_order_lk_RemoveImpl Exch_rb_order_lk_Remove
+  | ⟨10, _⟩ => bheapV bh_Exch_bh_order program Exch_bh_order_valid (by decide) Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove
   | ⟨11, _⟩ => llistV ctx_Account_zd_order program Account_zd_order_valid Account_zd_order_lk_Insert Account_zd_order_lk_Remove
   | ⟨_ + 12, _⟩ => llistV ctx_Account_zd_hold program Account_zd_hold_valid Account_zd_hold_lk_Insert Account_zd_hold_lk_Remove
 

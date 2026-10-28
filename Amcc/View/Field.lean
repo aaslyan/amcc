@@ -79,6 +79,7 @@ theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (
     { fresh := hw.fresh'
       pool := fun t => pool_keep hw (hA.pool t) (fun x f ⟨ex, ef⟩ => ?_)
       nodup := hA.nodup
+      freeN := hA.freeN
       val := fun y' g' hy' => ?_
       rep := fun k o ho => ?_
       empty := hA.empty
