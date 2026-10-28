@@ -1,5 +1,6 @@
 import Amcc.Generated.ManySpecs
 import Amcc.View.Ary
+import Amcc.View.ReadOnly
 
 /-!
 # `many`: the database view

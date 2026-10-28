@@ -1,5 +1,6 @@
 import Amcc.Generated.Round1Specs
 import Amcc.View.Ary
+import Amcc.View.ReadOnly
 
 /-!
 # `round1`: the database view

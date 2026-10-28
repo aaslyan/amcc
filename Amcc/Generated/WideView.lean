@@ -1,5 +1,6 @@
 import Amcc.Generated.WideSpecs
 import Amcc.View.Ary
+import Amcc.View.ReadOnly
 
 /-!
 # `wide`: the database view

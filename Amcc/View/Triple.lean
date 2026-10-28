@@ -174,6 +174,42 @@ theorem vex_skip (hk : V.VEx q c as s loc Q T) : V.VEx q c (.skip :: as) s loc Q
 theorem vex_trap {k : Nat} (hT : T k) : V.VEx q c (.trap k :: as) s loc Q T :=
   fun _ _ => exk_head hT (execAt_trap' k _)
 
+/-- **Calling an index's insert that returns a value** (the hashes' `InsertMaybe`):
+the local `x` holds what it returns. -/
+theorem vex_insertR (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
+    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
+    (hlen : (s.ix k o).length + 3 < 2 ^ 29)
+    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
+    {x : Ident} (hx : (loc.get? x).isSome) {w : Value} (hret : (V.spec s k).insRet = some w)
+    {f : Ident} (hf : f = (V.ixc k).fn (V.spec s k).insOp)
+    {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
+    (hk : V.VEx q (cl q (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b))
+      (loc.set x w) Q T) :
+    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call (some x) f args :: as) s loc Q T := by
+  intro m ⟨F, hA⟩
+  subst hf
+  obtain ⟨m', hc, hA'⟩ := ix_insert hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen hroom d
+  rw [hret] at hc
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact vex_step (x_call_some hv0 (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) ⟨F, hA'⟩ hk
+
+/-- **A `forN` loop, on the database**, by an invariant on the database and the locals. -/
+theorem vex_forN {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat}
+    (hb : ∀ m, V.Abs m s → evalIndex (m.toStore loc) bd = .ok n)
+    (I : Nat → State V.np V.ni → Env → Prop) (h0 : I 0 s loc)
+    (hstep : ∀ i s' loc', i < n → I i s' loc' →
+      V.VEx q c ss s' (loc'.set x (.u32 (UInt32.ofNat i))) (fun s'' loc'' o => o = .normal ∧ I (i + 1) s'' loc'') T)
+    (hk : ∀ s' loc', I n s' loc' → V.VEx q c as s' (loc'.set x (.u32 (UInt32.ofNat n))) Q T) :
+    V.VEx q c (.forN x bd (Stmt.block ss) :: as) s loc Q T := by
+  intro m hA
+  refine exk_forN_inv (hb m hA)
+    (fun i σ => σ.tr = m.tr ∧ σ.host = m.host ∧ ∃ s', V.Abs σ.toMem s' ∧ I i s' σ.loc)
+    (fun i σ hi ⟨h1, h2, s', hA', hI⟩ => exk_mono (hstep i s' σ.loc hi hI σ.toMem hA')
+      (fun σ₁ o ⟨e1, e2, s'', hA'', ho, hI'⟩ => ⟨ho, e1.trans h1, e2.trans h2, s'', hA'', hI'⟩))
+    ⟨rfl, rfl, s, by rwa [Mem.toStore_toMem], h0⟩
+    (fun σ' ⟨h1, h2, s', hA', hI⟩ => exk_mono (hk s' σ'.loc hI σ'.toMem hA') (fun _ _ h => post_mono ⟨h1, h2⟩ h))
+
 /-- **A client function, on the database**: from a memory holding `s`, the call
 returns into a memory holding some `s'` with `R s' r` (`r` the value it
 returns), the trace and the host kept, or stops at a trap `T` allows. -/

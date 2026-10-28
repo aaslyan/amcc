@@ -556,6 +556,38 @@ theorem exk_blk {ss : List Stmt} (k : ExK prog c (ss ++ as) σ Q T) : ExK prog c
 
 end exk
 
+/-- A `forN` sweep by an invariant, each iteration running on or stopping at a trap `T` allows. -/
+theorem forLoop_invK {body : CSubset.Store → Except Err (CSubset.Store × Outcome)} {x : Ident} {N : Nat}
+    (I : Nat → CSubset.Store → Prop) (T : Nat → Prop)
+    (hstep : ∀ i σ, i < N → I i σ →
+      (∃ σ₁, body (σ.setLocal x (.u32 (UInt32.ofNat i))) = .ok (σ₁, .normal) ∧ I (i + 1) σ₁) ∨
+        ∃ k, T k ∧ body (σ.setLocal x (.u32 (UInt32.ofNat i))) = .error (.trap k)) :
+    ∀ rem i σ, i + rem = N → I i σ →
+      (∃ σN, I N σN ∧ forLoop body x i rem σ = .ok (σN.setLocal x (.u32 (UInt32.ofNat N)), .normal)) ∨
+        ∃ k, T k ∧ forLoop body x i rem σ = .error (.trap k)
+  | 0, i, σ, he, h => .inl ⟨σ, by simpa using he ▸ h, by simp at he; subst he; rfl⟩
+  | rem + 1, i, σ, he, h => by
+    rcases hstep i σ (by omega) h with ⟨σ₁, hb, h₁⟩ | ⟨k, hk, hb⟩
+    · rcases forLoop_invK I T hstep rem (i + 1) σ₁ (by omega) h₁ with ⟨σN, hN, hl⟩ | ⟨k, hk, hl⟩
+      · exact .inl ⟨σN, hN, by simp only [forLoop, hb, bind, Except.bind, hl]⟩
+      · exact .inr ⟨k, hk, by simp only [forLoop, hb, bind, Except.bind, hl]⟩
+    · exact .inr ⟨k, hk, by simp only [forLoop, hb, bind, Except.bind]⟩
+
+/-- **A `forN` statement by an invariant**, as a step of a block that runs on or stops at a trap. -/
+theorem exk_forN_inv {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    {T : Nat → Prop} {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat} (hb : evalIndex σ bd = .ok n)
+    (I : Nat → CSubset.Store → Prop)
+    (hstep : ∀ i σ, i < n → I i σ →
+      ExK prog c ss (σ.setLocal x (.u32 (UInt32.ofNat i))) (fun σ₁ o => o = .normal ∧ I (i + 1) σ₁) T)
+    (h0 : I 0 σ) (k : ∀ σ', I n σ' → ExK prog c as (σ'.setLocal x (.u32 (UInt32.ofNat n))) Q T) :
+    ExK prog c (.forN x bd (Stmt.block ss) :: as) σ Q T := by
+  rcases forLoop_invK (body := execAt prog c (Stmt.block ss)) (x := x) (N := n) I T (fun i σ hi h => by
+      rcases hstep i σ hi h with ⟨σ₁, o, hb', rfl, h₁⟩ | ⟨k, hk, hb'⟩
+      · exact .inl ⟨σ₁, hb', h₁⟩
+      · exact .inr ⟨k, hk, hb'⟩) n 0 σ (by omega) h0 with ⟨σN, hN, hl⟩ | ⟨k', hk, hl⟩
+  · exact exk_cons (by rw [x_forN hb]; exact hl) (k σN hN)
+  · exact exk_head hk (by rw [x_forN hb]; exact hl)
+
 /-- Entering a function whose body runs to its end or to a named trap. -/
 theorem callAt_exk {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
     {ss : List Stmt} {R : Mem → Option Value → Prop} {T : Nat → Prop}

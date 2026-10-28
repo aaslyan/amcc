@@ -407,4 +407,65 @@ theorem fld_not_elemarr {m : Mem} {b : Nat} {vs : List Value} (hb : readMem m �
   rw [getPath_arr_elem_fld hvs hf] at hx
   exact absurd hx (by simp)
 
+/-! ## Writing what is there
+
+A write of the value a field already holds changes nothing (`wrP_self`):
+`Env.set`, `Heap.set`, `List.set` and `Value.setPath` all give back what they
+were given. -/
+
+theorem env_set_self : ∀ (e : Env) (x : Ident) (v : Value), e.get? x = some v → e.set x v = e
+  | [], _, _, h => by simp [Env.get?] at h
+  | (k, w) :: rest, x, v, h => by
+    simp only [Env.get?] at h
+    simp only [Env.set]
+    split
+    · next e => simp only [e, if_true, Option.some.injEq] at h; subst e; rw [h]
+    · next e => simp only [e, if_false] at h; rw [env_set_self rest x v h]
+
+theorem heap_set_self : ∀ (hp : Heap) (b : Nat) (v : Value), hp.get? b = some v → hp.set b v = hp
+  | [], _, _, h => by simp [Heap.get?] at h
+  | (k, w) :: rest, b, v, h => by
+    simp only [Heap.get?] at h
+    simp only [Heap.set]
+    split
+    · next e => simp only [e, if_true, Option.some.injEq] at h; subst e; rw [h]
+    · next e => simp only [e, if_false] at h; rw [heap_set_self rest b v h]
+
+theorem setStep_self {v w : Value} {st : PathStep} (h : v.getStep st = some w) : v.setStep st w = some v := by
+  cases v <;> cases st <;> simp only [Value.getStep] at h <;> try cases h
+  · next fs f => simp only [Value.setStep, h, Option.isSome_some, if_true, env_set_self fs f w h]
+  · next vs i =>
+    have hi : i < vs.length := by
+      rcases Nat.lt_or_ge i vs.length with hi | hi
+      · exact hi
+      · rw [List.getElem?_eq_none hi] at h; cases h
+    have e : vs[i]'hi = w := by rw [List.getElem?_eq_getElem hi] at h; exact Option.some.inj h
+    simp only [Value.setStep, hi, if_true, Option.some.injEq, Value.arr.injEq, ← e]
+    exact List.set_getElem_self hi
+
+theorem setPath_self : ∀ (ss : List PathStep) (v w : Value), v.getPath ss = some w → v.setPath ss w = some v
+  | [], v, w, h => by simp only [Value.getPath, Option.some.injEq] at h; subst h; rfl
+  | st :: ss, v, w, h => by
+    simp only [Value.getPath] at h
+    split at h
+    · next v' hv' => simp only [Value.setPath, hv', setPath_self ss v' w h, setStep_self hv']
+    · cases h
+
+/-- **Writing a field the value it holds** leaves memory as it was. -/
+theorem wrP_self {m : Mem} {q : Path} {f : Ident} {v : Value} (h : rdP m q f = some v) : wrP m q f v = m := by
+  simp only [rdP, readMem, Store.readPath] at h
+  unfold wrP Store.writePath
+  split at h
+  · cases h
+  · next rv hr =>
+    rw [setPath_self _ _ _ h]
+    simp only
+    cases hroot : (fldPath q f).root with
+    | glob g =>
+      have : (m.toStore []).glb.get? g = some rv := by simpa [Store.rootVal, hroot] using hr
+      simp only [Store.setRoot, Store.toMem, env_set_self _ _ _ this]; rfl
+    | blk b =>
+      have : Heap.get? (m.toStore []).hp b = some rv := by simpa [Store.rootVal, hroot] using hr
+      simp only [Store.setRoot, Store.toMem, heap_set_self _ _ _ this]; rfl
+
 end Amcc.Logic

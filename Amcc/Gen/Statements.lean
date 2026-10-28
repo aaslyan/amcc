@@ -747,6 +747,7 @@ def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String :
   let ni := vixs.length
   let mut out := s!"import {pre}.{M}Specs
 import Amcc.View.Ary
+import Amcc.View.ReadOnly
 
 /-!
 # `{stem}`: the database view

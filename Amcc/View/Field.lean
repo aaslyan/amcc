@@ -1,4 +1,5 @@
 import Amcc.View.Ins
+import Amcc.Gen.PtrProof
 
 /-!
 # Field access on the database
@@ -211,5 +212,20 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
 theorem field_write (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} (hy : V.ValAt s y g)
     (hg : V.FieldFree g) (v : Value) : V.AbsF (wrP m y.path g v) (s.setVal y g v) F :=
   field_writeW hN hA hy (V.writeOk_of_free hg s y v)
+
+/-- **A `Ptr` field's generated `Set(v)`, on the database**: the call writes the
+field (no index reads it) and memory holds the database with that value. -/
+theorem ptr_set (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx}
+    (hlk : lookupFun p (c.fn "Set") = .ok (Ptr.setDef c)) {y : Obj} (hown : OwnerAt c y.path)
+    (hy : V.ValAt s y c.fld) (hg : V.FieldFree c.fld) (v : Value) (d : Nat) :
+    callAt p d m (c.fn "Set") (argsV c y.path ++ [v]) = .ok (wrP m y.path c.fld v, none) ∧
+      V.AbsF (wrP m y.path c.fld v) (s.setVal y c.fld v) F :=
+  ⟨Ptr.set_spec hlk hown (field_read hA hy) v d, field_write hN hA hy hg v⟩
+
+/-- **A `Ptr` field's generated `Get()`, on the database**: the field's value, memory unchanged. -/
+theorem ptr_get (hA : V.AbsF m s F) {c : FieldCtx} (hlk : lookupFun p (c.fn "Get") = .ok (Ptr.getDef c))
+    {y : Obj} (hown : OwnerAt c y.path) (hy : V.ValAt s y c.fld) (d : Nat) :
+    callAt p d m (c.fn "Get") (argsV c y.path) = .ok (m, some (s.val y c.fld)) :=
+  Ptr.get_spec hlk hown (field_read hA hy) d
 
 end Amcc.View

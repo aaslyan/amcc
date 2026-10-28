@@ -111,5 +111,11 @@ For the exchange's helpers (2026-10-28):
   keeps the trace and the host (the view's program is host-free, `VSch.hf`).
   Added rules: `vex_ret`, `vex_svar`, `vex_blk`, and `vcall` (a client
   function proved on the view, as a call).
+- More rules: `vex_insertR` (an insert that returns, the hashes'
+  `InsertMaybe`), `vex_forN` (a loop by an invariant on the database),
+  `vex_setSame` (a field written the value it holds: `wrP_self`), `ptr_set`
+  and `ptr_get` (a `Ptr` field's generated functions), `inl_qfind` (an
+  inline array's `qFind`), and the read-only blocks (`VExR`, `vcallR`:
+  a helper that only looks up, memory unchanged).
 
 Next: the exchange's `Store/A` rebuilt on the view (in its repository).
