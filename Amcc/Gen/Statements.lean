@@ -735,6 +735,7 @@ def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String :
             | _, _ => none
           else none)
   let vixs := ixs.filter (fun ix => hasIxSpec d ix && (ownOf ix).isSome && (poolOf ix.ctx.elem).isSome)
+  let taries := ixs.filter (fun ix => ix.field.reftype == .Tary && (ownOf ix).isSome)
   let keyOf (ix : Indexed) : String :=
     if ix.field.reftype == .Rbtree || ix.field.reftype == .Bheap then s!"some {(sortKey d ix).1.quote}"
     else if ix.field.reftype == .Thash then s!"some {(hashKey d ix).1.quote}"
@@ -745,7 +746,7 @@ def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String :
   let np := pools.length
   let ni := vixs.length
   let mut out := s!"import {pre}.{M}Specs
-import Amcc.View.Alloc
+import Amcc.View.Ary
 
 /-!
 # `{stem}`: the database view
@@ -783,6 +784,7 @@ def view : VSch program where
   rootVals := {strs ((root.map (valFields d)).getD [])}
   rowVals := {finFun (pools.map (fun q => strs (valsOf q.ctx.elem))) "[]"}
   inls := {finFun (pools.map (fun q => s!"{pr ((inlsOf q.ctx.elem).map (fun (a, n, _) => (a, n)))}")) "[]"}
+  tarys := [{", ".intercalate (taries.map (fun ix => s!"(ctx_{tag ix}, ({(ownOf ix).getD ".root"} : Own {np}))"))}]
   inlVals := fun t a => {finFun (pools.map (fun q => String.join ((inlsOf q.ctx.elem).map (fun (a, _, e) =>
       s!"if a == {a.quote} then {strs (valsOf e)} else ")) ++ "[]")) "[]" |>.replace "fun t => " ""}
 

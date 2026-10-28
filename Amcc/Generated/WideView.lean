@@ -1,5 +1,5 @@
 import Amcc.Generated.WideSpecs
-import Amcc.View.Alloc
+import Amcc.View.Ary
 
 /-!
 # `wide`: the database view
@@ -63,6 +63,7 @@ def view : VSch program where
   rootVals := ["p_last"]
   rowVals := fun t => match t.val with | 0 => ["id", "price", "due", "live", "p_desk", "p_acct", "p_peer"] | 1 => ["id", "p_best"] | 2 => ["id"] | 3 => ["id", "qty", "p_slot"] | _ => []
   inls := fun t => match t.val with | 0 => [] | 1 => [("slot", 3)] | 2 => [] | 3 => [] | _ => []
+  tarys := [(ctx_Exch_tick, (.root : Own 4))]
   inlVals := fun t a => match t.val with | 0 => [] | 1 => if a == "slot" then ["n_fill"] else [] | 2 => [] | 3 => [] | _ => []
 
 /-- The names keep the view's parts apart. -/

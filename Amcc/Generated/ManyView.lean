@@ -1,5 +1,5 @@
 import Amcc.Generated.ManySpecs
-import Amcc.View.Alloc
+import Amcc.View.Ary
 
 /-!
 # `many`: the database view
@@ -41,6 +41,7 @@ def view : VSch program where
   rootVals := []
   rowVals := fun t => match t.val with | 0 => ["id"] | 1 => ["id", "px", "p_book"] | _ => []
   inls := fun t => match t.val with | 0 => [] | 1 => [] | _ => []
+  tarys := []
   inlVals := fun t a => match t.val with | 0 => [] | 1 => [] | _ => []
 
 /-- The names keep the view's parts apart. -/

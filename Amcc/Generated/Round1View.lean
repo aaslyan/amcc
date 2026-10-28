@@ -1,5 +1,5 @@
 import Amcc.Generated.Round1Specs
-import Amcc.View.Alloc
+import Amcc.View.Ary
 
 /-!
 # `round1`: the database view
@@ -53,6 +53,7 @@ def view : VSch program where
   rootVals := []
   rowVals := fun t => match t.val with | 0 => ["id", "grp", "key", "qty", "deadline", "parked", "p_bucket", "p_owner"] | 1 => ["key", "total", "p_group"] | 2 => ["id"] | _ => []
   inls := fun t => match t.val with | 0 => [] | 1 => [] | 2 => [] | _ => []
+  tarys := [(ctx_Root_record, (.root : Own 3))]
   inlVals := fun t a => match t.val with | 0 => [] | 1 => [] | 2 => [] | _ => []
 
 /-- The names keep the view's parts apart. -/
