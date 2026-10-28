@@ -623,6 +623,28 @@ theorem mem_insertBy {key : α → Nat} {ws : Bool} {l x : α} :
       · rintro (h | h | h) <;> simp [h]
       · rintro (h | h | h) <;> simp [h]
 
+/-- Inserting by key into a list ascending by key keeps it ascending. -/
+theorem insertBy_sorted {key : α → Nat} (l : α) :
+    ∀ xs : List α, xs.Pairwise (fun a b => key a ≤ key b) →
+      (insertBy key true l xs).Pairwise (fun a b => key a ≤ key b)
+  | [], _ => by simp [insertBy]
+  | x :: xs, hp => by
+    rw [List.pairwise_cons] at hp
+    simp only [insertBy]
+    split
+    · next hc =>
+      simp only [ahead, if_true] at hc
+      refine List.pairwise_cons.mpr ⟨fun b hb => ?_, List.pairwise_cons.mpr hp⟩
+      rcases List.mem_cons.mp hb with rfl | hb
+      · omega
+      · have := hp.1 b hb; omega
+    · next hc =>
+      simp only [ahead, if_true] at hc
+      refine List.pairwise_cons.mpr ⟨fun b hb => ?_, insertBy_sorted l xs hp.2⟩
+      rcases mem_insertBy.mp hb with rfl | hb
+      · omega
+      · exact hp.1 b hb
+
 theorem length_insertBy {key : α → Nat} {ws : Bool} {l : α} :
     ∀ (xs : List α), (insertBy key ws l xs).length = xs.length + 1
   | [] => rfl
