@@ -63,6 +63,25 @@ theorem vexr_read (hE : ExtOf p q) {d : Nat} {x f : Ident} {args : List Expr} {v
   obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
   exact ex_cons (x_call_some hv0 (hargs m hA) (callAt_extOf hE hc)) (hk w hw m hA)
 
+/-- **A `forN` loop that only reads**, by an invariant on the locals. -/
+theorem vexr_forN {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat}
+    (hb : ∀ m, V.Abs m s → evalIndex (m.toStore loc) bd = .ok n)
+    (I : Nat → Env → Prop) (h0 : I 0 loc)
+    (hstep : ∀ i loc', i < n → I i loc' →
+      V.VExR q c ss s (loc'.set x (.u32 (UInt32.ofNat i))) (fun loc'' o => o = .normal ∧ I (i + 1) loc''))
+    (hk : ∀ loc', I n loc' → V.VExR q c as s (loc'.set x (.u32 (UInt32.ofNat n))) Q) :
+    V.VExR q c (.forN x bd (Stmt.block ss) :: as) s loc Q := by
+  intro m hA
+  refine ex_forN_inv (hb m hA) (fun i σ => σ.toMem = m ∧ I i σ.loc)
+    (fun i σ hi ⟨h1, h2⟩ => ?_) ⟨rfl, h0⟩ (fun σ ⟨h1, h2⟩ => ?_)
+  · have e : σ = m.toStore σ.loc := by rw [← h1]; rfl
+    rw [e]
+    obtain ⟨σ₁, o, hx, hm, ho, hI⟩ := hstep i σ.loc hi h2 m hA
+    exact ⟨σ₁, o, hx, ho, hm, hI⟩
+  · have e : σ = m.toStore σ.loc := by rw [← h1]; rfl
+    rw [e]
+    exact hk σ.loc h2 m hA
+
 /-- **A client function that only reads, as a call**: it returns `w`, memory unchanged. -/
 theorem vcallR {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env} {ss : List Stmt} {w : Value}
     (hlk : lookupFun q f = .ok fd) (hfr : ∀ m : Mem, buildFrame m fd args = .ok fr) (hb : fd.body = Stmt.block ss)
