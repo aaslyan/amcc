@@ -23,9 +23,9 @@ theorem push_spec {s : State view.np view.ni} {bk o d : Nat} {loc : Env}
       s' = (s.setIx i_Book_zd_ord (.row bk) (s.ix i_Book_zd_ord (.row bk) ++ [o])).setVal (.row o) "p_book"
         (.ptr (Tpool.rowP bk))) := by
   refine vex_insert view_names (k := i_Book_zd_ord) (o := .row bk) (b := o) ⟨bk, hbk, rfl⟩ ho hout
-    (fun _ _ => trivial) hlen rfl (fun _ => args2 (ev_var hb) (ev_var ho')) ?_
+    (fun _ _ => trivial) hlen rfl (vargs_cons (veval_var hb) (vargs_cons (veval_var ho') vargs_nil)) ?_
   refine vex_set view_names (y := .row o) ho' ⟨p_Ord, ho, by decide⟩ (view.fieldFree_of (by decide))
-    (fun _ => ev_var hb) ?_
+    (veval_var hb) ?_
   exact vex_nil rfl
 
 end Generated.many
