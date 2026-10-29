@@ -580,14 +580,14 @@ theorem pool_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin
     (hlk : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hz : ZOk (V.pool t) V.structs p) (hown : OwnerAt (V.pool t) V.gP) (d : Nat) :
     ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b) := by
+      (∀ t', b ∉ s.live t') ∧ m'.next = m.next ∧ V.Abs m' (V.alloc s t b) := by
   have hF : F t = b :: rest := (hA.freeN t).trans hf
   have hr := hA.pool t
   rw [hF] at hr
-  obtain ⟨m', hc, -, hr', hcl, hpw⟩ := Tpool.allocMaybe_pop hlk hz hown hr d
+  obtain ⟨m', hc, -, hr', hcl, hpw, hnx⟩ := Tpool.allocMaybe_pop hlk hz hown hr d
   have hbF : b ∈ F t := by rw [hF]; simp
   have hbl : ∀ t', b ∉ s.live t' := fun t' hb => V.live_not_free hA.nodup hb hbF
-  refine ⟨m', hc, hbl, fun t' => if t' = t then rest else F t', alloc_frame hN hZ hA hbl
+  refine ⟨m', hc, hbl, hnx, fun t' => if t' = t then rest else F t', alloc_frame hN hZ hA hbl
     (fun t' e hb' => flatMap_apart (f := fun t => F t ++ s.live t) (List.mem_finRange t) (List.mem_finRange t')
       (fun e'' => e e''.symm) hA.nodup (List.mem_append_left _ hbF) (List.mem_append_left _ hb'))
     (fun vs hvs => ?_) (by simpa using hr') (fun t' e => by simp [e]) ?_ ?_ hcl hpw⟩
@@ -656,7 +656,7 @@ theorem pool_alloc_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t :
     (hlk : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hz : ZOk (V.pool t) V.structs p) (hown : OwnerAt (V.pool t) V.gP) (d : Nat) :
     (∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b)) ∨
+      (∀ t', b ∉ s.live t') ∧ b = m.next ∧ m'.next = m.next + 1 ∧ V.Abs m' (V.alloc s t b)) ∨
     ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR none)) ∧
       V.Abs m' s ∧ m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = false := by
   have hF : F t = [] := by
@@ -668,7 +668,12 @@ theorem pool_alloc_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t :
   | true =>
     obtain ⟨m', hc, -, hr', hcl, hpw, -⟩ := Tpool.allocMaybe_new hlk hz hown hr hg d
     have hbl : ∀ t', m.next ∉ s.live t' := fun t' h => Nat.lt_irrefl _ (hlt t' _ (List.mem_append_right _ h))
-    refine Or.inl ⟨m.next, m', hc, hbl, F, alloc_frame hN hZ hA hbl
+    have hnx : m'.next = m.next + 1 := by
+      obtain ⟨z, hz0, -⟩ := hz.zero
+      have he := Tpool.allocMaybe_empty hlk hown hr hz0 d
+      rw [hg, if_pos rfl, hc] at he
+      cases he; rfl
+    refine Or.inl ⟨m.next, m', hc, hbl, rfl, hnx, F, alloc_frame hN hZ hA hbl
       (fun t' _ h => Nat.lt_irrefl _ (hlt t' _ (List.mem_append_left _ h)))
       (fun vs hvs => by
         have := readMem_root_lt hA.fresh (P := ⟨.blk m.next, []⟩) rfl (by rw [hvs]; rfl); omega)
@@ -695,7 +700,7 @@ theorem pool_alloc_grant (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t
     (hz : ZOk (V.pool t) V.structs p) (hown : OwnerAt (V.pool t) V.gP)
     (hg : m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = true) (d : Nat) :
     ∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) V.gP) = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b) := by
+      (∀ t', b ∉ s.live t') ∧ b = m.next ∧ m'.next = m.next + 1 ∧ V.Abs m' (V.alloc s t b) := by
   rcases pool_alloc_new hN hZ hA hf hlk hz hown d with h | ⟨_, _, _, hg'⟩
   · exact h
   · rw [hg] at hg'; cases hg'
@@ -829,9 +834,9 @@ theorem vex_alloc (hN : V.NamesOk) (hZ : V.ZeroOk) (hE : ExtOf p q) {d : Nat} {t
     exact vex_step (x_call_some hv0 rfl (callAt_extOf hE hcA)) (callAt_io V.hf hcA) hA' (hk b hbl)
   by_cases hf : s.free t ≠ []
   · obtain ⟨b, rest, he⟩ := List.exists_cons_of_ne_nil (by simpa using hf)
-    obtain ⟨m', hc, hbl, hA'⟩ := pool_alloc hN hZ hA he hlkM hz hown d
+    obtain ⟨m', hc, hbl, -, hA'⟩ := pool_alloc hN hZ hA he hlkM hz hown d
     exact got b m' hc hbl hA'
-  · rcases pool_alloc_new hN hZ hA (by simpa using hf) hlkM hz hown d with ⟨b, m', hc, hbl, hA'⟩ | ⟨m', hc, -, -⟩
+  · rcases pool_alloc_new hN hZ hA (by simpa using hf) hlkM hz hown d with ⟨b, m', hc, hbl, -, -, hA'⟩ | ⟨m', hc, -, -⟩
     · exact got b m' hc hbl hA'
     · have hcA := Tpool.alloc_trap (hE.2 _ _ hlkA) hown hg (callAt_extOf hE hc)
       rw [hargs] at hcA
@@ -851,7 +856,7 @@ theorem vex_alloc_head (hN : V.NamesOk) (hZ : V.ZeroOk) (hE : ExtOf p q) {d : Na
   have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
   have hargs : (argsV (V.pool t) V.gP) = [] := by unfold argsV; rw [hZ.root t]
   obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
-  obtain ⟨m', hc, hbl, hA'⟩ := pool_alloc hN hZ hA hfree hlkM hz hown d
+  obtain ⟨m', hc, hbl, -, hA'⟩ := pool_alloc hN hZ hA hfree hlkM hz hown d
   have hcA := Tpool.alloc_ok hlkA hown ((hA.pool t).glob hown) hc
   rw [hargs] at hcA
   exact vex_step (x_call_some hv0 rfl (callAt_extOf hE hcA)) (callAt_io V.hf hcA) hA' (hk hbl)

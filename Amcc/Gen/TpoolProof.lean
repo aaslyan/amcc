@@ -218,7 +218,8 @@ theorem allocMaybe_pop {p : Program} (hlk : lookupFun p (c.fn "AllocMaybe") = .o
     (hr : PoolRep c structs m o (b :: F) L) (d : Nat) :
     ∃ m', callAt p d m (c.fn "AllocMaybe") (argsV c o) = .ok (m', some (encR (some b))) ∧ b ∉ L ∧
       PoolRep c structs m' o F (b :: L) ∧ Cleared c structs m' b ∧
-      PWrites (fun r => r = fldPath o (freeF c) ∨ ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) w.1) m m' := by
+      PWrites (fun r => r = fldPath o (freeF c) ∨ ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) w.1) m m' ∧
+      m'.next = m.next := by
   have hfr := allocMaybe_frame (structs := structs) hown (hr.glob hown)
   generalize hloc : frameOf c o [] [] [ptrL "_r" c.elem] = loc at hfr
   have hpar : loc.get? "parent" = some (.ptr o) := by rw [← hloc]; frame_get hown
@@ -245,9 +246,14 @@ theorem allocMaybe_pop {p : Program} (hlk : lookupFun p (c.fn "AllocMaybe") = .o
   -- what holds after the writes
   have post : ∀ m', (∀ w ∈ Zw structs c.elem, readMem m' (pathApp (rowP b) ([] ++ w.1)) = some w.2.2) →
       PWrites (fun r => ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) ([] ++ w.1)) m1 m' → (m1.Fresh → m'.Fresh) →
+      m'.next = m1.next →
       PoolRep c structs m' o F (b :: L) ∧ Cleared c structs m' b ∧
-      PWrites (fun r => r = fldPath o (freeF c) ∨ ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) w.1) m m' := by
-    intro m' hvals hpw hfr'
+      PWrites (fun r => r = fldPath o (freeF c) ∨ ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) w.1) m m' ∧
+      m'.next = m.next := by
+    intro m' hvals hpw hfr' hnx
+    suffices H : PoolRep c structs m' o F (b :: L) ∧ Cleared c structs m' b ∧
+        PWrites (fun r => r = fldPath o (freeF c) ∨ ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) w.1) m m' from
+      ⟨H.1, H.2.1, H.2.2, by rw [hnx]; exact wrP_next _ _ _ _⟩
     have hW : ∀ r, r.root ≠ .blk b → (readMem m1 r).isSome → readMem m' r = readMem m1 r := fun r hrr hrs =>
       hpw.2 r (fun w ⟨w', _, e⟩ => by rw [e, overlaps_symm]; exact rowP_overlaps hrr) hrs
     have hm1 : ∀ r, (fldPath o (freeF c)).overlaps r = false → readMem m1 r = readMem m r := fun r h =>
@@ -285,15 +291,16 @@ theorem allocMaybe_pop {p : Program} (hlk : lookupFun p (c.fn "AllocMaybe") = .o
       exact h0.trans (hpw.mono (fun r ⟨w, hw, e⟩ => Or.inr ⟨w, hw, by simpa using e⟩))
   obtain ⟨m', w', hcall, rfl, hpost⟩ := callAt_some
     (P := fun m' w' => w' = encR (some b) ∧ PoolRep c structs m' o F (b :: L) ∧ Cleared c structs m' b ∧
-      PWrites (fun r => r = fldPath o (freeF c) ∨ ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) w.1) m m')
+      PWrites (fun r => r = fldPath o (freeF c) ∨ ∃ w ∈ Zw structs c.elem, r = pathApp (rowP b) w.1) m m' ∧
+      m'.next = m.next)
     hlk hfr allocMaybe_body (by
       refine s_var (by simp [hr0]) (ev_pq hpar hr.head) ?_
       refine ex_if (ev_ne_null_encR (by rw [Env.get?_set_self, hr0]; rfl)) ?_
       simp only [Option.isSome_some, if_true, List.cons_append, List.append_assoc, List.singleton_append]
       refine ex_cons (x_set_pq hpar1 hr.head (ev_pq hr1 hv)) ?_
       rw [zeroAt_row]
-      refine ex_writes hr1 [] _ m1 hz.1 hcl1 (fun w hw σ => zw_eval structs _ _ w hw σ) (fun m' hvals hpw hfr' => ?_)
-      exact ex_ret (x_ret_some (ev_var hr1)) ⟨_, rfl, rfl, post m' hvals hpw hfr'⟩)
+      refine ex_writes hr1 [] _ m1 hz.1 hcl1 (fun w hw σ => zw_eval structs _ _ w hw σ) (fun m' hvals hpw hfr' hnx => ?_)
+      exact ex_ret (x_ret_some (ev_var hr1)) ⟨_, rfl, rfl, post m' hvals hpw hfr' hnx⟩)
   exact ⟨m', hcall, hbL, hpost⟩
 
 /-- A readable path of a fresh memory is in a block below the counter. -/

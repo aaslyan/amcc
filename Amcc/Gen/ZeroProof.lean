@@ -361,11 +361,11 @@ theorem ex_writes {prog : Program} {c : Cl} {Q : CSubset.Store → Outcome → P
       (∀ w ∈ ws, (readMem m (pathApp P (fs ++ w.1))).isSome) →
       (∀ w ∈ ws, ∀ σ, evalExpr σ w.2.1 = .ok w.2.2) →
       (∀ m', (∀ w ∈ ws, readMem m' (pathApp P (fs ++ w.1)) = some w.2.2) →
-        PWrites (fun r => ∃ w ∈ ws, r = pathApp P (fs ++ w.1)) m m' → (m.Fresh → m'.Fresh) →
+        PWrites (fun r => ∃ w ∈ ws, r = pathApp P (fs ++ w.1)) m m' → (m.Fresh → m'.Fresh) → m'.next = m.next →
         Ex prog c as (m'.toStore loc) Q) →
       Ex prog c (ws.map (fun w => set (lvChain x (fs ++ w.1)) w.2.1) ++ as) (m.toStore loc) Q
   | [], m, _, _, _, k => by
-    simpa using k m (by simp) (PWrites.refl _ m) id
+    simpa using k m (by simp) (PWrites.refl _ m) id rfl
   | w :: ws, m, hd, hr, he, k => by
     rw [List.pairwise_cons] at hd
     have hrw := hr w (by simp)
@@ -373,8 +373,8 @@ theorem ex_writes {prog : Program} {c : Cl} {Q : CSubset.Store → Outcome → P
       (resolve_chain hx _ hrw) hrw (he w (by simp) _)
     refine ex_cons h1 ?_
     refine ex_writes hx fs ws (wrAt m (pathApp P (fs ++ w.1)) w.2.2) hd.2 (fun w' hw' => ?_)
-      (fun w' hw' => he w' (by simp [hw'])) (fun m' hv hpw hfr => k m' (fun w'' hw'' => ?_) ?_
-        (fun h => hfr (wrAt_fresh h _ _)))
+      (fun w' hw' => he w' (by simp [hw'])) (fun m' hv hpw hfr hnx => k m' (fun w'' hw'' => ?_) ?_
+        (fun h => hfr (wrAt_fresh h _ _)) (by rw [hnx, wrAt_next]))
     · rw [readMem_wrAt_of (overlaps_pathApp (hd.1 w' hw'))]; exact hr w' (by simp [hw'])
     · rcases List.mem_cons.mp hw'' with rfl | hw''
       · have hself := readMem_wrAt_self hrw w''.2.2 (m := m)
