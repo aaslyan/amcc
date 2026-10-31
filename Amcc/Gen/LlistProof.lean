@@ -2,6 +2,7 @@ import Amcc.Gen.Llist
 import Amcc.Gen.LlistModel
 import Amcc.Gen.Calls
 import Amcc.Logic.Path
+import Amcc.Logic.Ex
 
 /-!
 # `Llist`: the generated functions meet the model, for every field
@@ -613,6 +614,14 @@ theorem last_spec {p : Program} (hlk : lookupFun p (c.fn "Last") = .ok (lastDef 
     (body := [ret (c.rpf "tail")]) hown (he.glob hown) rfl
   exact callAt_ret_read hlk hfr rfl (ev_pq hpar he.1.2.1) d
 
+/-- `qLast` returns the tail. -/
+theorem qLast_spec {p : Program} (hlk : lookupFun p (c.fn "qLast") = .ok (qLastDef c))
+    (hown : OwnerAt c o) (he : Enc c m o s S) (d : Nat) :
+    callAt p d m (c.fn "qLast") (argsV c o) = .ok (m, some (encP s.par.tail)) := by
+  obtain ⟨loc, hfr, hpar⟩ := reader_frame (op := "qLast") (r := some c.eT)
+    (body := [ret (c.rpf "tail")]) hown (he.glob hown) rfl
+  exact callAt_ret_read hlk hfr rfl (ev_pq hpar he.1.2.1) d
+
 /-- `N` returns the count. -/
 theorem n_spec {p : Program} (hlk : lookupFun p (c.fn "N") = .ok (nDef c))
     (hown : OwnerAt c o) (he : Enc c m o s S) (d : Nat) :
@@ -739,6 +748,12 @@ theorem rep_last {p : Program} (hlk : lookupFun p (c.fn "Last") = .ok (lastDef c
   obtain ⟨s, hc, he, -⟩ := hr
   rw [last_spec hlk hown he d, ← vlens_par, hc.tail]
 
+theorem rep_qLast {p : Program} (hlk : lookupFun p (c.fn "qLast") = .ok (qLastDef c))
+    (hown : OwnerAt c o) (hr : Rep c m o qs) (d : Nat) :
+    callAt p d m (c.fn "qLast") (argsV c o) = .ok (m, some (encP qs.getLast?)) := by
+  obtain ⟨s, hc, he, -⟩ := hr
+  rw [qLast_spec hlk hown he d, ← vlens_par, hc.tail]
+
 theorem rep_n {p : Program} (hlk : lookupFun p (c.fn "N") = .ok (nDef c))
     (hown : OwnerAt c o) (hr : Rep c m o qs) (d : Nat) :
     callAt p d m (c.fn "N") (argsV c o) = .ok (m, some (.u32 (UInt32.ofNat qs.length))) := by
@@ -797,7 +812,8 @@ theorem rep_removeFirst {p : Program} (hv : Valid c)
     (hlk : lookupFun p (c.fn "RemoveFirst") = .ok (removeFirstDef c))
     (hown : OwnerAt c o) (hr : Rep c m o qs) (d : Nat) :
     ∃ m', callAt p (d + 1) m (c.fn "RemoveFirst") (argsV c o) = .ok (m', some (encP qs.head?)) ∧
-      Rep c m' o qs.tail ∧ PWrites (fp c o (· ∈ qs)) m m' := by
+      Rep c m' o qs.tail ∧ PWrites (fp c o (· ∈ qs)) m m' ∧
+      ∀ q, qs.head? = some q → EncE c m' q ⟨none, none, false⟩ := by
   have hr0 := hr
   obtain ⟨s, hc, he, hsep⟩ := hr0
   have hfr := frame_fnP (ps := []) (vs := []) (ls := [ptrL "_row" c.elem]) (op := "RemoveFirst")
@@ -819,7 +835,7 @@ theorem rep_removeFirst {p : Program} (hv : Valid c)
   cases hq : qs with
   | nil =>
     rw [hq] at hrow1
-    refine ⟨m, ?_, by rw [hq] at hr; exact hr, PWrites.refl _ m⟩
+    refine ⟨m, ?_, by rw [hq] at hr; exact hr, PWrites.refl _ m, fun q h => by simp at h⟩
     refine callAt_ret (σ := m.toStore loc1) hlk hfr ?_
     show execAt p (execStmt p d) (removeFirstDef c).body (m.toStore loc) = _
     rw [removeFirstDef_body, x_block_cons h1]
@@ -829,8 +845,8 @@ theorem rep_removeFirst {p : Program} (hv : Valid c)
     exact x_ret_some (ev_var hrow1)
   | cons q rest =>
     rw [hq] at hrow1 hr
-    obtain ⟨m', hcall, hr', -, hw⟩ := rep_remove hv hlkR hown hr (List.mem_cons_self) d
-    refine ⟨m', ?_, by simpa using hr', hw.mono (fp_mono (fun x hx => ?_))⟩
+    obtain ⟨m', hcall, hr', hek, hw⟩ := rep_remove hv hlkR hown hr (List.mem_cons_self) d
+    refine ⟨m', ?_, by simpa using hr', hw.mono (fp_mono (fun x hx => ?_)), fun x hx => ?_⟩
     · refine callAt_ret (σ := m'.toStore loc1) hlk hfr ?_
       show execAt p (execStmt p d) (removeFirstDef c).body (m.toStore loc) = _
       rw [removeFirstDef_body, x_block_cons h1]
@@ -844,6 +860,113 @@ theorem rep_removeFirst {p : Program} (hv : Valid c)
       · exact List.mem_cons_self
       · simp [prevB] at hx
       · exact nextAfter_mem hx
+    · simp only [List.head?_cons, Option.some.injEq] at hx
+      subst hx; exact hek
+
+/-- A row that is not one of the rows written keeps its link fields over
+writes to the owner and those rows (the owner's fields have other names, so
+the row may even be the owner). -/
+theorem EncE.of_pw (hd : Distinct c) {rows : Path → Prop} {m m' : Mem} {q : Path} {k : Link Path}
+    (hw : PWrites (fp c o rows) m m') (hso : Sep o q) (hsep : ∀ x, rows x → Sep x q ∧ x ≠ q)
+    (h : EncE c m q k) : EncE c m' q k := by
+  have keep : ∀ f ∈ rowNames c, ∀ v, rdP m q f = some v → rdP m' q f = some v := fun f hf v hv => by
+    have hd' : ∀ w, fp c o rows w → w.overlaps (fldPath q f) = false := by
+      rintro w (⟨g, hg, rfl⟩ | ⟨x, g, hx, -, rfl⟩)
+      · by_cases e : o = q
+        · subst e
+          refine fldPath_ne_disjoint (fun e' => ?_)
+          simp only [ownerNames, rowNames, List.mem_cons, List.not_mem_nil, or_false] at hg hf
+          rcases hf with rfl | rfl | rfl <;> rcases hg with rfl | rfl | rfl <;>
+            first | exact hd.nh e'.symm | exact hd.nt e'.symm | exact hd.nn e'.symm
+                  | exact hd.ph e'.symm | exact hd.pt e'.symm | exact hd.pn e'.symm
+                  | exact hd.ih e'.symm | exact hd.it e'.symm | exact hd.inn e'.symm
+        · exact fldPath_disjoint (hso.resolve_left e)
+      · obtain ⟨hs, hne⟩ := hsep x hx
+        exact fldPath_disjoint (hs.resolve_left hne)
+    simp only [rdP] at hv ⊢
+    rw [hw.2 _ hd' (by rw [hv]; rfl), hv]
+  obtain ⟨h1, h2, h3⟩ := h
+  exact ⟨keep _ (by simp [rowNames]) _ h1, keep _ (by simp [rowNames]) _ h2, keep _ (by simp [rowNames]) _ h3⟩
+
+/-- The owner's arguments (`parent`, unless the owner is the root). -/
+theorem args_own {m : Mem} {loc : Env} (hpar : c.glob = none → loc.get? "parent" = some (.ptr o)) :
+    c.args.mapM (evalExpr (m.toStore loc)) = .ok (argsV c o) := by
+  unfold FieldCtx.args argsV
+  cases hc : c.glob with
+  | none => exact mapM_evalExpr_cons (ev_var (hpar hc)) rfl
+  | some _ => rfl
+
+theorem removeAllDef_body : (removeAllDef c).body = Stmt.block
+    [set (lv "_k") (c.rpf "n"), .forN "_i" (.var "_k") (blk [call (c.fn "RemoveFirst") c.args])] := rfl
+
+/-- **`RemoveAll`, on the list.** Every row leaves the list: the list is
+empty, and each row that was in reads as not in. -/
+theorem rep_removeAll {p : Program} (hv : Valid c)
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (removeDef c))
+    (hlkF : lookupFun p (c.fn "RemoveFirst") = .ok (removeFirstDef c))
+    (hlk : lookupFun p (c.fn "RemoveAll") = .ok (removeAllDef c))
+    (hown : OwnerAt c o) (hr : Rep c m o qs) (hlen : qs.length < 2 ^ 32) (d : Nat) :
+    ∃ m', callAt p (d + 2) m (c.fn "RemoveAll") (argsV c o) = .ok (m', none) ∧
+      Rep c m' o [] ∧ (∀ q ∈ qs, EncE c m' q ⟨none, none, false⟩) ∧
+      PWrites (fp c o (· ∈ qs)) m m' := by
+  have hr0 := hr
+  obtain ⟨s, hc, he, hsep⟩ := hr0
+  have hfr := frame_fnPV (c := c) (m := m) hown (he.glob hown) (op := "RemoveAll") (ps := [])
+    (r := none) (ls := [u32L "_k", u32L "_i"])
+    (body := [set (lv "_k") (c.rpf "n"), .forN "_i" (.var "_k") (blk [call (c.fn "RemoveFirst") c.args])])
+    rfl (by
+      intro ld hld
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hld
+      rcases hld with rfl | rfl <;> first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩)
+    (vs := []) rfl
+  rw [List.append_nil] at hfr
+  generalize hloc : frameOfV c o [] [] [u32L "_k", u32L "_i"] = loc at hfr
+  have hpar : loc.get? "parent" = some (.ptr o) := by rw [← hloc]; frame_get hown
+  have hk : (loc.get? "_k").isSome := by rw [← hloc]; frame_get hown
+  have hn : rdP m o (c.pfN "n") = some (.u32 (UInt32.ofNat qs.length)) := by
+    rw [he.1.2.2, ← vlens_par, hc.count]
+  let n := qs.length
+  have hnk : (UInt32.ofNat n).toNat = n := by
+    rw [UInt32.toNat_ofNat_of_lt' (by rw [show UInt32.size = 2 ^ 32 from rfl]; omega)]
+  -- after `i` rounds: the list is `qs.drop i`, the first `i` rows are out
+  let I : Nat → CSubset.Store → Prop := fun i σ => ∃ mi l, σ = mi.toStore l ∧
+    l.get? "parent" = some (.ptr o) ∧ Rep c mi o (qs.drop i) ∧
+    (∀ q ∈ qs.take i, EncE c mi q ⟨none, none, false⟩) ∧ PWrites (fp c o (· ∈ qs)) m mi
+  have hnd := hc.nodup
+  have hdis : ∀ i, ∀ q ∈ qs.take i, ∀ x ∈ qs.drop i, x ≠ q := fun i q hq x hx e => by
+    have h := List.take_append_drop i qs ▸ hnd
+    exact (List.nodup_append.mp h).2.2 q hq x hx e.symm
+  have hk1 : (loc.set "_k" (.u32 (UInt32.ofNat n))).get? "_k" = some (.u32 (UInt32.ofNat n)) := by
+    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hk
+    rw [Env.get?_set_self, hv0]; rfl
+  have hpk : (loc.set "_k" (.u32 (UInt32.ofNat n))).get? "parent" = some (.ptr o) := by
+    rw [Env.get?_set_ne _ (by decide)]; exact hpar
+  obtain ⟨m', hcall, hP⟩ := Amcc.Exec.callAt_none (P := fun m' => Rep c m' o [] ∧
+      (∀ q ∈ qs, EncE c m' q ⟨none, none, false⟩) ∧ PWrites (fp c o (· ∈ qs)) m m')
+    (d := d + 2) hlk hfr removeAllDef_body (by
+      refine Amcc.Exec.s_var hk (ev_pq hpar hn) ?_
+      refine Amcc.Exec.ex_forN_inv (evalIndex_var hk1) I (fun i σ hi hI => ?_) ?_ (fun σ' hI => ?_)
+      · obtain ⟨mi, l, rfl, hpl, hri, hout, hwi⟩ := hI
+        have hpl' : (l.set "_i" (.u32 (UInt32.ofNat i))).get? "parent" = some (.ptr o) := by
+          rw [Env.get?_set_ne _ (by decide)]; exact hpl
+        obtain ⟨m1, hc1, hr1, hw1, hek1⟩ := rep_removeFirst hv hlkR hlkF hown hri d
+        refine Amcc.Exec.ex_cons (x_call_none (args_own (fun _ => hpl')) hc1) ?_
+        refine Amcc.Exec.ex_nil ⟨rfl, m1, _, rfl, hpl', by rw [← List.tail_drop]; exact hr1, ?_,
+          hwi.trans (hw1.mono (fp_mono (fun x hx => List.mem_of_mem_drop hx)))⟩
+        intro q hq
+        rw [List.take_add_one, List.mem_append] at hq
+        rcases hq with hq | hq
+        · have hqm : q ∈ qs := List.mem_of_mem_take hq
+          exact EncE.of_pw hv.distinct hw1 (hsep o q (Or.inl rfl) (Or.inr hqm))
+            (fun x hx => ⟨hsep x q (Or.inr (List.mem_of_mem_drop hx)) (Or.inr hqm), hdis i q hq x hx⟩)
+            (hout q hq)
+        · exact hek1 q (by rw [List.head?_drop]; simpa using hq)
+      · exact ⟨m, _, rfl, hpk, by simpa using hr, by simp, PWrites.refl _ m⟩
+      · obtain ⟨mi, l, rfl, -, hri, hout, hwi⟩ := hI
+        refine Amcc.Exec.ex_nil ⟨rfl, ?_, fun q hq => hout q ?_, hwi⟩
+        · rw [hnk, List.drop_length] at hri; exact hri
+        · rw [hnk, List.take_length]; exact hq)
+  exact ⟨m', hcall, hP⟩
 
 end rep
 

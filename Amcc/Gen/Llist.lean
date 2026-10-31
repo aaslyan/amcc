@@ -19,6 +19,7 @@ E   *O_f_First(O *parent);            E   *O_f_Last(O *parent);
 E   *O_f_Next(E *row);                E   *O_f_Prev(E *row);
 E   *O_f_RemoveFirst(O *parent);      bool O_f_InLlistQ(E *row);
 uint32_t O_f_N(O *parent);            bool O_f_EmptyQ(O *parent);
+void O_f_RemoveAll(O *parent);        E   *O_f_qLast(O *parent);
 ```
 (no `parent` when `O` is the root).
 -/
@@ -77,11 +78,20 @@ def removeFirstDef : FunDef :=
     , when (notNull "_row" c.elem) [call (c.fn "Remove") (c.args ++ [rv "_row"])]
     , ret (rv "_row") ]
 
+/-- `RemoveAll`: `RemoveFirst` as many times as the list holds rows. -/
+def removeAllDef : FunDef :=
+  c.fnP "RemoveAll" [] none [u32L "_k", u32L "_i"]
+    [ set (lv "_k") (c.rpf "n")
+    , .forN "_i" (.var "_k") (blk [call (c.fn "RemoveFirst") c.args]) ]
+
+/-- `qLast`: the tail (`amc` returns it by reference; here a pointer). -/
+def qLastDef : FunDef := c.fnP "qLast" [] (some c.eT) [] [ret (c.rpf "tail")]
+
 def emit : Emit where
   ownerFields := [(c.pfN "head", .ptr (.strct c.elem)), (c.pfN "tail", .ptr (.strct c.elem)),
                   (c.pfN "n", .scalar .u32)]
   elemFields := [(nextF c, .ptr (.strct c.elem)), (prevF c, .ptr (.strct c.elem)), (inF c, .scalar .bool)]
   funs := [insertDef c, removeDef c, firstDef c, lastDef c, nextDef c, prevDef c,
-           removeFirstDef c, inQDef c, nDef c, emptyQDef c]
+           removeFirstDef c, inQDef c, nDef c, emptyQDef c, removeAllDef c, qLastDef c]
 
 end Amcc.Gen.Llist

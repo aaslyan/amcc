@@ -27,6 +27,8 @@ theorem Desk_zd_spare_lk_RemoveFirst : lookupFun program (ctx_Desk_zd_spare.fn "
 theorem Desk_zd_spare_lk_InLlistQ : lookupFun program (ctx_Desk_zd_spare.fn "InLlistQ") = .ok (Llist.inQDef ctx_Desk_zd_spare) := by rfl
 theorem Desk_zd_spare_lk_N : lookupFun program (ctx_Desk_zd_spare.fn "N") = .ok (Llist.nDef ctx_Desk_zd_spare) := by rfl
 theorem Desk_zd_spare_lk_EmptyQ : lookupFun program (ctx_Desk_zd_spare.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Desk_zd_spare) := by rfl
+theorem Desk_zd_spare_lk_RemoveAll : lookupFun program (ctx_Desk_zd_spare.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Desk_zd_spare) := by rfl
+theorem Desk_zd_spare_lk_qLast : lookupFun program (ctx_Desk_zd_spare.fn "qLast") = .ok (Llist.qLastDef ctx_Desk_zd_spare) := by rfl
 
 /-- `Desk_zd_spare_Insert`: `Llist.rep_insert` for this field. -/
 theorem Desk_zd_spare_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -77,6 +79,16 @@ theorem Desk_zd_spare_Prev : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Desk_zd_spare_InLlistQ : ∀ {m : Mem} {o : Path} {qs : List Path},
     type_of% (Llist.rep_inQ (c := ctx_Desk_zd_spare) (m := m) (o := o) (qs := qs) (p := program) Desk_zd_spare_lk_InLlistQ) :=
   Llist.rep_inQ Desk_zd_spare_lk_InLlistQ
+
+/-- `Desk_zd_spare_RemoveAll`: `Llist.rep_removeAll` for this field. -/
+theorem Desk_zd_spare_RemoveAll : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_removeAll (c := ctx_Desk_zd_spare) (m := m) (o := o) (qs := qs) (p := program) Desk_zd_spare_valid Desk_zd_spare_lk_Remove Desk_zd_spare_lk_RemoveFirst Desk_zd_spare_lk_RemoveAll) :=
+  Llist.rep_removeAll Desk_zd_spare_valid Desk_zd_spare_lk_Remove Desk_zd_spare_lk_RemoveFirst Desk_zd_spare_lk_RemoveAll
+
+/-- `Desk_zd_spare_qLast`: `Llist.rep_qLast` for this field. -/
+theorem Desk_zd_spare_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_qLast (c := ctx_Desk_zd_spare) (m := m) (o := o) (qs := qs) (p := program) Desk_zd_spare_lk_qLast) :=
+  Llist.rep_qLast Desk_zd_spare_lk_qLast
 
 /-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
 theorem Desk_zd_spare_reads (o : Path) (qs : List Path) :

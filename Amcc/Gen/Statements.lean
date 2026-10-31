@@ -33,7 +33,7 @@ open CSubset
 def llistOps : List (String × String) :=
   [("Insert", "insertDef"), ("Remove", "removeDef"), ("First", "firstDef"), ("Last", "lastDef"),
    ("Next", "nextDef"), ("Prev", "prevDef"), ("RemoveFirst", "removeFirstDef"), ("InLlistQ", "inQDef"),
-   ("N", "nDef"), ("EmptyQ", "emptyQDef")]
+   ("N", "nDef"), ("EmptyQ", "emptyQDef"), ("RemoveAll", "removeAllDef"), ("qLast", "qLastDef")]
 
 /-- `Llist`'s call specifications: the operation, the theorem, whether it
 takes `Valid`, and the lookups it takes. -/
@@ -47,7 +47,9 @@ def llistSpecs : List (String × String × Bool × List String) :=
   , ("EmptyQ", "rep_emptyQ", false, ["EmptyQ"])
   , ("Next", "rep_next", false, ["Next"])
   , ("Prev", "rep_prev", false, ["Prev"])
-  , ("InLlistQ", "rep_inQ", false, ["InLlistQ"]) ]
+  , ("InLlistQ", "rep_inQ", false, ["InLlistQ"])
+  , ("RemoveAll", "rep_removeAll", true, ["Remove", "RemoveFirst", "RemoveAll"])
+  , ("qLast", "rep_qLast", false, ["qLast"]) ]
 
 /-- `Rbtree`'s functions: the operation, the term that builds it from the
 field's `tr` (written `T`), and whether it is internal (proved through the

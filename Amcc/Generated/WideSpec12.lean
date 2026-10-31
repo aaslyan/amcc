@@ -27,6 +27,8 @@ theorem Exch_zd_live_lk_RemoveFirst : lookupFun program (ctx_Exch_zd_live.fn "Re
 theorem Exch_zd_live_lk_InLlistQ : lookupFun program (ctx_Exch_zd_live.fn "InLlistQ") = .ok (Llist.inQDef ctx_Exch_zd_live) := by rfl
 theorem Exch_zd_live_lk_N : lookupFun program (ctx_Exch_zd_live.fn "N") = .ok (Llist.nDef ctx_Exch_zd_live) := by rfl
 theorem Exch_zd_live_lk_EmptyQ : lookupFun program (ctx_Exch_zd_live.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Exch_zd_live) := by rfl
+theorem Exch_zd_live_lk_RemoveAll : lookupFun program (ctx_Exch_zd_live.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Exch_zd_live) := by rfl
+theorem Exch_zd_live_lk_qLast : lookupFun program (ctx_Exch_zd_live.fn "qLast") = .ok (Llist.qLastDef ctx_Exch_zd_live) := by rfl
 
 /-- `Exch_zd_live_Insert`: `Llist.rep_insert` for this field. -/
 theorem Exch_zd_live_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -77,6 +79,16 @@ theorem Exch_zd_live_Prev : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Exch_zd_live_InLlistQ : ∀ {m : Mem} {o : Path} {qs : List Path},
     type_of% (Llist.rep_inQ (c := ctx_Exch_zd_live) (m := m) (o := o) (qs := qs) (p := program) Exch_zd_live_lk_InLlistQ) :=
   Llist.rep_inQ Exch_zd_live_lk_InLlistQ
+
+/-- `Exch_zd_live_RemoveAll`: `Llist.rep_removeAll` for this field. -/
+theorem Exch_zd_live_RemoveAll : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_removeAll (c := ctx_Exch_zd_live) (m := m) (o := o) (qs := qs) (p := program) Exch_zd_live_valid Exch_zd_live_lk_Remove Exch_zd_live_lk_RemoveFirst Exch_zd_live_lk_RemoveAll) :=
+  Llist.rep_removeAll Exch_zd_live_valid Exch_zd_live_lk_Remove Exch_zd_live_lk_RemoveFirst Exch_zd_live_lk_RemoveAll
+
+/-- `Exch_zd_live_qLast`: `Llist.rep_qLast` for this field. -/
+theorem Exch_zd_live_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_qLast (c := ctx_Exch_zd_live) (m := m) (o := o) (qs := qs) (p := program) Exch_zd_live_lk_qLast) :=
+  Llist.rep_qLast Exch_zd_live_lk_qLast
 
 /-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
 theorem Exch_zd_live_reads (o : Path) (qs : List Path) :

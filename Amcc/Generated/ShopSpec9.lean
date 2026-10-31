@@ -27,6 +27,8 @@ theorem Customer_zd_ord_lk_RemoveFirst : lookupFun program (ctx_Customer_zd_ord.
 theorem Customer_zd_ord_lk_InLlistQ : lookupFun program (ctx_Customer_zd_ord.fn "InLlistQ") = .ok (Llist.inQDef ctx_Customer_zd_ord) := by rfl
 theorem Customer_zd_ord_lk_N : lookupFun program (ctx_Customer_zd_ord.fn "N") = .ok (Llist.nDef ctx_Customer_zd_ord) := by rfl
 theorem Customer_zd_ord_lk_EmptyQ : lookupFun program (ctx_Customer_zd_ord.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Customer_zd_ord) := by rfl
+theorem Customer_zd_ord_lk_RemoveAll : lookupFun program (ctx_Customer_zd_ord.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Customer_zd_ord) := by rfl
+theorem Customer_zd_ord_lk_qLast : lookupFun program (ctx_Customer_zd_ord.fn "qLast") = .ok (Llist.qLastDef ctx_Customer_zd_ord) := by rfl
 
 /-- `Customer_zd_ord_Insert`: `Llist.rep_insert` for this field. -/
 theorem Customer_zd_ord_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -77,6 +79,16 @@ theorem Customer_zd_ord_Prev : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Customer_zd_ord_InLlistQ : ∀ {m : Mem} {o : Path} {qs : List Path},
     type_of% (Llist.rep_inQ (c := ctx_Customer_zd_ord) (m := m) (o := o) (qs := qs) (p := program) Customer_zd_ord_lk_InLlistQ) :=
   Llist.rep_inQ Customer_zd_ord_lk_InLlistQ
+
+/-- `Customer_zd_ord_RemoveAll`: `Llist.rep_removeAll` for this field. -/
+theorem Customer_zd_ord_RemoveAll : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_removeAll (c := ctx_Customer_zd_ord) (m := m) (o := o) (qs := qs) (p := program) Customer_zd_ord_valid Customer_zd_ord_lk_Remove Customer_zd_ord_lk_RemoveFirst Customer_zd_ord_lk_RemoveAll) :=
+  Llist.rep_removeAll Customer_zd_ord_valid Customer_zd_ord_lk_Remove Customer_zd_ord_lk_RemoveFirst Customer_zd_ord_lk_RemoveAll
+
+/-- `Customer_zd_ord_qLast`: `Llist.rep_qLast` for this field. -/
+theorem Customer_zd_ord_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_qLast (c := ctx_Customer_zd_ord) (m := m) (o := o) (qs := qs) (p := program) Customer_zd_ord_lk_qLast) :=
+  Llist.rep_qLast Customer_zd_ord_lk_qLast
 
 /-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
 theorem Customer_zd_ord_reads (o : Path) (qs : List Path) :

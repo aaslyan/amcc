@@ -197,6 +197,8 @@ def program : Program :=
 * `Slot_zd_fill_InLlistQ` — Llist `Slot.zd_fill`, operation `InLlistQ` — call specification in `WideSpec1`
 * `Slot_zd_fill_N` — Llist `Slot.zd_fill`, operation `N` — call specification in `WideSpec1`
 * `Slot_zd_fill_EmptyQ` — Llist `Slot.zd_fill`, operation `EmptyQ` — call specification in `WideSpec1`
+* `Slot_zd_fill_RemoveAll` — Llist `Slot.zd_fill`, operation `RemoveAll` — call specification in `WideSpec1`
+* `Slot_zd_fill_qLast` — Llist `Slot.zd_fill`, operation `qLast` — call specification in `WideSpec1`
 * `Slot_tr_fill_Connect` — Atree `Slot.tr_fill`, operation `Connect` — not covered
 * `Slot_tr_fill_Disconnect` — Atree `Slot.tr_fill`, operation `Disconnect` — not covered
 * `Slot_tr_fill_UpdateDepth` — Atree `Slot.tr_fill`, operation `UpdateDepth` — not covered
@@ -253,6 +255,8 @@ def program : Program :=
 * `Desk_zd_order_InLlistQ` — Llist `Desk.zd_order`, operation `InLlistQ` — call specification in `WideSpec4`
 * `Desk_zd_order_N` — Llist `Desk.zd_order`, operation `N` — call specification in `WideSpec4`
 * `Desk_zd_order_EmptyQ` — Llist `Desk.zd_order`, operation `EmptyQ` — call specification in `WideSpec4`
+* `Desk_zd_order_RemoveAll` — Llist `Desk.zd_order`, operation `RemoveAll` — call specification in `WideSpec4`
+* `Desk_zd_order_qLast` — Llist `Desk.zd_order`, operation `qLast` — call specification in `WideSpec4`
 * `Desk_zd_spare_Insert` — Llist `Desk.zd_spare`, operation `Insert` — call specification in `WideSpec5`
 * `Desk_zd_spare_Remove` — Llist `Desk.zd_spare`, operation `Remove` — call specification in `WideSpec5`
 * `Desk_zd_spare_First` — Llist `Desk.zd_spare`, operation `First` — call specification in `WideSpec5`
@@ -263,6 +267,8 @@ def program : Program :=
 * `Desk_zd_spare_InLlistQ` — Llist `Desk.zd_spare`, operation `InLlistQ` — call specification in `WideSpec5`
 * `Desk_zd_spare_N` — Llist `Desk.zd_spare`, operation `N` — call specification in `WideSpec5`
 * `Desk_zd_spare_EmptyQ` — Llist `Desk.zd_spare`, operation `EmptyQ` — call specification in `WideSpec5`
+* `Desk_zd_spare_RemoveAll` — Llist `Desk.zd_spare`, operation `RemoveAll` — call specification in `WideSpec5`
+* `Desk_zd_spare_qLast` — Llist `Desk.zd_spare`, operation `qLast` — call specification in `WideSpec5`
 * `Desk_bh_spare_Reserve` — Bheap `Desk.bh_spare`, operation `Reserve` — call specification in `WideSpec6`
 * `Desk_bh_spare_Upheap` — Bheap `Desk.bh_spare`, operation `Upheap` — internal; proved inside the call specifications of `WideSpec6`
 * `Desk_bh_spare_Downheap` — Bheap `Desk.bh_spare`, operation `Downheap` — internal; proved inside the call specifications of `WideSpec6`
@@ -310,6 +316,8 @@ def program : Program :=
 * `Exch_zd_live_InLlistQ` — Llist `Exch.zd_live`, operation `InLlistQ` — call specification in `WideSpec12`
 * `Exch_zd_live_N` — Llist `Exch.zd_live`, operation `N` — call specification in `WideSpec12`
 * `Exch_zd_live_EmptyQ` — Llist `Exch.zd_live`, operation `EmptyQ` — call specification in `WideSpec12`
+* `Exch_zd_live_RemoveAll` — Llist `Exch.zd_live`, operation `RemoveAll` — call specification in `WideSpec12`
+* `Exch_zd_live_qLast` — Llist `Exch.zd_live`, operation `qLast` — call specification in `WideSpec12`
 * `Exch_tr_order_Connect` — Atree `Exch.tr_order`, operation `Connect` — not covered
 * `Exch_tr_order_Disconnect` — Atree `Exch.tr_order`, operation `Disconnect` — not covered
 * `Exch_tr_order_UpdateDepth` — Atree `Exch.tr_order`, operation `UpdateDepth` — not covered
@@ -381,6 +389,8 @@ def program : Program :=
 * `Account_zd_order_InLlistQ` — Llist `Account.zd_order`, operation `InLlistQ` — call specification in `WideSpec21`
 * `Account_zd_order_N` — Llist `Account.zd_order`, operation `N` — call specification in `WideSpec21`
 * `Account_zd_order_EmptyQ` — Llist `Account.zd_order`, operation `EmptyQ` — call specification in `WideSpec21`
+* `Account_zd_order_RemoveAll` — Llist `Account.zd_order`, operation `RemoveAll` — call specification in `WideSpec21`
+* `Account_zd_order_qLast` — Llist `Account.zd_order`, operation `qLast` — call specification in `WideSpec21`
 * `Account_zd_hold_Insert` — Llist `Account.zd_hold`, operation `Insert` — call specification in `WideSpec22`
 * `Account_zd_hold_Remove` — Llist `Account.zd_hold`, operation `Remove` — call specification in `WideSpec22`
 * `Account_zd_hold_First` — Llist `Account.zd_hold`, operation `First` — call specification in `WideSpec22`
@@ -391,6 +401,8 @@ def program : Program :=
 * `Account_zd_hold_InLlistQ` — Llist `Account.zd_hold`, operation `InLlistQ` — call specification in `WideSpec22`
 * `Account_zd_hold_N` — Llist `Account.zd_hold`, operation `N` — call specification in `WideSpec22`
 * `Account_zd_hold_EmptyQ` — Llist `Account.zd_hold`, operation `EmptyQ` — call specification in `WideSpec22`
+* `Account_zd_hold_RemoveAll` — Llist `Account.zd_hold`, operation `RemoveAll` — call specification in `WideSpec22`
+* `Account_zd_hold_qLast` — Llist `Account.zd_hold`, operation `qLast` — call specification in `WideSpec22`
 * `Order_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered (one of its indexes is an `Atree`)
 * `Order_Unxref` — xref: remove from every index, clear the `via`s — not covered (one of its indexes is an `Atree`)
 * `Account_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `WideSpec23`

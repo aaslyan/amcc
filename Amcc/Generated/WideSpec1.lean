@@ -27,6 +27,8 @@ theorem Slot_zd_fill_lk_RemoveFirst : lookupFun program (ctx_Slot_zd_fill.fn "Re
 theorem Slot_zd_fill_lk_InLlistQ : lookupFun program (ctx_Slot_zd_fill.fn "InLlistQ") = .ok (Llist.inQDef ctx_Slot_zd_fill) := by rfl
 theorem Slot_zd_fill_lk_N : lookupFun program (ctx_Slot_zd_fill.fn "N") = .ok (Llist.nDef ctx_Slot_zd_fill) := by rfl
 theorem Slot_zd_fill_lk_EmptyQ : lookupFun program (ctx_Slot_zd_fill.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Slot_zd_fill) := by rfl
+theorem Slot_zd_fill_lk_RemoveAll : lookupFun program (ctx_Slot_zd_fill.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Slot_zd_fill) := by rfl
+theorem Slot_zd_fill_lk_qLast : lookupFun program (ctx_Slot_zd_fill.fn "qLast") = .ok (Llist.qLastDef ctx_Slot_zd_fill) := by rfl
 
 /-- `Slot_zd_fill_Insert`: `Llist.rep_insert` for this field. -/
 theorem Slot_zd_fill_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -77,6 +79,16 @@ theorem Slot_zd_fill_Prev : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Slot_zd_fill_InLlistQ : ∀ {m : Mem} {o : Path} {qs : List Path},
     type_of% (Llist.rep_inQ (c := ctx_Slot_zd_fill) (m := m) (o := o) (qs := qs) (p := program) Slot_zd_fill_lk_InLlistQ) :=
   Llist.rep_inQ Slot_zd_fill_lk_InLlistQ
+
+/-- `Slot_zd_fill_RemoveAll`: `Llist.rep_removeAll` for this field. -/
+theorem Slot_zd_fill_RemoveAll : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_removeAll (c := ctx_Slot_zd_fill) (m := m) (o := o) (qs := qs) (p := program) Slot_zd_fill_valid Slot_zd_fill_lk_Remove Slot_zd_fill_lk_RemoveFirst Slot_zd_fill_lk_RemoveAll) :=
+  Llist.rep_removeAll Slot_zd_fill_valid Slot_zd_fill_lk_Remove Slot_zd_fill_lk_RemoveFirst Slot_zd_fill_lk_RemoveAll
+
+/-- `Slot_zd_fill_qLast`: `Llist.rep_qLast` for this field. -/
+theorem Slot_zd_fill_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_qLast (c := ctx_Slot_zd_fill) (m := m) (o := o) (qs := qs) (p := program) Slot_zd_fill_lk_qLast) :=
+  Llist.rep_qLast Slot_zd_fill_lk_qLast
 
 /-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
 theorem Slot_zd_fill_reads (o : Path) (qs : List Path) :

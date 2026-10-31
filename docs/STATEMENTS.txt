@@ -571,6 +571,16 @@ Amcc.Gen.Llist.rep_prev :
               Amcc.Logic.callAt p d m (c.fn "Prev") [CSubset.Value.ptr q] =
                 Except.ok (m, some (Amcc.Gen.Llist.encP (Amcc.Containers.prevB none qs q)))
 
+Amcc.Gen.Llist.rep_qLast :
+  ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path} {qs : List CSubset.Path}
+    {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "qLast") = Except.ok (Amcc.Gen.Llist.qLastDef c) →
+      Amcc.Gen.OwnerAt c o →
+        Amcc.Gen.Llist.Rep c m o qs →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (c.fn "qLast") (Amcc.Gen.argsV c o) =
+              Except.ok (m, some (Amcc.Gen.Llist.encP qs.getLast?))
+
 Amcc.Gen.Llist.rep_reads :
   ∀ {c : Amcc.Gen.FieldCtx} (o : CSubset.Path) (qs : List CSubset.Path),
     Amcc.Logic.PReads (Amcc.Gen.Llist.fp c o fun x => x ∈ qs) fun m => Amcc.Gen.Llist.Rep c m o qs
@@ -598,6 +608,27 @@ Amcc.Gen.Llist.rep_remove :
                                   Amcc.Containers.nextAfter qs q = some x)
                             m m'
 
+Amcc.Gen.Llist.rep_removeAll :
+  ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path} {qs : List CSubset.Path}
+    {p : CSubset.Program},
+    Amcc.Gen.Llist.Valid c →
+      CSubset.lookupFun p (c.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef c) →
+        CSubset.lookupFun p (c.fn "RemoveFirst") = Except.ok (Amcc.Gen.Llist.removeFirstDef c) →
+          CSubset.lookupFun p (c.fn "RemoveAll") = Except.ok (Amcc.Gen.Llist.removeAllDef c) →
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Llist.Rep c m o qs →
+                qs.length < 2 ^ 32 →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p (d + 2) m (c.fn "RemoveAll") (Amcc.Gen.argsV c o) =
+                          Except.ok (m', none) ∧
+                        Amcc.Gen.Llist.Rep c m' o [] ∧
+                          (∀ (q : CSubset.Path),
+                              q ∈ qs →
+                                Amcc.Gen.Llist.EncE c m' q
+                                  { next := none, prev := none, inl := false }) ∧
+                            Amcc.Logic.PWrites (Amcc.Gen.Llist.fp c o fun x => x ∈ qs) m m'
+
 Amcc.Gen.Llist.rep_removeFirst :
   ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path} {qs : List CSubset.Path}
     {p : CSubset.Program},
@@ -611,7 +642,10 @@ Amcc.Gen.Llist.rep_removeFirst :
                   Amcc.Logic.callAt p (d + 1) m (c.fn "RemoveFirst") (Amcc.Gen.argsV c o) =
                       Except.ok (m', some (Amcc.Gen.Llist.encP qs.head?)) ∧
                     Amcc.Gen.Llist.Rep c m' o qs.tail ∧
-                      Amcc.Logic.PWrites (Amcc.Gen.Llist.fp c o fun x => x ∈ qs) m m'
+                      Amcc.Logic.PWrites (Amcc.Gen.Llist.fp c o fun x => x ∈ qs) m m' ∧
+                        ∀ (q : CSubset.Path),
+                          qs.head? = some q →
+                            Amcc.Gen.Llist.EncE c m' q { next := none, prev := none, inl := false }
 
 Amcc.Gen.Llist.valid :
   ∀ (c : Amcc.Gen.FieldCtx), Amcc.Gen.Llist.Valid c
@@ -1583,12 +1617,13 @@ Amcc.Gen.Tpool.allocMaybe_pop :
                       Amcc.Gen.Tpool.PoolRep c structs m' o F (b :: L) ∧
                         Amcc.Gen.Tpool.Cleared c structs m' b ∧
                           Amcc.Logic.PWrites
-                            (fun r =>
-                              r = CSubset.fldPath o (Amcc.Gen.Tpool.freeF c) ∨
-                                ∃ w,
-                                  w ∈ Amcc.Gen.Tpool.Zw structs c.elem ∧
-                                    r = Amcc.Gen.pathApp (Amcc.Gen.Tpool.rowP b) w.fst)
-                            m m'
+                              (fun r =>
+                                r = CSubset.fldPath o (Amcc.Gen.Tpool.freeF c) ∨
+                                  ∃ w,
+                                    w ∈ Amcc.Gen.Tpool.Zw structs c.elem ∧
+                                      r = Amcc.Gen.pathApp (Amcc.Gen.Tpool.rowP b) w.fst)
+                              m m' ∧
+                            m'.next = m.next
 
 Amcc.Gen.Tpool.allocMaybe_refused :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},

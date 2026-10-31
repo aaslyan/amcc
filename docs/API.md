@@ -128,8 +128,10 @@ disjoint. `o` may be the root global, a row, or an inline-array element.
 | --- | --- | --- | --- | --- |
 | `rep_insert` | `Insert(o, q)`, `q ∉ qs`, `q.in = false`, `q` disjoint from `o` and `qs` | — | `Rep … (qs ++ [q])` | `q` and the old tail |
 | `rep_remove` | `Remove(o, q)`, `q ∈ qs` | — | `Rep … (qs.erase q)`, `q` unlinked (`NULL`, `NULL`, `false`) | `q` and its two neighbours |
-| `rep_removeFirst` | `RemoveFirst(o)` | `qs.head?` (`NULL` if empty) | `Rep … qs.tail` | rows of `qs` |
+| `rep_removeFirst` | `RemoveFirst(o)` | `qs.head?` (`NULL` if empty) | `Rep … qs.tail`; the old head unlinked (`NULL`, `NULL`, `false`) | rows of `qs` |
+| `rep_removeAll` | `RemoveAll(o)`, `|qs| < 2^32` | — | `Rep … []`; every row of `qs` unlinked (`NULL`, `NULL`, `false`) | rows of `qs` |
 | `rep_first` / `rep_last` | `First(o)` / `Last(o)` | `qs.head?` / `qs.getLast?` | unchanged | nothing |
+| `rep_qLast` | `qLast(o)` | `qs.getLast?` (`amc`'s reference, as a pointer) | unchanged | nothing |
 | `rep_n` / `rep_emptyQ` | `N(o)` / `EmptyQ(o)` | `qs.length` (as `u32`) / `qs.isEmpty` | unchanged | nothing |
 | `rep_next` / `rep_prev` | `Next(q)` / `Prev(q)`, `q ∈ qs` | the row after / before `q`, or `NULL` | unchanged | nothing |
 | `rep_inQ` | `InLlistQ(q)`, `q ∈ qs` | `true` | unchanged | nothing |

@@ -167,6 +167,8 @@ def program : Program :=
 * `Customer_zd_cart_InLlistQ` — Llist `Customer.zd_cart`, operation `InLlistQ` — call specification in `ShopSpec8`
 * `Customer_zd_cart_N` — Llist `Customer.zd_cart`, operation `N` — call specification in `ShopSpec8`
 * `Customer_zd_cart_EmptyQ` — Llist `Customer.zd_cart`, operation `EmptyQ` — call specification in `ShopSpec8`
+* `Customer_zd_cart_RemoveAll` — Llist `Customer.zd_cart`, operation `RemoveAll` — call specification in `ShopSpec8`
+* `Customer_zd_cart_qLast` — Llist `Customer.zd_cart`, operation `qLast` — call specification in `ShopSpec8`
 * `Customer_zd_ord_Insert` — Llist `Customer.zd_ord`, operation `Insert` — call specification in `ShopSpec9`
 * `Customer_zd_ord_Remove` — Llist `Customer.zd_ord`, operation `Remove` — call specification in `ShopSpec9`
 * `Customer_zd_ord_First` — Llist `Customer.zd_ord`, operation `First` — call specification in `ShopSpec9`
@@ -177,6 +179,8 @@ def program : Program :=
 * `Customer_zd_ord_InLlistQ` — Llist `Customer.zd_ord`, operation `InLlistQ` — call specification in `ShopSpec9`
 * `Customer_zd_ord_N` — Llist `Customer.zd_ord`, operation `N` — call specification in `ShopSpec9`
 * `Customer_zd_ord_EmptyQ` — Llist `Customer.zd_ord`, operation `EmptyQ` — call specification in `ShopSpec9`
+* `Customer_zd_ord_RemoveAll` — Llist `Customer.zd_ord`, operation `RemoveAll` — call specification in `ShopSpec9`
+* `Customer_zd_ord_qLast` — Llist `Customer.zd_ord`, operation `qLast` — call specification in `ShopSpec9`
 * `Customer_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `ShopSpec10`
 * `Customer_Unxref` — xref: remove from every index, clear the `via`s — call specification in `ShopSpec10`
 * `Product_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `ShopSpec11`

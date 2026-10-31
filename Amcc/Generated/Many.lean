@@ -87,6 +87,8 @@ def program : Program :=
 * `Book_zd_ord_InLlistQ` — Llist `Book.zd_ord`, operation `InLlistQ` — call specification in `ManySpec3`
 * `Book_zd_ord_N` — Llist `Book.zd_ord`, operation `N` — call specification in `ManySpec3`
 * `Book_zd_ord_EmptyQ` — Llist `Book.zd_ord`, operation `EmptyQ` — call specification in `ManySpec3`
+* `Book_zd_ord_RemoveAll` — Llist `Book.zd_ord`, operation `RemoveAll` — call specification in `ManySpec3`
+* `Book_zd_ord_qLast` — Llist `Book.zd_ord`, operation `qLast` — call specification in `ManySpec3`
 * `Book_rb_ord_RotateLeft` — Rbtree `Book.rb_ord`, operation `RotateLeft` — internal; proved inside the call specifications of `ManySpec4`
 * `Book_rb_ord_RotateRight` — Rbtree `Book.rb_ord`, operation `RotateRight` — internal; proved inside the call specifications of `ManySpec4`
 * `Book_rb_ord_InsertFixup` — Rbtree `Book.rb_ord`, operation `InsertFixup` — internal; proved inside the call specifications of `ManySpec4`

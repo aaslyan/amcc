@@ -27,6 +27,8 @@ theorem Root_zd_parked_lk_RemoveFirst : lookupFun program (ctx_Root_zd_parked.fn
 theorem Root_zd_parked_lk_InLlistQ : lookupFun program (ctx_Root_zd_parked.fn "InLlistQ") = .ok (Llist.inQDef ctx_Root_zd_parked) := by rfl
 theorem Root_zd_parked_lk_N : lookupFun program (ctx_Root_zd_parked.fn "N") = .ok (Llist.nDef ctx_Root_zd_parked) := by rfl
 theorem Root_zd_parked_lk_EmptyQ : lookupFun program (ctx_Root_zd_parked.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Root_zd_parked) := by rfl
+theorem Root_zd_parked_lk_RemoveAll : lookupFun program (ctx_Root_zd_parked.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Root_zd_parked) := by rfl
+theorem Root_zd_parked_lk_qLast : lookupFun program (ctx_Root_zd_parked.fn "qLast") = .ok (Llist.qLastDef ctx_Root_zd_parked) := by rfl
 
 /-- `Root_zd_parked_Insert`: `Llist.rep_insert` for this field. -/
 theorem Root_zd_parked_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -77,6 +79,16 @@ theorem Root_zd_parked_Prev : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Root_zd_parked_InLlistQ : ∀ {m : Mem} {o : Path} {qs : List Path},
     type_of% (Llist.rep_inQ (c := ctx_Root_zd_parked) (m := m) (o := o) (qs := qs) (p := program) Root_zd_parked_lk_InLlistQ) :=
   Llist.rep_inQ Root_zd_parked_lk_InLlistQ
+
+/-- `Root_zd_parked_RemoveAll`: `Llist.rep_removeAll` for this field. -/
+theorem Root_zd_parked_RemoveAll : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_removeAll (c := ctx_Root_zd_parked) (m := m) (o := o) (qs := qs) (p := program) Root_zd_parked_valid Root_zd_parked_lk_Remove Root_zd_parked_lk_RemoveFirst Root_zd_parked_lk_RemoveAll) :=
+  Llist.rep_removeAll Root_zd_parked_valid Root_zd_parked_lk_Remove Root_zd_parked_lk_RemoveFirst Root_zd_parked_lk_RemoveAll
+
+/-- `Root_zd_parked_qLast`: `Llist.rep_qLast` for this field. -/
+theorem Root_zd_parked_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_qLast (c := ctx_Root_zd_parked) (m := m) (o := o) (qs := qs) (p := program) Root_zd_parked_lk_qLast) :=
+  Llist.rep_qLast Root_zd_parked_lk_qLast
 
 /-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
 theorem Root_zd_parked_reads (o : Path) (qs : List Path) :

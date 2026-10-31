@@ -27,6 +27,8 @@ theorem Owner_zd_item_lk_RemoveFirst : lookupFun program (ctx_Owner_zd_item.fn "
 theorem Owner_zd_item_lk_InLlistQ : lookupFun program (ctx_Owner_zd_item.fn "InLlistQ") = .ok (Llist.inQDef ctx_Owner_zd_item) := by rfl
 theorem Owner_zd_item_lk_N : lookupFun program (ctx_Owner_zd_item.fn "N") = .ok (Llist.nDef ctx_Owner_zd_item) := by rfl
 theorem Owner_zd_item_lk_EmptyQ : lookupFun program (ctx_Owner_zd_item.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Owner_zd_item) := by rfl
+theorem Owner_zd_item_lk_RemoveAll : lookupFun program (ctx_Owner_zd_item.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Owner_zd_item) := by rfl
+theorem Owner_zd_item_lk_qLast : lookupFun program (ctx_Owner_zd_item.fn "qLast") = .ok (Llist.qLastDef ctx_Owner_zd_item) := by rfl
 
 /-- `Owner_zd_item_Insert`: `Llist.rep_insert` for this field. -/
 theorem Owner_zd_item_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -77,6 +79,16 @@ theorem Owner_zd_item_Prev : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Owner_zd_item_InLlistQ : ∀ {m : Mem} {o : Path} {qs : List Path},
     type_of% (Llist.rep_inQ (c := ctx_Owner_zd_item) (m := m) (o := o) (qs := qs) (p := program) Owner_zd_item_lk_InLlistQ) :=
   Llist.rep_inQ Owner_zd_item_lk_InLlistQ
+
+/-- `Owner_zd_item_RemoveAll`: `Llist.rep_removeAll` for this field. -/
+theorem Owner_zd_item_RemoveAll : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_removeAll (c := ctx_Owner_zd_item) (m := m) (o := o) (qs := qs) (p := program) Owner_zd_item_valid Owner_zd_item_lk_Remove Owner_zd_item_lk_RemoveFirst Owner_zd_item_lk_RemoveAll) :=
+  Llist.rep_removeAll Owner_zd_item_valid Owner_zd_item_lk_Remove Owner_zd_item_lk_RemoveFirst Owner_zd_item_lk_RemoveAll
+
+/-- `Owner_zd_item_qLast`: `Llist.rep_qLast` for this field. -/
+theorem Owner_zd_item_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_qLast (c := ctx_Owner_zd_item) (m := m) (o := o) (qs := qs) (p := program) Owner_zd_item_lk_qLast) :=
+  Llist.rep_qLast Owner_zd_item_lk_qLast
 
 /-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
 theorem Owner_zd_item_reads (o : Path) (qs : List Path) :

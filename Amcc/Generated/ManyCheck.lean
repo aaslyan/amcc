@@ -16,13 +16,13 @@ namespace Generated.many
 #guard CSubset.Wf.check program == []
 #guard program.funs.map (·.name) == ["Book_zd_ord_Insert", "Book_zd_ord_Remove", "Book_zd_ord_First", "Book_zd_ord_Last", "Book_zd_ord_Next",
  "Book_zd_ord_Prev", "Book_zd_ord_RemoveFirst", "Book_zd_ord_InLlistQ", "Book_zd_ord_N", "Book_zd_ord_EmptyQ",
- "Book_rb_ord_RotateLeft", "Book_rb_ord_RotateRight", "Book_rb_ord_InsertFixup", "Book_rb_ord_Place",
- "Book_rb_ord_Transplant", "Book_rb_ord_FirstImpl", "Book_rb_ord_RemoveFixup", "Book_rb_ord_TreeRemove",
- "Book_rb_ord_LowerBound", "Book_rb_ord_InsertImpl", "Book_rb_ord_RemoveImpl", "Book_rb_ord_Insert",
- "Book_rb_ord_Remove", "Book_rb_ord_First", "Book_rb_ord_Last", "Book_rb_ord_Next", "Book_rb_ord_Prev",
- "Book_rb_ord_InTreeQ", "Book_rb_ord_N", "Book_rb_ord_EmptyQ", "Book_rb_ord_FirstGe", "Book_rb_ord_Find",
- "Ord_XrefMaybe", "Ord_Unxref", "Venue_book_pool_AllocMaybe", "Venue_book_pool_Alloc", "Venue_book_pool_Delete",
- "Venue_book_pool_Reserve", "Venue_ord_pool_AllocMaybe", "Venue_ord_pool_Alloc", "Venue_ord_pool_Delete",
- "Venue_ord_pool_Reserve"]
+ "Book_zd_ord_RemoveAll", "Book_zd_ord_qLast", "Book_rb_ord_RotateLeft", "Book_rb_ord_RotateRight",
+ "Book_rb_ord_InsertFixup", "Book_rb_ord_Place", "Book_rb_ord_Transplant", "Book_rb_ord_FirstImpl",
+ "Book_rb_ord_RemoveFixup", "Book_rb_ord_TreeRemove", "Book_rb_ord_LowerBound", "Book_rb_ord_InsertImpl",
+ "Book_rb_ord_RemoveImpl", "Book_rb_ord_Insert", "Book_rb_ord_Remove", "Book_rb_ord_First", "Book_rb_ord_Last",
+ "Book_rb_ord_Next", "Book_rb_ord_Prev", "Book_rb_ord_InTreeQ", "Book_rb_ord_N", "Book_rb_ord_EmptyQ",
+ "Book_rb_ord_FirstGe", "Book_rb_ord_Find", "Ord_XrefMaybe", "Ord_Unxref", "Venue_book_pool_AllocMaybe",
+ "Venue_book_pool_Alloc", "Venue_book_pool_Delete", "Venue_book_pool_Reserve", "Venue_ord_pool_AllocMaybe",
+ "Venue_ord_pool_Alloc", "Venue_ord_pool_Delete", "Venue_ord_pool_Reserve"]
 
 end Generated.many

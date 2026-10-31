@@ -27,6 +27,8 @@ theorem Account_zd_order_lk_RemoveFirst : lookupFun program (ctx_Account_zd_orde
 theorem Account_zd_order_lk_InLlistQ : lookupFun program (ctx_Account_zd_order.fn "InLlistQ") = .ok (Llist.inQDef ctx_Account_zd_order) := by rfl
 theorem Account_zd_order_lk_N : lookupFun program (ctx_Account_zd_order.fn "N") = .ok (Llist.nDef ctx_Account_zd_order) := by rfl
 theorem Account_zd_order_lk_EmptyQ : lookupFun program (ctx_Account_zd_order.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Account_zd_order) := by rfl
+theorem Account_zd_order_lk_RemoveAll : lookupFun program (ctx_Account_zd_order.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Account_zd_order) := by rfl
+theorem Account_zd_order_lk_qLast : lookupFun program (ctx_Account_zd_order.fn "qLast") = .ok (Llist.qLastDef ctx_Account_zd_order) := by rfl
 
 /-- `Account_zd_order_Insert`: `Llist.rep_insert` for this field. -/
 theorem Account_zd_order_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -77,6 +79,16 @@ theorem Account_zd_order_Prev : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Account_zd_order_InLlistQ : ∀ {m : Mem} {o : Path} {qs : List Path},
     type_of% (Llist.rep_inQ (c := ctx_Account_zd_order) (m := m) (o := o) (qs := qs) (p := program) Account_zd_order_lk_InLlistQ) :=
   Llist.rep_inQ Account_zd_order_lk_InLlistQ
+
+/-- `Account_zd_order_RemoveAll`: `Llist.rep_removeAll` for this field. -/
+theorem Account_zd_order_RemoveAll : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_removeAll (c := ctx_Account_zd_order) (m := m) (o := o) (qs := qs) (p := program) Account_zd_order_valid Account_zd_order_lk_Remove Account_zd_order_lk_RemoveFirst Account_zd_order_lk_RemoveAll) :=
+  Llist.rep_removeAll Account_zd_order_valid Account_zd_order_lk_Remove Account_zd_order_lk_RemoveFirst Account_zd_order_lk_RemoveAll
+
+/-- `Account_zd_order_qLast`: `Llist.rep_qLast` for this field. -/
+theorem Account_zd_order_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
+    type_of% (Llist.rep_qLast (c := ctx_Account_zd_order) (m := m) (o := o) (qs := qs) (p := program) Account_zd_order_lk_qLast) :=
+  Llist.rep_qLast Account_zd_order_lk_qLast
 
 /-- What the list at `o` depends on: `Llist.rep_reads` for this field. -/
 theorem Account_zd_order_reads (o : Path) (qs : List Path) :

@@ -87,23 +87,23 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Ptrary	qFind	135	todo		Return reference without bounds checking
 2	Ptrary	qLast	135	todo		Reference to last element without bounds checking
 2	Llist	Cascdel	117	todo		Delete all elements in the linked list.
-2	Llist	DestructiveFirst	117	todo		If index empty, return NULL. Otherwise return pointer to first element in index
+2	Llist	DestructiveFirst	117	excluded	llist-rest	If index empty, return NULL. Otherwise return pointer to first element in index
 2	Llist	EmptyQ	117	proved		Return true if index is empty
 2	Llist	First	117	proved		If index empty, return NULL. Otherwise return pointer to first element in index
 2	Llist	InLlistQ	117	proved		Return true if row is in the linked list, false otherwise
-2	Llist	Init	117	todo		
+2	Llist	Init	117	excluded	llist-rest	
 2	Llist	Insert	117	proved		Insert row into linked list. If row is already in linked list, do nothing.
 2	Llist	Last	117	proved		If index empty, return NULL. Otherwise return pointer to last element in index
 2	Llist	N	117	proved		Return number of items in the linked list
 2	Llist	Next	117	proved		Return pointer to next element in the list
 2	Llist	Prev	117	proved		Return pointer to previous element in the list
 2	Llist	Remove	117	proved		Remove element from index. If element is not in index, do nothing.
-2	Llist	RemoveAll	117	todo		Empty the index. (The rows are not deleted)
+2	Llist	RemoveAll	117	proved	llist-rest	Empty the index. (The rows are not deleted)
 2	Llist	RemoveFirst	117	proved		If linked list is empty, return NULL. Otherwise unlink and return pointer to first element.
-2	Llist	RotateFirst	117	todo		If linked list is empty, return NULL.\nOtherwise return head item and advance head to the next item.
+2	Llist	RotateFirst	117	excluded	llist-rest	If linked list is empty, return NULL.\nOtherwise return head item and advance head to the next item.
 2	Llist	curs	117	todo		
 2	Llist	delcurs	117	todo		
-2	Llist	qLast	117	todo		Return reference to last element in the index. No bounds checking.
+2	Llist	qLast	117	proved	llist-rest	Return reference to last element in the index. No bounds checking.
 3	Val	Get	2794	proved		
 3	Val	Init	2794	todo		
 3	Val	N	2794	todo		

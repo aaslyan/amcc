@@ -201,6 +201,8 @@ def program : Program :=
 * `Bucket_zd_item_InLlistQ` — Llist `Bucket.zd_item`, operation `InLlistQ` — call specification in `Round1Spec2`
 * `Bucket_zd_item_N` — Llist `Bucket.zd_item`, operation `N` — call specification in `Round1Spec2`
 * `Bucket_zd_item_EmptyQ` — Llist `Bucket.zd_item`, operation `EmptyQ` — call specification in `Round1Spec2`
+* `Bucket_zd_item_RemoveAll` — Llist `Bucket.zd_item`, operation `RemoveAll` — call specification in `Round1Spec2`
+* `Bucket_zd_item_qLast` — Llist `Bucket.zd_item`, operation `qLast` — call specification in `Round1Spec2`
 * `Owner_zd_item_Insert` — Llist `Owner.zd_item`, operation `Insert` — call specification in `Round1Spec3`
 * `Owner_zd_item_Remove` — Llist `Owner.zd_item`, operation `Remove` — call specification in `Round1Spec3`
 * `Owner_zd_item_First` — Llist `Owner.zd_item`, operation `First` — call specification in `Round1Spec3`
@@ -211,6 +213,8 @@ def program : Program :=
 * `Owner_zd_item_InLlistQ` — Llist `Owner.zd_item`, operation `InLlistQ` — call specification in `Round1Spec3`
 * `Owner_zd_item_N` — Llist `Owner.zd_item`, operation `N` — call specification in `Round1Spec3`
 * `Owner_zd_item_EmptyQ` — Llist `Owner.zd_item`, operation `EmptyQ` — call specification in `Round1Spec3`
+* `Owner_zd_item_RemoveAll` — Llist `Owner.zd_item`, operation `RemoveAll` — call specification in `Round1Spec3`
+* `Owner_zd_item_qLast` — Llist `Owner.zd_item`, operation `qLast` — call specification in `Round1Spec3`
 * `Root_group_Find` — Inlary `Root.group`, operation `Find` — call specification in `Round1Spec4`
 * `Root_group_qFind` — Inlary `Root.group`, operation `qFind` — call specification in `Round1Spec4`
 * `Root_group_N` — Inlary `Root.group`, operation `N` — call specification in `Round1Spec4`
@@ -248,6 +252,8 @@ def program : Program :=
 * `Root_zd_parked_InLlistQ` — Llist `Root.zd_parked`, operation `InLlistQ` — call specification in `Round1Spec8`
 * `Root_zd_parked_N` — Llist `Root.zd_parked`, operation `N` — call specification in `Round1Spec8`
 * `Root_zd_parked_EmptyQ` — Llist `Root.zd_parked`, operation `EmptyQ` — call specification in `Round1Spec8`
+* `Root_zd_parked_RemoveAll` — Llist `Root.zd_parked`, operation `RemoveAll` — call specification in `Round1Spec8`
+* `Root_zd_parked_qLast` — Llist `Root.zd_parked`, operation `qLast` — call specification in `Round1Spec8`
 * `Root_bh_item_Reserve` — Bheap `Root.bh_item`, operation `Reserve` — call specification in `Round1Spec9`
 * `Root_bh_item_Upheap` — Bheap `Root.bh_item`, operation `Upheap` — internal; proved inside the call specifications of `Round1Spec9`
 * `Root_bh_item_Downheap` — Bheap `Root.bh_item`, operation `Downheap` — internal; proved inside the call specifications of `Round1Spec9`

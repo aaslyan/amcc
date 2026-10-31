@@ -208,6 +208,18 @@ the head to find the predecessor, which makes it O(n) and makes the unlink
 argument a statement about a scan. The other seven are unattempted work, not a
 design position.
 
+### 2.5 `Llist.RemoveAll` and `qLast` (card `llist-rest`)
+
+`RemoveAll` calls `RemoveFirst` as many times as the list's count, where
+`amc` walks the list once and resets each row. The end state is the same
+under §2.4's flag: every row that was in reads `next = prev = NULL`,
+`in = false`, and the owner is empty; the cost is O(n) either way, with a
+few more writes per row. Reusing a proved call keeps the proof a loop
+invariant (`rep_removeAll`). `qLast` returns a pointer, where `amc` returns
+a reference; on an empty list it returns `NULL` instead of dereferencing
+one, and its specification, like `amc`'s use, takes the list non-empty only
+in that it says what `qs.getLast?` is.
+
 ### 3.0 `Upptr` is exposed as four functions, not a public member
 
 `cpp/amc/upptr.cpp` is nineteen lines: it declares the member
