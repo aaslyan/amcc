@@ -15,6 +15,7 @@ import Amcc.Generated.Round1Model
 import Amcc.Generated.WideModel
 import Amcc.Generated.ManyModel
 import Amcc.Generated.ShopModel
+import Amcc.View.ShopCheckout
 
 /-!
 # AMCC — a verified schema-to-C generator

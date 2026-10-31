@@ -456,6 +456,19 @@ theorem vread_callAt {d : Nat} {f : Ident} {vs : List Value} {w0 : Value}
   exact hc
 
 /-- `Llist` `<Owner>_<fld>_First` as a direct `callAt` equation returning `encR (s.ix k o).head?`. -/
+theorem nodup_of_map_rowP : ∀ {xs : List Nat}, (xs.map rowP).Nodup → xs.Nodup
+  | [], _ => .nil
+  | a :: xs, h => by
+    obtain ⟨ha, hxs⟩ := List.nodup_cons.mp h
+    exact List.nodup_cons.mpr ⟨fun hm => ha (List.mem_map_of_mem hm), nodup_of_map_rowP hxs⟩
+
+theorem llist_ix_nodup {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Llist.Rep (V.ixc k) m o v)
+    {m : Mem} (hA : V.Abs m s) : (s.ix k o).Nodup := by
+  obtain ⟨_, hAF⟩ := hA
+  obtain ⟨_, hc, _, _⟩ := hR _ _ _ _ (hAF.rep k o ho)
+  exact nodup_of_map_rowP hc.nodup
+
 theorem llist_first_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
     (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Llist.Rep (V.ixc k) m o v)
     (hlk : lookupFun p ((V.ixc k).fn "First") = .ok (Llist.firstDef (V.ixc k)))
@@ -792,6 +805,84 @@ theorem insertBy_u64_sorted (key : Nat → UInt64) (b : Nat) {l : List Nat}
     (Rbtree.Side.insertBy (fun r => (key r).toNat) true b l).Pairwise (fun a c => key a ≤ key c) := by
   rw [pairwise_u64_le_iff_toNat] at h ⊢
   exact Rbtree.Side.insertBy_sorted b l h
+
+theorem nextAfter_append_cons {α : Type} [DecidableEq α] :
+    ∀ (xs : List α) {b : α} (ys : List α), b ∉ xs → nextAfter (xs ++ b :: ys) b = ys.head?
+  | [], _, _, _ => by simp [nextAfter]
+  | a :: xs, b, ys, h => by
+    have hne : a ≠ b := fun e => h (by simp [e])
+    have hxs : b ∉ xs := fun hm => h (by simp [hm])
+    simp [nextAfter, hne, nextAfter_append_cons xs ys hxs]
+
+theorem drop_head?_of_lt {α : Type} {cs : List α} {i : Nat} (hi : i < cs.length) :
+    (cs.drop i).head? = some cs[i] := by
+  rw [List.drop_eq_getElem_cons hi]; rfl
+
+theorem nextAfter_getElem_of_nodup {α : Type} [DecidableEq α] {cs : List α} (hnd : cs.Nodup)
+    {i : Nat} (hi : i < cs.length) :
+    nextAfter cs cs[i] = (cs.drop (i + 1)).head? := by
+  have hsplit : cs = cs.take i ++ cs[i] :: cs.drop (i + 1) := by
+    rw [← List.drop_eq_getElem_cons hi, List.take_append_drop]
+  have hnd' : (cs.take i ++ cs[i] :: cs.drop (i + 1)).Nodup := hsplit ▸ hnd
+  have hnot : cs[i] ∉ cs.take i := fun hm =>
+    (List.nodup_append.mp hnd').2.2 cs[i] hm cs[i] (List.mem_cons_self ..) rfl
+  have h1 := nextAfter_append_cons (cs.take i) (cs.drop (i + 1)) hnot
+  rwa [← hsplit] at h1
+
+/-- Every member of an index in `s` is live in its element pool when `V.Abs m s` holds. -/
+theorem abs_live_of_mem_ix {m : Mem} (hA : V.Abs m s) {k : Fin V.ni} {o : Obj} {b : Nat}
+    (hb : b ∈ s.ix k o) : b ∈ s.live (V.elem k) := by
+  obtain ⟨_, hAF⟩ := hA
+  exact hAF.live k o b hb
+
+/-- Step a `VEx` block across any pure/read `callAt` spec. -/
+theorem vex_call_read {q : Program} (hE : ExtOf p q) {d : Nat} {loc : Env} {as : List Stmt}
+    {Q : State V.np V.ni → Env → Outcome → Prop} {T : Nat → Prop}
+    {x f : Ident} {args : List Expr} {vs : List Value} {w : Value}
+    (hx : (loc.get? x).isSome) (hargs : V.VArgs s loc args vs)
+    (hc : ∀ m, V.Abs m s → callAt p d m f vs = .ok (m, some w))
+    (hk : V.VEx q (Exec.cl q (d + 1)) as s (loc.set x w) Q T) :
+    V.VEx q (Exec.cl q (d + 1)) (.call (some x) f args :: as) s loc Q T := by
+  intro m hA
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact vex_step (x_call_some hv0 (hargs m hA) (callAt_extOf hE (hc m hA))) ⟨rfl, rfl⟩ hA hk
+
+/-- Step a `VExR` read-only block across any pure/read `callAt` spec. -/
+theorem vexr_call_read {q : Program} (hE : ExtOf p q) {d : Nat} {loc : Env} {as : List Stmt}
+    {Q : Env → Outcome → Prop}
+    {x f : Ident} {args : List Expr} {vs : List Value} {w : Value}
+    (hx : (loc.get? x).isSome) (hargs : V.VArgs s loc args vs)
+    (hc : ∀ m, V.Abs m s → callAt p d m f vs = .ok (m, some w))
+    (hk : V.VExR q (Exec.cl q (d + 1)) as s (loc.set x w) Q) :
+    V.VExR q (Exec.cl q (d + 1)) (.call (some x) f args :: as) s loc Q := by
+  intro m hA
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact Exec.ex_cons (x_call_some hv0 (hargs m hA) (callAt_extOf hE (hc m hA))) (hk m hA)
+
+/-- Step a `VEx` block across any void mutator `callAt` spec. -/
+theorem vex_call_none {q : Program} (hE : ExtOf p q) {d : Nat} {loc : Env} {as : List Stmt}
+    {Q : State V.np V.ni → Env → Outcome → Prop} {T : Nat → Prop}
+    {f : Ident} {args : List Expr} {vs : List Value} {s' : State V.np V.ni}
+    (hargs : V.VArgs s loc args vs)
+    (hc : ∀ m, V.Abs m s → ∃ m', callAt p d m f vs = .ok (m', none) ∧ V.Abs m' s')
+    (hk : V.VEx q (Exec.cl q (d + 1)) as s' loc Q T) :
+    V.VEx q (Exec.cl q (d + 1)) (.call none f args :: as) s loc Q T := by
+  intro m hA
+  obtain ⟨m', hcall, hA'⟩ := hc m hA
+  exact vex_step (x_call_none (hargs m hA) (callAt_extOf hE hcall)) (callAt_io V.hf hcall) hA' hk
+
+/-- Step a `VEx` block across any value-returning mutator `callAt` spec (`Alloc`, `InsertMaybe`). -/
+theorem vex_call_some {q : Program} (hE : ExtOf p q) {d : Nat} {loc : Env} {as : List Stmt}
+    {Q : State V.np V.ni → Env → Outcome → Prop} {T : Nat → Prop}
+    {x f : Ident} {args : List Expr} {vs : List Value} {w : Value} {s' : State V.np V.ni}
+    (hx : (loc.get? x).isSome) (hargs : V.VArgs s loc args vs)
+    (hc : ∀ m, V.Abs m s → ∃ m', callAt p d m f vs = .ok (m', some w) ∧ V.Abs m' s')
+    (hk : V.VEx q (Exec.cl q (d + 1)) as s' (loc.set x w) Q T) :
+    V.VEx q (Exec.cl q (d + 1)) (.call (some x) f args :: as) s loc Q T := by
+  intro m hA
+  obtain ⟨m', hcall, hA'⟩ := hc m hA
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact vex_step (x_call_some hv0 (hargs m hA) (callAt_extOf hE hcall)) (callAt_io V.hf hcall) hA' hk
 
 end turnkey_calls
 
