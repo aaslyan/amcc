@@ -39,10 +39,10 @@ def decU32 : Value → UInt32
   | .u32 x => x
   | _ => 0
 
-/-- Decode a `u64` C value (`0` on non-`u64`). -/
+/-- Decode a `u64` C value (`UInt64.ofNat (natOfV v)` on non-`u64`, so `(decU64 v).toNat = natOfV v` unconditionally). -/
 def decU64 : Value → UInt64
   | .u64 x => x
-  | _ => 0
+  | v => UInt64.ofNat (natOfV v)
 
 /-- Decode a `bool` C value (`false` on non-`bool`). -/
 def decBool : Value → Bool
@@ -63,6 +63,51 @@ def decPtr : Value → Option Nat
 
 @[simp] theorem decPtr_encR (x : Option Nat) : decPtr (encR x) = x := by
   cases x <;> rfl
+
+@[simp] theorem toNat_decU64 (v : Value) : (decU64 v).toNat = natOfV v := by
+  cases v with
+  | u8 x =>
+    have h := x.toNat_lt
+    simp only [decU64, natOfV, UInt64.toNat_ofNat']
+    omega
+  | u32 x =>
+    have h := x.toNat_lt
+    simp only [decU64, natOfV, UInt64.toNat_ofNat']
+    omega
+  | u64 x => rfl
+  | bool b => cases b <;> rfl
+  | null | ptr _ | arr _ | strct _ => rfl
+
+theorem u64_beq_toNat (a b : UInt64) : (a == b) = (a.toNat == b.toNat) := by
+  by_cases h : a = b
+  · subst h; simp
+  · have h' : a.toNat ≠ b.toNat := mt UInt64.toNat_inj.mp h
+    simp [beq_false_of_ne h, beq_false_of_ne h']
+
+theorem natOfV_beq_u64 (v : Value) (k : UInt64) :
+    (natOfV v == k.toNat) = (decU64 v == k) := by
+  rw [← toNat_decU64, ← u64_beq_toNat]
+
+theorem natOfV_eq_u64_iff (v : Value) (k : UInt64) :
+    natOfV v = k.toNat ↔ decU64 v = k := by
+  rw [← toNat_decU64, UInt64.toNat_inj]
+
+theorem natOfV_le_u64_iff (v w : Value) :
+    natOfV v ≤ natOfV w ↔ decU64 v ≤ decU64 w := by
+  rw [← toNat_decU64 v, ← toNat_decU64 w, UInt64.le_iff_toNat_le]
+
+theorem decKey_u64_beq {v : Value} (h : (RbtreeC.decKey .u64 (some v)).isSome = true) (k : UInt64) :
+    (RbtreeC.decKey .u64 (some v) == some k.toNat) = (decU64 v == k) := by
+  cases v <;> simp [RbtreeC.decKey, decU64] at h ⊢
+  rename_i a
+  exact (u64_beq_toNat a k).symm
+
+theorem decKey_u64_ne_of_decU64_ne {vr vb : Value}
+    (hr : (RbtreeC.decKey .u64 (some vr)).isSome = true)
+    (hne : decU64 vr ≠ decU64 vb) :
+    RbtreeC.decKey .u64 (some vr) ≠ RbtreeC.decKey .u64 (some vb) := by
+  cases vr <;> cases vb <;> simp [RbtreeC.decKey, decU64] at hr hne ⊢
+  exact mt UInt64.toNat_inj.mp hne
 
 @[simp] theorem encP_map_rowP (x : Option Nat) : Llist.encP (x.map rowP) = encR x := by
   cases x <;> rfl
@@ -615,6 +660,138 @@ theorem thash_fit {k : Fin V.ni} {o : Obj} {b : Nat} {t : ThashC.Th}
     field_read hAF (y := .row b) ⟨V.elem k, hb, hkv⟩
   simp only [ThashC.Th.keyN, hvr, hvb]
   exact huniq r hr
+
+/-- `Rbtree` `Find` typed directly over `UInt64` keys and `decU64`. -/
+theorem rbtree_find_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : RbtreeC.Tr} (hc : V.ixc k = t.c) (hkt : t.kt = .u64)
+    (hkey : ∀ b, V.key s k (rowP b) = (decU64 (s.val (.row b) t.key)).toNat)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+    (hv : t.Valid) (hok : RbtreeC.TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "Find") = .ok (Rbtree.findDef t.c t.key t.kt))
+    (k0 : UInt64) {m : Mem} (hA : V.Abs m s) :
+    callAt p (d + 1) m (t.c.fn "Find") (argsV t.c o.path ++ [.u64 k0]) =
+      .ok (m, some (encR ((s.ix k o).find? (fun b => decU64 (s.val (.row b) t.key) == k0)))) := by
+  have hk : RbtreeC.decKey t.kt (some (.u64 k0)) = some k0.toNat := by simp [hkt, RbtreeC.decKey]
+  have hr := rbtree_find_callAt hN ho d hc hR hv hok hlk hk hA
+  rw [hr]; congr 2; apply congrArg (fun x => some (encR x))
+  unfold findByKey
+  refine find?_congr (fun b _ => ?_)
+  dsimp only
+  rw [hkey b, ← u64_beq_toNat]
+
+/-- `Ohash` `Find` typed directly over `UInt64` keys and `decU64`. -/
+theorem ohash_find_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : OhashC.Oh} (hc : V.ixc k = t.c) (hkt : t.kt = .u64)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hlk : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (k0 : UInt64) {m : Mem} (hA : V.Abs m s) :
+    callAt p (d + 1) m (t.c.fn "Find") (argsV t.c o.path ++ [.u64 k0]) =
+      .ok (m, some (encR ((s.ix k o).find? (fun b => decU64 (s.val (.row b) t.key) == k0)))) := by
+  have hk : RbtreeC.decKey t.kt (some (.u64 k0)) = some k0.toNat := by simp [hkt, RbtreeC.decKey]
+  have hr := ohash_find_callAt hN ho d hc hR hkv hlk hlkH hk hA
+  rw [hr]; congr 2; apply congrArg (fun x => some (encR x))
+  obtain ⟨F, hAF⟩ := hA
+  have hrep := hR _ _ _ _ (hAF.rep k o ho)
+  refine find?_congr (fun b hb => ?_)
+  obtain ⟨kv, hrd, hdk, -⟩ := t.rep_key hrep (List.mem_map_of_mem hb)
+  have hv : rdP m (rowP b) t.key = some (s.val (.row b) t.key) :=
+    field_read hAF (y := .row b) ⟨V.elem k, hAF.live k o b hb, hkv⟩
+  rw [hv] at hrd; cases hrd
+  rw [hkt] at hdk ⊢
+  exact decKey_u64_beq hdk k0
+
+/-- Chained `Thash` `Find` typed directly over `UInt64` keys and `decU64`. -/
+theorem thash_find_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : ThashC.Th} (hc : V.ixc k = t.c) (hkt : t.kt = .u64)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hlk : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (k0 : UInt64) {m : Mem} (hA : V.Abs m s) :
+    callAt p (d + 1) m (t.c.fn "Find") (argsV t.c o.path ++ [.u64 k0]) =
+      .ok (m, some (encR ((s.ix k o).find? (fun b => decU64 (s.val (.row b) t.key) == k0)))) := by
+  have hk : RbtreeC.decKey t.kt (some (.u64 k0)) = some k0.toNat := by simp [hkt, RbtreeC.decKey]
+  have hr := thash_find_callAt hN ho d hc hR hkv hlk hlkH hk hA
+  rw [hr]; congr 2; apply congrArg (fun x => some (encR x))
+  obtain ⟨F, hAF⟩ := hA
+  have hrep := hR _ _ _ _ (hAF.rep k o ho)
+  refine find?_congr (fun b hb => ?_)
+  obtain ⟨kv, hrd, hdk⟩ := t.rep_key hrep _ (List.mem_map_of_mem hb)
+  have hv : rdP m (rowP b) t.key = some (s.val (.row b) t.key) :=
+    field_read hAF (y := .row b) ⟨V.elem k, hAF.live k o b hb, hkv⟩
+  rw [hv] at hrd; cases hrd
+  rw [hkt] at hdk ⊢
+  exact decKey_u64_beq hdk k0
+
+/-- Typed `UInt64` key-uniqueness implies `Ohash` `Fit` on memory holding `s`. -/
+theorem ohash_fit_u64 {k : Fin V.ni} {o : Obj} {b : Nat} {t : OhashC.Oh}
+    (ho : V.Owner s k o) (hkt : t.kt = .u64)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+    (hb : b ∈ s.live (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
+    (huniq : ∀ r ∈ s.ix k o, decU64 (s.val (.row r) t.key) ≠ decU64 (s.val (.row b) t.key))
+    {m : Mem} (hA : V.Abs m s) :
+    ∀ q ∈ (s.ix k o).map rowP, t.keyN m q ≠ t.keyN m (rowP b) := by
+  refine ohash_fit hb hkv (fun r hr => ?_) hA
+  obtain ⟨F, hAF⟩ := hA
+  have hrep := hR _ _ _ _ (hAF.rep k o ho)
+  obtain ⟨kv, hrd, hdk, -⟩ := t.rep_key hrep (List.mem_map_of_mem hr)
+  have hv : rdP m (rowP r) t.key = some (s.val (.row r) t.key) :=
+    field_read hAF (y := .row r) ⟨V.elem k, hAF.live k o r hr, hkv⟩
+  rw [hv] at hrd; cases hrd
+  rw [hkt] at hdk ⊢
+  exact decKey_u64_ne_of_decU64_ne hdk (huniq r hr)
+
+/-- Typed `UInt64` key-uniqueness implies `Thash` `Fit` on memory holding `s`. -/
+theorem thash_fit_u64 {k : Fin V.ni} {o : Obj} {b : Nat} {t : ThashC.Th}
+    (ho : V.Owner s k o) (hkt : t.kt = .u64)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+    (hb : b ∈ s.live (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
+    (huniq : ∀ r ∈ s.ix k o, decU64 (s.val (.row r) t.key) ≠ decU64 (s.val (.row b) t.key))
+    {m : Mem} (hA : V.Abs m s) :
+    ∀ q ∈ (s.ix k o).map rowP, t.keyN m q ≠ t.keyN m (rowP b) := by
+  refine thash_fit hb hkv (fun r hr => ?_) hA
+  obtain ⟨F, hAF⟩ := hA
+  have hrep := hR _ _ _ _ (hAF.rep k o ho)
+  obtain ⟨kv, hrd, hdk⟩ := t.rep_key hrep _ (List.mem_map_of_mem hr)
+  have hv : rdP m (rowP r) t.key = some (s.val (.row r) t.key) :=
+    field_read hAF (y := .row r) ⟨V.elem k, hAF.live k o r hr, hkv⟩
+  rw [hv] at hrd; cases hrd
+  rw [hkt] at hdk ⊢
+  exact decKey_u64_ne_of_decU64_ne hdk (huniq r hr)
+
+theorem find?_insertBy_u64_other (key : Nat → UInt64) {b : Nat} {k : UInt64} (hb : key b ≠ k) :
+    ∀ (l : List Nat), (Rbtree.Side.insertBy (fun r => (key r).toNat) true b l).find? (fun r => key r == k) =
+      l.find? (fun r => key r == k) := by
+  intro l
+  have h1 : ∀ xs : List Nat, xs.find? (fun r => key r == k) = findByKey (fun r => (key r).toNat) xs k.toNat := by
+    intro xs; unfold findByKey; refine find?_congr (fun r _ => u64_beq_toNat (key r) k)
+  rw [h1, h1]
+  exact findByKey_insertBy_other (mt UInt64.toNat_inj.mp hb) l
+
+theorem find?_insertBy_u64_same (key : Nat → UInt64) {b : Nat} {k : UInt64} (hb : key b = k) :
+    ∀ {l : List Nat}, (∀ r ∈ l, key r ≠ k) →
+      (Rbtree.Side.insertBy (fun r => (key r).toNat) true b l).find? (fun r => key r == k) = some b := by
+  intro l hno
+  have h1 : ∀ xs : List Nat, xs.find? (fun r => key r == k) = findByKey (fun r => (key r).toNat) xs k.toNat := by
+    intro xs; unfold findByKey; refine find?_congr (fun r _ => u64_beq_toNat (key r) k)
+  rw [h1]
+  exact findByKey_insertBy_same (congrArg UInt64.toNat hb) (fun r hr => mt UInt64.toNat_inj.mp (hno r hr))
+
+theorem pairwise_u64_le_iff_toNat (key : Nat → UInt64) :
+    ∀ (xs : List Nat), xs.Pairwise (fun a c => key a ≤ key c) ↔
+      xs.Pairwise (fun a c => (key a).toNat ≤ (key c).toNat)
+  | [] => by simp
+  | a :: xs => by
+    rw [List.pairwise_cons, List.pairwise_cons, pairwise_u64_le_iff_toNat key xs]
+    simp only [UInt64.le_iff_toNat_le]
+
+theorem insertBy_u64_sorted (key : Nat → UInt64) (b : Nat) {l : List Nat}
+    (h : l.Pairwise (fun a c => key a ≤ key c)) :
+    (Rbtree.Side.insertBy (fun r => (key r).toNat) true b l).Pairwise (fun a c => key a ≤ key c) := by
+  rw [pairwise_u64_le_iff_toNat] at h ⊢
+  exact Rbtree.Side.insertBy_sorted b l h
 
 end turnkey_calls
 
