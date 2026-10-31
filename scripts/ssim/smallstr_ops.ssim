@@ -1,0 +1,15 @@
+dmmeta.ctype  ctype:Reg        comment:"Root: a registry of instruments"
+dmmeta.ctype  ctype:Instr      comment:"An instrument with a name and a code"
+
+dmmeta.field  field:Instr.id        arg:u64    reftype:Pkey      comment:"Instrument id"
+dmmeta.field  field:Instr.name      arg:char   reftype:Smallstr  comment:"Display name (rpascal, 16)"
+dmmeta.field  field:Instr.code      arg:char   reftype:Smallstr  comment:"Exchange code (rightpad, 8): storage only"
+dmmeta.field  field:Instr.tick      arg:u64    reftype:Val       comment:"Tick size"
+
+dmmeta.field  field:Reg.instr_pool  arg:Instr  reftype:Tpool     comment:"Instrument pool"
+dmmeta.field  field:Reg.zd_instr    arg:Instr  reftype:Llist     comment:"Instruments in listing order"
+
+dmmeta.smallstr  field:Instr.name  length:16  strtype:rpascal   pad:"'0'"  strict:N
+dmmeta.smallstr  field:Instr.code  length:8   strtype:rightpad  pad:"' '"  strict:N
+dmmeta.llist     field:Reg.zd_instr  havetail:Y  havecount:Y
+amcc.root  ctype:Reg  comment:""

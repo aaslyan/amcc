@@ -5,6 +5,7 @@ import Amcc.Gen.Thash
 import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Templates.Layout
+import Amcc.Templates.Smallstr
 
 /-!
 # A whole schema into one translation unit
@@ -146,7 +147,8 @@ def rootGlobal (r : CSubset.Ident) : CSubset.Ident := "g_" ++ mangle r
 
 /-- The reftypes generated this round. -/
 def generated : Reftype → Bool
-  | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Rbtree | .Thash | .Bheap | .Tary | .Inlary | .Tpool => true
+  | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Rbtree | .Thash | .Bheap | .Tary | .Inlary | .Tpool
+  | .Smallstr => true
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -188,6 +190,18 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     | none, some n => .ok (Inlary.emit c n)
     | some _, _ => .ok {}   -- an inline array of scalars: a plain struct field
     | none, none => .error s!"{ix.ownerName}.{ix.field.name}: Inlary without a bound"
+  | .Smallstr =>
+    -- `rpascal`: the count byte and four operations (`Templates/Smallstr.lean`).
+    -- Padded shapes lower to their array and get no operations: their
+    -- read-back law needs a side condition `amc` never states
+    -- (`docs/DIVERGENCE.md` §3.7).
+    match d.withBuiltins.smallstr? ix.ownerName ix.field.name with
+    | some (n, .rpascal, _, _) =>
+      let nm := Templates.Smallstr.names c.owner c.fld
+      .ok { ownerFields := Templates.Smallstr.ownerFields nm
+            funs := Templates.Smallstr.defsFor nm c.owner c.fld n }
+    | some _ => .ok {}
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: Smallstr without dmmeta.smallstr"
   | r => .error s!"{ix.ownerName}.{ix.field.name}: reftype {r.name} is not generated this round"
 
 /-- The xrefs over each element ctype, in file order of their records. -/
