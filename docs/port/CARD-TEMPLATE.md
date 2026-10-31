@@ -67,7 +67,8 @@ gate checks the Lean statements against this list.
 ### 5.2 Index / xref (L5): `IxSpec` fields, `XrefMaybe`/`Unxref` interplay (or n/a)
 ### 5.3 View (L6): `VIx` fields, read rules, write rules, cursor/tactic rules in `Amcc/View/Tactic.lean` (or n/a)
 ### 5.4 Laws (L7): on the model, re-exported per schema (prove view-level and client operations with `Amcc.View.Tactic`: `vsteps`, `vcall_*`, `vexr_cursor_while`)
-### 5.5 Strengthenings of existing theorems (if any)
+### 5.5 Requirement properties: stated from `amc`'s documented behavior (§2) or the client's requirement, not from the emitted code; arithmetic in `Nat` (`.toNat`), never the machine width (`docs/CLIENT-TACTIC.md` §5.1)
+### 5.6 Strengthenings of existing theorems (if any)
 
 ## 6. Tests
 
@@ -81,6 +82,9 @@ gate checks the Lean statements against this list.
   attributes (update any test that expected the old rejection).
 - `#eval` checks of the model against the emitted C on small cases, where
   they make a failing proof easier to locate.
+- Requirement oracle: the gate's reference computes in a wider type
+  (`__uint128_t`) and includes inputs at each overflow boundary; the card's
+  previous (or a planted) buggy variant must fail the gate.
 
 ## 7. Acceptance checklist
 

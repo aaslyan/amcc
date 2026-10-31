@@ -412,7 +412,7 @@ macro_rules
          · decide
          · veval_tac
          · veval_tac
-         · simp [evalBin, *]; try rfl; done)
+         · simp [evalBin, evalDivMod, evalShr, *]; try rfl; done)
       | (apply veval_un
          · veval_tac
          · simp [evalUn, *]; try rfl; done)

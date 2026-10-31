@@ -37,12 +37,34 @@ def cancelOrderDb (s : Db) (cust : CustomerId) (prod : ProductId) (ord : ShopOrd
       cust ord)
     p_ShopOrder ord
 
+/-- `Shop_PlaceOrder`'s overflow guard is false: `price × qty` fits in 64 bits. -/
+theorem mul_guard_ok {p q : UInt64} (h : p.toNat * q.toNat < 2 ^ 64) :
+    q = 0 ∨ (q ≠ 0 ∧ ¬ ((0xFFFFFFFFFFFFFFFF : UInt64) / q < p)) := by
+  by_cases hq : q = 0
+  · exact Or.inl hq
+  · refine Or.inr ⟨hq, ?_⟩
+    have hq' : 0 < q.toNat := Nat.pos_of_ne_zero (fun e => hq (UInt64.toNat_inj.mp e))
+    rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_div, Nat.not_lt, Nat.le_div_iff_mul_le hq']
+    show p.toNat * q.toNat ≤ 18446744073709551615
+    omega
+
+/-- `Shop_PlaceOrder`'s overflow guard is true: `price × qty` does not fit in 64 bits. -/
+theorem mul_guard_ovf {p q : UInt64} (h : 2 ^ 64 ≤ p.toNat * q.toNat) :
+    q ≠ 0 ∧ (0xFFFFFFFFFFFFFFFF : UInt64) / q < p := by
+  have hq : q ≠ 0 := fun e => by subst e; simp at h
+  have hq' : 0 < q.toNat := Nat.pos_of_ne_zero (fun e => hq (UInt64.toNat_inj.mp e))
+  refine ⟨hq, ?_⟩
+  rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_div, ← Nat.not_le, Nat.le_div_iff_mul_le hq']
+  show ¬ p.toNat * q.toNat ≤ 18446744073709551615
+  omega
+
 def tryPlaceOrder (s : Db) (cust_id prod_id ord_id qty : UInt64) :
     Option (Db × ShopOrderId) :=
   match find_Storefront_ind_cust s cust_id, find_Storefront_ind_prod s prod_id,
         s.free p_ShopOrder with
   | some cust, some prod, ord :: _ =>
     if qty ≤ (getProduct s prod).stock ∧
+       (getProduct s prod).price.toNat * qty.toNat < 2 ^ 64 ∧
        (getProduct s prod).price * qty ≤ (getCustomer s cust).balance then
       some (placeOrderDb s cust prod ord ord_id qty, ord)
     else none
@@ -64,6 +86,7 @@ theorem tryPlaceOrder_sound {s s' : Db} {cust_id prod_id ord_id qty : UInt64}
     ∃ cust prod, find_Storefront_ind_cust s cust_id = some cust ∧
       find_Storefront_ind_prod s prod_id = some prod ∧
       qty ≤ (getProduct s prod).stock ∧
+      (getProduct s prod).price.toNat * qty.toNat < 2 ^ 64 ∧
       (getProduct s prod).price * qty ≤ (getCustomer s cust).balance ∧
       s' = placeOrderDb s cust prod ord ord_id qty ∧
       ord ∈ ix_Customer_zd_ord s' cust := by
@@ -71,8 +94,9 @@ theorem tryPlaceOrder_sound {s s' : Db} {cust_id prod_id ord_id qty : UInt64}
   cases hcust : find_Storefront_ind_cust s cust_id <;>
   cases hprod : find_Storefront_ind_prod s prod_id <;>
   cases hfree : s.free p_ShopOrder <;> simp [hcust, hprod, hfree] at h
-  obtain ⟨⟨hstock, hbal⟩, rfl, rfl⟩ := h
-  exact ⟨_, _, rfl, rfl, hstock, hbal, rfl, by simp [placeOrderDb, ix_Customer_zd_ord_ins_self]⟩
+  obtain ⟨⟨hstock, hmul, hbal⟩, rfl, rfl⟩ := h
+  exact ⟨_, _, rfl, rfl, hstock, hmul, hbal, rfl,
+    by simp [placeOrderDb, ix_Customer_zd_ord_ins_self]⟩
 
 /-- **Property 1 (Order gone and row freed on cancel):**
 After `cancelOrderDb`, `ord` is removed from `cust`'s order list, removed from
@@ -125,6 +149,26 @@ theorem placeOrderDb_conserves {s : Db} {cust : CustomerId} {prod : ProductId}
   dsimp only
   rw [h1, h2, h3, h4, hs_sub, hb_sub]
   omega
+
+/-- **Property 5 (The customer pays price × quantity):** stated from the requirement, in
+unbounded `Nat`: the order's total is `price × qty`, and the balance drops by exactly that. -/
+theorem placeOrderDb_charges {s : Db} {cust : CustomerId} {prod : ProductId}
+    {ord : ShopOrderId} {ord_id qty : UInt64}
+    (hstock : qty ≤ (getProduct s prod).stock)
+    (hmul : (getProduct s prod).price.toNat * qty.toNat < 2 ^ 64)
+    (hbal : (getProduct s prod).price * qty ≤ (getCustomer s cust).balance)
+    (hpo : prod ≠ ord) (hco : cust ≠ ord) :
+    let s' := placeOrderDb s cust prod ord ord_id qty
+    (getShopOrder s' ord).total.toNat = (getProduct s prod).price.toNat * qty.toNat ∧
+    (getCustomer s' cust).balance.toNat + (getProduct s prod).price.toNat * qty.toNat =
+      (getCustomer s cust).balance.toNat := by
+  have ht : (getShopOrder (placeOrderDb s cust prod ord ord_id qty) ord).total.toNat =
+      (getProduct s prod).price.toNat * qty.toNat := by
+    have h4 : (getShopOrder (placeOrderDb s cust prod ord ord_id qty) ord).total =
+        (getProduct s prod).price * qty := by simp [placeOrderDb]
+    rw [h4, UInt64.toNat_mul, Nat.mod_eq_of_lt hmul]
+  have hc := (placeOrderDb_conserves (ord_id := ord_id) hstock hbal hpo hco).2.1
+  exact ⟨ht, by rw [← ht]; exact hc⟩
 
 /-- **Property 3 (Stock & balance conservation, non-wrapping, and row free on `tryCancelOrder`):**
 When `tryCancelOrder s cust ord = some s'`, `stock` and `balance` increase by `ord.qty` and
@@ -333,6 +377,10 @@ def placeOrderDef : FunDef :=
           (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip
       , .cond (.bin .lt (.rd (.fld (.deref "prod") "stock")) (.rd (.var "qty")))
           (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip
+      , .cond (.bin .ne (.rd (.var "qty")) (.lit (.u64 0)))
+          (.cond (.bin .lt (.bin .div (.lit (.u64 0xFFFFFFFFFFFFFFFF)) (.rd (.var "qty")))
+              (.rd (.fld (.deref "prod") "price")))
+            (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip) .skip
       , .assign (.var "total") (.bin .mul (.rd (.fld (.deref "prod") "price")) (.rd (.var "qty")))
       , .cond (.bin .lt (.rd (.fld (.deref "cust") "balance")) (.rd (.var "total")))
           (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip
@@ -354,6 +402,7 @@ def placeOrderFrame (cust_id prod_id ord_id qty : UInt64) : Env :=
   , ("ord_id", .u64 ord_id), ("qty", .u64 qty)
   , ("cust", .null), ("prod", .null), ("ord", .null), ("total", .u64 0) ]
 
+set_option maxHeartbeats 400000 in
 theorem Shop_PlaceOrder_ok_spec {q : Program} (hE : ExtOf program q)
     (hlk : lookupFun q "Shop_PlaceOrder" = .ok placeOrderDef)
     {m : Mem} {s : Db} (hA : view.Abs m s) (hT : DbTyped s)
@@ -362,6 +411,7 @@ theorem Shop_PlaceOrder_ok_spec {q : Program} (hE : ExtOf program q)
     (hcust_find : find_Storefront_ind_cust s cust_id = some cust)
     (hprod_find : find_Storefront_ind_prod s prod_id = some prod)
     (hstock : qty ≤ (getProduct s prod).stock)
+    (hmul : (getProduct s prod).price.toNat * qty.toNat < 2 ^ 64)
     (hbal : (getProduct s prod).price * qty ≤ (getCustomer s cust).balance)
     (hfree : s.free p_ShopOrder = ord :: rest)
     (hlen : (ix_Customer_zd_ord s cust).length + 3 < 2 ^ 29) (d : Nat) :
@@ -381,16 +431,34 @@ theorem Shop_PlaceOrder_ok_spec {q : Program} (hE : ExtOf program q)
     fun k o hm => hbl (view.elem k) (abs_live_of_mem_ix hA hm)
   have := hT.prod_stock prod hprod_live; have := hT.prod_price prod hprod_live
   have := hT.cust_bal cust hcust_live
-  refine vcall_ok hlk (fr := placeOrderFrame cust_id (getProduct s prod).id ord_id qty)
-    (fun _ => rfl) rfl ?_ hA
-  vcall_read hE (fun _ hA0 => Storefront_ind_cust_Find_spec hA0 cust_id d); rw [hcust_find]; vsteps
-  vcall_read hE (fun _ hA0 => Storefront_ind_prod_Find_spec hA0 (getProduct s prod).id d)
-  rw [hprod_find]; vsteps
-  vcall_some hE (fun _ hA0 =>
-    let ⟨m', hc, _, hA'⟩ := Storefront_ord_pool_Alloc_spec hA0 hfree d
-    ⟨m', hc, hA'⟩); vsteps
-  vcall_none hE (fun _ hA0 =>
-    Customer_zd_ord_Insert_spec hA0 hcust_live (by simp) (fun o' => hout _ o') hlen (d + 1)); vsteps
+  rcases mul_guard_ok hmul with hq | ⟨hq0, hg⟩
+  · -- only the guard's test, not `qty = 0` itself, goes to the evaluator
+    have hq' : (qty != 0) = false := by simp [hq]
+    clear hq
+    refine vcall_ok hlk (fr := placeOrderFrame cust_id (getProduct s prod).id ord_id qty)
+      (fun _ => rfl) rfl ?_ hA
+    vcall_read hE (fun _ hA0 => Storefront_ind_cust_Find_spec hA0 cust_id d)
+    rw [hcust_find]; vsteps
+    vcall_read hE (fun _ hA0 => Storefront_ind_prod_Find_spec hA0 (getProduct s prod).id d)
+    rw [hprod_find]; vsteps
+    vcall_some hE (fun _ hA0 =>
+      let ⟨m', hc, _, hA'⟩ := Storefront_ord_pool_Alloc_spec hA0 hfree d
+      ⟨m', hc, hA'⟩); vsteps
+    vcall_none hE (fun _ hA0 =>
+      Customer_zd_ord_Insert_spec hA0 hcust_live (by simp) (fun o' => hout _ o') hlen (d + 1))
+    vsteps
+  · refine vcall_ok hlk (fr := placeOrderFrame cust_id (getProduct s prod).id ord_id qty)
+      (fun _ => rfl) rfl ?_ hA
+    vcall_read hE (fun _ hA0 => Storefront_ind_cust_Find_spec hA0 cust_id d)
+    rw [hcust_find]; vsteps
+    vcall_read hE (fun _ hA0 => Storefront_ind_prod_Find_spec hA0 (getProduct s prod).id d)
+    rw [hprod_find]; vsteps
+    vcall_some hE (fun _ hA0 =>
+      let ⟨m', hc, _, hA'⟩ := Storefront_ord_pool_Alloc_spec hA0 hfree d
+      ⟨m', hc, hA'⟩); vsteps
+    vcall_none hE (fun _ hA0 =>
+      Customer_zd_ord_Insert_spec hA0 hcust_live (by simp) (fun o' => hout _ o') hlen (d + 1))
+    vsteps
 
 theorem Shop_PlaceOrder_insufficient_stock_spec {q : Program} (hE : ExtOf program q)
     (hlk : lookupFun q "Shop_PlaceOrder" = .ok placeOrderDef)
@@ -416,6 +484,7 @@ theorem Shop_PlaceOrder_insufficient_balance_spec {q : Program} (hE : ExtOf prog
     (hcust_find : find_Storefront_ind_cust s cust_id = some cust)
     (hprod_find : find_Storefront_ind_prod s prod_id = some prod)
     (hstock : qty ≤ (getProduct s prod).stock)
+    (hmul : (getProduct s prod).price.toNat * qty.toNat < 2 ^ 64)
     (hbal : (getCustomer s cust).balance < (getProduct s prod).price * qty) (d : Nat) :
     callAt q (d + 2) m "Shop_PlaceOrder"
       [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty] = .ok (m, some .null) := by
@@ -425,6 +494,32 @@ theorem Shop_PlaceOrder_insufficient_balance_spec {q : Program} (hE : ExtOf prog
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have := hT.prod_stock prod hprod_live; have := hT.prod_price prod hprod_live
   have := hT.cust_bal cust hcust_live
+  rcases mul_guard_ok hmul with hq | ⟨hq0, hg⟩
+  · subst hq; simp at hbal
+  all_goals
+    refine vcallR (d := d + 2) (args := [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty])
+      hlk (fr := placeOrderFrame cust_id prod_id ord_id qty) (fun _ => rfl) rfl ?_ hA
+    vcall_read hE (fun _ hA0 => Storefront_ind_cust_Find_spec hA0 cust_id d)
+    rw [hcust_find]; vsteps
+    vcall_read hE (fun _ hA0 => Storefront_ind_prod_Find_spec hA0 prod_id d)
+    rw [hprod_find]; vsteps
+
+/-- `Shop_PlaceOrder` refuses an order whose total `price × qty` does not fit in 64 bits:
+`NULL`, memory unchanged. -/
+theorem Shop_PlaceOrder_overflow_spec {q : Program} (hE : ExtOf program q)
+    (hlk : lookupFun q "Shop_PlaceOrder" = .ok placeOrderDef)
+    {m : Mem} {s : Db} (hA : view.Abs m s) (hT : DbTyped s)
+    {cust_id prod_id ord_id qty : UInt64} {cust : CustomerId} {prod : ProductId}
+    (hcust_find : find_Storefront_ind_cust s cust_id = some cust)
+    (hprod_find : find_Storefront_ind_prod s prod_id = some prod)
+    (hstock : qty ≤ (getProduct s prod).stock)
+    (hovf : 2 ^ 64 ≤ (getProduct s prod).price.toNat * qty.toNat) (d : Nat) :
+    callAt q (d + 2) m "Shop_PlaceOrder"
+      [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty] = .ok (m, some .null) := by
+  have hprod_live : prod ∈ s.live p_Product :=
+    abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
+  have := hT.prod_stock prod hprod_live; have := hT.prod_price prod hprod_live
+  obtain ⟨hq0, hg⟩ := mul_guard_ovf hovf
   refine vcallR (d := d + 2) (args := [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty])
     hlk (fr := placeOrderFrame cust_id prod_id ord_id qty) (fun _ => rfl) rfl ?_ hA
   vcall_read hE (fun _ hA0 => Storefront_ind_cust_Find_spec hA0 cust_id d); rw [hcust_find]; vsteps

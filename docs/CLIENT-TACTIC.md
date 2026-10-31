@@ -117,4 +117,14 @@ Because proving that C matches a model operation (`cancelOrderDb`) only shows th
    * `place_then_cancel_restores`: Placing an order and then cancelling it succeeds (`tryCancelOrder s1 cust ord = some s2`) and restores `stock`, `balance`, `ix_Customer_zd_ord`, and `live p_ShopOrder` to their exact pre-order values.
 2. **Executable counterexample & property gate (`scripts/shop-props.sh`):**
    * Prints the proved ASTs (`checkCartDef`, `placeOrderDef`, `cancelOrderDef`) to C via `Codegen.Print.funDef`, links them with the generated `shop_gen.c`, and runs 50,000 random operations + near-`UINT64_MAX` boundary spikes against an independent `__uint128_t` conservation and pool-accounting oracle.
-   * First verifies that the unfixed `CancelOrder` variants (`BuggyCancel_RowLeak` and `BuggyCancel_OverflowWrap`) are flagged immediately, then verifies that the proved C implementation passes all 4 properties across all 50,000 operations.
+   * First verifies that the unfixed variants (`BuggyCancel_RowLeak`, `BuggyCancel_OverflowWrap`, `BuggyPlace_MulWrap`) are flagged immediately, then verifies that the proved C implementation passes all 5 properties across all 50,000 operations, with 15% of orders priced so that `price * qty` wraps 2^64.
+
+### 5.1 The rule: properties come from the requirement, in unbounded arithmetic
+
+The first set of properties above missed a bug that `Shop_PlaceOrder` and `placeOrderDb` shared: `total = price * qty` wrapped modulo 2^64 in both, so a customer could buy 2^32 units at a price of 2^32 for nothing. Every property still held, because each was stated relative to what the code records (`balance' + ord.total = balance`), and the gate's own reference computed `price * qty` in 64 bits. The property that catches it is the requirement itself, `placeOrderDb_charges`: the order's total is `price.toNat * qty.toNat`, in `Nat`.
+
+So, for every client function and every card:
+* State each property from the requirement ("the customer pays price × quantity", "cancel frees the row"), not from what the code computes ("the balance drops by the total").
+* State arithmetic in `Nat` (`.toNat`), never in the machine type; a fixed-width model shares the code's overflow.
+* The executable oracle computes in a wider type (`__uint128_t`) for the same reason, and the gate includes inputs at the boundaries that make each product or sum overflow.
+* Plant the old bug as a variant and check that the gate flags it; a gate that cannot fail the old code tests nothing.

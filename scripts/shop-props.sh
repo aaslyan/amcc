@@ -4,8 +4,9 @@
 # 1. Generates shop_gen.h / shop_gen.c from scripts/ssim/shop.ssim.
 # 2. Extracts the exact C code of Shop_CheckCart, Shop_PlaceOrder, and
 #    Shop_CancelOrder from Amcc/View/ShopCheckout.lean via Codegen.Print.funDef.
-# 3. Verifies that the property harness immediately flags both business bugs in
-#    the unfixed CancelOrder (order row leak and 64-bit refund wrap).
+# 3. Verifies that the property harness immediately flags the business bugs of
+#    the unfixed functions: CancelOrder's order row leak and 64-bit refund wrap,
+#    and PlaceOrder's 64-bit price * qty wrap.
 # 4. Runs 50,000 random operations + near-UINT64_MAX boundary sweeps against
 #    the proved C functions, checking:
 #      - Property 1: Cancelled order is unlinked and its row is freed to
@@ -14,6 +15,8 @@
 #        all PlaceOrder and CancelOrder operations.
 #      - Property 3: Balances and stocks never wrap modulo 2^64.
 #      - Property 4: Shop_CheckCart agrees with the reference cart predicate.
+#      - Property 5: A placed order's total is price * qty in unbounded (128-bit)
+#        arithmetic; an order whose total does not fit in 64 bits is refused.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -106,7 +109,28 @@ static bool BuggyCancel_OverflowWrap(struct Customer *cust, struct ShopOrder *or
     return true;
 }
 
-/* Verify that the gate catches Bug 1 (row leak) and Bug 2 (64-bit wrap) */
+/* PlaceOrder as first written: the total wraps when price * qty exceeds 2^64. */
+static struct ShopOrder *BuggyPlace_MulWrap(uint64_t cust_id, uint64_t prod_id, uint64_t ord_id,
+                                            uint64_t qty) {
+    struct Customer *c = Storefront_ind_cust_Find(cust_id);
+    if (c == NULL) return NULL;
+    struct Product *p = Storefront_ind_prod_Find(prod_id);
+    if (p == NULL || p->stock < qty) return NULL;
+    uint64_t total = p->price * qty;
+    if (c->balance < total) return NULL;
+    p->stock -= qty;
+    c->balance -= total;
+    struct ShopOrder *o = Storefront_ord_pool_Alloc();
+    o->id = ord_id;
+    o->prod_id = prod_id;
+    o->qty = qty;
+    o->total = total;
+    o->p_cust = c;
+    Customer_zd_ord_Insert(c, o);
+    return o;
+}
+
+/* Verify that the gate catches Bug 1 (row leak), Bug 2 (refund wrap), Bug 3 (price * qty wrap) */
 static void test_bug_detection_gate(void) {
     /* 1. Check that BuggyCancel_RowLeak is caught by pool conservation + free-list check */
     reset_db();
@@ -152,6 +176,25 @@ static void test_bug_detection_gate(void) {
     __uint128_t bal_after = (__uint128_t)c->balance;
     bool caught_wrap = (ok && bal_after != bal_before);
     assert(caught_wrap && "Counterexample gate must flag 64-bit refund wrap");
+
+    /* 3. Check that BuggyPlace_MulWrap is caught by Property 5, and that the proved
+       Shop_PlaceOrder refuses the same order without touching state. */
+    reset_db();
+    c = Storefront_cust_pool_Alloc();
+    c->id = 1;
+    c->balance = 1000;
+    Storefront_ind_cust_InsertMaybe(c);
+    p = Storefront_prod_pool_Alloc();
+    p->id = 10;
+    p->price = UINT64_MAX / 2 + 1; /* price * 2 == 2^64: wraps to 0 */
+    p->stock = 50;
+    Storefront_ind_prod_InsertMaybe(p);
+    o = Shop_PlaceOrder(1, 10, 600, 2);
+    assert(o == NULL && c->balance == 1000 && p->stock == 50 &&
+           "the proved PlaceOrder must refuse a total that does not fit in 64 bits");
+    o = BuggyPlace_MulWrap(1, 10, 600, 2);
+    bool caught_mul = (o != NULL) && ((__uint128_t)o->total != (__uint128_t)p->price * 2);
+    assert(caught_mul && "Counterexample gate must flag the price * qty wrap");
 }
 
 /* PRNG (xorshift64*) for reproducible random operation sequences */
@@ -242,11 +285,17 @@ static void run_random_session(uint64_t seed, size_t n_ops) {
             struct Product *p = prods[pi];
             uint64_t old_bal = c->balance;
             uint64_t old_stock = p->stock;
-            uint64_t expected_total = p->price * qty;
+            /* With 15% probability, spike the price so that price * qty wraps 2^64 to a
+               small number (a 64-bit reference would wrongly accept the order). */
+            uint64_t old_price = p->price;
+            if (rng_next() % 100 < 15) p->price = UINT64_MAX / qty + 1 + (rng_next() % 4);
+            /* The requirement, in unbounded arithmetic: the customer pays price * qty. */
+            __uint128_t expected_total = (__uint128_t)p->price * qty;
 
             bool can_place = (active_count < MAX_ORD_SLAB) &&
                              (qty <= old_stock) &&
-                             (expected_total <= old_bal);
+                             (expected_total <= (__uint128_t)UINT64_MAX) &&
+                             (expected_total <= (__uint128_t)old_bal);
 
             if (active_count < MAX_ORD_SLAB) {
                 struct ShopOrder *o = Shop_PlaceOrder(c->id, p->id, ord_id, qty);
@@ -258,6 +307,8 @@ static void run_random_session(uint64_t seed, size_t n_ops) {
                     assert((__uint128_t)c->balance + (__uint128_t)o->total == (__uint128_t)old_bal);
                     assert((__uint128_t)p->stock + (__uint128_t)o->qty == (__uint128_t)old_stock);
                     assert(ord_in_cust_list(c, o));
+                    /* Property 5: the total is price * qty, unbounded */
+                    assert((__uint128_t)o->total == expected_total);
 
                     size_t slot = 0;
                     while (slot < MAX_ORD_SLAB && ords[slot].active) slot++;
@@ -273,6 +324,7 @@ static void run_random_session(uint64_t seed, size_t n_ops) {
                     assert(p->stock == old_stock);
                 }
             }
+            p->price = old_price;
         } else if (op < 80) {
             /* Operation 2: Shop_CancelOrder (including adversarial near-UINT64_MAX tests) */
             if (active_count > 0) {
@@ -380,8 +432,8 @@ int main(void) {
     for (uint64_t seed = 1; seed <= 100; seed++) {
         run_random_session(seed * 0x9e3779b97f4a7c15ULL, 500);
     }
-    printf("shop-props: OK — bug gate caught row leak & 64-bit wrap; "
-           "50,000 random ops passed all 4 business properties\n");
+    printf("shop-props: OK — bug gate caught row leak, refund wrap and price * qty wrap; "
+           "50,000 random ops passed all 5 business properties\n");
     return 0;
 }
 EOF
