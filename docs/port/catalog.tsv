@@ -1,0 +1,434 @@
+tier	reftype	function	corpus_fields	amcc	card	amc_comment
+1	Smallstr	Add	140	todo		
+1	Smallstr	AddStrptr	140	todo		
+1	Smallstr	AssignStrptr	140	todo		Copy from strptr (operator=)
+1	Smallstr	CtorStrptr	140	todo		Construct from aryptr
+1	Smallstr	Getary	140	todo		
+1	Smallstr	Init	140	todo		
+1	Smallstr	Max	140	todo		
+1	Smallstr	N	140	todo		
+1	Smallstr	Print	140	todo		
+1	Smallstr	ReadStrptrMaybe	140	todo		
+1	Smallstr	SetStrptr	140	todo		Copy from strptr, clipping length
+1	Varlen	Addr	39	todo		
+1	Varlen	Getary	39	todo		Access var-length portion as an aryptr. Length is determined from one of the fields.
+1	Varlen	Init	39	todo		
+1	Varlen	N	39	todo		Return number of elements in varlen field
+1	Varlen	Print	39	todo		
+1	Varlen	ReadStrptrMaybe	39	todo		
+1	Varlen	curs	39	todo		
+1	Fbuf	BeginRead	13	todo		Attach fbuf to Iohook for reading
+1	Fbuf	BeginWrite	13	todo		Attach fbuf to Iohook for writing
+1	Fbuf	EndRead	13	todo		Set EOF flag
+1	Fbuf	EndWrite	13	todo		Send zero-byte write
+1	Fbuf	GetMsg	13	todo		Detect incoming message in buffer and return it
+1	Fbuf	Init	13	todo		
+1	Fbuf	Max	13	todo		Return max. number of bytes in the buffer.
+1	Fbuf	N	13	todo		Return number of bytes in the buffer.
+1	Fbuf	Outflow	13	todo		Transfer bytes from buffer to fd using write()
+1	Fbuf	Realloc	13	todo		Set buffer size.
+1	Fbuf	Refill	13	todo		Refill buffer. Return false if no further refill possible (input buffer exhausted)
+1	Fbuf	RemoveAll	13	todo		Empty bfufer
+1	Fbuf	ScanMsg	13	todo		Internal function to scan for a message
+1	Fbuf	Shift	13	todo		Internal function to shift data left
+1	Fbuf	SkipBytes	13	todo		Skip N bytes when reading
+1	Fbuf	SkipMsg	13	todo		Skip current message, if any
+1	Fbuf	Uninit	13	todo		Free memory
+1	Fbuf	WriteAll	13	todo		Attempt to write buffer contents to fbuf, return success
+1	Fbuf	WriteMsg	13	todo		Write message to buffer. If the entire message is written, return true, otherwise false.
+1	Fbuf	WriteReserve	13	todo		Write buffer contents to fbuf, reallocate as needed
+2	Lary	AllocMem	388	todo		Allocate space for one element. If no memory available, return NULL.
+2	Lary	EmptyQ	388	todo		Return true if index is empty
+2	Lary	Find	388	todo		Look up row by row id. Return NULL if out of range
+2	Lary	Init	388	todo		
+2	Lary	Last	388	todo		Return pointer to last element of array, or NULL if array is empty
+2	Lary	N	388	todo		Return number of items in the pool
+2	Lary	RemoveAll	388	todo		Remove all elements from Lary
+2	Lary	RemoveLast	388	todo		Delete last element of array. Do nothing if array is empty.
+2	Lary	RowidFind	388	todo		find row by row id
+2	Lary	Uninit	388	todo		
+2	Lary	curs	388	todo		
+2	Lary	qFind	388	todo		'quick' Access row by row id. No bounds checking.
+2	Lary	qLast	388	todo		Return reference to last element of array. No bounds checking
+2	Thash	AbsReserve	236	proved		Reserve enough room for exacty N elements. Return success code.
+2	Thash	Cascdel	236	todo		Delete all rows reachable through the hash index
+2	Thash	EmptyQ	236	todo		Return true if hash is empty
+2	Thash	Find	236	proved		Find row by key. Return NULL if not found.
+2	Thash	FindRemove	236	todo		
+2	Thash	FindX	236	todo		Look up row by key and return reference. Throw exception if not found
+2	Thash	GetOrCreate	236	todo		Find row by key. If not found, create and x-reference a new row with with this key.
+2	Thash	Init	236	todo		
+2	Thash	InsertMaybe	236	proved		
+2	Thash	N	236	proved		Return number of items in the hash
+2	Thash	Remove	236	proved		Remove reference to element from hash index. If element is not in hash, do nothing
+2	Thash	Reserve	236	proved		Reserve enough room in the hash for N more elements. Return success code.
+2	Thash	Uninit	236	todo		
+2	Thash	curs	236	todo		
+2	Ptrary	Cascdel	135	todo		Delete all elements pointed to by the index.
+2	Ptrary	EmptyQ	135	todo		Return true if index is empty
+2	Ptrary	Find	135	todo		Look up row by row id. Return NULL if out of range
+2	Ptrary	First	135	todo		
+2	Ptrary	Getary	135	todo		Return array of pointers
+2	Ptrary	InAryQ	135	todo		True if row is in any ptrary instance
+2	Ptrary	Init	135	todo		
+2	Ptrary	Insert	135	todo		
+2	Ptrary	InsertMaybe	135	todo		
+2	Ptrary	Last	135	todo		
+2	Ptrary	N	135	todo		Return number of items in the pointer array
+2	Ptrary	Remove	135	todo		Find element using linear scan. If element is in array, remove, otherwise do nothing
+2	Ptrary	RemoveAll	135	todo		Empty the index. (The rows are not deleted)
+2	Ptrary	RemoveFirst	135	todo		Heap-like Ptrary: remove first element
+2	Ptrary	RemoveLast	135	todo		Ptrary: remove last element
+2	Ptrary	Reserve	135	todo		Reserve space in index for N more elements;
+2	Ptrary	ScanInsertMaybe	135	todo		
+2	Ptrary	Uninit	135	todo		
+2	Ptrary	curs	135	todo		
+2	Ptrary	oncecurs	135	todo		
+2	Ptrary	qFind	135	todo		Return reference without bounds checking
+2	Ptrary	qLast	135	todo		Reference to last element without bounds checking
+2	Llist	Cascdel	117	todo		Delete all elements in the linked list.
+2	Llist	DestructiveFirst	117	todo		If index empty, return NULL. Otherwise return pointer to first element in index
+2	Llist	EmptyQ	117	proved		Return true if index is empty
+2	Llist	First	117	proved		If index empty, return NULL. Otherwise return pointer to first element in index
+2	Llist	InLlistQ	117	proved		Return true if row is in the linked list, false otherwise
+2	Llist	Init	117	todo		
+2	Llist	Insert	117	proved		Insert row into linked list. If row is already in linked list, do nothing.
+2	Llist	Last	117	proved		If index empty, return NULL. Otherwise return pointer to last element in index
+2	Llist	N	117	proved		Return number of items in the linked list
+2	Llist	Next	117	proved		Return pointer to next element in the list
+2	Llist	Prev	117	proved		Return pointer to previous element in the list
+2	Llist	Remove	117	proved		Remove element from index. If element is not in index, do nothing.
+2	Llist	RemoveAll	117	todo		Empty the index. (The rows are not deleted)
+2	Llist	RemoveFirst	117	proved		If linked list is empty, return NULL. Otherwise unlink and return pointer to first element.
+2	Llist	RotateFirst	117	todo		If linked list is empty, return NULL.\nOtherwise return head item and advance head to the next item.
+2	Llist	curs	117	todo		
+2	Llist	delcurs	117	todo		
+2	Llist	qLast	117	todo		Return reference to last element in the index. No bounds checking.
+3	Val	Get	2794	proved		
+3	Val	Init	2794	todo		
+3	Val	N	2794	todo		
+3	Val	RowidFind	2794	todo		
+3	Val	Set	2794	proved		
+3	Base	Castbase	398	todo		
+3	Base	Castdown	398	todo		
+3	Base	CopyIn	398	todo		Copy fields in to row
+3	Base	CopyOut	398	todo		Copy fields out of row
+3	Upptr	Init	241	todo		
+3	Ptr	Cascdel	214	todo		
+3	Ptr	Init	214	todo		
+3	Ptr	InsertMaybe	214	todo		
+3	Ptr	Remove	214	todo		Remove element from index. If element is not in index, do nothing.
+3	Bitfld	Get	75	todo		
+3	Bitfld	Init	75	todo		
+3	Bitfld	Set	75	todo		
+3	Tary	AbsReserve	69	proved		Make sure N elements fit in array. Process dies if out of memory
+3	Tary	Addary	69	todo		
+3	Tary	Alloc	69	proved		
+3	Tary	AllocAt	69	todo		
+3	Tary	AllocN	69	todo		Reserve space. Insert N elements at the end of the array, return pointer to array
+3	Tary	AllocNAt	69	todo		Reserve space. Insert N elements at the given position of the array, return pointer to inserted elements
+3	Tary	AllocNVal	69	todo		Reserve space. Insert N elements at the end of the array, return pointer to array
+3	Tary	AssignAryptr	69	todo		Copy from aryptr (operator=)
+3	Tary	Cmp	69	todo		
+3	Tary	CtorAryptr	69	todo		Construct from aryptr
+3	Tary	EmptyQ	69	todo		Return true if index is empty
+3	Tary	Eq	69	todo		
+3	Tary	Find	69	proved		Look up row by row id. Return NULL if out of range
+3	Tary	Getary	69	todo		Return array pointer by value
+3	Tary	Init	69	todo		
+3	Tary	Insary	69	todo		Insert array at specific position
+3	Tary	Last	69	todo		Return pointer to last element of array, or NULL if array is empty
+3	Tary	Max	69	todo		Return max. number of items in the array
+3	Tary	N	69	proved		Return number of items in the array
+3	Tary	Print	69	todo		
+3	Tary	ReadStrptrMaybe	69	todo		
+3	Tary	Remove	69	todo		Remove item by index. If index outside of range, do nothing.
+3	Tary	RemoveAll	69	proved		
+3	Tary	RemoveLast	69	todo		Delete last element of array. Do nothing if array is empty.
+3	Tary	Reserve	69	proved		Make sure N *more* elements will fit in array. Process dies if out of memory
+3	Tary	RowidFind	69	todo		find row by row id
+3	Tary	Setary	69	todo		Copy contents of RHS to PARENT.
+3	Tary	Setary2	69	todo		
+3	Tary	Uninit	69	todo		
+3	Tary	curs	69	todo		
+3	Tary	qFind	69	proved		'quick' Access row by row id. No bounds checking.
+3	Tary	qLast	69	todo		Return reference to last element of array. No bounds checking
+3	Tary	rowid_Get	69	todo		Return row id of specified element
+3	Tpool	AllocMem	40	todo		
+3	Tpool	FreeMem	40	todo		
+3	Tpool	Init	40	todo		
+3	Tpool	Reserve	40	proved		
+3	Tpool	ReserveMem	40	todo		
+3	Bheap	Cascdel	23	todo		
+3	Bheap	Compact	23	todo		Return unneeded memory to allocator
+3	Bheap	Dealloc	23	todo		
+3	Bheap	Downheap	23	emitted		
+3	Bheap	ElemLt	23	todo		
+3	Bheap	ElemLtval	23	todo		
+3	Bheap	EmptyQ	23	todo		
+3	Bheap	First	23	proved		If index empty, return NULL. Otherwise return pointer to first element in index
+3	Bheap	InBheapQ	23	proved		Return true if row is in index, false otherwise
+3	Bheap	Init	23	todo		
+3	Bheap	Insert	23	proved		
+3	Bheap	N	23	proved		
+3	Bheap	Reheap	23	todo		
+3	Bheap	ReheapFirst	23	todo		
+3	Bheap	Remove	23	proved		Remove element from index. If element is not in index, do nothing.
+3	Bheap	RemoveAll	23	todo		
+3	Bheap	RemoveFirst	23	proved		
+3	Bheap	Reserve	23	proved		Reserve space in index for N more elements
+3	Bheap	Set	23	todo		
+3	Bheap	SetIfBetter	23	todo		
+3	Bheap	Uninit	23	todo		
+3	Bheap	Upheap	23	emitted		
+3	Bheap	curs	23	todo		
+3	Bheap	unordcurs	23	todo		
+3	Inlary	AllocMem	20	todo		Allocate space for one element. If no memory available, return NULL.
+3	Inlary	Cmp	20	todo		
+3	Inlary	EmptyQ	20	todo		Return true if index is empty
+3	Inlary	Eq	20	todo		
+3	Inlary	Fill	20	todo		Set all elements of fixed array to value RHS
+3	Inlary	Find	20	todo		Look up row by row id. Return NULL if out of range
+3	Inlary	Getary	20	todo		
+3	Inlary	Init	20	todo		
+3	Inlary	Max	20	todo		
+3	Inlary	N	20	emitted		Return number of items in the array
+3	Inlary	Print	20	todo		
+3	Inlary	ReadStrptrMaybe	20	todo		Read array from string
+3	Inlary	RemoveAll	20	todo		Destroy all elements of Inlary
+3	Inlary	RemoveLast	20	todo		Delete last element of array. Do nothing if array is empty.
+3	Inlary	RowidFind	20	todo		find row by row id
+3	Inlary	Setary	20	todo		Set contents of fixed array to RHS; Input length is trimmed as necessary
+3	Inlary	Uninit	20	todo		
+3	Inlary	curs	20	todo		
+3	Inlary	qFind	20	proved		'quick' Access row by row id. No bounds checking in release.
+3	Inlary	rowid_Get	20	todo		Compute row id of element given element's address
+4	Charset	Match	23	todo		
+4	Lpool	AllocMem	10	todo		
+4	Lpool	FreeMem	10	todo		Free block of memory previously returned by Lpool.
+4	Lpool	Init	10	todo		
+4	Lpool	N	10	todo		Return number of items in the pool
+4	Lpool	ReallocMem	10	todo		
+4	Lpool	ReserveBuffers	10	todo		Add N buffers of some size to the free store
+4	Atree	Balance	3	todo		
+4	Atree	Cascdel	3	todo		Delete all elements in the tree.
+4	Atree	Connect	3	todo		
+4	Atree	Disconnect	3	todo		Disconnects the subtree(branch) from the parent
+4	Atree	ElemLt	3	todo		
+4	Atree	EmptyQ	3	todo		Return true if index is empty
+4	Atree	First	3	todo		Return pointer to the first(smallest) element in the tree
+4	Atree	FirstGe	3	todo		Find the first element that is greater or equal to a sortfld value
+4	Atree	FirstImpl	3	todo		
+4	Atree	InTreeQ	3	todo		Return true if row is in the tree, false otherwise
+4	Atree	Init	3	todo		
+4	Atree	Insert	3	todo		Insert row into the tree. If row is already in the tree, do nothing.
+4	Atree	InsertImpl	3	todo		Insert row into the tree. If row is already in the tree, do nothing.
+4	Atree	Last	3	todo		Return pointer to the last(largest) element in tree
+4	Atree	LastImpl	3	todo		
+4	Atree	LastLt	3	todo		Find the last element that is smaller or equal to a sortfld value
+4	Atree	Next	3	todo		
+4	Atree	Prev	3	todo		
+4	Atree	Propagate	3	todo		Recalculate depth and keep rebalancing if needed
+4	Atree	Rebalance	3	todo		Rebalances the node if needed.
+4	Atree	Reinsert	3	todo		Reinsert a row with modified key(Reheap semantics)
+4	Atree	Remove	3	todo		Remove element from index. If element is not in index, do nothing.
+4	Atree	RemoveAll	3	todo		Empty the index. (The rows are not deleted)
+4	Atree	RemoveAllImpl	3	todo		Empty the index. (rows may be deleted if cascdel)
+4	Atree	RemoveFirst	3	todo		If the tree is empty, return NULL. Otherwise unlink and return pointer to first element.
+4	Atree	TallerChild	3	todo		Returns the child that has greater height.
+4	Atree	Turn	3	todo		rotates the tree in from->to direction
+4	Atree	UpdateDepth	3	todo		
+4	Atree	curs	3	todo		
+4	Count	Insert	0	todo		
+4	Count	N	0	todo		
+4	Count	Remove	0	todo		
+5	Global	Init	59	todo		
+5	Global	InitReflection	59	todo		Load statically available data into tables, register tables and database.
+5	Global	InsertStrptrMaybe	59	todo		
+5	Global	LoadSsimfileMaybe	59	todo		Load specified ssimfile.
+5	Global	LoadTuplesFd	59	todo		Load all finputs from given file descriptor.
+5	Global	LoadTuplesFile	59	todo		Load all finputs from given file.
+5	Global	LoadTuplesMaybe	59	todo		Load all finputs from given directory.
+5	Global	Main	59	todo		Main function
+5	Global	MainLoop	59	todo		Main loop.
+5	Global	ReadArgv	59	todo		
+5	Global	SaveTuples	59	todo		Save ssim data to given directory.
+5	Global	Step	59	todo		Main step
+5	Global	Steps	59	todo		Calls Step function of dependencies
+5	Global	WinMain	59	todo		WinMain for Win GUI executables
+5	Global	main	59	todo		
+5	RegxSql	Init	52	todo		
+5	RegxSql	Print	52	todo		Print back to string
+5	RegxSql	ReadStrptrMaybe	52	todo		Read Regx from string
+5	Hook	Call	21	todo		Invoke function by pointer
+5	Hook	Set0	21	todo		Assign 0-argument hook with no context pointer
+5	Hook	Set1	21	todo		Assign 1-argument hook with context pointer
+5	Hook	Set2	21	todo		Assign 2-argument hook with context pointer
+5	Exec	Exec	6	todo		Start + Wait
+5	Exec	ExecX	6	todo		Start + Wait, throw exception on error
+5	Exec	Execv	6	todo		Call execv()
+5	Exec	Init	6	todo		
+5	Exec	Kill	6	todo		Kill subprocess and wait
+5	Exec	Start	6	todo		Start subprocess
+5	Exec	StartRead	6	todo		Start subprocess & Read output
+5	Exec	ToArgv	6	todo		
+5	Exec	ToCmdline	6	todo		
+5	Exec	Uninit	6	todo		
+5	Exec	Wait	6	todo		Wait for subprocess to return
+5	Opt	Get	6	todo		
+5	Opt	Getary	6	todo		Access optional portion as an array of bytes
+5	Opt	Print	6	todo		
+5	Opt	ReadStrptrMaybe	6	todo		
+5	Alias	Get	4	todo		
+5	Alias	ReadStrptrMaybe	4	todo		
+5	Alias	Set	4	todo		
+5	Delptr	Access	3	todo		Get or Create
+5	Delptr	Delete	3	todo		
+5	Delptr	Init	3	todo		
+5	Delptr	Uninit	3	todo		
+5	Regx	Init	3	todo		
+5	Regx	Print	3	todo		Print back to string
+5	Regx	ReadStrptrMaybe	3	todo		Read Regx from string
+5	Malloc	AllocMem	2	todo		
+5	Malloc	FreeMem	2	todo		
+5	Malloc	ReallocMem	2	todo		
+5	Sbrk	AllocMem	1	todo		
+5	Sbrk	FreeMem	1	todo		
+5	Sbrk	Init	1	todo		
+5	ZSListMT	DestructiveFirst	1	todo		
+5	ZSListMT	InLlistQ	1	todo		Return true if row is in index, false otherwise. Row must be non-NULL.
+5	ZSListMT	Init	1	todo		
+5	ZSListMT	Insert	1	todo		Insert row. Row must not already be in index. If row is already in index, the behavior is undefined.
+5	ZSListMT	Remove	1	todo		
+5	ZSListMT	RemoveFirst	1	todo		If index is empty, return NULL. Otherwise remove and return first key in index.
+5	Bitset	AllocBit	0	todo		
+5	Bitset	BitsEmptyQ	0	todo		Check if all the bits in the bitset are equal to zero
+5	Bitset	ClearBit	0	todo		
+5	Bitset	ClearBits	0	todo		Zero in PARENT any bits that are set in RHS.
+5	Bitset	ClearBitsAll	0	todo		
+5	Bitset	ExpandBits	0	todo		
+5	Bitset	GetBit	0	todo		
+5	Bitset	N	0	todo		
+5	Bitset	NBits	0	todo		Get max # of bits in the bitset
+5	Bitset	OrBits	0	todo		
+5	Bitset	SetBit	0	todo		Set bit # BIT_IDX in bit set. If bit index is out of bounds, do nothing.
+5	Bitset	Sum1s	0	todo		
+5	Bitset	Sup	0	todo		Return smallest number N such that indexes of all 1 bits are below N
+5	Bitset	bitcurs	0	todo		Return smallest number N such that indexes of all 1 bits are below N
+5	Bitset	qClearBit	0	todo		
+5	Bitset	qFind	0	todo		
+5	Bitset	qGetBit	0	todo		
+5	Bitset	qOrBitVal	0	todo		Or bit # BIT_IDX in bit set. No bounds checking
+5	Bitset	qSetBit	0	todo		Set bit # BIT_IDX in bit set. No bounds checking
+5	Bitset	qSetBitVal	0	todo		Set bit # BIT_IDX in bit set. No bounds checking
+5	Blkpool	AllocMem	0	todo		
+5	Blkpool	FreeMem	0	todo		Deallocate memory previously allocated from pool
+5	Blkpool	Init	0	todo		
+5	Blkpool	ReserveBuffers	0	todo		Reserve NBUF buffers of specified size
+5	Blkpool	SetBufferSize	0	todo		
+5	Cmp	Cmp	0	todo		
+5	Cmp	Lt	0	todo		
+5	Cmp	Nextchar	0	todo		
+5	Cppfunc	Get	0	todo		
+5	Cppfunc	Init	0	todo		
+5	Cppfunc	Set	0	todo		
+5	Ctype	AssignOp	0	todo		
+5	Ctype	Cmp	0	todo		
+5	Ctype	Eq	0	todo		
+5	Ctype	EqEnum	0	todo		
+5	Ctype	EqOp	0	todo		
+5	Ctype	EqOpAryptr	0	todo		
+5	Ctype	FastDecode	0	todo		
+5	Ctype	FastEncode	0	todo		
+5	Ctype	FixEncode	0	todo		
+5	Ctype	GeOp	0	todo		
+5	Ctype	GetAnon	0	todo		
+5	Ctype	GetMsgLength	0	todo		Message length (uses length field)
+5	Ctype	GetMsgMemptr	0	todo		Memptr encompassing the message (uses length field)
+5	Ctype	GtOp	0	todo		
+5	Ctype	Hash	0	todo		
+5	Ctype	Init	0	todo		
+5	Ctype	KafkaDecode	0	todo		
+5	Ctype	KafkaEncode	0	todo		
+5	Ctype	LeOp	0	todo		
+5	Ctype	Lt	0	todo		
+5	Ctype	LtOp	0	todo		
+5	Ctype	Max	0	todo		Return the greater of two values
+5	Ctype	Min	0	todo		Return the lesser of two values
+5	Ctype	NArgs	0	todo		Used with command lines
+5	Ctype	NeOp	0	todo		
+5	Ctype	Print	0	todo		
+5	Ctype	Read	0	todo		
+5	Ctype	ReadFieldMaybe	0	todo		
+5	Ctype	ToCmdline	0	todo		
+5	Ctype	Uninit	0	todo		
+5	Ctype	Unref	0	todo		
+5	Ctype	Update	0	todo		Set value. Return true if new value is different from old value.
+5	Ctype	UpdateMax	0	todo		Attempt to make LHS bigger. Return true if it was changed
+5	Ctype	UpdateMin	0	todo		Attempt to make LHS smaller. Return true if it was changed
+5	Ctype	XrefMaybe	0	todo		
+5	Ctype2	CopyCtor	0	todo		
+5	Ctype2	Ctor	0	todo		
+5	Ctype2	Dtor	0	todo		
+5	Ctype2	EnumCtor	0	todo		
+5	Ctype2	FieldwiseCtor	0	todo		
+5	Dec	GetDouble	0	todo		
+5	Dec	GetInt	0	todo		
+5	Dec	GetScale	0	todo		
+5	Dec	Print	0	todo		
+5	Dec	ReadStrptrMaybe	0	todo		
+5	Dec	SetDoubleMaybe	0	todo		
+5	Dec	qSetDouble	0	todo		
+5	Fcast	Cast	0	todo		
+5	Fconst	GetEnum	0	todo		
+5	Fconst	Print	0	todo		
+5	Fconst	ReadStrptrMaybe	0	todo		
+5	Fconst	SetEnum	0	todo		
+5	Fconst	SetStrptr	0	todo		
+5	Fconst	SetStrptrMaybe	0	todo		
+5	Fconst	ToCstr	0	todo		
+5	Field	Cascdel	0	todo		
+5	Field	Cleanup	0	todo		Declaration for user-defined cleanup function
+5	Field	Concat	0	todo		Generate Concat function if the field is a sourcefield
+5	Field	Userinit	0	todo		Declaration for user-defined init function
+5	Field2	ReadStrptrMaybe	0	todo		
+5	Io	Input	0	todo		
+5	Io	InputMaybe	0	todo		
+5	Io	LoadStatic	0	todo		
+5	Io	SaveSsimfile	0	todo		
+5	Ns	StaticCheck	0	todo		
+5	Numstr	ForAllStrings	0	todo		
+5	Numstr	Geti64	0	todo		
+5	Numstr	Getnum	0	todo		
+5	Numstr	GetnumDflt	0	todo		
+5	Numstr	SetnumMaybe	0	todo		
+5	Pmask	GetBit	0	todo		Return field's bit number in the pmask
+5	Pmask	PresentQ	0	todo		Return true if the field is marked in the presence mask
+5	Pmask	SetPresent	0	todo		Set presence bit for this field in the pmask
+5	Pool	Alloc	0	todo		
+5	Pool	AllocExtra	0	todo		
+5	Pool	AllocExtraMaybe	0	todo		Allocate memory for new element. If out of memory, return NULL.
+5	Pool	AllocMaybe	0	todo		Allocate memory for new element. If out of memory, return NULL.
+5	Pool	AllocVarlen	0	todo		Allocate element & copy memory from input parameter. If out of memory, terminate process.
+5	Pool	AllocVarlenMaybe	0	todo		Allocate element & copy memory from input parameter. If out of memory, return NULL.
+5	Pool	Delete	0	todo		
+5	Pool	InsertMaybe	0	todo		
+5	Pool	UpdateMaybe	0	todo		Insert new value or update existing value
+5	Sort	HeapSort	0	todo		
+5	Sort	InsertionSort	0	todo		
+5	Sort	IntHeapSort	0	todo		
+5	Sort	IntInsertionSort	0	todo		
+5	Sort	IntQuickSort	0	todo		
+5	Sort	Lt	0	todo		
+5	Sort	QuickSort	0	todo		
+5	Sort	Rotleft	0	todo		
+5	Sort	SortedQ	0	todo		
+5	Sort	Swap	0	todo		
+5	Step	Call	0	todo		
+5	Step	FirstChanged	0	todo		
+5	Step	Init	0	todo		
+5	Step	SetDelay	0	todo		
+5	Step	Step	0	todo		
+5	Step	UpdateCycles	0	todo		
+5	Substr	Get	0	todo		
+5	Substr	Get2	0	todo		
