@@ -91,11 +91,30 @@ Given:
 
 ---
 
-## 4. Measured Results on `ShopCheckout.lean` (Including Fresh Function Test)
+## 4. Measured Results on `ShopCheckout.lean` (Characters & ≤100-Col Lines)
 
-| Function / Section | C Logic (lines) | Proof Body (lines) | Ratio | Notes |
-| :--- | :---: | :---: | :---: | :--- |
-| `Shop_CheckCart` (`First`-to-`NULL`, no `n` param) | ~12 | 19 (`spec` + `sound`) | **1.6 : 1** | Was 234 lines (**12× reduction**) |
-| `Shop_PlaceOrder` (`ok` + `stock` + `balance` specs) | ~25 | 23 (across all 3 specs) | **0.9 : 1** | Was 238 lines (**10× reduction**) |
-| `Shop_CancelOrder` (**fresh function**, `ok` + `missing_prod` specs) | ~10 | 13 (8 + 5 lines) | **1.3 : 1** | Zero changes to `Amcc/View/Tactic.lean` |
-| **Total across all 3 functions (7 theorems)** | **~47** | **55 lines of proof** | **1.17 : 1** | Entire file (3 functions + pure specs) is **208 lines** vs 809 lines originally for 2 functions |
+Every line in `Amcc/View/ShopCheckout.lean` is ≤ 100 characters (`max = 100`), and measurements are reported in **characters** (and ≤100-col lines):
+
+| Function | Rendered C (`Print.funDef`) | Lean AST + Frame Def | Proof Bodies (`:= by ...`) | Full Theorems (Sig + Proof) | Proof Body / AST Chars |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `Shop_CheckCart` (`_spec` + `_sound`) | 501 chars (21 L) | 1,192 chars (22 L) | 1,872 chars (31 L) | 2,922 chars (48 L) | **1.57 : 1** |
+| `Shop_PlaceOrder` (`_ok` + 2 reject specs) | 806 chars (31 L) | 2,408 chars (38 L) | 2,659 chars (39 L) | 4,896 chars (73 L) | **1.10 : 1** |
+| `Shop_CancelOrder` (`_ok` + 3 reject specs) | 585 chars (22 L) | 1,676 chars (28 L) | 2,679 chars (44 L) | 5,477 chars (86 L) | **1.60 : 1** |
+| **Total (3 functions, 9 specs)** | **1,892 chars (74 L)** | **5,276 chars (88 L)** | **7,210 chars (114 L)** | **13,295 chars (207 L)** | **1.37 : 1** |
+
+* **Reduction by content (characters):** For the original two functions (`Shop_CheckCart` and `Shop_PlaceOrder`), the file shrank from ~41,500 chars (809 lines) to 15,321 chars (all definitions, `DbTyped`, and 5 theorems) — an ~**3.8×–4× content reduction**, with proof bodies alone at **4,531 chars** (**1.26×** the 3,600-char AST definitions).
+* **Cost of a business-rule change:** Fixing `Shop_CancelOrder` to check 64-bit unsigned refund overflow on both `stock + qty` and `balance + total` and to free the `ShopOrder` row via `Storefront_ord_pool_Delete` added **0 characters** to the straight-line stepping proof of the existing checks (`vsteps` stepped through both new `if` guards automatically) and **181 characters** (2 lines) for the `Storefront_ord_pool_Delete_spec` call.
+
+---
+
+## 5. Independent Business Properties & Counterexample Gate (`scripts/shop-props.sh`)
+
+Because proving that C matches a model operation (`cancelOrderDb`) only shows the two agree, the methodology pairs cheap symbolic-execution proofs with two independent checks on the spec itself:
+
+1. **Independent business properties in Lean (`Amcc/View/ShopCheckout.lean` §1, 8,315 chars / 152 lines):**
+   * `cancelOrderDb_order_gone`: After `cancelOrderDb`, `ord` is removed from `ix_Customer_zd_ord s' cust`, removed from `s'.live p_ShopOrder`, and present in `s'.free p_ShopOrder`.
+   * `placeOrderDb_conserves` & `tryCancelOrder_conserves`: In unbounded `Nat` arithmetic (`.toNat`), `stock + ord.qty` and `balance + ord.total` are strictly conserved without 64-bit wraparound (`balance' ≤ balance` on place; `balance ≤ balance'` on cancel).
+   * `place_then_cancel_restores`: Placing an order and then cancelling it succeeds (`tryCancelOrder s1 cust ord = some s2`) and restores `stock`, `balance`, `ix_Customer_zd_ord`, and `live p_ShopOrder` to their exact pre-order values.
+2. **Executable counterexample & property gate (`scripts/shop-props.sh`):**
+   * Prints the proved ASTs (`checkCartDef`, `placeOrderDef`, `cancelOrderDef`) to C via `Codegen.Print.funDef`, links them with the generated `shop_gen.c`, and runs 50,000 random operations + near-`UINT64_MAX` boundary spikes against an independent `__uint128_t` conservation and pool-accounting oracle.
+   * First verifies that the unfixed `CancelOrder` variants (`BuggyCancel_RowLeak` and `BuggyCancel_OverflowWrap`) are flagged immediately, then verifies that the proved C implementation passes all 4 properties across all 50,000 operations.

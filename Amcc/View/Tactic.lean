@@ -48,11 +48,20 @@ theorem veval_fld_u64 {s : State V.np V.ni} {loc : Env} {x f : Ident} {b : Nat} 
     V.VEval s loc (.rd (.fld (.deref x) f)) (.u64 n) :=
   hv ▸ veval_fld (y := .row b) hx hy
 
+/-- Write a non-key field of a live row with `hx` first so `apply vex_set_row rfl` fails fast. -/
+theorem vex_set_row {as : List Stmt} {Q : State V.np V.ni → Env → Outcome → Prop} {T : Nat → Prop}
+    {x : Ident} {b : Nat} {g : Ident} {e : Expr} {v : Value}
+    (hx : loc.get? x = some (.ptr (Obj.row b).path)) (hy : V.ValAt s (.row b) g)
+    (hN : V.NamesOk) (hg : V.FieldFree g) (he : V.VEval s loc e v)
+    (hk : V.VEx q c as (s.setVal (.row b) g v) loc Q T) :
+    V.VEx q c (.assign (.fld (.deref x) g) e :: as) s loc Q T :=
+  vex_set hN hx hy hg he hk
+
 /-- Write a `u64` field (including key fields of unindexed rows) with left-to-right unification. -/
 theorem vex_set_u64 {as : List Stmt} {Q : State V.np V.ni → Env → Outcome → Prop} {T : Nat → Prop}
-    (hN : V.NamesOk) {x : Ident} {b : Nat} {g : Ident} {e : Expr} {n : UInt64}
+    {x : Ident} {b : Nat} {g : Ident} {e : Expr} {n : UInt64}
     (hx : loc.get? x = some (.ptr (Obj.row b).path)) (hy : V.ValAt s (.row b) g)
-    (he : V.VEval s loc e (.u64 n)) (hg : V.WriteOk s (.row b) g (.u64 n))
+    (hN : V.NamesOk) (he : V.VEval s loc e (.u64 n)) (hg : V.WriteOk s (.row b) g (.u64 n))
     (hk : V.VEx q c as (s.setVal (.row b) g (.u64 n)) loc Q T) :
     V.VEx q c (.assign (.fld (.deref x) g) e :: as) s loc Q T :=
   vex_setW hN hx hy hg he hk
@@ -72,10 +81,111 @@ theorem mem_alloc_live_of_mem {t t0 : Fin V.np} {b b0 : Nat} (h : b ∈ s.live t
 /-- Relate `decide (a ≤ b)` and `decide (b < a)` on `UInt64`. -/
 theorem u64_le_eq_not_lt (a b : UInt64) : decide (a ≤ b) = !decide (b < a) := by
   by_cases h : b < a
-  · have hle : ¬ (a ≤ b) := fun h' => Nat.not_le_of_gt (UInt64.lt_iff_toNat_lt.mp h) (UInt64.le_iff_toNat_le.mp h')
+  · have hle : ¬ (a ≤ b) := fun h' =>
+      Nat.not_le_of_gt (UInt64.lt_iff_toNat_lt.mp h) (UInt64.le_iff_toNat_le.mp h')
     simp [h, hle]
   · have hle : a ≤ b := UInt64.le_iff_toNat_le.mpr (Nat.not_lt.mp (mt UInt64.lt_iff_toNat_lt.mpr h))
     simp [h, hle]
+
+/-- When `a ≤ a + b` on `UInt64`, unsigned addition does not wrap. -/
+theorem u64_toNat_add_of_le {a b : UInt64} (h : a ≤ a + b) :
+    (a + b).toNat = a.toNat + b.toNat := by
+  have ha := a.toNat_lt
+  have hb := b.toNat_lt
+  have hle : a.toNat ≤ (a + b).toNat := UInt64.le_iff_toNat_le.mp h
+  rw [UInt64.toNat_add] at hle ⊢
+  omega
+
+/-- Subtracting and adding back `b ≤ a` on `UInt64` restores `a` without wrapping. -/
+theorem u64_sub_add_cancel {a b : UInt64} (h : b ≤ a) :
+    a - b + b = a ∧ a - b ≤ a - b + b := by
+  have ha := a.toNat_lt
+  have hle : b.toNat ≤ a.toNat := UInt64.le_iff_toNat_le.mp h
+  have hsub : (a - b).toNat = a.toNat - b.toNat := UInt64.toNat_sub_of_le a b h
+  have heq : a - b + b = a := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, hsub]
+    omega
+  refine ⟨heq, ?_⟩
+  rw [heq]
+  exact UInt64.le_iff_toNat_le.mpr (by omega)
+
+/-- Every pool's live row list is duplicate-free when `V.Abs m s` holds. -/
+theorem abs_live_nodup {m : Mem} (hA : V.Abs m s) (t : Fin V.np) : (s.live t).Nodup := by
+  obtain ⟨F, hAF⟩ := hA
+  exact (List.nodup_append.mp
+    (nodup_of_flatMap (f := fun t => F t ++ s.live t) (List.mem_finRange t) hAF.nodup)).2.1
+
+/-- After erasing `b ∈ s.ix k o` from an `Llist` index `k` at owner `o`, `b` is in no owner's list for `k`. -/
+theorem llist_not_mem_after_rem {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Llist.Rep (V.ixc k) m o v)
+    {m : Mem} (hA : V.Abs m s) {b : Nat} (hb : b ∈ s.ix k o) :
+    ∀ o', b ∉ (s.setIx k o ((s.ix k o).erase b)).ix k o' := by
+  have hnd := llist_ix_nodup ho hR hA
+  obtain ⟨_, hAF⟩ := hA
+  intro o'
+  by_cases he : o' = o
+  · subst he
+    simp only [State.setIx_self]
+    exact List.Nodup.not_mem_erase hnd
+  · rw [State.setIx_other_own s k he]
+    exact fun hm => he (hAF.uniq k o' o b hm hb)
+
+/-- Check that pool `t` owns no indexes and its only index is `k0`. -/
+def VSch.singleIxLeafB (V : VSch p) (t : Fin V.np) (k0 : Fin V.ni) : Bool :=
+  (List.finRange V.ni).all fun k =>
+    (V.elem k != t || k == k0) &&
+    match V.own k with
+    | .root => true
+    | .rows t' => t' != t
+    | .inl t' _ _ => t' != t
+
+/-- `<Pool>_Delete(row)` for a leaf pool `t` whose only index is `k0`, once `b` is outside `k0`. -/
+theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {t : Fin V.np} {k0 : Fin V.ni} (hleaf : V.singleIxLeafB t k0 = true)
+    (hflat : V.flatB t = true)
+    (hn : Tpool.NextIn (V.pool t) V.structs) (hz : Tpool.ZOk (V.pool t) V.structs p)
+    {b : Nat} (hb : b ∈ s.live t) (hout0 : ∀ o, b ∉ s.ix k0 o)
+    {elem : Ident} {xs : List XrefIx}
+    (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem xs))
+    (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) (some s!"{elem}_Unxref")))
+    (hxs : ∀ x ∈ xs, ∃ k, V.ixc k = x.ix.ctx ∧ V.elem k = t)
+    (hvs : ∀ x ∈ xs, ∀ v, x.via = some v → v ∈ V.rowVals t) (d : Nat) :
+    ∃ m', callAt p (d + 1) m ((V.pool t).fn "Delete") [.ptr (rowP b)] = .ok (m', none) ∧
+      V.Abs m' (V.dealloc s t b) := by
+  obtain ⟨F, hAF⟩ := hA
+  have hall : ∀ k : Fin V.ni,
+      (V.elem k ≠ t ∨ k = k0) ∧
+      (match V.own k with | .root => True | .rows t' => t' ≠ t | .inl t' _ _ => t' ≠ t) := by
+    intro k
+    have hk := (List.all_eq_true.mp hleaf) k (List.mem_finRange k)
+    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hk
+    refine ⟨hk.1, ?_⟩
+    have hk2 := hk.2
+    revert hk2
+    cases V.own k <;> simp [bne_iff_ne]
+  have hout : ∀ k o, b ∉ s.ix k o := by
+    intro k o hm
+    rcases (hall k).1 with hne | rfl
+    · exact hne (V.live_apart hAF.nodup (hAF.live k o b hm) hb)
+    · exact hout0 o hm
+  have hown0 : ∀ k o, OfRow b o → s.ix k o = [] := by
+    intro k o hof
+    refine hAF.empty k o (fun hown => ?_)
+    have hno := (hall k).2
+    unfold VSch.Owner at hown
+    revert hown hno
+    cases V.own k with
+    | root => rintro rfl -; simp [OfRow] at hof
+    | rows t' =>
+      rintro ⟨b', hb', rfl⟩ hne
+      simp only [OfRow] at hof; subst hof
+      exact hne (V.live_apart hAF.nodup hb' hb)
+    | inl t' f n =>
+      rintro ⟨b', hb', i, _, rfl⟩ hne
+      simp only [OfRow] at hof; subst hof
+      exact hne (V.live_apart hAF.nodup hb' hb)
+  exact pool_delete_callAt hN hZ ⟨F, hAF⟩ hflat hn hz hb hout hown0 hlkU hlkD hxs hvs d
 
 /-- Package a trap-free `V.VEx` proof into a `callAt` specification. -/
 theorem vcall_ok {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env} {ss : List Stmt}
@@ -296,17 +406,19 @@ macro_rules
       | (apply veval_fld_u64
          · exact rfl
          · exact ⟨_, by vlive_tac, by decide⟩
-         · simp [*])
-      | (apply veval_bin (by decide) (by decide)
+         · simp [*]; done)
+      | (apply veval_bin
+         · decide
+         · decide
          · veval_tac
          · veval_tac
-         · simp [evalBin, *]; try rfl)
+         · simp [evalBin, *]; try rfl; done)
       | (apply veval_un
          · veval_tac
-         · simp [evalUn, *]; try rfl)
+         · simp [evalUn, *]; try rfl; done)
       | (apply veval_cast
          · veval_tac
-         · simp [evalCast, *]; try rfl))
+         · simp [evalCast, *]; try rfl; done))
 
 /-- Evaluate a list of CSubset argument expressions (`V.VArgs`). -/
 syntax "vargs_tac" : tactic
@@ -327,14 +439,22 @@ macro_rules
       | apply vexr_skip
       | (apply vex_blk; simp only [List.cons_append, List.nil_append])
       | (apply vexr_blk; simp only [List.cons_append, List.nil_append])
-      | (apply vex_svar rfl
+      | (apply vex_svar
+         · exact rfl
          · veval_tac)
-      | (apply vexr_svar rfl
+      | (apply vexr_svar
+         · exact rfl
          · veval_tac)
-      | (apply vex_set (VSch.namesOk_of _ (by decide)) (y := .row _) rfl ⟨_, by vlive_tac, by decide⟩
-          (VSch.fieldFree_of _ (by decide))
+      | (apply vex_set_row
+         · exact rfl
+         · exact ⟨_, by vlive_tac, by decide⟩
+         · exact VSch.namesOk_of _ (by decide)
+         · exact VSch.fieldFree_of _ (by decide)
          · veval_tac)
-      | (apply vex_set_u64 (VSch.namesOk_of _ (by decide)) rfl ⟨_, by vlive_tac, by decide⟩
+      | (apply vex_set_u64
+         · exact rfl
+         · exact ⟨_, by vlive_tac, by decide⟩
+         · exact VSch.namesOk_of _ (by decide)
          · veval_tac
          · exact VSch.writeOk_u64 _ (by decide) (fun _ _ => rfl) (fun k _ o => by simp [*]) _)
       | (apply vex_cond (β := false)
