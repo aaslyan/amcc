@@ -2,11 +2,19 @@ import Amcc.Core
 import Amcc.Generated.Round1Specs
 import Amcc.Generated.WideSpecs
 import Amcc.Generated.ManySpecs
+import Amcc.Generated.ShopSpecs
 import Amcc.View.Accept
 import Amcc.View.Ary
 import Amcc.View.ReadOnly
+import Amcc.View.Laws
 import Amcc.Generated.Round1View
 import Amcc.Generated.WideView
+import Amcc.Generated.ManyView
+import Amcc.Generated.ShopView
+import Amcc.Generated.Round1Model
+import Amcc.Generated.WideModel
+import Amcc.Generated.ManyModel
+import Amcc.Generated.ShopModel
 
 /-!
 # AMCC — a verified schema-to-C generator

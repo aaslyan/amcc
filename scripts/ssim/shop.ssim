@@ -1,0 +1,47 @@
+dmmeta.ctype  ctype:Storefront  comment:"E-commerce storefront root"
+dmmeta.ctype  ctype:Customer    comment:"A customer account with a cart and order history"
+dmmeta.ctype  ctype:Product     comment:"A catalog product with price and inventory stock"
+dmmeta.ctype  ctype:CartItem    comment:"An item in a customer's shopping cart"
+dmmeta.ctype  ctype:ShopOrder   comment:"A placed customer order"
+
+dmmeta.field  field:Customer.id             arg:u64         reftype:Pkey    comment:"Unique customer id"
+dmmeta.field  field:Customer.balance        arg:u64         reftype:Val     comment:"Account balance"
+dmmeta.field  field:Customer.zd_cart        arg:CartItem    reftype:Llist   comment:"Shopping cart items in arrival order"
+dmmeta.field  field:Customer.zd_ord         arg:ShopOrder   reftype:Llist   comment:"Placed orders in arrival order"
+
+dmmeta.field  field:Product.id              arg:u64         reftype:Pkey    comment:"Unique product SKU id"
+dmmeta.field  field:Product.price           arg:u64         reftype:Val     comment:"Unit price"
+dmmeta.field  field:Product.stock           arg:u64         reftype:Val     comment:"Units in stock"
+
+dmmeta.field  field:CartItem.id             arg:u64         reftype:Pkey    comment:"Cart line item id"
+dmmeta.field  field:CartItem.prod_id        arg:u64         reftype:Val     comment:"Requested product SKU id"
+dmmeta.field  field:CartItem.qty            arg:u64         reftype:Val     comment:"Requested quantity"
+dmmeta.field  field:CartItem.p_cust         arg:Customer    reftype:Upptr   comment:"Owning customer"
+
+dmmeta.field  field:ShopOrder.id            arg:u64         reftype:Pkey    comment:"Order id"
+dmmeta.field  field:ShopOrder.prod_id       arg:u64         reftype:Val     comment:"Purchased product SKU id"
+dmmeta.field  field:ShopOrder.qty           arg:u64         reftype:Val     comment:"Purchased quantity"
+dmmeta.field  field:ShopOrder.total         arg:u64         reftype:Val     comment:"Total amount charged"
+dmmeta.field  field:ShopOrder.p_cust        arg:Customer    reftype:Upptr   comment:"Owning customer"
+
+dmmeta.field  field:Storefront.cust_pool    arg:Customer    reftype:Tpool   comment:"Customer pool"
+dmmeta.field  field:Storefront.prod_pool    arg:Product     reftype:Tpool   comment:"Product pool"
+dmmeta.field  field:Storefront.cart_pool    arg:CartItem    reftype:Tpool   comment:"CartItem pool"
+dmmeta.field  field:Storefront.ord_pool     arg:ShopOrder   reftype:Tpool   comment:"ShopOrder pool"
+dmmeta.field  field:Storefront.ind_cust     arg:Customer    reftype:Thash   comment:"Customer lookup by id (open hash)"
+dmmeta.field  field:Storefront.ind_prod     arg:Product     reftype:Thash   comment:"Product lookup by id (open hash)"
+dmmeta.field  field:Storefront.rb_prod      arg:Product     reftype:Rbtree  comment:"Products ordered by unit price"
+
+dmmeta.thash    field:Storefront.ind_cust   hashfld:Customer.id   unique:Y  open:Y
+dmmeta.thash    field:Storefront.ind_prod   hashfld:Product.id    unique:Y  open:Y
+dmmeta.sortfld  field:Storefront.rb_prod    sortfld:Product.price
+dmmeta.llist    field:Customer.zd_cart      havetail:Y  havecount:Y
+dmmeta.llist    field:Customer.zd_ord       havetail:Y  havecount:Y
+
+dmmeta.xref  field:Storefront.ind_cust      inscond:true  via:""
+dmmeta.xref  field:Storefront.ind_prod      inscond:true  via:""
+dmmeta.xref  field:Storefront.rb_prod       inscond:true  via:""
+dmmeta.xref  field:Customer.zd_cart         inscond:true  via:CartItem.p_cust
+dmmeta.xref  field:Customer.zd_ord          inscond:true  via:ShopOrder.p_cust
+
+amcc.root  ctype:Storefront  comment:""
