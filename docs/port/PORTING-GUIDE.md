@@ -44,7 +44,7 @@ with a reason recorded in its card.
 | Which functions exist | `~/openacr/data/amcdb/tfunc.ssim` (433 rows), `tclass.ssim` |
 | How much it is used | `~/openacr/data/dmmeta/field.ssim` (reftype counts; in the catalog) |
 | What AMCC already proves | `docs/API.md` (what a client may cite), `Amcc/Gen/Statements.lean` (the `<kind>Ops` / `<kind>Specs` tables) |
-| What a client proves with | `docs/ROUND-3.md`, `Amcc/View/` |
+| What a client proves with | `docs/ROUND-3.md`, `docs/CLIENT-TACTIC.md`, `Amcc/View/Tactic.lean` (`vsteps`, `vcall_*`, `vexr_cursor_while`), `Amcc/View/` |
 
 AMCC follows `amc`'s behavior unless a card records a divergence
 (`docs/DIVERGENCE.md` gets a line for every one). A divergence needs a
@@ -64,7 +64,7 @@ for structures that grow an array.
 | L3 model | the pure Lean structure the functions mean | `Amcc/Gen/LlistModel.lean` |
 | L4 call specs | `Rep m o v` and one theorem per public function | `Amcc/Gen/LlistProof.lean`; registered in `Statements.lean` (`llistOps`, `llistSpecs`) |
 | L5 xref | the index as an `IxSpec`, for `XrefMaybe`/`Unxref` | `Amcc/Gen/XrefIx.lean` (`llistIx`) |
-| L6 view | `VIx` and the client rules | `Amcc/View/Ix.lean` (`llistV`), `Amcc/View/Read.lean` (`llist_first`, `llist_next`); `Statements.lean` (`hasIxSpec`, `ixSpecTerm`) |
+| L6 view | `VIx` and the client rules | `Amcc/View/Ix.lean` (`llistV`), `Amcc/View/Read.lean` (`llist_first`, `llist_next`), `Amcc/View/Tactic.lean` (`vsteps`, `vcall_*`, `vexr_cursor_while`); `Statements.lean` (`hasIxSpec`, `ixSpecTerm`) |
 | L7 laws, typed model | laws on the view's lists; typed per-schema re-export | `Amcc/View/Laws.lean`, the `<Stem>Model.lean` generator (`d8c5b1d`, `b1c6f7e`); a client proof on it: `Amcc/View/ShopCheckout.lean` |
 | L8 tests | differential, acceptance, statements | `scripts/fuzz.sh`, `scripts/schema-proofs.sh`, `scripts/statements.sh`, a schema in `scripts/ssim/` |
 
@@ -89,7 +89,13 @@ Cheap checks run first; Lean runs last and narrowly.
 Rules for S3/S4: state everything before proving anything; prove in batches
 and build only the modules you touched (`lake build Amcc.Gen.<X>Proof`); a
 full build happens once, in S5. If a statement turns out to be unprovable,
-change it in the card first (S3 again), then prove.
+change it in the card first (S3 again), then prove. For view-level and
+composite operation proofs (L6/L7, multi-step helpers like `RemoveAll` or
+`Cascdel`, and client functions), use `Amcc.View.Tactic` (`vsteps`,
+`vcall_read`, `vcall_some`, `vcall_none`, `vexr_cursor_while`,
+`vexr_cursor_all`) rather than manual statement-by-statement `vex_*` /
+`Env.get?_set_ne` stepping; see `Amcc/View/ShopCheckout.lean` and
+`docs/CLIENT-TACTIC.md`.
 
 ## 5. Rules
 

@@ -15,6 +15,7 @@ import Amcc.Generated.Round1Model
 import Amcc.Generated.WideModel
 import Amcc.Generated.ManyModel
 import Amcc.Generated.ShopModel
+import Amcc.View.Tactic
 import Amcc.View.ShopCheckout
 
 /-!

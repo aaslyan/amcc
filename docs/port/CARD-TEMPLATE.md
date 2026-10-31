@@ -15,7 +15,7 @@ this card, and the files listed in §8 — nothing else is needed.
 | tier | 1–5 (catalog) |
 | depends on | cards that must be `proved` first, or `none` |
 | reference template | the existing AMCC template to copy (`Llist`, `Thash`, `BheapC`, `Tpool`, …) |
-| shared files touched | from: `Statements.lean`, `Schema.lean`, `Dmmeta.lean`, `View/Ix.lean`, `View/Read.lean`, `View/Laws.lean`, `docs/API.md` |
+| shared files touched | from: `Statements.lean`, `Schema.lean`, `Dmmeta.lean`, `View/Ix.lean`, `View/Read.lean`, `View/Laws.lean`, `View/Tactic.lean`, `docs/API.md` |
 | budget | S1–S2 _h, S3 _h, S4 _h, S5 _h (defaults in the guide §6) |
 | status | `todo` / `S0` … `S6` / `proved` / `blocked: <reason>` |
 
@@ -65,8 +65,8 @@ gate checks the Lean statements against this list.
 
 ### 5.1 Call specifications (L4), one per public function
 ### 5.2 Index / xref (L5): `IxSpec` fields, `XrefMaybe`/`Unxref` interplay (or n/a)
-### 5.3 View (L6): `VIx` fields, read rules, write rules (or n/a)
-### 5.4 Laws (L7): on the model, re-exported per schema
+### 5.3 View (L6): `VIx` fields, read rules, write rules, cursor/tactic rules in `Amcc/View/Tactic.lean` (or n/a)
+### 5.4 Laws (L7): on the model, re-exported per schema (prove view-level and client operations with `Amcc.View.Tactic`: `vsteps`, `vcall_*`, `vexr_cursor_while`)
 ### 5.5 Strengthenings of existing theorems (if any)
 
 ## 6. Tests
@@ -93,7 +93,9 @@ gate checks the Lean statements against this list.
 ## 8. Files to read
 
 The minimum an agent needs, by stage: the reference template's files (guide
-§3), the `amc` source functions, the shared files' relevant sections.
+§3), the `amc` source functions, `Amcc/View/Tactic.lean` +
+`Amcc/View/ShopCheckout.lean` (for S4 view/client proofs), and the shared
+files' relevant sections.
 
 ## 9. Open questions
 
