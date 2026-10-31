@@ -6,7 +6,7 @@ specification's statement text, and every theorem's axioms.
 
 * The call specifications are the theorems `rep_*` and `valid` in
   `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`), `Xref`'s (`xrefSpecs`), `Thash`'s
-  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s, the open `Thash`'s (`ohashSpecs`), `Delete.delete_spec` and zero-is-empty (`Empty`): one per reftype
+  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s, the open `Thash`'s (`ohashSpecs`), `Delete.delete_spec`, zero-is-empty (`Empty`) and `Smallstr`'s (`smallstrSpecs`): one per reftype
   operation, proved once for every field. Their statements, pretty-printed, one per entry, go to stdout; the
   script diffs them against `docs/STATEMENTS.txt`.
 * Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
@@ -49,6 +49,11 @@ def bheapSpecs : List String :=
   ["reserve_spec", "insert_spec", "insert_reserved", "remove_spec", "first_spec", "removeFirst_spec", "n_spec", "inBheapQ_spec",
    "rep_frame"]
 
+/-- `Smallstr`'s (`rpascal`): the calls, the laws and the requirement properties. -/
+def smallstrSpecs : List String :=
+  ["init_spec", "init_rep", "init_writes", "n_spec", "max_spec", "add_room", "add_full", "add_spec",
+   "n_init", "n_add", "n_le_max", "add_keeps_prefix"]
+
 def isSpec (n : Name) : Bool :=
   match n with
   | .str (.str (.str (.str .anonymous "Amcc") "Gen") r) s =>
@@ -56,7 +61,7 @@ def isSpec (n : Name) : Bool :=
       (r == "Xref" && xrefSpecs.contains s) || (r == "ThashC" && s == "hash_call") ||
       (r == "Ptr" && ptrSpecs.contains s) || (r == "Inlary" && inlarySpecs.contains s) ||
       (r == "Tary" && tarySpecs.contains s) || (r == "Delete" && s == "delete_spec") ||
-      (r == "Empty" && s == "cleared_zeroOn")
+      (r == "Empty" && s == "cleared_zeroOn") || (r == "Smallstr" && smallstrSpecs.contains s)
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "ThashC") "Th") s => thashSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "BheapC") "Bh") s => bheapSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "OhashC") "Oh") s => ohashSpecs.contains s

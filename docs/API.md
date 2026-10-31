@@ -107,6 +107,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | proved: `Amcc.Gen.ThashC.Th.*` (chained) and `Amcc.Gen.OhashC.Oh.*` (`open:Y`), below |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
+| `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)` | the string of at most `N` bytes; `Add` appends when there is room | proved: `Amcc.Gen.Smallstr.*`, below |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
 | `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree` (`Thash` next) |
@@ -406,6 +407,45 @@ by `i` — two symmetric halves in an `Inlary` of 2 never disturb each other.
 | `get_set` | `Get(o)` after `Set(o, v)` | `v` | unchanged | nothing |
 
 No ownership and no xref, as `amc`'s `Ptr`.
+
+## `Smallstr` (`Amcc.Gen.Smallstr`, `Amcc/Gen/SmallstrProof.lean`)
+
+An `rpascal` field `f` of capacity `N` on ctype `C`: the array
+`uint8_t f[N+1]` and the count byte `n_f`, both on the row. Proved once, for
+every owner, field and `N ≤ 255`; a schema's Lean file states each theorem
+for each `rpascal` field, as `Generated.<stem>.<C>_<f>_<Name>`. Padded
+strings are storage only (`docs/DIVERGENCE.md` §3.8).
+
+`Rep f N m o v` — the row at path `o` holds the string `v : List UInt8`: the
+array is `N + 1` bytes `bs`, the count `k` is at most `N`, and
+`v = bs.take k` (`absRpascal`, `RpascalInv` in `Templates/Smallstr.lean`).
+`Foot o f`: the row's `f` and `n_f`. `addM N v c` is `v ++ [c]` when
+`v.length < N`, else `v`.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `init_spec` | `Init(o)`, `n_f` readable | — | `wrP m o n_f 0` | `n_f` (`init_writes`) |
+| `init_rep` | — | — | after `Init`, `Rep … []` from any `N + 1` bytes | — |
+| `n_spec` | `N(o)` | `v.length` (as `u8`) | unchanged | nothing |
+| `max_spec` | `Max()` | `N` (as `u32`) | unchanged | nothing |
+| `add_room` | `Add(o, c)`, `v.length < N` | — | `Rep … (v ++ [c])` | `f`, `n_f` |
+| `add_full` | `Add(o, c)`, `v.length = N` | — | memory unchanged | nothing |
+| `add_spec` | `Add(o, c)` | — | `Rep … (addM N v c)` | `f`, `n_f` |
+
+Laws and requirement properties (counts in `Nat`):
+
+| Theorem | Says |
+| --- | --- |
+| `n_init` | `N` after `Init` returns 0 |
+| `n_add` | `N` after `Add` below `N` returns `v.length + 1` |
+| `n_le_max` | `N` returns `v.length`, `Max` returns `N`, and `v.length ≤ N` |
+| `add_full` | `Add` on a full string changes nothing |
+| `add_keeps_prefix` | `Add` leaves the first `v.length` bytes of the array as they were, room or full |
+
+Hypotheses: the program's function under each name is the template's
+(`lookupFun`), `N < 256` (the checker's ceiling; the schema file discharges
+it by `decide`), and `Rep f N m o v`. There is no view-level rule: the
+database view models scalar fields only.
 
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 

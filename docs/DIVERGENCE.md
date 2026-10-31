@@ -499,31 +499,34 @@ bytes, and `leftpad_ambiguous` exhibits `"01"` and `"1"` at capacity 2 with
 "neither padded form is injective" is a proved fact in the build rather than a
 paragraph, and `hasReadBack` is the single Boolean a future arm has to answer.
 
-### 3.8 `Smallstr` is modelled but not emitted: the C subset has no `u8`
+### 3.8 `Smallstr`: what is emitted and proved, and what is not
 
-`amc` emits `u8 ch[N];` (padded) or `u8 ch[N+1]; u8 n_ch;` (`rpascal`).
-`CSubset.ScalarTy` is `u32 | u64 | bool`. There is no eight-bit scalar, so
-`Dmmeta.fieldTy` has no lowering for a `Smallstr` field and `Ssim.supported`
-does not list the reftype: a schema that declares one is rejected by name,
-with the message the other unimplemented reftypes get.
+`u8` is in the C subset (`ScalarTy.u8`, its literals, casts and printer
+spelling), so `Dmmeta.fieldTy` lowers every `Smallstr` field to its array:
+`uint8_t f[N+1]` for `rpascal`, `uint8_t f[N]` for the padded shapes, as
+`amc` sizes them. The checker keeps `amc`'s 255 ceiling on an `rpascal`
+length (the count is one byte).
 
-Everything *around* the field is in place — the `dmmeta.smallstr` record is
-read, joined onto the field by `Dmmeta.Db.attr?`, checked (including `amc`'s
-own 255 ceiling on an `rpascal` length), printed back byte-for-byte, and the
-three abstractions are stated with `rpascal`'s read-back law proved.
+**Emitted and proved, `rpascal` only** (`Templates/Smallstr.lean`,
+`Gen/SmallstrProof.lean`): the count byte `n_f` on the row, and
+`C_f_Init`, `C_f_N`, `C_f_Max`, `C_f_Add`. Their call specifications are
+stated on `Rep f N m o v` (the row holds the string `v`, `|v| ≤ N`) and
+registered for every field of every schema; `Add` is proved in both outcomes,
+and its requirement properties are proved too: on a full string it changes
+nothing, it never alters the bytes before the count, and `N` after it is one
+more (in `Nat`). Two departures, in the template: `Max` is a function
+returning `N` (`amc`: an enum constant), and `Add` copies the count into a
+`u32` local before indexing (a subscript must be one).
 
-This is **not** a design question. `docs/GOALS.md`'s standing rule is that the
-subset changes when it cannot express what `amc` generates, and `u8` is needed
-by five reftypes (`Smallstr`, `Bitfld`, `Charset`, and the two string-adjacent
-ones), so it changes. What it costs: a constructor on `ScalarTy`, `Value`,
-`Lit`; rows in `evalUn`/`evalBin`/the cast table; arms in `Wf.litTy`,
-`isWord`, `binTy`; a type name and a literal suffix in the printer; and a case
-in every proof that matches a `Value` or a `Lit` exhaustively. Nothing in it is
-hard and none of it is a decision — it is bulk, and it is owed.
-
-**Until it lands, `docs/CONFORMANCE.md`'s `Smallstr` row stays "rejected".**
-Counting it as modelled would be exactly the kind of overstatement the census
-exists to prevent.
+**Not emitted:**
+- operations on padded strings (`rightpad`, `leftpad`): they are storage
+  only; their read-back law needs a side condition `amc` never states (§3.7);
+- `Getary`, `AddStrptr`, `SetStrptr`, `AssignStrptr`, `CtorStrptr`,
+  `ReadStrptrMaybe`, `Print`: they take or return a byte span (`strptr`,
+  `aryptr`), which the subset has no type for; card `smallstr-strptr`;
+- a view-level field rule: the database view (`Amcc/View/`) models scalar
+  fields only, so a client reasons about a string through the call
+  specifications above, not through `vcall_*`.
 
 ---
 

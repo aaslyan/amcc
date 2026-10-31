@@ -9,7 +9,9 @@ ctypes, plain pointers (Ptr) and struct-valued fields; an inline array of
 two elements (Inlary of a ctype) whose elements own indexes; index fields
 (Llist, Rbtree, Thash, Bheap, Tary) on the root or on a ctype an element
 points up to; an xref for every index field,
-with a random insertion condition and the up-pointer as its via. Field names
+with a random insertion condition and the up-pointer as its via; inline
+strings (Smallstr, rpascal or rightpad) on row ctypes, drawn from a second
+stream so that the rest of a seed's schema is as before. Field names
 repeat across owners on purpose (amc names owner fields by field name).
 """
 import random
@@ -101,6 +103,16 @@ def main():
         attrs.append("dmmeta.tary  field:Root.rec  aliased:N")
     for r in rows:
         fields.append(("Root", f"{r.lower()}_pool", r, "Tpool"))
+    srnd = random.Random(seed * 7919 + 1)
+    for r in rows:
+        if srnd.random() < 0.6:
+            fields.append((r, "name", "char", "Smallstr"))
+            attrs.append(f"dmmeta.smallstr  field:{r}.name  length:{srnd.randint(1, 40)}"
+                         "  strtype:rpascal  pad:\"'0'\"  strict:N")
+        if srnd.random() < 0.3:
+            fields.append((r, "code", "char", "Smallstr"))
+            attrs.append(f"dmmeta.smallstr  field:{r}.code  length:{srnd.randint(1, 12)}"
+                         "  strtype:rightpad  pad:\"' '\"  strict:N")
 
     out.append("")
     for (o, n, a, rt) in fields:

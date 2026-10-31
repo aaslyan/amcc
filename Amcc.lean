@@ -17,6 +17,7 @@ import Amcc.Generated.ManyModel
 import Amcc.Generated.ShopModel
 import Amcc.View.Tactic
 import Amcc.View.ShopCheckout
+import Amcc.Gen.SmallstrProof
 
 /-!
 # AMCC — a verified schema-to-C generator
@@ -149,8 +150,9 @@ that should fail does not.)
 - `Templates.Smallstr`  — all three `dmmeta.strtype` abstractions, with
                           `rpascal`'s read-back law **proved** and the two
                           padded forms' ambiguity exhibited as checked
-                          witnesses. Nothing is emitted: `amc` writes `u8` and
-                          the C subset has no eight-bit scalar
+                          witnesses. `rpascal` emits `Init`/`N`/`Max`/`Add`,
+                          whose call specifications are in
+                          `Gen.SmallstrProof`; padded forms are storage only
                           (`docs/DIVERGENCE.md` §3.8)
 - `Templates.ThashWf`   — **proved**: `Thash.genWellFormed` — the same for the
                           hash index, self-indexing included. `InsertMaybe`

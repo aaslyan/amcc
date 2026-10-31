@@ -1134,6 +1134,165 @@ Amcc.Gen.Rbtree.rep_remove :
                                     Amcc.Logic.rdP m' q t.next = some CSubset.Value.null ∧
                                       Amcc.Logic.rdP m' q t.prev = some CSubset.Value.null
 
+Amcc.Gen.Smallstr.add_full :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).add =
+        Except.ok (Templates.Smallstr.addDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            List.length v = N →
+              ∀ (c : UInt8) (d : Nat),
+                Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).add
+                    [CSubset.Value.ptr o, CSubset.Value.u8 c] =
+                  Except.ok (m, none)
+
+Amcc.Gen.Smallstr.add_keeps_prefix :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).add =
+        Except.ok (Templates.Smallstr.addDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ (c : UInt8) (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).add
+                      [CSubset.Value.ptr o, CSubset.Value.u8 c] =
+                    Except.ok (m', none) ∧
+                  ∀ (i : Nat),
+                    i < List.length v →
+                      CSubset.readMem m' (Amcc.Gen.Inlary.elemP o fld i) =
+                        CSubset.readMem m (Amcc.Gen.Inlary.elemP o fld i)
+
+Amcc.Gen.Smallstr.add_room :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).add =
+        Except.ok (Templates.Smallstr.addDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            List.length v < N →
+              ∀ (c : UInt8) (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).add
+                        [CSubset.Value.ptr o, CSubset.Value.u8 c] =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Smallstr.Rep fld N m' o (v ++ [c]) ∧
+                      Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Smallstr.add_spec :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).add =
+        Except.ok (Templates.Smallstr.addDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ (c : UInt8) (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).add
+                      [CSubset.Value.ptr o, CSubset.Value.u8 c] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Smallstr.Rep fld N m' o (Amcc.Gen.Smallstr.addM N v c) ∧
+                    Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Smallstr.init_rep :
+  ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path}
+    {bs : Templates.Smallstr.Str},
+    Amcc.Logic.rdP m o fld = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+      List.length bs = N + 1 →
+        ∀ {w0 : CSubset.Value},
+          Amcc.Logic.rdP m o (Amcc.Gen.Smallstr.cntF fld) = some w0 →
+            Amcc.Gen.Smallstr.Rep fld N
+              (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u8 0)) o []
+
+Amcc.Gen.Smallstr.init_spec :
+  ∀ {owner fld : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).init =
+        Except.ok (Templates.Smallstr.initDef (Templates.Smallstr.names owner fld) owner) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {w0 : CSubset.Value},
+        Amcc.Logic.rdP m o (Amcc.Gen.Smallstr.cntF fld) = some w0 →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).init
+                [CSubset.Value.ptr o] =
+              Except.ok (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u8 0), none)
+
+Amcc.Gen.Smallstr.init_writes :
+  ∀ {fld : CSubset.Ident} (m : CSubset.Mem) (o : CSubset.Path) (w : CSubset.Value),
+    Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m
+      (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) w)
+
+Amcc.Gen.Smallstr.max_spec :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).max =
+        Except.ok (Templates.Smallstr.maxDef (Templates.Smallstr.names owner fld) N) →
+      ∀ (m : CSubset.Mem) (d : Nat),
+        Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).max [] =
+          Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat N)))
+
+Amcc.Gen.Smallstr.n_add :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).add =
+        Except.ok (Templates.Smallstr.addDef (Templates.Smallstr.names owner fld) owner fld N) →
+      CSubset.lookupFun p (Templates.Smallstr.names owner fld).size =
+          Except.ok (Templates.Smallstr.sizeDef (Templates.Smallstr.names owner fld) owner) →
+        N < 256 →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+            Amcc.Gen.Smallstr.Rep fld N m o v →
+              List.length v < N →
+                ∀ (c : UInt8) (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).add
+                          [CSubset.Value.ptr o, CSubset.Value.u8 c] =
+                        Except.ok (m', none) ∧
+                      ∃ k,
+                        Amcc.Logic.callAt p d m' (Templates.Smallstr.names owner fld).size
+                              [CSubset.Value.ptr o] =
+                            Except.ok (m', some (CSubset.Value.u8 k)) ∧
+                          k.toNat = List.length v + 1
+
+Amcc.Gen.Smallstr.n_init :
+  ∀ {owner fld : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).size =
+        Except.ok (Templates.Smallstr.sizeDef (Templates.Smallstr.names owner fld) owner) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {w0 : CSubset.Value},
+        Amcc.Logic.rdP m o (Amcc.Gen.Smallstr.cntF fld) = some w0 →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d
+                (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u8 0))
+                (Templates.Smallstr.names owner fld).size [CSubset.Value.ptr o] =
+              Except.ok
+                (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u8 0),
+                  some (CSubset.Value.u8 0))
+
+Amcc.Gen.Smallstr.n_le_max :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).size =
+        Except.ok (Templates.Smallstr.sizeDef (Templates.Smallstr.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Smallstr.names owner fld).max =
+          Except.ok (Templates.Smallstr.maxDef (Templates.Smallstr.names owner fld) N) →
+        N < 256 →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+            Amcc.Gen.Smallstr.Rep fld N m o v →
+              ∀ (d : Nat),
+                ∃ k n,
+                  Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).size
+                        [CSubset.Value.ptr o] =
+                      Except.ok (m, some (CSubset.Value.u8 k)) ∧
+                    Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).max [] =
+                        Except.ok (m, some (CSubset.Value.u32 n)) ∧
+                      k.toNat = List.length v ∧ n.toNat = N ∧ k.toNat ≤ n.toNat
+
+Amcc.Gen.Smallstr.n_spec :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).size =
+        Except.ok (Templates.Smallstr.sizeDef (Templates.Smallstr.names owner fld) owner) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+        Amcc.Gen.Smallstr.Rep fld N m o v →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).size
+                [CSubset.Value.ptr o] =
+              Except.ok (m, some (CSubset.Value.u8 (List.length v).toUInt8))
+
 Amcc.Gen.Tary.absReserve_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
     CSubset.lookupFun p (c.fn "AbsReserve") = Except.ok (Amcc.Gen.Tary.absReserveDef c structs) →

@@ -79,8 +79,8 @@ because their read-back law is false without a side condition AMCC would have
 to invent (§3.7).
 
 The abstraction functions below are stated over Lean byte lists and are
-independent of how the C subset spells them; `Templates/SmallstrCorrect.lean`
-is where the generated `Add` is tied to `absRpascal`.
+independent of how the C subset spells them; `Gen/SmallstrProof.lean` is
+where the generated functions are tied to `absRpascal`.
 -/
 
 namespace Templates

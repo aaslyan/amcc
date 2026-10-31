@@ -174,6 +174,22 @@ def inlaryBound (d : Dmmeta.Db) (ix : Indexed) : Option Nat :=
   | none, some n => some n
   | _, _ => none
 
+/-- The capacity of an `rpascal` `Smallstr` field (`none`: a padded one,
+which has no operations). -/
+def smallstrLen (d : Dmmeta.Db) (ix : Indexed) : Option Nat :=
+  match d.smallstr? ix.ownerName ix.field.name with
+  | some (n, .rpascal, _, _) => some n
+  | _ => none
+
+/-- `Smallstr`'s functions for the field tagged `t` of capacity `n`: the
+operation and the term that builds it. -/
+def smallstrOps (t : String) (n : Nat) : List (String × String) :=
+  let nm := s!"(Templates.Smallstr.names ctx_{t}.owner ctx_{t}.fld)"
+  [ ("Init", s!"Templates.Smallstr.initDef {nm} ctx_{t}.owner")
+  , ("N", s!"Templates.Smallstr.sizeDef {nm} ctx_{t}.owner")
+  , ("Max", s!"Templates.Smallstr.maxDef {nm} {n}")
+  , ("Add", s!"Templates.Smallstr.addDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -205,6 +221,9 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Inlary =>
       (inlaryBound d ix).map fun n => ⟨ix, .Inlary, [("Find", s!"Inlary.findDef ctx_{t} {n}", false),
         ("qFind", s!"Inlary.qFindDef ctx_{t}", false), ("N", s!"Inlary.nDef ctx_{t} {n}", false)]⟩
+    | .Smallstr =>
+      (smallstrLen d ix).map fun n =>
+        ⟨ix, .Smallstr, (smallstrOps t n).map (fun (op, tm) => (op, tm, false))⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -610,6 +629,38 @@ theorem {pt}_DeleteX{binders} : type_of% ({term}) :=
 "
   return out
 
+/-- One `Smallstr` field's section: the lookups by `amc`'s names, and each
+call specification, law and requirement property of `Amcc.Gen.Smallstr`. -/
+def smallstrSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let n := (smallstrLen d ix).getD 0
+  let nm := s!"(Templates.Smallstr.names ctx_{t}.owner ctx_{t}.fld)"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Smallstr`, rpascal, {n} bytes) -/\n\n"
+  for (op, tm, _) in pf.ops do
+    let acc := match op with | "Init" => "init" | "N" => "size" | "Max" => "max" | _ => "add"
+    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program {nm}.{acc} = .ok ({tm}) := by rfl\n"
+  out := out ++ "\n"
+  let base := s!"ctx_{t}.owner ctx_{t}.fld"
+  for (nm', thm, args) in [("Init", "init_spec", s!"{base} program {t}_lk_Init"),
+      ("InitRep", "init_rep", s!"ctx_{t}.fld {n}"), ("InitWrites", "init_writes", s!"ctx_{t}.fld"),
+      ("N", "n_spec", s!"{base} {n} program {t}_lk_N"),
+      ("Max", "max_spec", s!"{base} {n} program {t}_lk_Max"),
+      ("AddRoom", "add_room", s!"{base} {n} program {t}_lk_Add (by decide)"),
+      ("AddFull", "add_full", s!"{base} {n} program {t}_lk_Add (by decide)"),
+      ("Add", "add_spec", s!"{base} {n} program {t}_lk_Add (by decide)"),
+      ("NInit", "n_init", s!"{base} program {t}_lk_N"),
+      ("NAdd", "n_add", s!"{base} {n} program {t}_lk_Add {t}_lk_N (by decide)"),
+      ("NLeMax", "n_le_max", s!"{base} {n} program {t}_lk_N {t}_lk_Max (by decide)"),
+      ("AddKeepsPrefix", "add_keeps_prefix", s!"{base} {n} program {t}_lk_Add (by decide)")] do
+    let term := s!"@Smallstr.{thm} {args}"
+    out := out ++ s!"/-- `{ix.ownerName}.{ix.field.name}`: `Smallstr.{thm}` for this field. -/
+theorem {t}_{nm'} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- A proved field's section, by its reftype. -/
 def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   match pf.rt with
@@ -620,6 +671,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
   | .Bheap => bheapSection pf
+  | .Smallstr => smallstrSection d pf
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -645,6 +697,10 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
     match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
     | none, some n => some s!"(Inlary.emit ctx_{t} {n}).funs"
     | _, _ => none
+  | .Smallstr =>
+    (smallstrLen d ix).map fun n =>
+      s!"Templates.Smallstr.defsFor (Templates.Smallstr.names ctx_{t}.owner ctx_{t}.fld) " ++
+        s!"ctx_{t}.owner ctx_{t}.fld {n}"
   | _ => none
 
 /-- The check file: the generator re-run on the spec, its output compared with
@@ -1422,6 +1478,7 @@ end Generated.{stem}
         numbered.findSome? (fun (k, q) => if tag q.ix == tag j then some (k + 1) else none))
       String.join (js.eraseDups.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
+    else if pf.rt == .Smallstr then "import Amcc.Gen.SmallstrProof\n"
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

@@ -12,7 +12,7 @@
 | reference template | `Templates/Smallstr.lean` (the model, `absRpascal_encode`, the four `FunDef`s); `Ptr` for a per-field template in `Gen/Schema.lean` |
 | shared files touched | `Gen/Schema.lean` (`generated`, `emitField`), `Gen/Statements.lean`, `Dmmeta.lean` checker examples, `docs/API.md`, `docs/DIVERGENCE.md` (§3.8 is out of date: `u8` exists) |
 | budget | S1–S2 2 h, S3 1 h, S4 6 h, S5 1 h |
-| status | S1 |
+| status | S6 (proved; view rule deferred) |
 
 ## 1. Scope
 
@@ -73,6 +73,17 @@ lacks one for inline arrays of scalars.
 string is unchanged by `Add` (no overrun), and the bytes before the count are
 never altered by `Add` (append-only). Arithmetic in `Nat`.
 ### 5.6 Strengthenings: none.
+### 5.7 As proved (`Gen/SmallstrProof.lean`)
+`Rep f N m o v`, `Foot o f`; `init_spec`, `init_rep`, `init_writes`,
+`n_spec`, `max_spec`, `add_room`, `add_full`, `add_spec`; laws `n_init`,
+`n_add`, `n_le_max`; requirement properties `add_full` (no overrun) and
+`add_keeps_prefix` (append-only, room or full). Statement notes: `Add`,
+`n_add` and `n_le_max` take `N < 256` (the checker's ceiling, discharged by
+`decide` per field), because the count is a `u8` and `count + 1` is cast
+back to one; `init_rep` asks only for the array's `N + 1` bytes and a
+readable count, not a `Rep` of an old value. §5.3 (view) is deferred: the
+view models scalar fields only, and a string field there is a new kind of
+field value, not a rule (card `smallstr-view`).
 
 ## 6. Tests
 
@@ -88,11 +99,11 @@ never altered by `Add` (append-only). Arithmetic in `Nat`.
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] theorems in §5 exist, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] S5 gate passed
-- [ ] `docs/API.md` section; `docs/DIVERGENCE.md` §3.8 rewritten (u8 exists; what is and is not emitted)
-- [ ] report `docs/port/reports/smallstr.md`
+- [x] catalog rows set
+- [x] theorems in §5 exist, no `sorry`/`admit`/`native_decide`/new `axiom` (§5.3 deferred)
+- [x] S5 gate passed
+- [x] `docs/API.md` section; `docs/DIVERGENCE.md` §3.8 rewritten (u8 exists; what is and is not emitted)
+- [x] report `docs/port/reports/smallstr.md`
 
 ## 8. Files to read
 
