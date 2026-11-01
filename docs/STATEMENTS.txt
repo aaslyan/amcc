@@ -2627,6 +2627,61 @@ CSubset.spanSubV_inv :
             y = CSubset.Value.u32 b ∧
               a.toNat + b.toNat ≤ n ∧ w = CSubset.Value.span P (o + a.toNat) b.toNat
 
+Codegen.IntC.bin_agrees :
+  ∀ (o : CSubset.BinOp) (a b r : CSubset.Value) (ca cb : Codegen.IntC.CVal),
+    Codegen.Print.isParenBin o = true →
+      o ≠ CSubset.BinOp.land ∧ o ≠ CSubset.BinOp.lor →
+        CSubset.evalBin o a b = Except.ok r →
+          Codegen.IntC.Rep ca a →
+            Codegen.IntC.Rep cb b →
+              ∃ cr,
+                Codegen.IntC.printedBin (Codegen.Print.arithOp o && Codegen.IntC.isU8 a) o ca cb =
+                    some cr ∧
+                  Codegen.IntC.Rep cr r
+
+Codegen.IntC.cast_agrees :
+  ∀ (t : CSubset.ScalarTy) (a r : CSubset.Value) (ca : Codegen.IntC.CVal),
+    CSubset.evalCast t a = Except.ok r →
+      Codegen.IntC.Rep ca a → ∃ cr, Codegen.IntC.cCast t ca = some cr ∧ Codegen.IntC.Rep cr r
+
+Codegen.IntC.old_add_shr :
+  ((Codegen.IntC.printedBin false CSubset.BinOp.add { ty := Codegen.IntC.CTy.uchar, v := 200 }
+            { ty := Codegen.IntC.CTy.uchar, v := 100 }).bind
+        fun d =>
+        Codegen.IntC.printedBin false CSubset.BinOp.shr d { ty := Codegen.IntC.CTy.uint, v := 1 }) =
+      some { ty := Codegen.IntC.CTy.int, v := 150 } ∧
+    ((Codegen.IntC.printedBin true CSubset.BinOp.add { ty := Codegen.IntC.CTy.uchar, v := 200 }
+              { ty := Codegen.IntC.CTy.uchar, v := 100 }).bind
+          fun d =>
+          Codegen.IntC.printedBin true CSubset.BinOp.shr d
+            { ty := Codegen.IntC.CTy.uint, v := 1 }) =
+        some { ty := Codegen.IntC.CTy.uchar, v := 22 } ∧
+      ((CSubset.evalBin CSubset.BinOp.add (CSubset.Value.u8 200) (CSubset.Value.u8 100)).bind
+          fun d => CSubset.evalBin CSubset.BinOp.shr d (CSubset.Value.u8 1)) =
+        Except.ok (CSubset.Value.u8 22)
+
+Codegen.IntC.old_sub_lt :
+  ((Codegen.IntC.printedBin false CSubset.BinOp.sub { ty := Codegen.IntC.CTy.uchar, v := 3 }
+            { ty := Codegen.IntC.CTy.uchar, v := 5 }).bind
+        fun d => Codegen.IntC.cBin CSubset.BinOp.lt d { ty := Codegen.IntC.CTy.uchar, v := 3 }) =
+      some (Codegen.IntC.cmp true) ∧
+    ((Codegen.IntC.printedBin true CSubset.BinOp.sub { ty := Codegen.IntC.CTy.uchar, v := 3 }
+              { ty := Codegen.IntC.CTy.uchar, v := 5 }).bind
+          fun d => Codegen.IntC.cBin CSubset.BinOp.lt d { ty := Codegen.IntC.CTy.uchar, v := 3 }) =
+        some (Codegen.IntC.cmp false) ∧
+      ((CSubset.evalBin CSubset.BinOp.sub (CSubset.Value.u8 3) (CSubset.Value.u8 5)).bind fun d =>
+          CSubset.evalBin CSubset.BinOp.lt d (CSubset.Value.u8 3)) =
+        Except.ok (CSubset.Value.bool false)
+
+Codegen.IntC.un_agrees :
+  ∀ (o : CSubset.UnOp) (a r : CSubset.Value) (ca : Codegen.IntC.CVal),
+    o ≠ CSubset.UnOp.isNeg →
+      CSubset.evalUn o a = Except.ok r →
+        Codegen.IntC.Rep ca a →
+          ∃ cr,
+            Codegen.IntC.printedUn (o == CSubset.UnOp.bnot && Codegen.IntC.isU8 a) o ca = some cr ∧
+              Codegen.IntC.Rep cr r
+
 Codegen.SpanC.spanAt_agrees :
   ∀ {σ : CSubset.Store} {v : CSubset.Value} {s : Codegen.SpanC.CSpan} {i : UInt32}
     {w : CSubset.Value},

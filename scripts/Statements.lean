@@ -70,6 +70,8 @@ def spanSpecs : List Name :=
    ``CSubset.spanAtV_write_elem, ``CSubset.spanAtV_write_elem_ne, ``CSubset.assign_local_toMem,
    ``Codegen.SpanC.spanOf_agrees, ``Codegen.SpanC.spanOf_check_agrees,
    ``Codegen.SpanC.spanSub_agrees, ``Codegen.SpanC.spanAt_agrees, ``Codegen.SpanC.spanLen_agrees,
+   ``Codegen.IntC.bin_agrees, ``Codegen.IntC.un_agrees, ``Codegen.IntC.cast_agrees,
+   ``Codegen.IntC.old_sub_lt, ``Codegen.IntC.old_add_shr,
    ``Amcc.View.veval_spanOf, ``Amcc.View.veval_spanOf_glob, ``Amcc.View.veval_spanOf_deref,
    ``Amcc.View.veval_spanOf_fld, ``Amcc.View.veval_spanLen, ``Amcc.View.veval_spanSub,
    ``Amcc.View.veval_spanAt, ``Amcc.View.rep_spanAt,
