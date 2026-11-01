@@ -10,6 +10,7 @@ import Amcc.CSubset.Chain
 import Amcc.CSubset.Wf
 import Amcc.CSubset.WfChecks
 import Amcc.CSubset.SpanChecks
+import Amcc.CSubset.Span
 import Amcc.CSubset.SmallStep
 import Amcc.CSubset.Sanity
 import Amcc.CSubset.AllocChecks
@@ -55,6 +56,7 @@ import Amcc.Codegen.Print
 import Amcc.Codegen.PrintChecks
 import Amcc.Codegen.Parse
 import Amcc.Codegen.ParseChecks
+import Amcc.Codegen.SpanC
 import Amcc.Gen.Basic
 import Amcc.Gen.Llist
 import Amcc.Logic.Loop
