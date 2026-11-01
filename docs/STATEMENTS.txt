@@ -1577,6 +1577,550 @@ Amcc.Gen.SpanLib.parseU64_some :
   ∀ {w : List UInt8} {v : UInt64},
     Amcc.Gen.SpanLib.parseU64 w = some v → v.toNat = Amcc.Gen.SpanLib.decVal w
 
+Amcc.Gen.SpanLibMem.findByte_mspec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat}
+    {c : UInt8},
+    CSubset.lookupFun q "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef →
+      CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            Amcc.Logic.callAt q d m "span_find_byte"
+                [CSubset.Value.span P o n, CSubset.Value.u8 c] =
+              Except.ok
+                (m,
+                  some
+                    (CSubset.Value.u32
+                      (UInt32.ofNat (Amcc.Gen.SpanLib.findByte c (Amcc.Gen.SpanLib.win bs o n)))))
+
+Amcc.Gen.SpanLibMem.parseI64Ok_mspec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8}
+    {o n : Nat},
+    CSubset.lookupFun q "span_parse_i64_ok" = Except.ok Amcc.Gen.SpanLib.parseI64OkDef →
+      CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            Amcc.Logic.callAt q d m "span_parse_i64_ok" [CSubset.Value.span P o n] =
+              Except.ok
+                (m,
+                  some
+                    (CSubset.Value.bool
+                      (Amcc.Gen.SpanLib.parseI64 (Amcc.Gen.SpanLib.win bs o n)).isSome))
+
+Amcc.Gen.SpanLibMem.parseI64_mspec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8}
+    {o n : Nat},
+    CSubset.lookupFun q "span_parse_i64" = Except.ok Amcc.Gen.SpanLib.parseI64Def →
+      CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            Amcc.Logic.callAt q d m "span_parse_i64" [CSubset.Value.span P o n] =
+              Except.ok
+                (m,
+                  some
+                    (CSubset.Value.u64
+                      ((Amcc.Gen.SpanLib.parseI64 (Amcc.Gen.SpanLib.win bs o n)).getD 0)))
+
+Amcc.Gen.SpanLibMem.parseU64Ok_mspec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8}
+    {o n : Nat},
+    CSubset.lookupFun q "span_parse_u64_ok" = Except.ok Amcc.Gen.SpanLib.parseU64OkDef →
+      CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            Amcc.Logic.callAt q d m "span_parse_u64_ok" [CSubset.Value.span P o n] =
+              Except.ok
+                (m,
+                  some
+                    (CSubset.Value.bool
+                      (Amcc.Gen.SpanLib.parseU64 (Amcc.Gen.SpanLib.win bs o n)).isSome))
+
+Amcc.Gen.SpanLibMem.parseU64_mspec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8}
+    {o n : Nat},
+    CSubset.lookupFun q "span_parse_u64" = Except.ok Amcc.Gen.SpanLib.parseU64Def →
+      CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            Amcc.Logic.callAt q d m "span_parse_u64" [CSubset.Value.span P o n] =
+              Except.ok
+                (m,
+                  some
+                    (CSubset.Value.u64
+                      ((Amcc.Gen.SpanLib.parseU64 (Amcc.Gen.SpanLib.win bs o n)).getD 0)))
+
+Amcc.Gen.SsimLibProof.findP_mspec :
+  ∀ {q : CSubset.Program} {m : CSubset.Mem} {name : CSubset.Ident} {pe : CSubset.Expr}
+    {Pr : UInt8 → Bool} {d : Nat},
+    (∀ (loc : CSubset.Env) (b : UInt8),
+        loc.get? "c" = some (CSubset.Value.u8 b) →
+          Amcc.Gen.MemStep.ME m loc pe (CSubset.Value.bool (Pr b))) →
+      CSubset.lookupFun q name = Except.ok (Amcc.Gen.SsimLib.findPDef name pe) →
+        ∀ {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+          CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+            o + n ≤ bs.length →
+              n < 4294967296 →
+                Amcc.Logic.callAt q d m name [CSubset.Value.span P o n] =
+                  Except.ok
+                    (m,
+                      some
+                        (CSubset.Value.u32
+                          (UInt32.ofNat (Amcc.Gen.SsimLib.findP Pr (Amcc.Gen.SpanLib.win bs o n)))))
+
+Amcc.Gen.SsimLibProof.findUnsafe_mspec :
+  ∀ {q : CSubset.Program} {m : CSubset.Mem} {d : Nat},
+    CSubset.lookupFun q "ssim_find_unsafe" = Except.ok Amcc.Gen.SsimLib.findUnsafeDef →
+      ∀ {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+        CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+          o + n ≤ bs.length →
+            n < 4294967296 →
+              Amcc.Logic.callAt q d m "ssim_find_unsafe" [CSubset.Value.span P o n] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.u32
+                        (UInt32.ofNat
+                          (Amcc.Gen.SsimLib.findP (fun c => !Amcc.Gen.SsimLib.isSafe c)
+                            (Amcc.Gen.SpanLib.win bs o n)))))
+
+Amcc.Gen.SsimLibProof.findWs_mspec :
+  ∀ {q : CSubset.Program} {m : CSubset.Mem} {d : Nat},
+    CSubset.lookupFun q "ssim_find_ws" = Except.ok Amcc.Gen.SsimLib.findWsDef →
+      ∀ {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+        CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+          o + n ≤ bs.length →
+            n < 4294967296 →
+              Amcc.Logic.callAt q d m "ssim_find_ws" [CSubset.Value.span P o n] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.u32
+                        (UInt32.ofNat
+                          (Amcc.Gen.SsimLib.findP Amcc.Gen.SsimLib.isWs
+                            (Amcc.Gen.SpanLib.win bs o n)))))
+
+Amcc.Gen.SsimLibProof.skipWs_mspec :
+  ∀ {q : CSubset.Program} {m : CSubset.Mem} {d : Nat},
+    CSubset.lookupFun q "ssim_skip_ws" = Except.ok Amcc.Gen.SsimLib.skipWsDef →
+      ∀ {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+        CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+          o + n ≤ bs.length →
+            n < 4294967296 →
+              Amcc.Logic.callAt q d m "ssim_skip_ws" [CSubset.Value.span P o n] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.u32
+                        (UInt32.ofNat
+                          (Amcc.Gen.SsimLib.findP (fun c => !Amcc.Gen.SsimLib.isWs c)
+                            (Amcc.Gen.SpanLib.win bs o n)))))
+
+Amcc.Gen.SsimModel.attrOf_none :
+  ∀ {fs : List Templates.Ssim.Fld} {tok : List UInt8},
+    Amcc.Gen.SsimModel.attrOf fs tok = none ↔
+      ¬58 ∈ tok ∨
+        (∀ (f : Templates.Ssim.Fld), f ∈ fs → f.name ≠ Amcc.Gen.SsimModel.attrName tok) ∨
+          ∃ i f,
+            List.findIdx? (fun f => f.name == Amcc.Gen.SsimModel.attrName tok) fs = some i ∧
+              fs[i]? = some f ∧
+                Amcc.Gen.SsimModel.readVal f.kind
+                    (Amcc.Gen.SsimModel.unquote
+                      (List.drop (Amcc.Gen.SpanLib.findByte 58 tok + 1) tok)) =
+                  none
+
+Amcc.Gen.SsimModel.printLine_tokens :
+  ∀ {tag : List UInt8} {fs : List Templates.Ssim.Fld} {r : Amcc.Gen.SsimModel.Row} {l : List UInt8},
+    Amcc.Gen.SsimModel.FmtOk tag fs →
+      Amcc.Gen.SsimModel.Valid fs r →
+        Amcc.Gen.SsimModel.printLine tag fs r = some l →
+          Amcc.Gen.SsimModel.tokens l =
+            tag :: List.map (fun p => Amcc.Gen.SsimModel.attrTok p.fst p.snd) (fs.zip r)
+
+Amcc.Gen.SsimModel.printVal_read :
+  ∀ {k : Templates.Ssim.Kind} {v : Amcc.Gen.SsimModel.Val},
+    Amcc.Gen.SsimModel.ValidV k v →
+      Amcc.Gen.SsimModel.readVal k (Amcc.Gen.SsimModel.unquote (Amcc.Gen.SsimModel.printVal v)) =
+          some v ∧
+        Amcc.Gen.SsimModel.printVal v ≠ [] ∧
+          ∀ (c : UInt8), c ∈ Amcc.Gen.SsimModel.printVal v → Amcc.Gen.SsimLib.isWs c = false
+
+Amcc.Gen.SsimModel.print_none_iff :
+  ∀ (tag : List UInt8) (fs : List Templates.Ssim.Fld) (r : Amcc.Gen.SsimModel.Row),
+    Amcc.Gen.SsimModel.printLine tag fs r = none ↔
+      ∃ w, Amcc.Gen.SsimModel.Val.str w ∈ r ∧ ∃ c, c ∈ w ∧ Amcc.Gen.SsimLib.isSafe c = false
+
+Amcc.Gen.SsimModel.readAttrs_fail :
+  ∀ {fs : List Templates.Ssim.Fld} {row r1 : Amcc.Gen.SsimModel.Row} {pre post : List (List UInt8)}
+    {bad : List UInt8},
+    Amcc.Gen.SsimModel.readAttrs fs row pre = (true, r1) →
+      Amcc.Gen.SsimModel.attrOf fs bad = none →
+        Amcc.Gen.SsimModel.readAttrs fs row (pre ++ bad :: post) = (false, r1)
+
+Amcc.Gen.SsimModel.readAttrs_true :
+  ∀ {fs : List Templates.Ssim.Fld} {row r' : Amcc.Gen.SsimModel.Row} {as : List (List UInt8)},
+    Amcc.Gen.SsimModel.readAttrs fs row as = (true, r') ↔
+      (∀ (tok : List UInt8), tok ∈ as → (Amcc.Gen.SsimModel.attrOf fs tok).isSome = true) ∧
+        r' =
+          List.foldl Amcc.Gen.SsimModel.setp row (List.filterMap (Amcc.Gen.SsimModel.attrOf fs) as)
+
+Amcc.Gen.SsimModel.readLine_eq :
+  ∀ {tag : List UInt8},
+    tag ≠ [] →
+      ∀ (fs : List Templates.Ssim.Fld) (line : List UInt8) (r : Amcc.Gen.SsimModel.Row),
+        Amcc.Gen.SsimModel.readLine tag fs line r =
+          match Amcc.Gen.SsimModel.tokens line with
+          | t :: as =>
+            if t = tag then Amcc.Gen.SsimModel.readAttrs fs (Amcc.Gen.SsimModel.dflts fs) as
+            else (false, r)
+          | [] => (false, r)
+
+Amcc.Gen.SsimModel.readVal_bool :
+  ∀ (w : List UInt8) (b : Bool),
+    Amcc.Gen.SsimModel.readVal Templates.Ssim.Kind.bool w = some (Amcc.Gen.SsimModel.Val.bool b) ↔
+      b = true ∧ (w = [89] ∨ w = [49]) ∨ b = false ∧ (w = [78] ∨ w = [48])
+
+Amcc.Gen.SsimModel.readVal_i64 :
+  ∀ (w : List UInt8),
+    Amcc.Gen.SsimModel.readVal Templates.Ssim.Kind.i64 w =
+      Option.map Amcc.Gen.SsimModel.Val.int (Amcc.Gen.SpanLib.i64Req w)
+
+Amcc.Gen.SsimModel.readVal_num :
+  ∀ {k : Templates.Ssim.Kind},
+    k = Templates.Ssim.Kind.u8 ∨ k = Templates.Ssim.Kind.u32 ∨ k = Templates.Ssim.Kind.u64 →
+      ∀ (w : List UInt8),
+        Amcc.Gen.SsimModel.readVal k w =
+          if
+              w ≠ [] ∧
+                (∀ (c : UInt8), c ∈ w → Amcc.Gen.SpanLib.isDigit c = true) ∧
+                  Amcc.Gen.SpanLib.decVal w < 2 ^ Amcc.Gen.SsimModel.bits k then
+            some (Amcc.Gen.SsimModel.Val.num (Amcc.Gen.SpanLib.decVal w))
+          else none
+
+Amcc.Gen.SsimModel.readVal_str :
+  ∀ (n : Nat) (w : List UInt8),
+    Amcc.Gen.SsimModel.readVal (Templates.Ssim.Kind.str n) w =
+      if w.length ≤ n ∧ ∀ (c : UInt8), c ∈ w → Amcc.Gen.SsimLib.isSafe c = true then
+        some (Amcc.Gen.SsimModel.Val.str w)
+      else none
+
+Amcc.Gen.SsimModel.read_badtag :
+  ∀ {tag : List UInt8},
+    tag ≠ [] →
+      ∀ (fs : List Templates.Ssim.Fld) {line : List UInt8},
+        (∀ (as : List (List UInt8)), Amcc.Gen.SsimModel.tokens line ≠ tag :: as) →
+          ∀ (r : Amcc.Gen.SsimModel.Row), Amcc.Gen.SsimModel.readLine tag fs line r = (false, r)
+
+Amcc.Gen.SsimModel.read_missing :
+  ∀ {tag : List UInt8},
+    tag ≠ [] →
+      ∀ (fs : List Templates.Ssim.Fld) {line : List UInt8} {as : List (List UInt8)},
+        Amcc.Gen.SsimModel.tokens line = tag :: as →
+          ∀ {i : Nat} (hi : i < fs.length),
+            (∀ (a : List UInt8), a ∈ as → Amcc.Gen.SsimModel.attrName a ≠ fs[i].name) →
+              ∀ (r : Amcc.Gen.SsimModel.Row),
+                (Amcc.Gen.SsimModel.readLine tag fs line r).snd[i]? =
+                  some (Amcc.Gen.SsimModel.dflt fs[i].kind)
+
+Amcc.Gen.SsimModel.read_perm :
+  ∀ {tag : List UInt8},
+    tag ≠ [] →
+      ∀ (fs : List Templates.Ssim.Fld) {l1 l2 : List UInt8} {as bs : List (List UInt8)},
+        Amcc.Gen.SsimModel.tokens l1 = tag :: as →
+          Amcc.Gen.SsimModel.tokens l2 = tag :: bs →
+            as.Perm bs →
+              (List.map Amcc.Gen.SsimModel.attrName as).Nodup →
+                ∀ {r r' : Amcc.Gen.SsimModel.Row},
+                  Amcc.Gen.SsimModel.readLine tag fs l1 r = (true, r') →
+                    Amcc.Gen.SsimModel.readLine tag fs l2 r = (true, r')
+
+Amcc.Gen.SsimModel.read_print :
+  ∀ {tag : List UInt8} {fs : List Templates.Ssim.Fld},
+    Amcc.Gen.SsimModel.FmtOk tag fs →
+      ∀ {r : Amcc.Gen.SsimModel.Row},
+        Amcc.Gen.SsimModel.Valid fs r →
+          ∀ (r0 : Amcc.Gen.SsimModel.Row),
+            ∃ l,
+              Amcc.Gen.SsimModel.printLine tag fs r = some l ∧
+                Amcc.Gen.SsimModel.readLine tag fs l r0 = (true, r)
+
+Amcc.Gen.SsimModel.read_reject :
+  ∀ {tag : List UInt8},
+    tag ≠ [] →
+      ∀ (fs : List Templates.Ssim.Fld) {line : List UInt8} {pre post : List (List UInt8)}
+        {bad : List UInt8},
+        Amcc.Gen.SsimModel.tokens line = tag :: (pre ++ bad :: post) →
+          ∀ {r1 : Amcc.Gen.SsimModel.Row},
+            Amcc.Gen.SsimModel.readAttrs fs (Amcc.Gen.SsimModel.dflts fs) pre = (true, r1) →
+              Amcc.Gen.SsimModel.attrOf fs bad = none →
+                ∀ (r : Amcc.Gen.SsimModel.Row),
+                  Amcc.Gen.SsimModel.readLine tag fs line r = (false, r1)
+
+Amcc.Gen.SsimModel.tokF_eq :
+  ∀ (w : List UInt8) (k : Nat),
+    w.length ≤ k → Amcc.Gen.SsimModel.tokF k w = Amcc.Gen.SsimModel.tokens w
+
+Amcc.Gen.SsimPrint.printLine_len :
+  ∀ {tag : List UInt8} {fs : List Templates.Ssim.Fld} {m : CSubset.Mem} {o : CSubset.Path}
+    {r : Amcc.Gen.SsimModel.Row},
+    Amcc.Gen.SsimProof.RowRep fs m o r →
+      ∀ {l : List UInt8},
+        Amcc.Gen.SsimModel.printLine tag fs r = some l → l.length ≤ Templates.Ssim.maxLine tag fs
+
+Amcc.Gen.SsimPrint.print_spec :
+  ∀ {q : CSubset.Program},
+    Amcc.Gen.SsimPrint.Printers q →
+      ∀ {d : Nat} {owner : CSubset.Ident} {tag : List UInt8} {fs : List Templates.Ssim.Fld},
+        CSubset.lookupFun q (Templates.Ssim.names owner).print =
+            Except.ok (Templates.Ssim.printDef owner tag fs) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {r : Amcc.Gen.SsimModel.Row},
+            Amcc.Gen.SsimProof.RowRep fs m o r →
+              ∀ {Q : CSubset.Path} {bs : List UInt8},
+                CSubset.readMem m Q = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+                  bs.length < 4294967296 →
+                    o.overlaps Q = false →
+                      (∀ (l : List UInt8),
+                          Amcc.Gen.SsimModel.printLine tag fs r = some l → l.length ≤ bs.length) →
+                        ∃ m',
+                          Amcc.Logic.callAt q (d + 2) m (Templates.Ssim.names owner).print
+                                [CSubset.Value.ptr o, CSubset.Value.ptr Q] =
+                              Except.ok
+                                (m',
+                                  some
+                                    (CSubset.Value.u32
+                                      (UInt32.ofNat
+                                        ((Option.map List.length
+                                              (Amcc.Gen.SsimModel.printLine tag fs r)).getD
+                                          0)))) ∧
+                            (∀ (l : List UInt8),
+                                Amcc.Gen.SsimModel.printLine tag fs r = some l →
+                                  CSubset.readMem m' Q =
+                                    some
+                                      (CSubset.Value.arr
+                                        (List.map CSubset.Value.u8 (Amcc.Gen.SsimLib.wr bs 0 l)))) ∧
+                              Amcc.Logic.PWrites (fun x => x = Q) m m'
+
+Amcc.Gen.SsimPrint.print_spec' :
+  ∀ {q : CSubset.Program},
+    Amcc.Gen.SsimPrint.Printers q →
+      ∀ {d : Nat} {owner : CSubset.Ident} {tag : List UInt8} {fs : List Templates.Ssim.Fld},
+        CSubset.lookupFun q (Templates.Ssim.names owner).print =
+            Except.ok (Templates.Ssim.printDef owner tag fs) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {r : Amcc.Gen.SsimModel.Row},
+            Amcc.Gen.SsimProof.RowRep fs m o r →
+              ∀ {Q : CSubset.Path} {bs : List UInt8},
+                CSubset.readMem m Q = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+                  bs.length < 4294967296 →
+                    o.overlaps Q = false →
+                      Templates.Ssim.maxLine tag fs ≤ bs.length →
+                        ∃ m',
+                          Amcc.Logic.callAt q (d + 2) m (Templates.Ssim.names owner).print
+                                [CSubset.Value.ptr o, CSubset.Value.ptr Q] =
+                              Except.ok
+                                (m',
+                                  some
+                                    (CSubset.Value.u32
+                                      (UInt32.ofNat
+                                        ((Option.map List.length
+                                              (Amcc.Gen.SsimModel.printLine tag fs r)).getD
+                                          0)))) ∧
+                            (∀ (l : List UInt8),
+                                Amcc.Gen.SsimModel.printLine tag fs r = some l →
+                                  CSubset.readMem m' Q =
+                                    some
+                                      (CSubset.Value.arr
+                                        (List.map CSubset.Value.u8 (Amcc.Gen.SsimLib.wr bs 0 l)))) ∧
+                              Amcc.Logic.PWrites (fun x => x = Q) m m'
+
+Amcc.Gen.SsimPrint.putI64_spec :
+  ∀ {q : CSubset.Program} {d : Nat},
+    CSubset.lookupFun q "ssim_put_i64" = Except.ok Amcc.Gen.SsimLib.putI64Def →
+      CSubset.lookupFun q "ssim_put_u64" = Except.ok Amcc.Gen.SsimLib.putU64Def →
+        ∀ {m : CSubset.Mem} {Q : CSubset.Path} {bs : List UInt8},
+          CSubset.readMem m Q = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+            ∀ {pos : Nat} {v : UInt64},
+              pos + (Amcc.Gen.SsimLib.i64Str v).length ≤ bs.length →
+                bs.length < 4294967296 →
+                  ∃ m',
+                    Amcc.Logic.callAt q (d + 1) m "ssim_put_i64"
+                          [CSubset.Value.ptr Q, CSubset.Value.u32 (UInt32.ofNat pos),
+                            CSubset.Value.u64 v] =
+                        Except.ok
+                          (m',
+                            some
+                              (CSubset.Value.u32
+                                (UInt32.ofNat (pos + (Amcc.Gen.SsimLib.i64Str v).length)))) ∧
+                      CSubset.readMem m' Q =
+                          some
+                            (CSubset.Value.arr
+                              (List.map CSubset.Value.u8
+                                (Amcc.Gen.SsimLib.wr bs pos (Amcc.Gen.SsimLib.i64Str v)))) ∧
+                        Amcc.Logic.PWrites (fun x => x = Q) m m'
+
+Amcc.Gen.SsimPrint.putStr_spec :
+  ∀ {q : CSubset.Program} {d : Nat},
+    CSubset.lookupFun q "ssim_put_str" = Except.ok Amcc.Gen.SsimLib.putStrDef →
+      ∀ {m : CSubset.Mem} {Q : CSubset.Path} {bs : List UInt8},
+        CSubset.readMem m Q = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+          ∀ {P : CSubset.Path} {src : List UInt8} {a n : Nat},
+            CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 src)) →
+              a + n ≤ src.length →
+                n < 4294967296 →
+                  Q.overlaps P = false →
+                    ∀ {pos : Nat},
+                      pos + (Amcc.Gen.SsimLib.strOut (Amcc.Gen.SpanLib.win src a n)).length ≤
+                          bs.length →
+                        bs.length < 4294967296 →
+                          ∃ m',
+                            Amcc.Logic.callAt q d m "ssim_put_str"
+                                  [CSubset.Value.ptr Q, CSubset.Value.u32 (UInt32.ofNat pos),
+                                    CSubset.Value.span P a n] =
+                                Except.ok
+                                  (m',
+                                    some
+                                      (CSubset.Value.u32
+                                        (UInt32.ofNat
+                                          (pos +
+                                            (Amcc.Gen.SsimLib.strOut
+                                                (Amcc.Gen.SpanLib.win src a n)).length)))) ∧
+                              CSubset.readMem m' Q =
+                                  some
+                                    (CSubset.Value.arr
+                                      (List.map CSubset.Value.u8
+                                        (Amcc.Gen.SsimLib.wr bs pos
+                                          (Amcc.Gen.SsimLib.strOut
+                                            (Amcc.Gen.SpanLib.win src a n))))) ∧
+                                Amcc.Logic.PWrites (fun x => x = Q) m m'
+
+Amcc.Gen.SsimPrint.putU64_spec :
+  ∀ {q : CSubset.Program} {d : Nat},
+    CSubset.lookupFun q "ssim_put_u64" = Except.ok Amcc.Gen.SsimLib.putU64Def →
+      ∀ {m : CSubset.Mem} {Q : CSubset.Path} {bs : List UInt8},
+        CSubset.readMem m Q = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+          ∀ {pos : Nat} {v : UInt64},
+            pos + (Amcc.Gen.SsimLib.decStr v.toNat).length ≤ bs.length →
+              bs.length < 4294967296 →
+                ∃ m',
+                  Amcc.Logic.callAt q d m "ssim_put_u64"
+                        [CSubset.Value.ptr Q, CSubset.Value.u32 (UInt32.ofNat pos),
+                          CSubset.Value.u64 v] =
+                      Except.ok
+                        (m',
+                          some
+                            (CSubset.Value.u32
+                              (UInt32.ofNat (pos + (Amcc.Gen.SsimLib.decStr v.toNat).length)))) ∧
+                    CSubset.readMem m' Q =
+                        some
+                          (CSubset.Value.arr
+                            (List.map CSubset.Value.u8
+                              (Amcc.Gen.SsimLib.wr bs pos (Amcc.Gen.SsimLib.decStr v.toNat)))) ∧
+                      Amcc.Logic.PWrites (fun x => x = Q) m m'
+
+Amcc.Gen.SsimProof.readFieldMaybe_spec :
+  ∀ {q : CSubset.Program} {d : Nat} {owner : CSubset.Ident} {fs : List Templates.Ssim.Fld},
+    Amcc.Gen.SsimProof.Readers q owner fs →
+      CSubset.lookupFun q (Templates.Ssim.names owner).readField =
+          Except.ok (Templates.Ssim.readFieldDef owner fs) →
+        Amcc.Gen.SsimProof.Distinct fs →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {r : Amcc.Gen.SsimModel.Row},
+            Amcc.Gen.SsimProof.RowRep fs m o r →
+              ∀ {P : CSubset.Path} {bs : List UInt8} {an nn av nv : Nat},
+                CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+                  an + nn ≤ bs.length →
+                    nn < 4294967296 →
+                      av + nv ≤ bs.length →
+                        nv < 4294967296 →
+                          ∃ m',
+                            Amcc.Logic.callAt q (d + 2) m (Templates.Ssim.names owner).readField
+                                  [CSubset.Value.ptr o, CSubset.Value.span P an nn,
+                                    CSubset.Value.span P av nv] =
+                                Except.ok
+                                  (m',
+                                    some
+                                      (CSubset.Value.bool
+                                        (Amcc.Gen.SsimProof.attrSet fs
+                                            (Amcc.Gen.SpanLib.win bs an nn)
+                                            (Amcc.Gen.SpanLib.win bs av nv)).isSome)) ∧
+                              match
+                                Amcc.Gen.SsimProof.attrSet fs (Amcc.Gen.SpanLib.win bs an nn)
+                                  (Amcc.Gen.SpanLib.win bs av nv) with
+                              | some (i, x) =>
+                                Amcc.Gen.SsimProof.RowRep fs m' o (List.set r i x) ∧
+                                  Amcc.Logic.PWrites (Amcc.Gen.SsimProof.RowFoot fs o) m m'
+                              | none => m' = m
+
+Amcc.Gen.SsimProof.readField_spec :
+  ∀ {q : CSubset.Program} {d : Nat},
+    Amcc.Gen.SsimProof.Lib q →
+      ∀ {owner : CSubset.Ident} {f : Templates.Ssim.Fld},
+        CSubset.lookupFun q (Templates.Ssim.fieldReadName owner f) =
+            Except.ok (Templates.Ssim.fieldReadDef owner f) →
+          (∀ (N : Nat),
+              f.kind = Templates.Ssim.Kind.str N →
+                N < 256 ∧
+                  CSubset.lookupFun q (Templates.Smallstr.names owner f.c).setStrptr =
+                    Except.ok
+                      (Templates.Smallstr.setStrptrDef (Templates.Smallstr.names owner f.c) owner
+                        f.c N)) →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {v0 : Amcc.Gen.SsimModel.Val},
+              Amcc.Gen.SsimProof.FldRep m o f v0 →
+                ∀ {P : CSubset.Path} {bs : List UInt8} {a n : Nat},
+                  CSubset.readMem m P = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+                    a + n ≤ bs.length →
+                      n < 4294967296 →
+                        ∃ m',
+                          Amcc.Logic.callAt q (d + 1) m (Templates.Ssim.fieldReadName owner f)
+                                [CSubset.Value.ptr o, CSubset.Value.span P a n] =
+                              Except.ok
+                                (m',
+                                  some
+                                    (CSubset.Value.bool
+                                      (Amcc.Gen.SsimModel.readVal f.kind
+                                          (Amcc.Gen.SpanLib.win bs a n)).isSome)) ∧
+                            Amcc.Logic.PWrites (Amcc.Gen.SsimProof.FFoot o f) m m' ∧
+                              match
+                                Amcc.Gen.SsimModel.readVal f.kind (Amcc.Gen.SpanLib.win bs a n) with
+                              | some v => Amcc.Gen.SsimProof.FldRep m' o f v
+                              | none => m' = m
+
+Amcc.Gen.SsimProof.readStrptr_spec :
+  ∀ {q : CSubset.Program} {d : Nat} {owner : CSubset.Ident} {tag : List UInt8}
+    {fs : List Templates.Ssim.Fld},
+    Amcc.Gen.SsimProof.Readers q owner fs →
+      CSubset.lookupFun q (Templates.Ssim.names owner).readField =
+          Except.ok (Templates.Ssim.readFieldDef owner fs) →
+        CSubset.lookupFun q (Templates.Ssim.names owner).readStrptr =
+            Except.ok (Templates.Ssim.readStrptrDef owner tag fs) →
+          (∀ (f : Templates.Ssim.Fld),
+              f ∈ fs →
+                ∀ (N : Nat),
+                  f.kind = Templates.Ssim.Kind.str N →
+                    CSubset.lookupFun q (Templates.Smallstr.names owner f.c).init =
+                      Except.ok
+                        (Templates.Smallstr.initDef (Templates.Smallstr.names owner f.c) owner)) →
+            Amcc.Gen.SsimProof.Distinct fs →
+              tag.length < 4294967296 →
+                ∀ {m : CSubset.Mem} {o : CSubset.Path} {r : Amcc.Gen.SsimModel.Row},
+                  Amcc.Gen.SsimProof.RowRep fs m o r →
+                    ∀ {P : CSubset.Path} {bs : List UInt8} {a n : Nat},
+                      CSubset.readMem m P =
+                          some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+                        a + n ≤ bs.length →
+                          n < 4294967296 →
+                            o.overlaps P = false →
+                              ∃ m',
+                                Amcc.Logic.callAt q (d + 3) m
+                                      (Templates.Ssim.names owner).readStrptr
+                                      [CSubset.Value.ptr o, CSubset.Value.span P a n] =
+                                    Except.ok
+                                      (m',
+                                        some
+                                          (CSubset.Value.bool
+                                            (Amcc.Gen.SsimModel.readLine tag fs
+                                                (Amcc.Gen.SpanLib.win bs a n) r).fst)) ∧
+                                  Amcc.Gen.SsimProof.RowRep fs m' o
+                                      (Amcc.Gen.SsimModel.readLine tag fs
+                                          (Amcc.Gen.SpanLib.win bs a n) r).snd ∧
+                                    Amcc.Logic.PWrites (Amcc.Gen.SsimProof.RowFoot fs o) m m'
+
 Amcc.Gen.Tary.absReserve_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
     CSubset.lookupFun p (c.fn "AbsReserve") = Except.ok (Amcc.Gen.Tary.absReserveDef c structs) →

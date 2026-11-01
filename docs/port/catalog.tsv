@@ -7,8 +7,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 1	Smallstr	Init	140	proved	smallstr	
 1	Smallstr	Max	140	proved	smallstr	
 1	Smallstr	N	140	proved	smallstr	
-1	Smallstr	Print	140	todo	ssim-read	
-1	Smallstr	ReadStrptrMaybe	140	todo	ssim-read	
+1	Smallstr	Print	140	proved	ssim-read	as a field of C_Print (ssim_put_str)
+1	Smallstr	ReadStrptrMaybe	140	proved	ssim-read	length <= N and quote-safe bytes, then SetStrptr
 1	Smallstr	SetStrptr	140	proved	smallstr-strptr	Copy from strptr, clipping length
 1	Varlen	Addr	39	todo		
 1	Varlen	Getary	39	todo		Access var-length portion as an aryptr. Length is determined from one of the fields.
@@ -357,9 +357,9 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Ctype	Min	0	todo		Return the lesser of two values
 5	Ctype	NArgs	0	todo		Used with command lines
 5	Ctype	NeOp	0	todo		
-5	Ctype	Print	0	todo		
+5	Ctype	Print	0	proved	ssim-read	cfmt printfmt:Tuple: the row as one ssim line into uint8_t (*out)[1024]
 5	Ctype	Read	0	todo		
-5	Ctype	ReadFieldMaybe	0	todo		
+5	Ctype	ReadFieldMaybe	0	proved	ssim-read	one attribute by name
 5	Ctype	ToCmdline	0	todo		
 5	Ctype	Uninit	0	todo		
 5	Ctype	Unref	0	todo		
@@ -436,3 +436,10 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 1	SpanLib	span_find_byte	0	proved	span-lib	index of the first byte, or the length (algo::FindChar)
 1	SpanLib	span_parse_u64	0	proved	span-lib	decimal u64, overflow checked, as _ok + value (u64_ReadStrptrMaybe)
 1	SpanLib	span_parse_i64	0	proved	span-lib	decimal i64 with optional -, as _ok + value (i64_ReadStrptrMaybe)
+1	Ctype	ReadStrptrMaybe	0	proved	ssim-read	cfmt printfmt:Tuple: one ssim line into the row (amc read.cpp, not in tfunc)
+1	SsimLib	ssim_skip_ws	0	proved	ssim-read	first non-whitespace byte
+1	SsimLib	ssim_find_ws	0	proved	ssim-read	first whitespace byte
+1	SsimLib	ssim_find_unsafe	0	proved	ssim-read	first byte amc would quote (algo::PickSsimQuoteChar)
+1	SsimLib	ssim_put_u64	0	proved	ssim-read	decimal into the line (u64_Print)
+1	SsimLib	ssim_put_i64	0	proved	ssim-read	signed decimal into the line (i64_Print)
+1	SsimLib	ssim_put_str	0	proved	ssim-read	bytes, or "" when empty, into the line (strptr_PrintSsim, unquoted subset)

@@ -623,3 +623,54 @@ Requirement properties (`Amcc.Gen.SpanLib`), in `Nat` and `Int`:
 | `parseU64_some`, `parseU64_none` | on success `v.toNat = decVal w`; failure iff empty, a non-digit, or `2^64 ≤ decVal w` |
 | `parseI64_eq` | `(parseI64 w).map toInt64 = i64Req w`: an optional `-` and one or more digits, the signed value in `[-2^63, 2^63)` in `Int` |
 | `digits_eq` | the shared loop with limit `L ≥ 9`: one or more digits of value `≤ L` |
+
+## ssim lines (`cfmt`, card `ssim-read`)
+
+A ctype with `dmmeta.cfmt cfmt:<C>.String printfmt:Tuple read:Y print:Y` is
+read from and printed as one ssim line `C  f:v  g:w …`. Readable fields:
+`Val`/`Pkey` of `u8`, `u32`, `u64`, `i64` (a builtin stored as its two's
+complement `u64`), `bool`, and `rpascal` `Smallstr`; other data fields reject
+the schema, index and pool fields are skipped. Generated
+(`Templates/Ssim.lean`):
+
+| function (C) | does |
+| --- | --- |
+| `bool C_f_ReadStrptrMaybe(C *row, amcc_span s)` | the value into field `f`; `false`, nothing written, when it is not one of the field's kind |
+| `bool C_ReadFieldMaybe(C *row, amcc_span name, amcc_span val)` | the field named `name` reads `val`; `false` for an unknown name |
+| `bool C_ReadStrptrMaybe(C *row, amcc_span line)` | the tag, then every field reset to its default, then the attributes in order, stopping at the first that fails |
+| `uint32_t C_Print(C *row, uint8_t (*out)[1024])` | the row as one line from `(*out)[0]`, its length returned; `0` (nothing written) when a string holds a byte `amc` would quote |
+
+Library (`Gen/SsimLib.lean`, printed in by `SsimLib.withLib`):
+`ssim_skip_ws`, `ssim_find_ws`, `ssim_find_unsafe` (scans of a span),
+`ssim_put_u64`, `ssim_put_i64`, `ssim_put_str` (writes into the line).
+
+**The model** (`Gen/SsimModel.lean`): an abstract row is one `Val` per
+readable field (`num`, `int`, `bool`, `str`); `readLine tag fs line r` and
+`printLine tag fs r` are what the C computes.
+
+**Call specifications**, on memory (no view: the line is a caller's array
+anywhere). A row is `RowRep fs m o r` (each field holds its value; a string
+by `Smallstr.Rep`); a span `(P, a, n)` reads `win bs a n` with
+`readMem m P = some (.arr (bs.map .u8))`, `a + n ≤ bs.length`, `n < 2^32`.
+
+| Theorem | Says |
+| --- | --- |
+| `SsimProof.readStrptr_spec` | `C_ReadStrptrMaybe(row, line)` returns `(readLine tag fs w r).1`; the row then holds `(readLine …).2`; only the readable fields written (`RowFoot`); the line apart from the row |
+| `SsimProof.readFieldMaybe_spec` | `C_ReadFieldMaybe` returns and writes as `attrSet` |
+| `SsimProof.readField_spec` | each field reader returns `(readVal k w).isSome`; the field then holds the value, else nothing is written |
+| `SsimPrint.print_spec'` | with `maxLine tag fs ≤ |out|`: `C_Print` returns `|l|` and writes `l` from `0` when `printLine tag fs r = some l`, else returns `0`; only the line written |
+| `SpanLibMem.*_mspec`, `SsimLibProof.*_mspec`, `SsimPrint.put*_spec` | the library functions on memory |
+
+**Requirement properties** (`Gen/SsimReq.lean`, on the abstract row, in
+`Nat`/`Int`), instantiated for every `cfmt` ctype of a schema:
+
+| Theorem | Says |
+| --- | --- |
+| `read_print` | a valid row printed reads back as itself, whatever the row held before |
+| `readVal_num`, `readVal_i64`, `readVal_bool`, `readVal_str` | what a field accepts: one or more digits of value `< 2^w`; an optional `-` and digits in `[-2^63, 2^63)`; `Y N 1 0`; at most `N` quote-safe bytes |
+| `readLine_eq`, `tokF_eq` | the line is its whitespace-separated tokens (`tokens`, defined byte by byte): the tag, then `name:value` attributes |
+| `read_reject`, `attrOf_none`, `readAttrs_fail` | an attribute without `:`, with an unknown name or a rejected value returns `false`, leaving the defaults and the attributes before it |
+| `read_badtag` | a wrong or missing tag returns `false`, row untouched |
+| `read_perm` | attributes with distinct names read the same in any order |
+| `read_missing` | a field no attribute names holds its default |
+| `print_none_iff`, `printLine_len` | the printer refuses exactly the rows with an unsafe string byte; a printed line is at most `maxLine` bytes |

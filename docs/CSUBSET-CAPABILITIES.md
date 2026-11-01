@@ -68,3 +68,12 @@ A parser is a predicate and a value, called one after the other: a function
 returns one scalar, and every `u64` is a valid parse, so there is no
 sentinel. No `+`, whitespace or hexadecimal; narrow the span with
 `amcc_span_sub` first.
+
+The ssim library (card `ssim-read`, `Gen/SsimLib.lean`, printed in by
+`SsimLib.withLib`): `ssim_skip_ws`, `ssim_find_ws`, `ssim_find_unsafe`
+(spans), and `ssim_put_u64`, `ssim_put_i64`, `ssim_put_str`, which write
+into a caller's line `uint8_t (*out)[1024]` through the pointer (the bytes
+are written through the array, as everywhere). Their call specifications,
+and `span-lib`'s, are proved on memory as well (`Gen/SpanLibMem.lean`,
+`Gen/SsimLibProof.lean`, `Gen/SsimPrint.lean`).
+

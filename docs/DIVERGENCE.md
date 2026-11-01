@@ -567,7 +567,47 @@ fields (`Gen/SmallstrStrptr.lean`), over the read-only span of card
 - **`AssignStrptr`, `CtorStrptr` are not emitted**: in `amc` they are a C++
   `operator=` and a constructor (only for a ctype with one field) whose body
   is `SetStrptr`; C has neither form, and a client calls `SetStrptr`.
-- `ReadStrptrMaybe`, `Print`: parsing and printing, card `ssim-read`.
+- `ReadStrptrMaybe`, `Print`: parsing and printing, card `ssim-read`
+  (§3.10).
+
+### 3.10 ssim lines: `ReadStrptrMaybe` and `Print` (card `ssim-read`)
+
+A ctype with a `dmmeta.cfmt` record (`printfmt:Tuple`, `read:Y`, `print:Y`
+only; other forms are rejected) gets a line reader and printer
+(`Templates/Ssim.lean`). Where they depart from `amc`'s `GenRead`/`GenPrint`
+and `algo_lib`:
+
+- **Numbers are strict.** One or more decimal digits (after a `-` for
+  `i64`), value within the field's width. `amc`'s `u8/u32/u64/i64_ReadStrptrMaybe`
+  skip whitespace, accept `+` and `0x`, stop at the first non-digit (trailing
+  junk accepted), read the empty string as `0` and saturate on overflow;
+  AMCC rejects all of these, since a reference value out of range or
+  malformed must not load silently.
+- **The unquoted subset.** A string value is read only if every byte is in
+  `amc`'s quote-safe set (`a-z A-Z 0-9 _ ; & * ^ % $ @ . ! : , + / -`), or
+  it is exactly `""` or `''` (the empty string). Quoted values with escapes
+  are rejected, as is any byte `amc` would quote; the printer returns `0`
+  (refuses) for a row holding such a byte, where `amc` would quote it. A
+  follow-up card can add quoting if a reference file needs it.
+- **`bool` reads `Y N 1 0`** (`amc` also reads `yes no true false on off`);
+  printing is `Y`/`N`, as `amc`'s.
+- **The row is reset before the attributes are read**: every readable field
+  to `0`, `false` or empty, what `amc`'s loaders do by reading into a newly
+  constructed row; `amc`'s `ReadStrptrMaybe` alone leaves absent fields as
+  they were. A tag mismatch leaves the row untouched in both. AMCC has no
+  `dflt` (defaults are zero/empty).
+- **Tokens are runs of non-whitespace** (space, tab, CR, LF); `amc` also
+  breaks values at brackets and ends the line at a token starting with `#`.
+  The first failing attribute stops the read in both (`retval && …`).
+- **The tag is the ctype name** as written in the schema (AMCC has no
+  `ssimfile`).
+- **`Print` writes into `uint8_t (*out)[1024]`** from index 0 and returns the
+  length, not an append to a `cstring`; the generator rejects a `cfmt` whose
+  longest line (`maxLine`) exceeds 1024 bytes. Only `Val`/`Pkey` scalars and
+  `rpascal` strings are printed; a `char`, record, padded string or other
+  data field in a `cfmt` ctype rejects the schema.
+- **`i64` is a builtin** stored as its two's complement `u64`; an `i64` sort
+  key is rejected (the ordered indexes compare unsigned).
 
 ---
 

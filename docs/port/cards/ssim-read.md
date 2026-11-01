@@ -12,7 +12,7 @@
 | reference template | `Gen/SpanLib.lean` (fixed library `FunDef`s, `withLib`, pure models with `Nat` requirement properties); `Templates/Smallstr.lean` + `Gen/SmallstrStrptr.lean` (per-field emission, memory-level call specifications with `ex_forN_inv`) |
 | shared files touched | `Dmmeta.lean` (the `i64` builtin, `Db.cfmts`, the `cfmt` checks: appended), `Ssim/Schema.lean` (the `dmmeta.cfmt` head), `Gen/Schema.lean` (emission when a ctype has a `cfmt`), `Gen/Statements.lean` (a `cfmt` section), `scripts/Statements.lean`, `Main.lean` (one dispatch line), `Core.lean`/`Amcc.lean` (imports), `docs/API.md`, `docs/DIVERGENCE.md`, `docs/CSUBSET-CAPABILITIES.md`, `docs/port/catalog.tsv` |
 | budget | S1–S2 2 h, S3 1 h, S4 6 h, S5 1 h |
-| status | S0 |
+| status | S6 (proved; report `docs/port/reports/ssim-read.md`) |
 
 ## 1. Scope
 
@@ -200,6 +200,29 @@ In `Gen/SsimModel.lean`:
 - `read_missing` (**defaults**): a field no attribute names reads as its
   default.
 ### 5.6 Strengthenings: none.
+### 5.7 As proved
+- Library, on memory: `SpanLibMem.findByte_mspec`, `parseU64Ok_mspec`,
+  `parseU64_mspec`, `parseI64Ok_mspec`, `parseI64_mspec` (span-lib's proofs
+  ported to `MR`, `Gen/MemStep.lean`); `SsimLibProof.findP_mspec`,
+  `skipWs_mspec`, `findWs_mspec`, `findUnsafe_mspec`; `SsimPrint.putU64_spec`,
+  `putI64_spec`, `putStr_spec` (the line as `wr bs pos printed`).
+- Generated: `SsimProof.readField_spec` (one theorem over every kind),
+  `readFieldMaybe_spec` (against `attrSet`), `readStrptr_spec` (against
+  `readLine`; the token loop is `lsteps`, `lstep_iter`); `SsimPrint.print_spec`
+  and `print_spec'` (the bound from `maxLine`, `printLine_len`). The row is
+  `RowRep fs m o r`, the footprint `RowFoot fs o` (reader) and `· = Q`
+  (printer); the line is apart from the row (`o.overlaps P = false`).
+- Requirement properties (`Gen/SsimReq.lean`): `read_print`; `readVal_num`,
+  `readVal_i64`, `readVal_bool`, `readVal_str`; `tokens` (byte by byte),
+  `tokF_eq`, `readLine_eq`, `printLine_tokens`; `read_reject` with
+  `attrOf_none` and `readAttrs_fail` (one theorem for every cause: no `:`,
+  unknown name, a value its field rejects, whose causes are the `readVal_*`
+  characterizations), `read_badtag`; `read_perm` (stated for a line that is
+  read: with a failing attribute the state depends on the order, as in
+  `amc`); `read_missing`; `print_none_iff`.
+- Per schema (`Gen/Statements.lean`, one `Spec` module per `cfmt` ctype):
+  the lookups, `Readers`/`Printers`, `Distinct`, `FmtOk`, `maxLine ≤ 1024`
+  by `decide`, and every theorem above instantiated.
 
 ## 6. Tests
 
@@ -223,11 +246,11 @@ In `Gen/SsimModel.lean`:
 
 ## 7. Acceptance checklist
 
-- [ ] every catalog row in §0 is `proved` or `excluded` with a reason
-- [ ] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] S5 gate passed (full build, `schema-proofs.sh --random`, `fuzz.sh`, harness, `statements.sh`)
-- [ ] `docs/API.md` section added; `docs/DIVERGENCE.md` §3.10 added
-- [ ] report written (`docs/port/reports/ssim-read.md`)
+- [x] every catalog row in §0 is `proved` or `excluded` with a reason
+- [x] every theorem in §5 exists (names as in §5.7), no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] S5 gate passed (full build, `schema-proofs.sh --random`, `fuzz.sh`, harness, `statements.sh`), locally
+- [x] `docs/API.md` section added; `docs/DIVERGENCE.md` §3.10 added
+- [x] report written (`docs/port/reports/ssim-read.md`)
 
 ## 8. Files to read
 
