@@ -661,4 +661,235 @@ theorem readField_spec (hL : Lib q) {owner : Ident} {f : Fld}
         simp only [FldRep, hk]
         exact ⟨_, rfl, hpost.1⟩
 
+/-! ## The row -/
+
+/-- **The row at `o` holds the abstract row `r`** of format `fs`. -/
+def RowRep (fs : List Fld) (m : Mem) (o : Path) (r : Row) : Prop :=
+  r.length = fs.length ∧ ∀ (i : Nat) (f : Fld) (v : Val), fs[i]? = some f → r[i]? = some v → FldRep m o f v
+
+/-- The C names a format's fields use: the fields and the strings' counts,
+all distinct (`Dmmeta.check` keeps the generated count names apart). -/
+def Distinct (fs : List Fld) : Prop :=
+  (fs.map Fld.c ++ fs.map (fun f => Amcc.Gen.Smallstr.cntF f.c)).Nodup
+
+/-- What the line reader may write: the readable fields. -/
+def RowFoot (fs : List Fld) (o : Path) (p : Path) : Prop := ∃ f ∈ fs, FFoot o f p
+
+theorem FldRep_frame {W : Path → Prop} {m m' : Mem} (h : PWrites W m m') {o : Path} {f : Fld}
+    (hW : ∀ w, W w → w.overlaps (fldPath o f.c) = false ∧
+      w.overlaps (fldPath o (Amcc.Gen.Smallstr.cntF f.c)) = false) {v : Val}
+    (hF : FldRep m o f v) : FldRep m' o f v := by
+  have hrd : ∀ x, rdP m o f.c = some x → rdP m' o f.c = some x := fun x hx => by
+    unfold rdP at hx ⊢
+    rw [h.2 _ (fun w hw => (hW w hw).1) (by rw [hx]; rfl), hx]
+  have hrc : ∀ x, rdP m o (Amcc.Gen.Smallstr.cntF f.c) = some x →
+      rdP m' o (Amcc.Gen.Smallstr.cntF f.c) = some x := fun x hx => by
+    unfold rdP at hx ⊢
+    rw [h.2 _ (fun w hw => (hW w hw).2) (by rw [hx]; rfl), hx]
+  unfold FldRep at hF ⊢
+  split at hF
+  · next N hk =>
+    obtain ⟨w, hv, bs, k, h1, h2, h3, h4⟩ := hF
+    exact ⟨w, hv, bs, k, hrd _ h1, hrc _ h2, h3, h4⟩
+  · obtain ⟨hv, x, hx, hr⟩ := hF
+    exact ⟨hv, x, hx, hrd _ hr⟩
+
+theorem distinct_apart {fs : List Fld} (hD : Distinct fs) {i j : Nat} (hij : i ≠ j)
+    (hi : i < fs.length) (hj : j < fs.length) {o : Path} :
+    ∀ w, FFoot o fs[j] w → w.overlaps (fldPath o fs[i].c) = false ∧
+      w.overlaps (fldPath o (Amcc.Gen.Smallstr.cntF fs[i].c)) = false := by
+  have hnd := List.nodup_append.mp hD
+  have hc : (fs.map Fld.c).Nodup := hnd.1
+  have hcn : ((fs.map (fun f => Amcc.Gen.Smallstr.cntF f.c))).Nodup := hnd.2.1
+  have hx : ∀ a ∈ fs.map Fld.c, ∀ b ∈ fs.map (fun f => Amcc.Gen.Smallstr.cntF f.c), a ≠ b :=
+    fun a ha b hb => hnd.2.2 a ha b hb
+  have hinj : ∀ a b (ha : a < fs.length) (hb : b < fs.length), a ≠ b → fs[a].c ≠ fs[b].c := by
+    intro a b ha hb hab
+    have hp := List.pairwise_iff_getElem.mp hc
+    rcases Nat.lt_or_gt_of_ne hab with h | h
+    · have := hp a b (by simpa using ha) (by simpa using hb) h
+      simpa using this
+    · have := hp b a (by simpa using hb) (by simpa using ha) h
+      simpa using (Ne.symm this)
+  have hne1 : fs[i].c ≠ fs[j].c := hinj i j hi hj hij
+  have hcnt : ∀ x y : Ident, Amcc.Gen.Smallstr.cntF x = Amcc.Gen.Smallstr.cntF y → x = y := by
+    intro x y e
+    have := congrArg String.toList e
+    simp [Amcc.Gen.Smallstr.cntF, String.toList_append] at this
+    exact String.ext this
+  have hne2 : Amcc.Gen.Smallstr.cntF fs[i].c ≠ Amcc.Gen.Smallstr.cntF fs[j].c :=
+    fun e => hne1 (hcnt _ _ e)
+  have hne3 : ∀ a b (ha : a < fs.length) (hb : b < fs.length),
+      fs[a].c ≠ Amcc.Gen.Smallstr.cntF fs[b].c := fun a b ha hb =>
+    hx _ (List.mem_map_of_mem (List.getElem_mem ha)) _
+      (List.mem_map_of_mem (f := fun f => Amcc.Gen.Smallstr.cntF f.c) (List.getElem_mem hb))
+  intro w hw
+  rcases hw with rfl | rfl
+  · exact ⟨fldPath_ne_disjoint (Ne.symm hne1), fldPath_ne_disjoint (hne3 j i hj hi)⟩
+  · exact ⟨fldPath_ne_disjoint (Ne.symm (hne3 i j hi hj)), fldPath_ne_disjoint (Ne.symm hne2)⟩
+
+theorem RowRep_set {fs : List Fld} (hD : Distinct fs) {m m' : Mem} {o : Path} {r : Row}
+    (hR : RowRep fs m o r) {j : Nat} (hj : j < fs.length) (hW : PWrites (FFoot o fs[j]) m m')
+    {v : Val} (hF : FldRep m' o fs[j] v) : RowRep fs m' o (r.set j v) := by
+  refine ⟨by simp [hR.1], fun i f x hf hx => ?_⟩
+  have hi : i < fs.length := (List.getElem?_eq_some_iff.mp hf).1
+  rw [List.getElem?_eq_getElem hi, Option.some.injEq] at hf
+  subst hf
+  rw [List.getElem?_set] at hx
+  by_cases hij : j = i
+  · subst hij
+    rw [if_pos rfl, if_pos (by rw [hR.1]; exact hj)] at hx
+    cases hx; exact hF
+  · rw [if_neg hij] at hx
+    exact FldRep_frame hW (distinct_apart hD (Ne.symm hij) hi hj)
+      (hR.2 i _ x (List.getElem?_eq_getElem hi) hx)
+
+theorem RowRep_frame {fs : List Fld} {m m' : Mem} {o : Path} {r : Row} (hR : RowRep fs m o r)
+    {W : Path → Prop} (h : PWrites W m m')
+    (hW : ∀ i (hi : i < fs.length), ∀ w, W w → w.overlaps (fldPath o fs[i].c) = false ∧
+      w.overlaps (fldPath o (Amcc.Gen.Smallstr.cntF fs[i].c)) = false) : RowRep fs m' o r := by
+  refine ⟨hR.1, fun i f x hf hx => ?_⟩
+  have hi : i < fs.length := (List.getElem?_eq_some_iff.mp hf).1
+  rw [List.getElem?_eq_getElem hi, Option.some.injEq] at hf
+  subst hf
+  exact FldRep_frame h (hW i hi) (hR.2 i _ x (List.getElem?_eq_getElem hi) hx)
+
+/-! ## The dispatch -/
+
+/-- What one attribute `name:value` sets: the first field of that name and
+the value it reads. -/
+def attrSet (fs : List Fld) (nm v : List UInt8) : Option (Nat × Val) :=
+  match fs.findIdx? (fun f => f.name == nm) with
+  | none => none
+  | some i => match fs[i]? with
+    | none => none
+    | some f => (readVal f.kind v).map (fun x => (i, x))
+
+theorem attrOf_eq (fs : List Fld) (tok : List UInt8) :
+    attrOf fs tok = if findByte 58 tok = tok.length then none
+      else attrSet fs (tok.take (findByte 58 tok)) (unquote (tok.drop (findByte 58 tok + 1))) := by
+  unfold attrOf attrSet; rfl
+
+def dFrame (o : Path) (sn sv rV : Value) : Env :=
+  [("row", .ptr o), ("name", sn), ("val", sv), ("_r", rV)]
+
+/-- What every generated reader of a format needs from the program. -/
+structure Readers (q : Program) (owner : Ident) (fs : List Fld) : Prop where
+  lib : Lib q
+  field : ∀ f ∈ fs, lookupFun q (fieldReadName owner f) = .ok (fieldReadDef owner f)
+  str : ∀ f ∈ fs, ∀ N, f.kind = .str N → N < 256 ∧
+    lookupFun q (Templates.Smallstr.names owner f.c).setStrptr
+      = .ok (Templates.Smallstr.setStrptrDef (Templates.Smallstr.names owner f.c) owner f.c N)
+  names : ∀ f ∈ fs, f.name.length < 4294967296
+
+theorem findIdx_pre {p : Fld → Bool} {pre suf : List Fld} {f : Fld} (hpre : ∀ g ∈ pre, p g = false)
+    (hf : p f = true) : (pre ++ f :: suf).findIdx? p = some pre.length := by
+  induction pre with
+  | nil => simp [List.findIdx?_cons, hf]
+  | cons g pre ih =>
+    rw [List.cons_append, List.findIdx?_cons, hpre g List.mem_cons_self,
+      ih (fun x hx => hpre x (List.mem_cons_of_mem _ hx))]
+    rfl
+
+theorem findIdx_none {p : Fld → Bool} {fs : List Fld} (h : ∀ g ∈ fs, p g = false) :
+    fs.findIdx? p = none := by
+  induction fs with
+  | nil => rfl
+  | cons g fs ih =>
+    rw [List.findIdx?_cons, h g List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+    rfl
+
+theorem dispatch_ex {owner : Ident} {fs : List Fld} (hQ : Readers q owner fs) (hD : Distinct fs)
+    {m : Mem} {o : Path} {r : Row} (hR : RowRep fs m o r)
+    {P : Path} {bs : List UInt8} {an nn av nv : Nat}
+    (hB : readMem m P = some (.arr (bs.map .u8)))
+    (hin1 : an + nn ≤ bs.length) (hn1 : nn < 4294967296)
+    (hin2 : av + nv ≤ bs.length) (hn2 : nv < 4294967296) :
+    ∀ (suf pre : List Fld), fs = pre ++ suf → (∀ f ∈ pre, f.name ≠ win bs an nn) →
+    Ex q (cl q (d + 2)) (suf.map (dispatchArm owner) ++ [.ret (some (.lit (.bool false)))])
+      (m.toStore (dFrame o (.span P an nn) (.span P av nv) (.bool false)))
+      (fun σ out => outV out = some (.bool (attrSet fs (win bs an nn) (win bs av nv)).isSome) ∧
+        match attrSet fs (win bs an nn) (win bs av nv) with
+        | some (i, x) => RowRep fs σ.toMem o (r.set i x) ∧ PWrites (RowFoot fs o) m σ.toMem
+        | none => σ.toMem = m) := by
+  intro suf
+  induction suf with
+  | nil =>
+    intro pre hfs hpre
+    simp only [List.map_nil, List.nil_append, List.append_nil] at hfs ⊢
+    have hn : attrSet fs (win bs an nn) (win bs av nv) = none := by
+      unfold attrSet
+      rw [findIdx_none (fun g hg => by
+        simp only [beq_eq_false_iff_ne]; exact hpre g (hfs ▸ hg))]
+    refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+    rw [hn]; exact ⟨rfl, rfl⟩
+  | cons f suf ih =>
+    intro pre hfs hpre
+    have hfmem : f ∈ fs := by rw [hfs]; simp
+    have hnm := me_isBytes (m := m) (loc := dFrame o (.span P an nn) (.span P av nv) (.bool false))
+      (e := .rd (.var "name")) (ev_var rfl) hB hin1 hn1 f.name (hQ.names f hfmem)
+    simp only [List.map_cons, List.cons_append]
+    unfold dispatchArm
+    by_cases he : win bs an nn = f.name
+    · refine ex_cond (β := true) (hnm.trans (by rw [decide_eq_true he])) ?_
+      simp only [if_true]
+      refine ex_blk ?_
+      have hidx : fs.findIdx? (fun g => g.name == win bs an nn) = some pre.length := by
+        rw [hfs]
+        exact findIdx_pre (fun g hg => by simp only [beq_eq_false_iff_ne]; exact hpre g hg)
+          (by simp [he])
+      have hlt : pre.length < fs.length := by rw [hfs]; simp
+      have hget : fs[pre.length]? = some f := by rw [hfs]; simp
+      have hrl : pre.length < r.length := by rw [hR.1]; exact hlt
+      have hF := hR.2 pre.length f (r[pre.length]'hrl) hget (List.getElem?_eq_getElem hrl)
+      obtain ⟨m', hc, hW, hpost⟩ := readField_spec (q := q) (d := d) hQ.lib (hQ.field f hfmem)
+        (hQ.str f hfmem) hF hB hin2 hn2
+      refine ex_cons (x_call_some (x := "_r") rfl (by simp [List.mapM]; rfl) hc) ?_
+      refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+      have has : attrSet fs (win bs an nn) (win bs av nv)
+          = (readVal f.kind (win bs av nv)).map (fun x => (pre.length, x)) := by
+        unfold attrSet; rw [hidx]; simp only [hget]
+      rw [has]
+      refine ⟨by simp [outV, Option.isSome_map], ?_⟩
+      cases e : readVal f.kind (win bs av nv) with
+      | none => rw [e] at hpost; exact hpost
+      | some x =>
+        rw [e] at hpost
+        simp only [Option.map_some]
+        have hf' : fs[pre.length] = f := by
+          rw [List.getElem?_eq_getElem hlt] at hget; exact Option.some.inj hget
+        refine ⟨RowRep_set hD hR hlt (by rw [hf']; exact hW) (by rw [hf']; exact hpost), ?_⟩
+        exact hW.mono (fun w hw => ⟨f, hfmem, hw⟩)
+    · refine ex_cond (β := false) (hnm.trans (by rw [decide_eq_false he])) ?_
+      simp only [Bool.false_eq_true, if_false]
+      refine ex_cons rfl ?_
+      exact ih (pre ++ [f]) (by rw [hfs]; simp) (fun g hg => by
+        rcases List.mem_append.mp hg with hg | hg
+        · exact hpre g hg
+        · simp only [List.mem_singleton] at hg; subst hg; exact fun e => he e.symm)
+
+/-- **`C_ReadFieldMaybe`, as a call**: the field named `name` reads `val`
+(`attrSet`); `false`, and nothing written, for an unknown name or a value
+its field rejects. -/
+theorem readFieldMaybe_spec {owner : Ident} {fs : List Fld} (hQ : Readers q owner fs)
+    (hlk : lookupFun q (names owner).readField = .ok (readFieldDef owner fs)) (hD : Distinct fs)
+    {m : Mem} {o : Path} {r : Row} (hR : RowRep fs m o r)
+    {P : Path} {bs : List UInt8} {an nn av nv : Nat}
+    (hB : readMem m P = some (.arr (bs.map .u8)))
+    (hin1 : an + nn ≤ bs.length) (hn1 : nn < 4294967296)
+    (hin2 : av + nv ≤ bs.length) (hn2 : nv < 4294967296) :
+    ∃ m', callAt q (d + 2) m (names owner).readField [.ptr o, .span P an nn, .span P av nv]
+        = .ok (m', some (.bool (attrSet fs (win bs an nn) (win bs av nv)).isSome)) ∧
+      match attrSet fs (win bs an nn) (win bs av nv) with
+      | some (i, x) => RowRep fs m' o (r.set i x) ∧ PWrites (RowFoot fs o) m m'
+      | none => m' = m := by
+  obtain ⟨m', rv, hc, h1, h2⟩ := callAt_ex (d := d + 2) (args := [.ptr o, .span P an nn, .span P av nv])
+    (fr := dFrame o (.span P an nn) (.span P av nv) (.bool false)) (R := fun m' rv =>
+      rv = some (.bool (attrSet fs (win bs an nn) (win bs av nv)).isSome) ∧
+      match attrSet fs (win bs an nn) (win bs av nv) with
+      | some (i, x) => RowRep fs m' o (r.set i x) ∧ PWrites (RowFoot fs o) m m'
+      | none => m' = m) hlk rfl rfl
+    (dispatch_ex hQ hD hR hB hin1 hn1 hin2 hn2 fs [] rfl (by simp))
+  exact ⟨m', by rw [hc, h1], h2⟩
+
 end Amcc.Gen.SsimProof
