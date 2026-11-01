@@ -658,7 +658,26 @@ def smallstrSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
       ("NInit", "n_init", s!"{base} program {t}_lk_N"),
       ("NAdd", "n_add", s!"{base} {n} program {t}_lk_Add {t}_lk_N (by decide)"),
       ("NLeMax", "n_le_max", s!"{base} {n} program {t}_lk_N {t}_lk_Max (by decide)"),
-      ("AddKeepsPrefix", "add_keeps_prefix", s!"{base} {n} program {t}_lk_Add (by decide)")] do
+      ("AddKeepsPrefix", "add_keeps_prefix", s!"{base} {n} program {t}_lk_Add (by decide)"),
+      -- card `smallstr-strptr` (`Gen/SmallstrStrptr.lean`)
+      ("Getary", "getary_spec", s!"{base} {n} program {t}_lk_Getary"),
+      ("GetaryRep", "getary_rep", s!"ctx_{t}.fld {n}"),
+      ("GetaryValue", "getary_value", s!"{base} {n} program {t}_lk_Getary"),
+      ("SetStrptr", "setStrptr_spec", s!"{base} {n} program {t}_lk_SetStrptr (by decide)"),
+      ("AddStrptr", "addStrptr_spec", s!"{base} {n} program {t}_lk_AddStrptr (by decide)"),
+      ("SetStrptrValue", "setStrptr_value",
+        s!"{base} {n} program {t}_lk_SetStrptr (by decide)"),
+      ("AddStrptrValue", "addStrptr_value",
+        s!"{base} {n} program {t}_lk_AddStrptr (by decide)"),
+      ("SetStrptrSrc", "setStrptr_src", s!"{base} {n} program {t}_lk_SetStrptr (by decide)"),
+      ("AddStrptrSrc", "addStrptr_src", s!"{base} {n} program {t}_lk_AddStrptr (by decide)"),
+      ("AddStrptrKeepsPrefix", "addStrptr_keeps_prefix",
+        s!"{base} {n} program {t}_lk_AddStrptr (by decide)"),
+      ("SetStrptrSelf", "setStrptr_self", s!"{base} {n} program {t}_lk_SetStrptr (by decide)"),
+      ("SetStrptrGetary", "setStrptr_getary",
+        s!"{base} {n} program {t}_lk_SetStrptr (by decide)"),
+      ("AddStrptrSelf", "addStrptr_self",
+        s!"{base} {n} program {t}_lk_AddStrptr (by decide)")] do
     let term := s!"@Smallstr.{thm} {args}"
     out := out ++ s!"/-- `{ix.ownerName}.{ix.field.name}`: `Smallstr.{thm}` for this field. -/
 theorem {t}_{nm'} : type_of% ({term}) :=
@@ -1484,7 +1503,8 @@ end Generated.{stem}
         numbered.findSome? (fun (k, q) => if tag q.ix == tag j then some (k + 1) else none))
       String.join (js.eraseDups.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
-    else if pf.rt == .Smallstr then "import Amcc.Gen.SmallstrProof\n"
+    else if pf.rt == .Smallstr then
+      "import Amcc.Gen.SmallstrProof\nimport Amcc.Gen.SmallstrStrptr\n"
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

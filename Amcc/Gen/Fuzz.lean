@@ -167,7 +167,9 @@ def requests (h : List AllocEv) : Nat :=
 After `SetStrptr(row, s)` the row's string is `s.take N`; after
 `AddStrptr(row, s)` it is `(v ++ s).take N`. Computed on Lean lists from the
 memory before and after the call, not from the emitted code: a mismatch is
-answered `requirement`, which the C (answering `ok`) never matches. -/
+answered `requirement`, which the C (answering `ok`) never matches. The span
+is read before the call, so a source in the row's own array is checked
+against its bytes as they were. -/
 
 /-- The field a `<owner>_<f>_<op>` function is about. -/
 def fieldOf (owner fname op : String) : String :=
@@ -194,7 +196,11 @@ def strptrOracle (fd : FunDef) (m m' : Mem) (vs : List Value) : Bool :=
       match strAt m P f, strAt m' P f, bytesAt m Q with
       | some (v, cap), some (v', _), some src =>
         let sb := (src.drop o).take n
-        v' == (if isSet then sb.take cap else (v ++ sb).take cap)
+        -- `AddStrptr` from its own array straddling the count is left
+        -- unspecified (`amc`'s `memcpy` with overlap; card §9)
+        let own := Q == { P with steps := P.steps ++ [.fld f] }
+        if isAdd && own && !(o + n ≤ v.length || v.length ≤ o) then true
+        else v' == (if isSet then sb.take cap else (v ++ sb).take cap)
       | _, _, _ => false
     | _, _ => false
 where
@@ -374,6 +380,13 @@ def drawOp (faults : Bool) (inf : Info) (st : St) (r : Rng) : Rng × Option Op :
       let (r, as) := fd.params.foldl (fun (r, as) (_, t) =>
         let (r, a) := if t == .span then drawSpan inf st r else drawArg st r t
         (r, as ++ [a])) (r, [])
+      -- one copy in three reads the row's own array (aliasing)
+      let (r, z) := r.next 3
+      let as := match as with
+        | [.h k, .span j f o n] =>
+          if z == 0 && k < st.hs.size && j < st.hs.size && st.hs[k]!.s == st.hs[j]!.s
+          then [.h k, .span k f o n] else as
+        | _ => as
       (r, some (.call fd.name as))
   else
     -- up-pointers five times as often: they are what an `XrefMaybe` needs
