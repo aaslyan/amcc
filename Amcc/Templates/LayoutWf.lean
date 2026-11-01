@@ -598,7 +598,7 @@ checked by: `lake build` -/
 theorem checkGlobals_gen {d : Db} (hchk : check d = []) :
     Wf.checkGlobals (genStructs d) (genGlobals d) = [] := by
   obtain ⟨_, hroot, _⟩ := facts_of_check hchk
-  simp only [Wf.checkGlobals, genGlobals, List.append_eq_nil_iff]
+  simp only [Wf.checkGlobals, Wf.allGlobals, genGlobals, List.append_nil, List.append_eq_nil_iff]
   cases hr : d.root with
   | none => exact ⟨rfl, rfl⟩
   | some r =>

@@ -90,7 +90,7 @@ theorem callAt_footprint (hp : p.hostFree = true) {d : Nat} {f : Ident} {args : 
     (he : R.Enc m a) :
     ∃ (ms' : Mem) (a' : α) (v : Option Value), Q a' v ∧
       (∀ x, R.Own a' x = true → R.Own a x = true ∨ m.next ≤ x) ∧
-      ∀ m₂ : Mem, m₂.glb = m.glb → m₂.next = m.next → m₂.ah = m.ah → m₂.al = m.al →
+      ∀ m₂ : Mem, m₂.glb = m.glb → m₂.next = m.next → m₂.ah = m.ah → m₂.al = m.al → m₂.ro = m.ro →
         (∀ x, R.Own a x = true → m₂.hp.get? x = m.hp.get? x) →
         (∀ x, m.next ≤ x → m₂.hp.get? x = m.hp.get? x) →
         ∃ m₂', callAt p d m₂ f args = .ok (m₂', v) ∧ R.Enc m₂' a' ∧
@@ -109,13 +109,13 @@ theorem callAt_footprint (hp : p.hostFree = true) {d : Nat} {f : Ident} {args : 
     cases e : K x
     · have := R.own_isSome he' hx; rw [hout x e] at this; cases this
     · simpa [K] using e
-  refine ⟨ms', a', v, hQ, hsub, fun m₂ hg hn ha hal hK hab => ?_⟩
+  refine ⟨ms', a', v, hQ, hsub, fun m₂ hg hn ha hal hro hK hab => ?_⟩
   have hK' : ∀ x, K x = true → m₂.hp.get? x = m.hp.get? x := fun x hx => by
     simp only [K, Bool.or_eq_true, decide_eq_true_eq] at hx
     rcases hx with hx | hx
     · exact hK x hx
     · exact hab x hx
-  obtain ⟨m₂', hc2, hg2, _, _, _, _, hin, hout2⟩ := callAt_split hp hfr hc hg hn ha hal hK'
+  obtain ⟨m₂', hc2, hg2, _, _, _, _, hin, hout2⟩ := callAt_split hp hfr hc hg hn ha hal hK' hro
   refine ⟨m₂', hc2, R.agree he' hg2 fun x hx => hin x ?_, fun x hx => hin x ?_,
     fun x hx hlt => hout2 x ?_⟩
   · rcases hsub x hx with h | h <;> simp [K, h]
@@ -139,7 +139,7 @@ theorem CallSpec.footprint (hp : p.hostFree = true) {f : Ident} {args : α → L
       obtain ⟨m₀', hc, he₀'⟩ := hs m₀ a he₀ hpre
       exact ⟨m₀', _, _, by rw [← callFun_eq_callAt]; exact hc, he₀', rfl, rfl⟩) he
   subst hr hv
-  obtain ⟨m', hc, he', _, hout⟩ := H m rfl rfl rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
+  obtain ⟨m', hc, he', _, hout⟩ := H m rfl rfl rfl rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
   exact ⟨m', by rw [callFun_eq_callAt]; exact hc, he', hout, hsub⟩
 
 /-- **Writes outside the footprint do not change a call.** If `m` encodes

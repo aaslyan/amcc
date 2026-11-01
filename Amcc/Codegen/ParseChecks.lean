@@ -183,5 +183,23 @@ def printsLine (p : Program) (l : String) : Bool := ((Print.program p).splitOn l
   == some [{ name := "f", params := [("x", .scalar .u32)], ret := some (.scalar .u8), locals := [],
              body := .ret (some (.cast .u8 (.bin .add (.rd (.var "x")) (.lit (.u32 1))))) }]
 
+/-! ### `const struct T *` (`ValTy.cptr`) and read-only globals (`Program.ro`) round-trip -/
+
+def cptrProg : Program :=
+  { structs := [{ name := "Params", fields := [("tick", .scalar .u64)] }],
+    globals := [{ name := "g_mut", ty := .strct "Params" }],
+    ro      := [{ name := "g_params", ty := .strct "Params" }],
+    funs := [{
+      name := "get_tick",
+      params := [("p", .cptr (.strct "Params"))],
+      ret := some (.scalar .u64),
+      locals := [{ name := "q", ty := .cptr (.strct "Params"), init := .addr (.glob "g_params") }],
+      body := .seq (.assign (.var "q") (.rd (.var "p")))
+                (.ret (some (.rd (.fld (.deref "q") "tick")))) }] }
+
+example : CSubset.Wf.check cptrProg = [] := rfl
+
+#guard roundTrips cptrProg
+
 end ParseChecks
 end Codegen

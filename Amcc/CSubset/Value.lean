@@ -57,7 +57,15 @@ inductive Root where
   | glob : Ident → Root
   /-- A heap block, by the identity it was allocated under. -/
   | blk  : Nat → Root
+  /-- Read-only global storage (`Store.ro`, `Mem.ro`), filled by the kernel
+  before the first verified call and never written by verified code. -/
+  | ro   : Ident → Root
   deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Whether a root names read-only storage (`Root.ro`). -/
+def Root.isRo : Root → Bool
+  | .ro _ => true
+  | _     => false
 
 /-- A rooted access path — the runtime meaning of a pointer.
 
@@ -541,6 +549,9 @@ structure Store where
   ah   : List AllocEv := []
   /-- The allocator the program runs against. -/
   al   : Alloc := Alloc.always
+  /-- Read-only globals (`Root.ro`), filled before the first verified call
+  and never written by `Eval`. -/
+  ro   : Env := []
   deriving Repr, Inhabited
 
 def Store.getLocal (σ : Store) (x : Ident) : Option Value := σ.loc.get? x
@@ -556,16 +567,19 @@ above this — paths, steps, read-after-write — is uniform over both. -/
 def Store.rootVal (σ : Store) : Root → Option Value
   | .glob g => σ.glb.get? g
   | .blk b  => Heap.get? σ.hp b
+  | .ro g   => σ.ro.get? g
 
 def Store.setRoot (σ : Store) : Root → Value → Store
   | .glob g, v => { σ with glb := σ.glb.set g v }
   | .blk b,  v => { σ with hp := Heap.set σ.hp b v }
+  | .ro g,   v => { σ with ro := σ.ro.set g v }
 
 theorem Store.rootVal_setRoot_self (σ : Store) (r : Root) (v : Value) :
     (σ.setRoot r v).rootVal r = (σ.rootVal r).map (fun _ => v) := by
   cases r with
   | glob g => exact Env.get?_set_self σ.glb g v
   | blk b  => exact Heap.get?_set_self σ.hp b v
+  | ro g   => exact Env.get?_set_self σ.ro g v
 
 theorem Store.rootVal_setRoot_ne (σ : Store) {r r' : Root} (hne : r' ≠ r)
     (v : Value) : (σ.setRoot r v).rootVal r' = σ.rootVal r' := by
@@ -574,10 +588,17 @@ theorem Store.rootVal_setRoot_ne (σ : Store) {r r' : Root} (hne : r' ≠ r)
     cases r' with
     | glob g' => exact Env.get?_set_ne σ.glb (fun e => hne (by rw [e])) v
     | blk _   => rfl
+    | ro _    => rfl
   | blk b =>
     cases r' with
     | glob _  => rfl
     | blk b'  => exact Heap.get?_set_ne σ.hp (fun e => hne (by rw [e])) v
+    | ro _    => rfl
+  | ro g =>
+    cases r' with
+    | glob _  => rfl
+    | blk _   => rfl
+    | ro g'   => exact Env.get?_set_ne σ.ro (fun e => hne (by rw [e])) v
 
 theorem Store.setRoot_loc (σ : Store) (r : Root) (v : Value) :
     (σ.setRoot r v).loc = σ.loc := by cases r <;> rfl
@@ -697,15 +718,17 @@ structure Mem where
   ah   : List AllocEv := []
   /-- The allocator (see `Store.al`). -/
   al   : Alloc := Alloc.always
+  /-- Read-only globals (`Root.ro`; see `Store.ro`). -/
+  ro   : Env := []
   deriving Repr, Inhabited
 
 def Mem.toStore (m : Mem) (loc : Env) : Store :=
   { glb := m.glb, loc := loc, hp := m.hp, next := m.next, tr := m.tr, host := m.host,
-    ah := m.ah, al := m.al }
+    ah := m.ah, al := m.al, ro := m.ro }
 
 def Store.toMem (σ : Store) : Mem :=
   { glb := σ.glb, hp := σ.hp, next := σ.next, tr := σ.tr, host := σ.host,
-    ah := σ.ah, al := σ.al }
+    ah := σ.ah, al := σ.al, ro := σ.ro }
 
 @[simp] theorem Mem.toStore_toMem (m : Mem) (loc : Env) :
     (m.toStore loc).toMem = m := rfl
@@ -714,6 +737,11 @@ def Store.toMem (σ : Store) : Mem :=
     (m.toStore loc).glb = m.glb := rfl
 
 @[simp] theorem Store.toMem_glb (σ : Store) : σ.toMem.glb = σ.glb := rfl
+
+@[simp] theorem Mem.toStore_ro (m : Mem) (loc : Env) :
+    (m.toStore loc).ro = m.ro := rfl
+
+@[simp] theorem Store.toMem_ro (σ : Store) : σ.toMem.ro = σ.ro := rfl
 
 /-- Taking a store apart and putting it back with its own frame is the
 identity. This is what makes a call that changes no memory observably a no-op
@@ -744,6 +772,9 @@ theorem Store.writePath_loc {σ σ' : Store} {p : Path} {w : Value}
 checked by: `lake build` -/
 theorem Store.setLocal_glb (σ : Store) (x : Ident) (v : Value) :
     (σ.setLocal x v).glb = σ.glb := rfl
+
+theorem Store.setLocal_ro (σ : Store) (x : Ident) (v : Value) :
+    (σ.setLocal x v).ro = σ.ro := rfl
 
 /-- **Writing a local changes no memory at all.** `Mem` is the globals, the
 heap and the counter; the frame is not part of it. This is the whole frame
@@ -829,5 +860,11 @@ value — which the well-formedness checker rules out ahead of time. -/
 def initGlobals (p : Program) : Option Env :=
   let tbl := zeroTable p.structs
   p.globals.mapM (fun g => (zeroOfTy tbl g.ty).map (fun v => (g.name, v)))
+
+/-- The initial read-only global environment (`Program.ro`), zero-initialised
+until populated by the kernel before the first verified call. -/
+def initRo (p : Program) : Option Env :=
+  let tbl := zeroTable p.structs
+  p.ro.mapM (fun g => (zeroOfTy tbl g.ty).map (fun v => (g.name, v)))
 
 end CSubset

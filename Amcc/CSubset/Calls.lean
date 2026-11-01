@@ -115,20 +115,64 @@ theorem getLocal_setLocal_ne {σ : Store} {x y : Ident} (h : y ≠ x) (v : Value
 function observes is a function of the `Mem` alone — which is what persists
 across a call. -/
 
-def readMem (m : Mem) (p : Path) : Option Value := (m.toStore []).readPath p
+def readMem (m : Mem) (p : Path) : Option Value :=
+  if p.root.isRo then none else (m.toStore []).readPath p
 
-theorem readMem_toStore (m : Mem) (loc : Env) (p : Path) :
-    (m.toStore loc).readPath p = readMem m p := by
-  simp only [readMem, Store.readPath]
+theorem readMem_not_isRo {m : Mem} {p : Path} {v : Value} (h : readMem m p = some v) :
+    p.root.isRo = false := by
+  unfold readMem at h
+  cases hro : p.root.isRo
+  · rfl
+  · simp [hro] at h
+
+theorem readMem_isSome_not_isRo {m : Mem} {p : Path} (h : (readMem m p).isSome) :
+    p.root.isRo = false := by
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
+  exact readMem_not_isRo hv
+
+theorem readPath_toStore (m : Mem) (loc : Env) (p : Path) :
+    (m.toStore loc).readPath p = (m.toStore []).readPath p := by
+  simp only [Store.readPath]
   have h : (m.toStore loc).rootVal = (m.toStore []).rootVal := by
     funext r; cases r <;> rfl
   rw [h]
 
-theorem readMem_toMem (σ : Store) (p : Path) :
+theorem readMem_toStore (m : Mem) (loc : Env) (p : Path) (h : p.root.isRo = false := by rfl) :
+    (m.toStore loc).readPath p = readMem m p := by
+  simp only [readMem, h, Bool.false_eq_true, ↓reduceIte, readPath_toStore]
+
+theorem readPath_of_readMem {m : Mem} {loc : Env} {p : Path} {v : Value}
+    (h : readMem m p = some v) : (m.toStore loc).readPath p = some v := by
+  rw [readMem_toStore m loc p (readMem_not_isRo h)]; exact h
+
+theorem readMem_toMem (σ : Store) (p : Path) (h : p.root.isRo = false := by rfl) :
     readMem σ.toMem p = σ.readPath p := by
-  simp only [readMem, Store.readPath]
-  have h : (σ.toMem.toStore []).rootVal = σ.rootVal := by funext r; cases r <;> rfl
-  rw [h]
+  simp only [readMem, h, Bool.false_eq_true, ↓reduceIte, Store.readPath]
+  have hr : (σ.toMem.toStore []).rootVal = σ.rootVal := by funext r; cases r <;> rfl
+  rw [hr]
+
+theorem readMem_toMem_eq {σ σ' : Store} (p : Path) (h : σ'.readPath p = σ.readPath p) :
+    readMem σ'.toMem p = readMem σ.toMem p := by
+  simp only [readMem]
+  split
+  · rfl
+  · have h1 : (σ'.toMem.toStore []).readPath p = σ'.readPath p := by
+      simp only [Store.readPath]
+      have hr : (σ'.toMem.toStore []).rootVal = σ'.rootVal := by funext r; cases r <;> rfl
+      rw [hr]
+    have h2 : (σ.toMem.toStore []).readPath p = σ.readPath p := by
+      simp only [Store.readPath]
+      have hr : (σ.toMem.toStore []).rootVal = σ.rootVal := by funext r; cases r <;> rfl
+      rw [hr]
+    rw [h1, h2, h]
+
+theorem readMem_toMem_of_readPath_eq {σ : Store} {m : Mem} {loc : Env} {r : Path}
+    (h : σ.readPath r = (m.toStore loc).readPath r) :
+    readMem σ.toMem r = readMem m r := by
+  by_cases hro : r.root.isRo = true
+  · simp [readMem, hro]
+  · simp only [Bool.not_eq_true] at hro
+    rw [readMem_toMem σ r hro, h, readMem_toStore m loc r hro]
 
 /-! ## Generated names
 

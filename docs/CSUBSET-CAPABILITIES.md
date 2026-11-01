@@ -14,7 +14,8 @@ list with a `file:line:col` message.
 | **signed values** | as 64-bit words with explicit helpers: `cs_is_neg`, `cs_slt`, `cs_sle`, overflow-checked `+ - *` (`addOvf`, `subOvf`, `mulOvf`) |
 | **structs** | named structs with scalar, array, struct and pointer fields |
 | **arrays** | fixed size (`T a[N]`, `N` a constant), indexed by a `uint32_t` local; out-of-range is a proof obligation, not a run-time check |
-| **pointers** | to structs and arrays; `NULL`; `&` of a global or heap object; `p->f`, `(*p)[i]` |
+| **pointers** | to structs and arrays (`T *` and `const T *`); `NULL`; `&` of a global or heap object; `p->f`, `(*p)[i]` |
+| **read-only data** | `Program.ro` (`const` globals, `Root.ro`, `Store.ro` / `Mem.ro`) and `const T *` (`ValTy.cptr`) parameters, locals and return values; `T *` converts to `const T *` in initialisers, assignments, calls and returns, and the reverse is refused; `&` of a read-only global or through a `const` pointer has type `const T *`; writing to a read-only root is refused both statically (`Wf`) and dynamically (`Err.roWrite`), and every statement and call preserves `ro` (`execStmt_ro`, `callAt_ro`) |
 | **byte spans** | `amcc_span`, a read-only window onto a `uint8_t` array (global, field or heap): `amcc_span_of(a, off, len)`, `amcc_span_sub(s, off, len)`, `(s).p[i]`, `(s).n`; as parameters, locals and return values, never stored; out of bounds is a proof obligation (checked under `-DAMCC_SPAN_CHECK`); bytes are written through the array, never through a span (card `csubset-bytespan`; the exchange's `c2cs` does not read them yet) |
 | **heap** | allocation and free (`malloc`/`free` shape) through the verified allocator; refusal handled (`NULL`) |
 | **operators** | `+ - * / %`, `& | ^ ~`, `>>`, `== != < <=` (and `> >=` via `c2cs`), `&& || !`, casts between the integer types, `c ? a : b` |

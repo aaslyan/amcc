@@ -69,7 +69,9 @@ def declare : Ty → String → String
   | .ptr t,    x => declare t s!"*{x}"
   | .span,     x => s!"amcc_span {x}"
 
-def declareVal (vt : ValTy) (x : String) : String := declare vt.toTy x
+def declareVal : ValTy → String → String
+  | .cptr t, x => "const " ++ declare (.ptr t) x
+  | vt,      x => declare vt.toTy x
 
 /-- A type name, as `sizeof` takes it: the declarator with no name. -/
 def tyName (t : Ty) : String := (declare t "").trimRight
@@ -150,7 +152,8 @@ structure Env where
   vars    : List (Ident × ValTy) := []
   castU8  : Bool := true
 
-def Env.ofProgram (p : Program) : Env := { structs := p.structs, globals := p.globals }
+def Env.ofProgram (p : Program) : Env :=
+  { structs := p.structs, globals := Wf.allGlobals p.globals p.ro }
 
 /-- The environment inside a function: its parameters and locals added. -/
 def Env.forFun (env : Env) (fd : FunDef) : Env :=
@@ -302,6 +305,18 @@ def globalExtDef (g : GlobalDef) : String :=
 def globalExtern (g : GlobalDef) : String :=
   s!"extern {declare g.ty g.name};\n"
 
+/-- Read-only global declarations (`Program.ro`), printed `const` so the
+parse-back (`Codegen.Parse`) distinguishes them from `Program.globals` and
+places them back in `ro`. -/
+def roGlobalDef (g : GlobalDef) : String :=
+  s!"static const {declare g.ty g.name};\n"
+
+def roGlobalExtDef (g : GlobalDef) : String :=
+  s!"const {declare g.ty g.name};\n"
+
+def roGlobalExtern (g : GlobalDef) : String :=
+  s!"extern const {declare g.ty g.name};\n"
+
 /-- The signature, shared by the prototype and the definition. -/
 def funSig (fd : FunDef) : String :=
   let params :=
@@ -311,7 +326,7 @@ def funSig (fd : FunDef) : String :=
         (ps.map (fun (p : Ident × ValTy) => declareVal p.2 p.1))
   match fd.ret with
   | none    => s!"void {fd.name}({params})"
-  | some vt => declare vt.toTy s!"{fd.name}({params})"
+  | some vt => declareVal vt s!"{fd.name}({params})"
 
 /-- A definition. `env` gives the program's structs and globals; the
 function's own names are added here. -/
@@ -443,7 +458,7 @@ def funUsesSpan (fd : FunDef) : Bool :=
 def usesSpan (p : Program) : Bool :=
   p.funs.any funUsesSpan
     || p.structs.any (fun sd => sd.fields.any (fun fv => Ty.hasSpan fv.2))
-    || p.globals.any (fun g => Ty.hasSpan g.ty)
+    || (Wf.allGlobals p.globals p.ro).any (fun g => Ty.hasSpan g.ty)
     || p.hosts.any (fun hd =>
         hd.params.any (fun vt => Ty.hasSpan vt.toTy)
           || match hd.ret with | some vt => Ty.hasSpan vt.toTy | none => false)
@@ -480,7 +495,7 @@ def hostProto (hd : HostDecl) : String :=
     | ps => String.intercalate ", " (ps.map (fun vt => declareVal vt ""))
   match hd.ret with
   | none    => s!"void {hd.name}({params});\n"
-  | some vt => declare vt.toTy s!"{hd.name}({params})" ++ ";\n"
+  | some vt => declareVal vt s!"{hd.name}({params})" ++ ";\n"
 
 /-- The host prototypes, empty for a program without host functions, so such
 a program prints as before (local change). -/
@@ -497,6 +512,7 @@ def program (p : Program) : String :=
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ hostProtos p
     ++ String.join (p.globals.map (fun g => globalDef g ++ "\n"))
+    ++ String.join (p.ro.map (fun g => roGlobalDef g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map (funDef (Env.ofProgram p)))
 
 /-! ## The two-file layout
@@ -531,6 +547,7 @@ def header (name : String) (p : Program) : String :=
     ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ String.join (p.globals.map (fun g => globalExtern g ++ "\n"))
+    ++ String.join (p.ro.map (fun g => roGlobalExtern g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map funProto)
 
 /-- `<name>_gen.c`: the header's `#include` first, then the database global's
@@ -542,9 +559,10 @@ def impl (name : String) (ss : List StructDef) (p : Program) : String :=
   banner s!"{name}_gen.c"
     ++ s!"#include \"{name}_gen.h\"\n\n"
     ++ String.join (p.globals.map (fun g => globalExtDef g ++ "\n"))
+    ++ String.join (p.ro.map (fun g => roGlobalExtDef g ++ "\n"))
     ++ String.intercalate "\n"
         (p.funs.map (fun fd => s!"// --- {fd.name}\n"
-          ++ funDef { structs := ss, globals := p.globals } fd))
+          ++ funDef { structs := ss, globals := Wf.allGlobals p.globals p.ro } fd))
 
 /-- The two files, from one program: `(header text, implementation text)`.
 The partition is `Codegen.split`'s and is proved there. -/

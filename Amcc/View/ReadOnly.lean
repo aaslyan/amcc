@@ -111,11 +111,11 @@ theorem vex_setSame {x : Ident} {y : Obj} {g : Ident} {e : Expr} {v : Value}
 theorem inl_arr {m : Mem} {b : Nat} {a f : Ident} {i : Nat} {w : Value}
     (h : rdP m (Obj.inl (.blk b) a i).path f = some w) :
     ∃ vs, rdP m (rowP b) a = some (.arr vs) ∧ i < vs.length := by
-  simp only [rdP, readMem, Store.readPath, fldPath, Obj.path] at h ⊢
+  simp only [rdP, readMem, Root.isRo, Bool.false_eq_true, ↓reduceIte, Store.readPath, fldPath, Obj.path] at h ⊢
   split at h
   · cases h
   · next rv hr =>
-    simp only [rowP, hr]
+    simp only [rowP, Root.isRo, Bool.false_eq_true, ↓reduceIte, hr]
     simp only [List.cons_append, List.nil_append, Value.getPath] at h
     split at h
     · next va hva =>

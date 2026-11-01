@@ -124,6 +124,8 @@ structure Ctx where
   locals  : List (Ident × ValTy)
   /-- The host functions in scope (local change). -/
   hosts   : List HostDecl := []
+  /-- The read-only globals in scope (`Program.ro`). -/
+  ro      : List GlobalDef := []
 
 def Ctx.host? (c : Ctx) (n : Ident) : Option HostDecl :=
   c.hosts.find? (fun h => h.name == n)
@@ -132,7 +134,9 @@ def Ctx.struct? (c : Ctx) (n : Ident) : Option StructDef :=
   c.structs.find? (fun sd => sd.name == n)
 
 def Ctx.global? (c : Ctx) (n : Ident) : Option GlobalDef :=
-  c.globals.find? (fun g => g.name == n)
+  match c.globals.find? (fun g => g.name == n) with
+  | some g => some g
+  | none   => c.ro.find? (fun g => g.name == n)
 
 def Ctx.fun? (c : Ctx) (n : Ident) : Option FunDef :=
   c.funs.find? (fun f => f.name == n)
@@ -160,8 +164,9 @@ def inferLVal (c : Ctx) : LVal → Option Ty
   | .glob g  => (c.global? g).map GlobalDef.ty
   | .deref p =>
     match c.local? p with
-    | some (.ptr t) => some t
-    | _             => none
+    | some (.ptr t)  => some t
+    | some (.cptr t) => some t
+    | _              => none
   | .fld l f =>
     match inferLVal c l with
     | some (.strct n) => c.field? n f
@@ -180,6 +185,55 @@ def rootIsLocal : LVal → Bool
   | .deref _ => false
   | .fld l _ => rootIsLocal l
   | .idx l _ => rootIsLocal l
+
+/-- Whether an lvalue is rooted at a read-only global (`Program.ro`) or a
+`const T *` local (`ValTy.cptr`). Assignments to such lvalues are rejected by
+`checkStmt`. -/
+@[simp] def rootIsRo (c : Ctx) : LVal → Bool
+  | .var _   => false
+  | .glob g  =>
+    match c.globals.find? (fun d => d.name == g) with
+    | some _ => false
+    | none   => (c.ro.find? (fun d => d.name == g)).isSome
+  | .deref p =>
+    match (c.locals.find? (fun lv => lv.1 == p)).map Prod.snd with
+    | some (.cptr _) => true
+    | _              => false
+  | .fld l _ => rootIsRo c l
+  | .idx l _ => rootIsRo c l
+
+/-- Whether a value type is `const T *` (`ValTy.cptr`). -/
+@[simp] def _root_.CSubset.ValTy.isCptr : ValTy → Bool
+  | .cptr _ => true
+  | _       => false
+
+/-- Whether a destination of type `dst` can receive a value of type `src`:
+identical types, or `T *` (`ValTy.ptr t`) converted to `const T *`
+(`ValTy.cptr t`). The reverse (`const T *` to `T *`) is refused. -/
+@[simp] def _root_.CSubset.ValTy.canAccept : ValTy → ValTy → Bool
+  | .cptr t, .ptr u => t == u
+  | a,       b      => a == b
+
+/-- Whether a pointer-valued expression produces a `const T *`: reading a
+`const T *` local (`ValTy.cptr`), taking `&l` of a read-only lvalue
+(`rootIsRo c l`), or a conditional with a `const T *` arm. -/
+@[simp] def exprIsRoPtr (c : Ctx) : Expr → Bool
+  | .rd (.var x) =>
+    match (c.locals.find? (fun lv => lv.1 == x)).map Prod.snd with
+    | some (.cptr _) => true
+    | _              => false
+  | .addr l      => rootIsRo c l
+  | .cond _ a b  => exprIsRoPtr c a || exprIsRoPtr c b
+  | _            => false
+
+/-- Whether an assignment target lvalue has type `const T *`. Only a local/param
+variable can have `ValTy.cptr` (struct fields have `Ty`). -/
+@[simp] def lvalIsCptr (c : Ctx) : LVal → Bool
+  | .var x =>
+    match (c.locals.find? (fun lv => lv.1 == x)).map Prod.snd with
+    | some (.cptr _) => true
+    | _              => false
+  | _ => false
 
 def litTy : Lit → Ty
   | .u8 _   => .scalar .u8
@@ -322,8 +376,9 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
     addrChecks e ++
     match inferLVal c l, inferExpr c e with
     | some tl, some te =>
-      if !isValTy tl then [s!"assignment to non-scalar location"]
-      else if tl == te then [] else [s!"assignment type mismatch"]
+      if rootIsRo c l then [s!"assignment to read-only location"]
+      else if !isValTy tl then [s!"assignment to non-scalar location"]
+      else if tl == te && (!exprIsRoPtr c e || lvalIsCptr c l) then [] else [s!"assignment type mismatch"]
     | none, _ => [s!"ill-typed assignment target"]
     | _, none => [s!"ill-typed assigned expression"]
   | .seq a b => checkStmt c ret a ++ checkStmt c ret b
@@ -357,7 +412,8 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
   | .ret (some e) =>
     addrChecks e ++
     match ret, inferExpr c e with
-    | some rt, some te => if rt.toTy == te then [] else [s!"return type mismatch"]
+    | some rt, some te =>
+      if rt.toTy == te && (!exprIsRoPtr c e || rt.isCptr) then [] else [s!"return type mismatch"]
     | none, _          => [s!"value returned from a void function"]
     | _, none          => [s!"ill-typed return expression"]
   | .trap k =>
@@ -372,12 +428,16 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
         args.flatMap addrChecks ++
         if args.length != fd.params.length then [s!"call to {f}: wrong number of arguments"]
         else (List.zip args fd.params).flatMap (fun ap =>
-          if inferExpr c ap.1 == some ap.2.2.toTy then [] else [s!"call to {f}: argument type mismatch"])
+          if inferExpr c ap.1 == some ap.2.2.toTy && (!exprIsRoPtr c ap.1 || ap.2.2.isCptr) then []
+          else [s!"call to {f}: argument type mismatch"])
       let dstChecks :=
         match dst, fd.ret with
         | none,   _        => []
         | some x, some rt  =>
-          if c.local? x == some rt then [] else [s!"call to {f}: destination {x} has the wrong type"]
+          match c.local? x with
+          | some lt =>
+            if lt.canAccept rt then [] else [s!"call to {f}: destination {x} has the wrong type"]
+          | none => [s!"call to {f}: destination {x} has the wrong type"]
         | some _, none     => [s!"call to {f}: void function used as a value"]
       argChecks ++ dstChecks
   | .alloc x t n =>
@@ -405,12 +465,16 @@ def checkStmt (c : Ctx) (ret : Option ValTy) : Stmt → List String
         args.flatMap addrChecks ++
         if args.length != hd.params.length then [s!"host call to {f}: wrong number of arguments"]
         else (List.zip args hd.params).flatMap (fun ap =>
-          if inferExpr c ap.1 == some ap.2.toTy then [] else [s!"host call to {f}: argument type mismatch"])
+          if inferExpr c ap.1 == some ap.2.toTy && (!exprIsRoPtr c ap.1 || ap.2.isCptr) then []
+          else [s!"host call to {f}: argument type mismatch"])
       let dstChecks :=
         match dst, hd.ret with
         | none,   _        => []
         | some x, some rt  =>
-          if c.local? x == some rt then [] else [s!"host call to {f}: destination {x} has the wrong type"]
+          match c.local? x with
+          | some lt =>
+            if lt.canAccept rt then [] else [s!"host call to {f}: destination {x} has the wrong type"]
+          | none => [s!"host call to {f}: destination {x} has the wrong type"]
         | some _, none     => [s!"host call to {f}: void host function used as a value"]
       argChecks ++ dstChecks
 
@@ -442,9 +506,16 @@ def checkStructs (structs : List StructDef) : List String :=
                 if earlier.contains n then []
                 else [s!"{sd.name}.{fv.1}: struct {n} is not declared earlier"]))))
 
-def checkGlobals (structs : List StructDef) (globals : List GlobalDef) : List String :=
-  distinct "global" (globals.map GlobalDef.name)
-    ++ globals.flatMap (fun g =>
+@[simp] def allGlobals (globals ro : List GlobalDef) : List GlobalDef :=
+  match ro with
+  | [] => globals
+  | _  => globals ++ ro
+
+def checkGlobals (structs : List StructDef) (globals : List GlobalDef)
+    (ro : List GlobalDef := []) : List String :=
+  let all := allGlobals globals ro
+  distinct "global" (all.map GlobalDef.name)
+    ++ all.flatMap (fun g =>
       (if Ty.sizesOk g.ty then [] else [s!"global {g.name}: bad array size"])
         -- A global of pointer type is fine now: its zero value is NULL.
         ++ (Ty.allStructs g.ty).flatMap (fun n =>
@@ -458,9 +529,10 @@ Local initialisers are checked in a context holding the parameters and the
 run time, so a checked initialiser cannot read a local that has not been
 built yet. -/
 def checkFun (structs : List StructDef) (globals : List GlobalDef)
-    (earlier : List FunDef) (fd : FunDef) (hosts : List HostDecl := []) : List String :=
+    (earlier : List FunDef) (fd : FunDef) (hosts : List HostDecl := [])
+    (ro : List GlobalDef := []) : List String :=
   let names := fd.params.map Prod.fst ++ fd.locals.map LocalDef.name
-  let base : Ctx := { structs, globals, funs := earlier, locals := fd.params, hosts }
+  let base : Ctx := { structs, globals, funs := earlier, locals := fd.params, hosts, ro }
   let initChecks :=
     (fd.locals.zipIdx.flatMap (fun ldi =>
       let ld := ldi.1
@@ -470,7 +542,9 @@ def checkFun (structs : List StructDef) (globals : List GlobalDef)
       addrChecks ld.init ++
       match inferExpr ctx ld.init with
       | none    => [s!"{fd.name}: initialiser of {ld.name} is ill-typed"]
-      | some t  => if ld.ty.toTy == t then [] else [s!"{fd.name}: initialiser of {ld.name} has the wrong type"]))
+      | some t  =>
+        if ld.ty.toTy == t && (!exprIsRoPtr ctx ld.init || ld.ty.isCptr) then []
+        else [s!"{fd.name}: initialiser of {ld.name} has the wrong type"]))
   let full : Ctx :=
     { base with locals := fd.params ++ fd.locals.map (fun l => (l.name, l.ty)) }
   distinct s!"name in {fd.name}" names
@@ -485,10 +559,10 @@ def checkFun (structs : List StructDef) (globals : List GlobalDef)
 /-- The whole checker. An empty result means every obligation holds. -/
 def check (p : Program) : List String :=
   checkStructs p.structs
-    ++ checkGlobals p.structs p.globals
+    ++ checkGlobals p.structs p.globals p.ro
     ++ distinct "function" (p.funs.map FunDef.name)
     ++ p.funs.zipIdx.flatMap (fun fdi =>
-        checkFun p.structs p.globals (p.funs.take fdi.2) fdi.1 p.hosts)
+        checkFun p.structs p.globals (p.funs.take fdi.2) fdi.1 p.hosts p.ro)
 
 end Wf
 
@@ -552,6 +626,7 @@ instance : LawfulBEq ValTy where
   rfl {a} := by cases a with
     | scalar t => exact beq_self_eq_true t
     | ptr t => exact beq_self_eq_true t
+    | cptr t => exact beq_self_eq_true t
     | span => rfl
 
 

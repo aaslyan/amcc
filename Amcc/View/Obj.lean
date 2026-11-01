@@ -56,6 +56,7 @@ def Obj.path : Obj → Path
 def Obj.base : Root → Obj
   | .blk b => .row b
   | .glob g => .glob g
+  | .ro g => .glob g
 
 /-- Two object fields whose paths may overlap. -/
 def Clash (x : Obj) (f : Ident) (y : Obj) (g : Ident) : Prop :=
@@ -81,7 +82,7 @@ theorem ofp_clash (x y : Obj) (f g : Ident)
     | (rcases h with h | h <;> simp_all; done)
     | (obtain ⟨rfl, h⟩ := h; rcases h with h | h <;> simp_all; done)
     | (obtain ⟨rfl, h⟩ := h; rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> simp_all; done)
-    | (obtain ⟨rfl, h⟩ := h; first | (exact ⟨.blk _, _, rfl, by simp_all⟩) | (exact ⟨.glob _, _, rfl, by simp_all⟩))
+    | (obtain ⟨rfl, h⟩ := h; first | (exact ⟨.blk _, _, rfl, by simp_all⟩) | (exact ⟨.glob _, _, rfl, by simp_all⟩) | (exact ⟨.ro _, _, rfl, by simp_all⟩))
     | (simp_all; done)
 
 /-! ## Blocks written whole -/

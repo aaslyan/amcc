@@ -38,8 +38,8 @@ def byteAt (bs : List UInt8) (k : Nat) : UInt8 := bs.getD k 0
 variable {V : VSch p} {s : State V.np V.ni} {loc : Env}
 
 theorem readPath_of_vbytes {P : Path} {bs : List UInt8} (hB : V.VBytes s P bs) {m : Mem}
-    (hA : V.Abs m s) (loc : Env) : (m.toStore loc).readPath P = some (.arr (bs.map .u8)) := by
-  rw [readMem_toStore]; exact hB m hA
+    (hA : V.Abs m s) (loc : Env) : (m.toStore loc).readPath P = some (.arr (bs.map .u8)) :=
+  readPath_of_readMem (hB m hA)
 
 theorem getElem?_map_u8 {bs : List UInt8} {k : Nat} (h : k < bs.length) :
     (bs.map Value.u8)[k]? = some (.u8 (bs.getD k 0)) := by
@@ -136,7 +136,7 @@ theorem rep_spanAt {fld : Ident} {N : Nat} {m : Mem} {o : Path} {v : Templates.S
   have hlen : (Templates.Smallstr.absRpascal bs k.toNat).length ≤ bs.length := by
     simp only [Templates.Smallstr.absRpascal, List.length_take]; exact Nat.min_le_right _ _
   have hlt : i.toNat < bs.length := Nat.lt_of_lt_of_le hi hlen
-  refine spanAtV_ok (by rw [readMem_toStore]; exact hbs) hi ?_
+  refine spanAtV_ok (readPath_of_readMem hbs) hi ?_
   rw [Nat.zero_add, getElem?_map_u8 hlt]
   congr 2
   have hi' : i.toNat < (bs.take k.toNat).length := hi

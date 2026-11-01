@@ -187,6 +187,7 @@ theorem valAt_inlOk {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y
   subst e
   cases r with
   | glob _ => exact h.elim
+  | ro _ => exact h.elim
   | blk b =>
     obtain ⟨t, hb, n, hn, -, -⟩ := h
     exact ⟨b, rfl, t, hb, n, hn⟩

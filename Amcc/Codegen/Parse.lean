@@ -249,8 +249,8 @@ inductive Dcl where
   | name : Ident → Dcl
   | ptr  : Dcl → Dcl
   | arr  : Dcl → Nat → Dcl
-  /-- A parameter list: each parameter's base type and declarator. -/
-  | fn   : Dcl → List (Ty × Dcl) → Dcl
+  /-- A parameter list: each parameter's `const` flag, base type and declarator. -/
+  | fn   : Dcl → List (Bool × Ty × Dcl) → Dcl
   deriving Repr, Inhabited
 
 /-- A function signature. -/
@@ -274,6 +274,7 @@ inductive Item where
   | spanHdr   : Item
   | strct     : StructDef → Item
   | glob      : Stor → GlobalDef → Item
+  | roGlob    : Stor → GlobalDef → Item
   | proto     : Stor → Sig → Item
   | fn        : Stor → Sig → List (Ident × ValTy × PExpr) → PStmt → Item
   deriving Repr, Inhabited
@@ -304,6 +305,7 @@ def scalarKw : List Char → Option ScalarTy
 def kwStruct : List Char := ['s','t','r','u','c','t']
 def kwVoid : List Char := ['v','o','i','d']
 def kwSpan : List Char := "amcc_span".toList
+def kwConst : List Char := ['c','o','n','s','t']
 
 /-- A declaration's base type: `none` for `void`. -/
 def baseTy : PM (Option Ty) := fun ts => match ts with
@@ -319,9 +321,16 @@ def baseTy : PM (Option Ty) := fun ts => match ts with
       else none
   | _ => none
 
+/-- A base type with an optional leading `const`. -/
+def cBaseTy : PM (Bool × Option Ty) := fun ts => match ts with
+  | .id c :: r =>
+    if c = kwConst then (baseTy r).map fun (b, r) => ((true, b), r)
+    else (baseTy ts).map fun (b, r) => ((false, b), r)
+  | _ => none
+
 /-- Does the token begin a type? -/
 def startsTy : List Tok → Bool
-  | .id x :: _ => (scalarKw x).isSome || x = kwStruct || x = kwSpan
+  | .id x :: _ => (scalarKw x).isSome || x = kwStruct || x = kwSpan || x = kwConst
   | _ => false
 
 mutual
@@ -355,12 +364,12 @@ def pSuffix : Nat → Dcl → PM Dcl
     | _ => some (d, ts)
 
 /-- `param (',' param)* ')'`. -/
-def pParams : Nat → PM (List (Ty × Dcl))
+def pParams : Nat → PM (List (Bool × Ty × Dcl))
   | 0 => fun _ => none
-  | n + 1 => fun ts => match baseTy ts with
-    | some (some b, r) => match pDcl n r with
-      | some (d, .p .comma :: r) => (pParams n r).map fun (ps, r) => ((b, d) :: ps, r)
-      | some (d, .p .rp :: r) => some ([(b, d)], r)
+  | n + 1 => fun ts => match cBaseTy ts with
+    | some ((isC, some b), r) => match pDcl n r with
+      | some (d, .p .comma :: r) => (pParams n r).map fun (ps, r) => ((isC, b, d) :: ps, r)
+      | some (d, .p .rp :: r) => some ([(isC, b, d)], r)
       | _ => none
     | _ => none
 end
@@ -372,25 +381,25 @@ def tyOf : Ty → Dcl → Option (Ident × Ty)
   | b, .arr d k => tyOf (.arr b k) d
   | _, .fn _ _ => none
 
-def toValTy : Ty → Option ValTy
-  | .scalar s => some (.scalar s)
-  | .ptr t => some (.ptr t)
-  | .span => some .span
-  | _ => none
+def toValTy (isC : Bool) : Ty → Option ValTy
+  | .scalar s => if isC then none else some (.scalar s)
+  | .ptr t    => some (if isC then .cptr t else .ptr t)
+  | .span     => if isC then none else some .span
+  | _         => none
 
-def param : Ty × Dcl → Option (Ident × ValTy)
-  | (b, d) => do let (x, t) ← tyOf b d; let vt ← toValTy t; pure (x, vt)
+def param : Bool × Ty × Dcl → Option (Ident × ValTy)
+  | (isC, b, d) => do let (x, t) ← tyOf b d; let vt ← toValTy isC t; pure (x, vt)
 
 /-- A function declarator at base type `b` (`none`: `void`): its name, its
 parameters and its return type. -/
-def funOf : Option Ty → Dcl → Option Sig
+def funOf (isC : Bool) : Option Ty → Dcl → Option Sig
   | b, .fn (.name f) ps => do
     let ps ← ps.mapM param
     match b with
-    | none => pure ⟨f, ps, none⟩
-    | some t => do let vt ← toValTy t; pure ⟨f, ps, some vt⟩
-  | some b, .ptr d => funOf (some (.ptr b)) d
-  | some b, .arr d k => funOf (some (.arr b k)) d
+    | none => if isC then none else pure ⟨f, ps, none⟩
+    | some t => do let vt ← toValTy isC t; pure ⟨f, ps, some vt⟩
+  | some b, .ptr d => funOf isC (some (.ptr b)) d
+  | some b, .arr d k => funOf isC (some (.arr b k)) d
   | _, _ => none
 
 def isFunDcl : Dcl → Bool
@@ -707,9 +716,9 @@ def pLocals : Nat → PM (List (Ident × ValTy × PExpr))
   | 0 => fun _ => none
   | n + 1 => fun ts =>
     if !startsTy ts then some ([], ts) else
-    match baseTy ts with
-    | some (some b, r) => match pDcl n r with
-      | some (d, .p .assign :: r) => match pExpr n r, param (b, d) with
+    match cBaseTy ts with
+    | some ((isC, some b), r) => match pDcl n r with
+      | some (d, .p .assign :: r) => match pExpr n r, param (isC, b, d) with
         | some (e, .p .semi :: r), some (x, vt) =>
           (pLocals n r).map fun (ls, r) => ((x, vt, e) :: ls, r)
         | _, _ => none
@@ -765,10 +774,10 @@ def pDecl (n : Nat) : PM Item := fun ts =>
       else (.none, ts)
     | .id k :: r => if k = kwStatic then (.stat, r) else if k = kwExtern then (.ext, r) else (.none, ts)
     | _ => (.none, ts)
-  match baseTy ts with
-  | some (b, r) => match pDcl n r with
+  match cBaseTy ts with
+  | some ((isC, b), r) => match pDcl n r with
     | some (d, r) =>
-      if isFunDcl d then match funOf b d with
+      if isFunDcl d then match funOf isC b d with
         | some sg => match r with
           | .p .semi :: r => some (.proto st sg, r)
           | .p .lb :: r => match pLocals n r with
@@ -779,7 +788,8 @@ def pDecl (n : Nat) : PM Item := fun ts =>
           | _ => none
         | none => none
       else match b, r with
-        | some b, .p .semi :: r => (tyOf b d).map fun (x, t) => (.glob st ⟨x, t⟩, r)
+        | some b, .p .semi :: r =>
+          (tyOf b d).map fun (x, t) => (if isC then .roGlob st ⟨x, t⟩ else .glob st ⟨x, t⟩, r)
         | _, _ => none
     | none => none
   | none => none
@@ -1035,14 +1045,15 @@ def isStName (s : Ident) : Bool := s.startsWith "st_"
 /-- Which kind of item: struct, global, prototype, definition, trap prototype,
 or `static inline` `cs_*` helper definition. -/
 def Item.kind : Item → Nat
-  | .strct _ => 0 | .glob _ _ => 1 | .proto _ _ => 2
+  | .strct _ => 0 | .glob _ _ => 1 | .roGlob _ _ => 9 | .proto _ _ => 2
   | .fn .statInline sg _ _ => if isCsName sg.name then 5 else if isStName sg.name then 3 else 6
   | .fn .stat sg _ _ => if isStName sg.name then 6 else 3
   | .fn _ _ _ _ => 3 | .trapProto => 4 | .allocInc => 7 | .spanHdr => 8
 
 /-- Split items into the header's parts, in the header's order: the trap
-prototype (if any), the structs, the `extern` globals, the prototypes. -/
-def headerParts : List Item → Option (Bool × List StructDef × List GlobalDef × List Sig)
+prototype (if any), the structs, the `extern` globals, the `extern const`
+read-only globals, the prototypes. -/
+def headerParts : List Item → Option (Bool × List StructDef × List GlobalDef × List GlobalDef × List Sig)
   | .trapProto :: is => do
     let (b, r) ← headerParts is
     if b then none else pure (true, r)
@@ -1051,21 +1062,26 @@ def headerParts : List Item → Option (Bool × List StructDef × List GlobalDef
   | is =>
     let ss := is.filterMap fun | .strct sd => some sd | _ => none
     let gs := is.filterMap fun | .glob .ext g => some g | _ => none
+    let ros := is.filterMap fun | .roGlob .ext g => some g | _ => none
     let ps := is.filterMap fun | .proto .none sg => some sg | _ => none
-    if is.length = ss.length + gs.length + ps.length &&
+    if is.length = ss.length + gs.length + ros.length + ps.length &&
        is.map Item.kind =
-         List.replicate ss.length 0 ++ List.replicate gs.length 1 ++ List.replicate ps.length 2
-    then some (false, ss, gs, ps) else none
+         List.replicate ss.length 0 ++ List.replicate gs.length 1 ++
+         List.replicate ros.length 9 ++ List.replicate ps.length 2
+    then some (false, ss, gs, ros, ps) else none
 
-/-- The implementation's parts: the globals' definitions, then the functions. -/
+/-- The implementation's parts: the globals' definitions, the read-only globals'
+definitions, then the functions. -/
 def implParts (is : List Item) :
-    Option (List GlobalDef × List (Sig × List (Ident × ValTy × PExpr) × PStmt)) :=
+    Option (List GlobalDef × List GlobalDef × List (Sig × List (Ident × ValTy × PExpr) × PStmt)) :=
   let gs := is.filterMap fun | .glob .none g => some g | _ => none
+  let ros := is.filterMap fun | .roGlob .none g => some g | _ => none
   let fs : List (Sig × List (Ident × ValTy × PExpr) × PStmt) :=
     is.filterMap fun | .fn .none sg ls b => some (sg, ls, b) | _ => none
-  if is.length = gs.length + fs.length &&
-     is.map Item.kind = List.replicate gs.length 1 ++ List.replicate fs.length 3
-  then some (gs, fs) else none
+  if is.length = gs.length + ros.length + fs.length &&
+     is.map Item.kind =
+       List.replicate gs.length 1 ++ List.replicate ros.length 9 ++ List.replicate fs.length 3
+  then some (gs, ros, fs) else none
 
 /-- **A program, read back from its two printed halves** (`Print.header`
 and `Print.impl` after their fixed heads, `headerBody`, `implBody`): the
@@ -1081,15 +1097,15 @@ def program2 (hosts : List HostDecl) (h c : String) : Option Program := do
   let (sh, his) : Bool × List Item := match his with
     | .spanHdr :: is => (true, is)
     | is => (false, is)
-  let (tp, ss, gs, ps) ← headerParts his
-  let (gs', fs) ← implParts (← items c)
-  if gs' ≠ gs then none
+  let (tp, ss, gs, ros, ps) ← headerParts his
+  let (gs', ros', fs) ← implParts (← items c)
+  if gs' ≠ gs || ros' ≠ ros then none
   if ps ≠ fs.map (·.1) then none
-  let ctx : Ctx := { structs := ss, globals := gs, funs := ps, hosts, scope := [], ret := none }
+  let ctx : Ctx := { structs := ss, globals := Wf.allGlobals gs ros, funs := ps, hosts, scope := [], ret := none }
   let funs ← fs.mapM fun (sg, ls, b) => resolveFun ctx sg ls b
   if tp ≠ funs.any (fun fd => Print.Stmt.hasTrap fd.body) then none
   if ai ≠ funs.any (fun fd => Print.Stmt.hasAlloc fd.body) then none
-  let p : Program := { structs := ss, globals := gs, funs, hosts }
+  let p : Program := { structs := ss, globals := gs, funs, hosts, ro := ros }
   if sh ≠ Print.usesSpan (Codegen.header p) then none
   pure p
 
@@ -1114,7 +1130,7 @@ def staticFuns (base : Program) (s : String) : Option (List FunDef) := do
   if ps ≠ fs.map (·.1) then none
   let emptyCtx : Ctx := { structs := [], globals := [], funs := [], hosts := [], scope := [], ret := none }
   let hFuns ← hs.mapM fun (sg, ls, b) => resolveFun emptyCtx sg ls b
-  let ctx : Ctx := { structs := base.structs, globals := base.globals,
+  let ctx : Ctx := { structs := base.structs, globals := Wf.allGlobals base.globals base.ro,
                      funs := base.funs.map FunDef.sig ++ ps, hosts := base.hosts,
                      scope := [], ret := none }
   let funs ← fs.mapM fun (sg, ls, b) => resolveFun ctx sg ls b
@@ -1136,6 +1152,7 @@ def headerBody (p : Program) : String :=
     ++ Print.trapProto p
     ++ String.join (p.structs.map (fun sd => Print.structDef sd ++ "\n"))
     ++ String.join (p.globals.map (fun g => Print.globalExtern g ++ "\n"))
+    ++ String.join (p.ro.map (fun g => Print.roGlobalExtern g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map Print.funProto)
 
 /-- `Print.impl`'s fixed head: the banner and the header's include. -/
@@ -1145,9 +1162,10 @@ def implHead (name : String) : String :=
 /-- The rest of `Print.impl`. -/
 def implBody (ss : List StructDef) (p : Program) : String :=
   String.join (p.globals.map (fun g => Print.globalExtDef g ++ "\n"))
+    ++ String.join (p.ro.map (fun g => Print.roGlobalExtDef g ++ "\n"))
     ++ String.intercalate "\n"
         (p.funs.map (fun fd => s!"// --- {fd.name}\n"
-          ++ Print.funDef { structs := ss, globals := p.globals } fd))
+          ++ Print.funDef { structs := ss, globals := Wf.allGlobals p.globals p.ro } fd))
 
 theorem header_eq (name : String) (p : Program) :
     Print.header name p = headerHead name ++ headerBody p := by

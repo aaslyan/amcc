@@ -180,11 +180,11 @@ theorem resolve_ptrFld {σ : Store} {ptr x : Ident} {q : Path} {v : Value}
 theorem exec_assign_path {p : Program} {callee} {σ : Store} {l : LVal} {pa : Path}
     {e : Expr} {v w : Value}
     (hres : resolve σ l = .ok (.glb pa)) (he : evalExpr σ e = .ok w)
-    (hread : σ.readPath pa = some v) :
+    (hread : σ.readPath pa = some v) (hro : pa.root.isRo = false := by rfl) :
     ∃ σ', execAt p callee (.assign l e) σ = .ok (σ', .normal)
       ∧ σ.writePath pa w = some σ' := by
   obtain ⟨σ', hw⟩ := Store.writePath_isSome (w := w) hread
-  exact ⟨σ', by simp only [execAt, hres, he, writeLoc, hw, bind, Except.bind], hw⟩
+  exact ⟨σ', by simp only [execAt, hres, he, writeLoc, hro, Bool.false_eq_true, ↓reduceIte, hw, bind, Except.bind], hw⟩
 
 theorem read_dbFld {σ : Store} {nm : Names} {x : Ident} {v : Value}
     (h : σ.readPath (dbPath nm x) = some v) :
@@ -207,8 +207,8 @@ theorem size_correct {p : Program} {m : Mem} {nm : Names} {v : Value}
     (hread : readMem m (dbPath nm nm.count) = some v) :
     callFun p m nm.size [] = .ok (m, some v) := by
   obtain ⟨k, hk⟩ := hn
-  have hr : (m.toStore []).readPath (dbPath nm nm.count) = some v := by
-    rw [readMem_toStore]; exact hread
+  have hr : (m.toStore []).readPath (dbPath nm nm.count) = some v :=
+    readPath_of_readMem hread
   have hbody : execAt p (execStmt p k) (sizeDef nm).body (m.toStore [])
       = .ok (m.toStore [], .ret (some v)) := by
     simp only [sizeDef, execAt, evalExpr, resolve_dbFld hr, readLoc, hr, bind, Except.bind]
@@ -260,14 +260,14 @@ theorem alloc_correct {p : Program} {m : Mem} {nm : Names} {elem : Ident} {fld :
   | cons hqnext hrest =>
     have hqnext_val : readMem m (fldPath q freeNextName) = some (headOf free_rest) := by
       rw [← hrest.head_eq]; exact hqnext
-    have hstore_hd : (m.toStore [(tmpH, .null)]).readPath (dbPath nm nm.freeHead) = some (.ptr q) := by
-      rw [readMem_toStore]; exact hhd
-    have hstore_hd' : (m.toStore [(tmpH, .ptr q)]).readPath (dbPath nm nm.freeHead) = some (.ptr q) := by
-      rw [readMem_toStore]; exact hhd
-    have hstore_qnext : (m.toStore [(tmpH, .ptr q)]).readPath (fldPath q freeNextName) = some (headOf free_rest) := by
-      rw [readMem_toStore]; exact hqnext_val
-    have hstore_count : (m.toStore [(tmpH, .ptr q)]).readPath (dbPath nm nm.count) = some (.u32 (UInt32.ofNat live_qs.length)) := by
-      rw [readMem_toStore]; exact I.count
+    have hstore_hd : (m.toStore [(tmpH, .null)]).readPath (dbPath nm nm.freeHead) = some (.ptr q) :=
+      readPath_of_readMem hhd
+    have hstore_hd' : (m.toStore [(tmpH, .ptr q)]).readPath (dbPath nm nm.freeHead) = some (.ptr q) :=
+      readPath_of_readMem hhd
+    have hstore_qnext : (m.toStore [(tmpH, .ptr q)]).readPath (fldPath q freeNextName) = some (headOf free_rest) :=
+      readPath_of_readMem hqnext_val
+    have hstore_count : (m.toStore [(tmpH, .ptr q)]).readPath (dbPath nm nm.count) = some (.u32 (UInt32.ofNat live_qs.length)) :=
+      readPath_of_readMem I.count
     have hloc_tmp : (m.toStore [(tmpH, .ptr q)]).getLocal tmpH = some (.ptr q) := rfl
     obtain ⟨σ₂, h2, hw2⟩ :=
       exec_assign_path (p := p) (callee := execStmt p k)
@@ -349,7 +349,7 @@ theorem alloc_correct {p : Program} {m : Mem} {nm : Names} {elem : Ident} {fld :
         Store.readPath_writePath_disjoint hw3 hr2
       have hrw2 : σ₂.readPath r = (m.toStore [(tmpH, .ptr q)]).readPath r :=
         Store.readPath_writePath_disjoint hw2 hr1
-      rw [readMem_toMem, hrw3, hrw2, readMem_toStore]
+      exact readMem_toMem_of_readPath_eq (hrw3.trans hrw2)
     have hq_in_rows : q ∈ poolRows nm fld n := I.sub_free q (by simp)
     have hq_not_live : q ∉ live_qs := I.disj q (by simp)
     have hinv' : PoolInv m' nm fld n free_rest (q :: live_qs) := by
@@ -371,7 +371,7 @@ theorem alloc_correct {p : Program} {m : Mem} {nm : Names} {elem : Ident} {fld :
         cases List.mem_cons.mp hx_live' with
         | inl heq => exact hx_ne_q heq
         | inr hmem => exact hx_not_live hmem
-      · rw [readMem_toMem]
+      · rw [readMem_toMem _ _ rfl]
         have hrw3 : σ₃.readPath (dbPath nm nm.freeHead) = σ₂.readPath (dbPath nm nm.freeHead) :=
           Store.readPath_writePath_disjoint hw3 (by rw [overlaps_symm]; exact hdisj_db)
         have hrw2 : σ₂.readPath (dbPath nm nm.freeHead) = some (headOf free_rest) :=
@@ -387,7 +387,7 @@ theorem alloc_correct {p : Program} {m : Mem} {nm : Names} {elem : Ident} {fld :
             rw [overlaps_symm]; exact overlaps_ext hpar.2
           exact hmem_eq (fldPath x freeNextName) hr1 hr2
         exact Reaches.frame (hrest.head_eq ▸ hrest) hframe
-      · rw [readMem_toMem, Store.readPath_writePath_self hw3]
+      · rw [readMem_toMem _ _ rfl, Store.readPath_writePath_self hw3]
         simp
       · intro x hx
         have hpar := I.parent x hx

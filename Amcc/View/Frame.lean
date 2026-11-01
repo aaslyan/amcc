@@ -148,6 +148,7 @@ theorem pool_keep {t : Fin V.np} {L : List Nat} (hw : Wr V.A m m' WS WB)
             · subst ha; exact absurd rfl hne
             · simp [List.isPrefixOf, Ne.symm ha]
           · exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP, e])
+        | ro g => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
       | elem a i => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
     · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP])
   · have := hfree b hbF [.fld (Tpool.nextF (V.pool t))] (by

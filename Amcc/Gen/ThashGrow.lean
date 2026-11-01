@@ -101,9 +101,10 @@ theorem readMem_free_ne {m : Mem} {b : Nat} {P : Path} (h : P.root ≠ .blk b) :
   rcases P with ⟨r, st⟩
   cases r with
   | glob g => rfl
+  | ro g => rfl
   | blk a =>
     have ha : a ≠ b := fun e => h (by rw [e])
-    simp only [readMem, Store.readPath, Mem.toStore, freeM, Store.rootVal, get?_filter_ne' ha]
+    simp only [readMem, Root.isRo, Bool.false_eq_true, ↓reduceIte, Store.readPath, Mem.toStore, freeM, Store.rootVal, get?_filter_ne' ha]
 
 theorem PWrites.free {W : Path → Prop} {m m' : Mem} (h : PWrites W m m') {b : Nat} (hb : W ⟨.blk b, []⟩) :
     PWrites W m (freeM m' b) := by

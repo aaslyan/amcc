@@ -264,6 +264,7 @@ theorem ary_op (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np
       | inl r a j =>
         cases r with
         | glob _ => simp [Obj.path, fldPath] at e
+        | ro _ => simp [Obj.path, fldPath] at e
         | blk a' => simp [Obj.path, fldPath] at e; subst e
                     exact hold _ hb0 _ a _ (by simpa [fldPath, Obj.path] using hr) rfl
       | elem a j => exact hy a j rfl
@@ -442,6 +443,7 @@ theorem ary_op (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np
           | inl r a j =>
             cases r with
             | glob _ => simp [Obj.path, fldPath] at e2
+            | ro _ => simp [Obj.path, fldPath] at e2
             | blk a' => simp [Obj.path, fldPath] at e2; subst e2
                         exact hold _ hb0 _ a _ (by simpa [fldPath, Obj.path] using hrd) rfl
           | elem a j => exact V.ownerK_not_elem ho' a j rfl

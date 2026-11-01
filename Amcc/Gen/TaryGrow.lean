@@ -33,8 +33,7 @@ variable {c : FieldCtx} {structs : List StructDef}
 theorem ev_rd_path {m : Mem} {loc : Env} {l : LVal} {P : Path} {v : Value}
     (hl : resolve (m.toStore loc) l = .ok (.glb P)) (hv : readMem m P = some v) :
     evalExpr (m.toStore loc) (.rd l) = .ok v := by
-  simp only [evalExpr, hl, bind, Except.bind, readLoc]
-  rw [readMem_toStore, hv]
+  simp only [evalExpr, hl, bind, Except.bind, readLoc, readPath_of_readMem hv]
 
 theorem overlaps_leaves {D : Path} {q r : List PathStep} (h : Disj q r) :
     (pathApp D q).overlaps (pathApp D r) = false := by

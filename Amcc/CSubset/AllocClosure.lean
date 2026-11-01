@@ -54,19 +54,23 @@ theorem writeLoc_keepsNx {σ σ' : Store} {loc : Loc} {v : Value} (h : writeLoc 
     | some _ => rw [hx] at h; cases h; rfl
   | glb p =>
     simp only [writeLoc] at h
-    cases hw : σ.writePath p v with
-    | none => rw [hw] at h; cases h
-    | some σ'' =>
-      rw [hw] at h; cases h
-      simp only [Store.writePath] at hw
-      cases hr : σ.rootVal p.root with
-      | none => rw [hr] at hw; cases hw
-      | some rv =>
-        rw [hr] at hw
-        simp only at hw
-        cases hs : rv.setPath p.steps v with
-        | none => rw [hs] at hw; cases hw
-        | some rv' => rw [hs] at hw; cases hw; exact setRoot_next _ _ _
+    cases hro : p.root.isRo with
+    | true => rw [hro] at h; cases h
+    | false =>
+      rw [hro] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      cases hw : σ.writePath p v with
+      | none => rw [hw] at h; cases h
+      | some σ'' =>
+        rw [hw] at h; cases h
+        simp only [Store.writePath] at hw
+        cases hr : σ.rootVal p.root with
+        | none => rw [hr] at hw; cases hw
+        | some rv =>
+          rw [hr] at hw
+          simp only at hw
+          cases hs : rv.setPath p.steps v with
+          | none => rw [hs] at hw; cases hw
+          | some rv' => rw [hs] at hw; cases hw; exact setRoot_next _ _ _
 
 theorem forLoop_keepsNx {bodyExec : Store → Except Err (Store × Outcome)} {x : Ident}
     (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → KeepsNx σ σ') :

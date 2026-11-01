@@ -105,6 +105,7 @@ structure StR (K : Nat → Bool) (E : Nat → Option Value) (s b : Store) : Prop
   next : b.next = s.next
   ah : b.ah = s.ah
   al : b.al = s.al
+  ro : b.ro = s.ro
   out : ∀ x, K x = false → s.hp.get? x = none
   hp : ∀ x, b.hp.get? x = if K x = true then s.hp.get? x else E x
   /-- Every identity not yet issued is selected, so a block allocated during
@@ -117,6 +118,7 @@ structure MR (K : Nat → Bool) (E : Nat → Option Value) (ms mb : Mem) : Prop 
   next : mb.next = ms.next
   ah : mb.ah = ms.ah
   al : mb.al = ms.al
+  ro : mb.ro = ms.ro
   out : ∀ x, K x = false → ms.hp.get? x = none
   hp : ∀ x, mb.hp.get? x = if K x = true then ms.hp.get? x else E x
   fresh : ∀ x, ms.next ≤ x → K x = true
@@ -125,10 +127,10 @@ variable {K : Nat → Bool} {E : Nat → Option Value}
 
 theorem MR.st {ms mb : Mem} (R : MR K E ms mb) (loc : Env) :
     StR K E (ms.toStore loc) (mb.toStore loc) :=
-  ⟨R.glb, rfl, R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
+  ⟨R.glb, rfl, R.next, R.ah, R.al, R.ro, R.out, R.hp, R.fresh⟩
 
 theorem StR.toMem {s b : Store} (R : StR K E s b) : MR K E s.toMem b.toMem :=
-  ⟨R.glb, R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
+  ⟨R.glb, R.next, R.ah, R.al, R.ro, R.out, R.hp, R.fresh⟩
 
 theorem StR.withLoc {s b : Store} (R : StR K E s b) (loc : Env) :
     StR K E (s.toMem.toStore loc) (b.toMem.toStore loc) := R.toMem.st loc
@@ -146,6 +148,7 @@ theorem StR.rootVal (R : StR K E s b) {r : Root} {v : Value} (h : s.rootVal r = 
     cases hk : K x
     · rw [R.out x hk] at h; cases h
     · simpa using h
+  | ro g => simp only [Store.rootVal, R.ro] at h ⊢; exact h
 
 theorem StR.readPath (R : StR K E s b) {p : Path} {v : Value} (h : s.readPath p = some v) :
     b.readPath p = some v := by
@@ -158,19 +161,21 @@ theorem StR.setRoot (R : StR K E s b) {r : Root} (hr : (s.rootVal r).isSome) (w 
     StR K E (s.setRoot r w) (b.setRoot r w) := by
   cases r with
   | glob g =>
-    exact ⟨by simp only [Store.setRoot, R.glb], R.loc, R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
+    exact ⟨by simp only [Store.setRoot, R.glb], R.loc, R.next, R.ah, R.al, R.ro, R.out, R.hp, R.fresh⟩
   | blk x =>
     have hk : K x = true := by
       cases e : K x
       · simp [Store.rootVal, R.out x e] at hr
       · rfl
-    refine ⟨R.glb, R.loc, R.next, R.ah, R.al, fun y hy => ?_, fun y => ?_, R.fresh⟩
+    refine ⟨R.glb, R.loc, R.next, R.ah, R.al, R.ro, fun y hy => ?_, fun y => ?_, R.fresh⟩
     · have hne : y ≠ x := fun e => by rw [e, hk] at hy; cases hy
       simp only [Store.setRoot]; rw [Heap.get?_set_ne _ hne]; exact R.out y hy
     · simp only [Store.setRoot]
       by_cases e : y = x
       · subst e; simp only [Heap.get?_set_self, R.hp y, hk, if_true]
       · rw [Heap.get?_set_ne _ e, Heap.get?_set_ne _ e, R.hp y]
+  | ro g =>
+    exact ⟨R.glb, R.loc, R.next, R.ah, R.al, by simp only [Store.setRoot, R.ro], R.out, R.hp, R.fresh⟩
 
 theorem StR.writePath (R : StR K E s b) {p : Path} {w : Value} {s' : Store}
     (h : s.writePath p w = some s') : ∃ b', b.writePath p w = some b' ∧ StR K E s' b' := by
@@ -191,14 +196,14 @@ theorem StR.getLocal (R : StR K E s b) (x : Ident) : b.getLocal x = s.getLocal x
 
 theorem StR.setLocal (R : StR K E s b) (x : Ident) (v : Value) :
     StR K E (s.setLocal x v) (b.setLocal x v) :=
-  ⟨R.glb, by simp only [Store.setLocal, R.loc], R.next, R.ah, R.al, R.out, R.hp, R.fresh⟩
+  ⟨R.glb, by simp only [Store.setLocal, R.loc], R.next, R.ah, R.al, R.ro, R.out, R.hp, R.fresh⟩
 
 theorem StR.evalIndex (R : StR K E s b) (i : Index) : evalIndex b i = evalIndex s i := by
   cases i <;> simp only [CSubset.evalIndex, R.getLocal]
 
 theorem StR.resolve (R : StR K E s b) : ∀ l : LVal, Rel Eq (resolve s l) (resolve b l)
   | .var x => by simp only [CSubset.resolve, R.getLocal]; exact rel_eq_refl _
-  | .glob g => by simp only [CSubset.resolve, R.glb]; exact rel_eq_refl _
+  | .glob g => by simp only [CSubset.resolve, R.glb, R.ro]; exact rel_eq_refl _
   | .deref p => by
     simp only [CSubset.resolve, R.getLocal]
     intro a h
@@ -264,12 +269,16 @@ theorem StR.writeLoc (R : StR K E s b) (l : Loc) (v : Value) :
   | glb p =>
     intro a h
     simp only [CSubset.writeLoc] at h ⊢
-    cases hw : s.writePath p v with
-    | none => rw [hw] at h; cases h
-    | some s' =>
-      rw [hw] at h; cases h
-      obtain ⟨b', hb, R'⟩ := R.writePath hw
-      rw [hb]; exact ⟨b', rfl, R'⟩
+    split at h
+    · cases h
+    · next hro =>
+      simp only [hro, ↓reduceIte]
+      cases hw : s.writePath p v with
+      | none => rw [hw] at h; cases h
+      | some s' =>
+        rw [hw] at h; cases h
+        obtain ⟨b', hb, R'⟩ := R.writePath hw
+        rw [hb]; exact ⟨b', rfl, R'⟩
 
 theorem StR.spanOfLoc (R : StR K E s b) (l : Loc) (o n : Value) :
     Rel Eq (spanOfLoc s l o n) (spanOfLoc b l o n) := by
@@ -427,7 +436,7 @@ relation selects (`fresh`). -/
 theorem StR.allocBlock (R : StR K E s b) (v : Value) (ev : AllocEv) :
     StR K E { (s.allocBlock v).1 with ah := ev :: s.ah } { (b.allocBlock v).1 with ah := ev :: s.ah } := by
   have hk : K s.next = true := R.fresh _ (Nat.le_refl _)
-  refine ⟨R.glb, R.loc, by simp only [Store.allocBlock, R.next], rfl, R.al, fun y hy => ?_,
+  refine ⟨R.glb, R.loc, by simp only [Store.allocBlock, R.next], rfl, R.al, R.ro, fun y hy => ?_,
     fun y => ?_, fun y hy => R.fresh y ?_⟩
   · have hne : s.next ≠ y := fun e => by rw [← e, hk] at hy; cases hy
     simp only [Store.allocBlock, Heap.get?, hne, if_false]; exact R.out y hy
@@ -446,7 +455,7 @@ theorem StR.freeBlock (R : StR K E s b) {x : Nat} (hx : K x = true) (ev : AllocE
     intro h y
     rw [heap_get?_filter (fun k => !(k == x)) h y]
     by_cases e : y = x <;> simp [e]
-  refine ⟨R.glb, R.loc, R.next, rfl, R.al, fun y hy => ?_, fun y => ?_, R.fresh⟩
+  refine ⟨R.glb, R.loc, R.next, rfl, R.al, R.ro, fun y hy => ?_, fun y => ?_, R.fresh⟩
   · simp only [Store.freeBlock, hf]; split
     · rfl
     · exact R.out y hy
@@ -581,7 +590,7 @@ theorem execAt_frame {p : Program} {c₁ c₂ : Stmt → Store → Except Err (S
     · rw [if_neg hg, if_neg hg]
       have R1 : StR K E { s with ah := .refuse r :: s.ah }
           { b with next := s.next, ah := .refuse r :: s.ah } :=
-        ⟨R.glb, R.loc, rfl, rfl, R.al, R.out, R.hp, R.fresh⟩
+        ⟨R.glb, R.loc, rfl, rfl, R.al, R.ro, R.out, R.hp, R.fresh⟩
       exact rel_bind (r := StR K E) (R1.writeLoc _ _) fun _ _ R' => rel_ok ⟨R', rfl⟩
   | .free x _, _, s, b, R => by
     intro a h
@@ -692,11 +701,13 @@ allocator and the blocks `K` selects is `restrict m K` plus its own other
 blocks, when `K` selects every identity not yet issued. -/
 theorem MR.restrict_of {m m₂ : Mem} {K : Nat → Bool} (hg : m₂.glb = m.glb) (hn : m₂.next = m.next)
     (ha : m₂.ah = m.ah) (hal : m₂.al = m.al) (hfr : ∀ x, m.next ≤ x → K x = true)
-    (hK : ∀ x, K x = true → m₂.hp.get? x = m.hp.get? x) : MR K (rest m₂ K) (restrict m K) m₂ where
+    (hK : ∀ x, K x = true → m₂.hp.get? x = m.hp.get? x) (hro : m₂.ro = m.ro := by rfl) :
+    MR K (rest m₂ K) (restrict m K) m₂ where
   glb := hg
   next := hn
   ah := ha
   al := hal
+  ro := hro
   out x hx := by rw [restrict_get?]; simp [hx]
   hp x := by
     rw [restrict_get?]
@@ -721,13 +732,13 @@ theorem callAt_split {p : Program} (hp : p.hostFree = true) {d : Nat} {m m₂ ms
     (hfr : ∀ x, m.next ≤ x → K x = true)
     (h : callAt p d (restrict m K) f args = .ok (ms', v))
     (hg : m₂.glb = m.glb) (hn : m₂.next = m.next) (ha : m₂.ah = m.ah) (hal : m₂.al = m.al)
-    (hK : ∀ x, K x = true → m₂.hp.get? x = m.hp.get? x) :
+    (hK : ∀ x, K x = true → m₂.hp.get? x = m.hp.get? x) (hro : m₂.ro = m.ro := by rfl) :
     ∃ m', callAt p d m₂ f args = .ok (m', v) ∧ m'.glb = ms'.glb ∧ m'.next = ms'.next ∧
       m'.ah = ms'.ah ∧ m'.al = ms'.al ∧
       (∀ x, K x = false → ms'.hp.get? x = none) ∧
       (∀ x, K x = true → m'.hp.get? x = ms'.hp.get? x) ∧
       (∀ x, K x = false → m'.hp.get? x = m₂.hp.get? x) := by
-  obtain ⟨m', hc, R⟩ := callAt_frame hp (MR.restrict_of hg hn ha hal hfr hK) h
+  obtain ⟨m', hc, R⟩ := callAt_frame hp (MR.restrict_of hg hn ha hal hfr hK hro) h
   refine ⟨m', hc, R.glb, R.next, R.ah, R.al, R.out, fun x hx => by rw [R.hp x, if_pos hx],
     fun x hx => ?_⟩
   rw [R.hp x]; simp [hx, Frame.rest]

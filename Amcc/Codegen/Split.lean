@@ -49,28 +49,29 @@ open CSubset
 /-- A top-level declaration, as one sum rather than three lists. It exists so
 "which declarations does this half carry" is a single list equation. -/
 inductive Decl where
-  | strct (sd : StructDef)
-  | globl (g : GlobalDef)
-  | fn    (fd : FunDef)
+  | strct   (sd : StructDef)
+  | globl   (g : GlobalDef)
+  | roGlobl (g : GlobalDef)
+  | fn      (fd : FunDef)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Every top-level declaration of a translation unit, in emission order —
 which is the order `Program`'s three lists already fix. -/
 def decls (p : Program) : List Decl :=
-  p.structs.map .strct ++ p.globals.map .globl ++ p.funs.map .fn
+  p.structs.map .strct ++ p.globals.map .globl ++ p.ro.map .roGlobl ++ p.funs.map .fn
 
 /-- The declarations that carry a *definition*: the storage a global occupies
 and the body a function has. A struct definition is not among them, because a
 struct is defined in the header outright — there is no second half of it for
 the implementation to carry. -/
 def defs (p : Program) : List Decl :=
-  p.globals.map .globl ++ p.funs.map .fn
+  p.globals.map .globl ++ p.ro.map .roGlobl ++ p.funs.map .fn
 
 /-- **The split.** A partition of the definitions, plus the mirroring that
 gives the header its `extern`s and prototypes. -/
 def split (p : Program) : Program × Program :=
-  ( { structs := p.structs, globals := p.globals, funs := p.funs }
-  , { structs := [],        globals := p.globals, funs := p.funs } )
+  ( { structs := p.structs, globals := p.globals, funs := p.funs, ro := p.ro }
+  , { structs := [],        globals := p.globals, funs := p.funs, ro := p.ro } )
 
 /-- The header half. -/
 abbrev header (p : Program) : Program := (split p).1
@@ -126,6 +127,12 @@ defined in the implementation.
 checked by: `lake build` -/
 theorem split_globals (p : Program) :
     (header p).globals = p.globals ∧ (impl p).globals = p.globals := ⟨rfl, rfl⟩
+
+/-- Both halves carry every read-only global the input does.
+
+checked by: `lake build` -/
+theorem split_ro (p : Program) :
+    (header p).ro = p.ro ∧ (impl p).ro = p.ro := ⟨rfl, rfl⟩
 
 /-- Membership, the form a consumer asking "is my function still there?"
 wants.
