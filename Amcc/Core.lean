@@ -101,6 +101,7 @@ import Amcc.Gen.Thash
 import Amcc.Gen.Seq
 import Amcc.Gen.Schema
 import Amcc.Gen.Fuzz
+import Amcc.Gen.SpanFuzz
 import Amcc.Gen.Statements
 
 /-!
