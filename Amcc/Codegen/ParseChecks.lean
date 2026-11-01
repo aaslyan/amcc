@@ -1,5 +1,6 @@
 import Amcc.Codegen.Parse
 import Amcc.Codegen.PrintChecks
+import Amcc.CSubset.SpanChecks
 
 /-!
 # Reading the printed C back, exercised (local addition)
@@ -88,6 +89,49 @@ def leftNested : Program :=
 -- Tampered or missing `cs_*` helper definition is rejected.
 #guard (staticFuns { structs := [], globals := [], funs := [] }
     "static bool f(uint64_t a, uint64_t b);\nstatic bool f(uint64_t a, uint64_t b) {\n  return cs_slt(a, b);\n}\n").isNone
+
+/-! ## Spans (card `csubset-bytespan`) -/
+
+-- The span program reads back, header included.
+#guard roundTrips CSubset.SpanChecks.spanDemo
+
+-- Its printed forms, as the card fixes them.
+#guard Print.expr (.spanLen (.rd (.var "s"))) == "(s).n"
+#guard Print.expr (.spanAt (.rd (.var "s")) (.rd (.var "i"))) == "(s).p[i]"
+#guard Print.expr (.spanOf (.fld (.deref "r") "name") (.lit (.u32 0)) (.rd (.var "n")))
+  == "amcc_span_of(r->name, 0u, n)"
+#guard Print.expr (.spanSub (.rd (.var "s")) (.lit (.u32 1)) (.lit (.u32 2)))
+  == "amcc_span_sub(s, 1u, 2u)"
+
+-- A program without spans prints no span header.
+#guard ((Print.program (genC Schema.Examples.orders)).splitOn "amcc_span").length == 1
+
+-- Without its header, or with a changed one, the span program does not read back.
+#guard (program2 [] ((headerBody (Codegen.header CSubset.SpanChecks.spanDemo)).replace
+    Print.spanHeaderText "") (implBody (Codegen.impl CSubset.SpanChecks.spanDemo))).isNone
+#guard (program2 [] ((headerBody (Codegen.header CSubset.SpanChecks.spanDemo)).replace
+    "{ a + off, len }" "{ a + off + 1, len }")
+    (implBody (Codegen.impl CSubset.SpanChecks.spanDemo))).isNone
+
+-- `(g).n` on a struct is C's field access, not a span length: refused.
+def structG : Program :=
+  { structs := [{ name := "S", fields := [("n", .scalar .u32)] }],
+    globals := [⟨"g", .strct "S"⟩], funs := [] }
+
+#guard (staticFuns structG
+    "static uint32_t f(void);\nstatic uint32_t f(void) {\n  return (g).n;\n}\n").isNone
+
+#guard (staticFuns structG
+    "static uint32_t f(void);\nstatic uint32_t f(void) {\n  return g.n;\n}\n").isSome
+
+-- A span operand that is a conditional reads back.
+#guard (staticFuns { structs := [], globals := [], funs := [] }
+    "static uint8_t f(bool c, amcc_span a, amcc_span b);\n\
+     static uint8_t f(bool c, amcc_span a, amcc_span b) {\n  return ((c ? a : b)).p[0u];\n}\n")
+  == some [{ name := "f", params := [("c", .scalar .bool), ("a", .span), ("b", .span)],
+             ret := some (.scalar .u8), locals := [],
+             body := .ret (some (.spanAt (.cond (.rd (.var "c")) (.rd (.var "a")) (.rd (.var "b")))
+               (.lit (.u32 0)))) }]
 
 end ParseChecks
 end Codegen

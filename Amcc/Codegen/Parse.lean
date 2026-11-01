@@ -34,6 +34,11 @@ What the parser reads is C, read as C reads it, restricted to the dialect:
   being initialised. Likewise a constant `Nu` is a `uint8_t` literal where
   the context is `uint8_t` and a `uint32_t` one otherwise. Neither choice
   changes a value the evaluator computes.
+- **Spans** (card `csubset-bytespan`). The span header
+  (`Print.spanHeaderText`) is read only verbatim, as one token, and only
+  where the program uses spans; `amcc_span_of(…)`, `amcc_span_sub(…)`,
+  `(s).n` and `(s).p[i]` are the span forms, the operand of `.n` and `.p[i]`
+  read back only when it is a span. A lone `(e)` reads as `e`.
 - **Statement sequences** are right-nested (`Stmt.block`'s shape); a program
   whose `seq`s nest the other way prints the same text and does not parse back
   to itself — the check then fails, which is the point of a check.
