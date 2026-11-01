@@ -57,6 +57,7 @@ import Amcc.Codegen.PrintChecks
 import Amcc.Codegen.Parse
 import Amcc.Codegen.ParseChecks
 import Amcc.Codegen.SpanC
+import Amcc.Codegen.IntC
 import Amcc.Gen.Basic
 import Amcc.Gen.Llist
 import Amcc.Logic.Loop

@@ -10,7 +10,7 @@ list with a `file:line:col` message.
 
 | area | what you can write |
 |---|---|
-| **integer types** | `uint8_t`, `uint32_t`, `uint64_t`, `bool` (unsigned; arithmetic wraps as C defines) |
+| **integer types** | `uint8_t`, `uint32_t`, `uint64_t`, `bool` (unsigned; arithmetic wraps at the operand's width). C computes `uint8_t` arithmetic in `int`, so a `u8` operator is written with its result cast back, `((uint8_t)(a + b))`, `((uint8_t)(~a))`: the printer always does, and the parse-back refuses `uint8_t` arithmetic without the cast. Target assumption: 32-bit `int` (so `uint32_t` is not promoted); `Codegen.IntC` proves the printed operators agree with the semantics under it |
 | **signed values** | as 64-bit words with explicit helpers: `cs_is_neg`, `cs_slt`, `cs_sle`, overflow-checked `+ - *` (`addOvf`, `subOvf`, `mulOvf`) |
 | **structs** | named structs with scalar, array, struct and pointer fields |
 | **arrays** | fixed size (`T a[N]`, `N` a constant), indexed by a `uint32_t` local; out-of-range is a proof obligation, not a run-time check |

@@ -18,7 +18,7 @@ open CSubset Parse Templates.ArrayTable
 
 /-- `parse (print P) = P` for a program, by its two printed halves. -/
 def roundTrips (p : Program) : Bool :=
-  program2 p.hosts (headerBody (Codegen.header p)) (implBody (Codegen.impl p)) == some p
+  program2 p.hosts (headerBody (Codegen.header p)) (implBody p.structs (Codegen.impl p)) == some p
 
 -- The golden programs of `PrintChecks`: a table, the degenerate table, and the
 -- trap / `/` / `%` example (which brings the trap prototype into the header).
@@ -75,8 +75,8 @@ def leftNested : Program :=
 
 -- Signed-word helpers (`cs_*`) round-trip only when the exact required `static inline` helper definitions are present.
 #guard (staticFuns { structs := [], globals := [], funs := [] }
-    ("static inline " ++ Print.funDef csIsNegFun ++ "static inline " ++ Print.funDef csSltFun ++
-     "static inline " ++ Print.funDef csSleFun ++ "static inline " ++ Print.funDef csMulOvfFun ++
+    ("static inline " ++ Print.funDef {} csIsNegFun ++ "static inline " ++ Print.funDef {} csSltFun ++
+     "static inline " ++ Print.funDef {} csSleFun ++ "static inline " ++ Print.funDef {} csMulOvfFun ++
      "\nstatic bool f(uint64_t a, uint64_t b);\nstatic bool f(uint64_t a, uint64_t b) {\n  bool r = false;\n  r = cs_sle(a, b);\n  return (r || (cs_is_neg(a) || (cs_slt(a, b) || cs_mul_ovf(a, b))));\n}\n"))
   == some [{ name := "f", params := [("a", .scalar .u64), ("b", .scalar .u64)],
              ret := some (.scalar .bool), locals := [LocalDef.zeroed "r" .bool],
@@ -96,11 +96,11 @@ def leftNested : Program :=
 #guard roundTrips CSubset.SpanChecks.spanDemo
 
 -- Its printed forms, as the card fixes them.
-#guard Print.expr (.spanLen (.rd (.var "s"))) == "(s).n"
-#guard Print.expr (.spanAt (.rd (.var "s")) (.rd (.var "i"))) == "(s).p[i]"
-#guard Print.expr (.spanOf (.fld (.deref "r") "name") (.lit (.u32 0)) (.rd (.var "n")))
+#guard Print.expr {} (.spanLen (.rd (.var "s"))) == "(s).n"
+#guard Print.expr {} (.spanAt (.rd (.var "s")) (.rd (.var "i"))) == "(s).p[i]"
+#guard Print.expr {} (.spanOf (.fld (.deref "r") "name") (.lit (.u32 0)) (.rd (.var "n")))
   == "amcc_span_of(r->name, 0u, n)"
-#guard Print.expr (.spanSub (.rd (.var "s")) (.lit (.u32 1)) (.lit (.u32 2)))
+#guard Print.expr {} (.spanSub (.rd (.var "s")) (.lit (.u32 1)) (.lit (.u32 2)))
   == "amcc_span_sub(s, 1u, 2u)"
 
 -- A program without spans prints no span header.
@@ -108,10 +108,10 @@ def leftNested : Program :=
 
 -- Without its header, or with a changed one, the span program does not read back.
 #guard (program2 [] ((headerBody (Codegen.header CSubset.SpanChecks.spanDemo)).replace
-    Print.spanHeaderText "") (implBody (Codegen.impl CSubset.SpanChecks.spanDemo))).isNone
+    Print.spanHeaderText "") (implBody CSubset.SpanChecks.spanDemo.structs (Codegen.impl CSubset.SpanChecks.spanDemo))).isNone
 #guard (program2 [] ((headerBody (Codegen.header CSubset.SpanChecks.spanDemo)).replace
     "{ a + off, len }" "{ a + off + 1, len }")
-    (implBody (Codegen.impl CSubset.SpanChecks.spanDemo))).isNone
+    (implBody CSubset.SpanChecks.spanDemo.structs (Codegen.impl CSubset.SpanChecks.spanDemo))).isNone
 
 -- `(g).n` on a struct is C's field access, not a span length: refused.
 def structG : Program :=
@@ -132,6 +132,56 @@ def structG : Program :=
              ret := some (.scalar .u8), locals := [],
              body := .ret (some (.spanAt (.cond (.rd (.var "c")) (.rd (.var "a")) (.rd (.var "b")))
                (.lit (.u32 0)))) }]
+
+/-! ### `uint8_t` arithmetic (`Print.wrapU8`)
+
+A row with a byte field and a byte global, and a function that uses every
+`u8` arithmetic and bitwise operator, `~`, a comparison of a difference, a
+constant on either side, an explicit cast of a `u8` sum (printed with two
+casts), and a cast of a `u32` sum (one cast, read back as a cast). -/
+
+def u8Prog : Program :=
+  let r := Expr.rd (.fld (.deref "p") "b")
+  let x := Expr.rd (.var "x")
+  let g := Expr.rd (.glob "g")
+  let k := Expr.lit (.u8 7)
+  { structs := [{ name := "R", fields := [("b", .scalar .u8), ("w", .scalar .u32)] }],
+    globals := [⟨"g", .scalar .u8⟩],
+    funs := [{
+      name := "f", params := [("p", .ptr (.strct "R")), ("x", .scalar .u8)],
+      ret := some (.scalar .bool), locals := [LocalDef.zeroed "y" .u8],
+      body := .seq (.assign (.var "y") (.bin .shr (.bin .add r x) (.lit (.u8 1))))
+        (.seq (.assign (.glob "g") (.un .bnot (.bin .mul (.bin .sub k x) g)))
+        (.seq (.assign (.var "y") (.bin .bxor (.bin .band (.bin .div x k) (.bin .mod g x))
+                  (.bin .bor k (.cast .u8 (.bin .add x g)))))
+        (.seq (.assign (.fld (.deref "p") "b")
+                  (.cast .u8 (.bin .add (.rd (.fld (.deref "p") "w")) (.lit (.u32 1)))))
+          (.ret (some (.bin .lt (.bin .sub x g) (.rd (.var "y")))))))) }] }
+
+#guard roundTrips u8Prog
+
+def printsLine (p : Program) (l : String) : Bool := ((Print.program p).splitOn l).length == 2
+
+#guard printsLine u8Prog "y = ((uint8_t)(((uint8_t)(p->b + x)) >> 1u));"
+#guard printsLine u8Prog "g = ((uint8_t)(~((uint8_t)(((uint8_t)(7u - x)) * g))));"
+#guard printsLine u8Prog "((uint8_t)((uint8_t)(x + g)))"
+#guard printsLine u8Prog "p->b = ((uint8_t)(p->w + 1u));"
+#guard printsLine u8Prog "return (((uint8_t)(x - g)) < y);"
+
+-- Without its cast a `uint8_t` operation is C's `int` one: refused, in any
+-- position; a cast of the `u32` sum stays a cast.
+#guard (staticFuns { structs := [], globals := [], funs := [] }
+    "static bool f(uint8_t x, uint8_t y);\nstatic bool f(uint8_t x, uint8_t y) {\n  return ((x - y) < 3u);\n}\n").isNone
+#guard (staticFuns { structs := [], globals := [], funs := [] }
+    "static uint8_t f(uint8_t x);\nstatic uint8_t f(uint8_t x) {\n  return (~x);\n}\n").isNone
+#guard (staticFuns { structs := [], globals := [], funs := [] }
+    "static uint8_t f(uint8_t x);\nstatic uint8_t f(uint8_t x) {\n  return ((uint8_t)(~x));\n}\n")
+  == some [{ name := "f", params := [("x", .scalar .u8)], ret := some (.scalar .u8), locals := [],
+             body := .ret (some (.un .bnot (.rd (.var "x")))) }]
+#guard (staticFuns { structs := [], globals := [], funs := [] }
+    "static uint8_t f(uint32_t x);\nstatic uint8_t f(uint32_t x) {\n  return ((uint8_t)(x + 1u));\n}\n")
+  == some [{ name := "f", params := [("x", .scalar .u32)], ret := some (.scalar .u8), locals := [],
+             body := .ret (some (.cast .u8 (.bin .add (.rd (.var "x")) (.lit (.u32 1))))) }]
 
 end ParseChecks
 end Codegen

@@ -292,6 +292,20 @@ So the honest statement of what AMCC currently certifies is *"the generated
 AST implements a map"*, plus *"the printer agrees with the semantics on the
 cases we ran"*. The gap between those two is the printer.
 
+Two pieces of C's reading are proved rather than tested. `Codegen.SpanC`
+reads the span helpers in a model of C17 pointers. `Codegen.IntC` reads the
+infix integer operators, `~`, `!` and the casts in a model of C17's integer
+rules (promotions, the usual arithmetic conversions, unsigned wrap, signed
+overflow undefined; target: 32-bit two's-complement `int`): on operands that
+are the semantics' values, C's result is defined and is the semantics'
+result. That needs the printer's `(uint8_t)` cast on every `u8` arithmetic or
+bitwise operator (`Print.wrapU8`): C computes `a + b`, `a - b`, `a * b`, `~a`
+on `uint8_t` in `int`, so before the cast `(a - b) < c` and `(a + b) >> 1u`
+meant something else in C (`IntC.old_sub_lt`, `old_add_shr`;
+`scripts/u8-fuzz.sh` catches the old printer on about a fifth of random
+calls). `Parse` refuses a `u8` operator printed without the cast, so the
+per-file parse-back check covers it for every shipped file.
+
 **What would discharge it.** A formal semantics for the fragment of C the
 printer targets, and a theorem that `Print.program p` denotes what
 `execStmt p` computes. That is a substantially larger project than everything

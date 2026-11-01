@@ -37,9 +37,9 @@ open Generated.shop CSubset Codegen.Print
 def main : IO Unit := do
   IO.println "#include \"shop_gen.h\""
   IO.println ""
-  IO.println (funDef checkCartDef)
-  IO.println (funDef placeOrderDef)
-  IO.println (funDef cancelOrderDef)
+  IO.println (funDef (Env.ofProgram Generated.shop.program) checkCartDef)
+  IO.println (funDef (Env.ofProgram Generated.shop.program) placeOrderDef)
+  IO.println (funDef (Env.ofProgram Generated.shop.program) cancelOrderDef)
 EOF
 
 lake env lean --run "$tmp/EmitClient.lean" > "$tmp/shop_client.c"

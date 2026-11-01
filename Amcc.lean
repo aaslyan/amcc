@@ -196,6 +196,10 @@ that should fail does not.)
                           in three modes: one self-contained translation unit,
                           or `<name>_gen.h` + `<name>_gen.c`
 - `Codegen.PrintChecks` — byte-for-byte golden tests of the printed output
+- `Codegen.IntC`        — the printed integer operators read in a model of
+                          C17's integer rules (32-bit `int`): C computes what
+                          the semantics computes, given the `(uint8_t)` cast
+                          the printer puts on every `u8` operator
 
 `lake exe amcc` prints the generated C for an example schema, `--out <dir>`
 writes the two-file layout, and `--ssim <file>` runs the front end's round trip;

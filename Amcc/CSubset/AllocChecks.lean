@@ -153,12 +153,12 @@ example : Wf.check { structs := [], globals := [], funs := [{ mk with locals := 
 
 open Codegen
 
-#guard Print.stmt 1 mk.body ==
+#guard Print.stmt {} 1 mk.body ==
   "  n = amcc_alloc(sizeof(struct node));\n  if (n != NULL) {\n    n->key = k;\n  }\n  return n;\n"
-#guard Print.stmt 1 rm.body == "  amcc_free(n, sizeof(struct node));\n"
-#guard Print.stmt 1 arr.body ==
+#guard Print.stmt {} 1 rm.body == "  amcc_free(n, sizeof(struct node));\n"
+#guard Print.stmt {} 1 arr.body ==
   "  t = amcc_alloc_n(c, sizeof(uint64_t));\n  (*t)[0u] = 7ull;\n  return t;\n"
-#guard Print.stmt 1 rmArr.body == "  amcc_free_n(t);\n"
+#guard Print.stmt {} 1 rmArr.body == "  amcc_free_n(t);\n"
 
 -- The runtime's header is included exactly when the program allocates.
 #guard (Print.program prog).startsWith
@@ -167,12 +167,12 @@ open Codegen
 
 -- `parse (print P) = P`, by the two printed halves.
 #guard Parse.program2 prog.hosts (Parse.headerBody (Codegen.header prog))
-  (Parse.implBody (Codegen.impl prog)) == some prog
+  (Parse.implBody prog.structs (Codegen.impl prog)) == some prog
 
 -- Without the include, the same bodies do not read back.
 #guard (Parse.program2 prog.hosts
   ((Parse.headerBody (Codegen.header prog)).drop "#include \"amcc_alloc.h\"\n\n".length)
-  (Parse.implBody (Codegen.impl prog))).isNone
+  (Parse.implBody prog.structs (Codegen.impl prog))).isNone
 
 end AllocChecks
 end CSubset

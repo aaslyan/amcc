@@ -121,63 +121,159 @@ def isParenBin : BinOp → Bool
   | .slt | .sle | .addOvf | .subOvf | .mulOvf => false
   | _                                         => true
 
-def expr : Expr → String
+/-! ## `uint8_t` results
+
+C promotes a `uint8_t` operand to `int` before any arithmetic (C17
+6.3.1.1p2, 6.3.1.8), so `a + b`, `a - b`, `a * b` and `~a` on two `uint8_t`
+values do not wrap at 8 bits as the subset's `UInt8` operators do, and their
+`int` result then feeds the enclosing operator: `(a + b) >> 1u` or
+`a - b < c` mean something else in C. So every `u8`-typed arithmetic or
+bitwise result is printed converted back, `((uint8_t)(a + b))` (6.3.1.3p2:
+reduction modulo 256), which is exactly the subset's value. `/`, `%`, `&`,
+`|`, `^` and `>>` on exact `uint8_t` values already stay below 256; they get
+the same cast, so the rule has no exceptions. Comparisons need none: their
+operands are then exact. `uint32_t` is not promoted, given a 32-bit `int`
+(the target assumption, stated in `IntC`), and `uint64_t` never is.
+`Codegen.IntC` reads the printed forms in a model of C's integer rules and
+proves they agree with `evalBin`/`evalUn`; `Parse` reads the cast back and
+refuses a `uint8_t` operation printed without it.
+
+Deciding needs the operand's type, so the printer carries what names mean
+(`Env`): the structs, the globals, and the function's parameters and locals. -/
+
+/-- What the printer knows about names. `castU8 := false` prints the bare
+operator, as the printer did before the cast; only the differential test
+(`Gen.U8Fuzz`, the planted printer) sets it. -/
+structure Env where
+  structs : List StructDef := []
+  globals : List GlobalDef := []
+  vars    : List (Ident × ValTy) := []
+  castU8  : Bool := true
+
+def Env.ofProgram (p : Program) : Env := { structs := p.structs, globals := p.globals }
+
+/-- The environment inside a function: its parameters and locals added. -/
+def Env.forFun (env : Env) (fd : FunDef) : Env :=
+  { env with vars := fd.params ++ fd.locals.map (fun ld => (ld.name, ld.ty)) }
+
+def Env.var? (env : Env) (x : Ident) : Option Ty :=
+  (env.vars.find? (·.1 == x)).map (·.2.toTy)
+
+def Env.lval (env : Env) : LVal → Option Ty
+  | .var x   => env.var? x
+  | .glob g  => (env.globals.find? (·.name == g)).map (·.ty)
+  | .deref p => match env.var? p with | some (.ptr t) => some t | _ => none
+  | .fld l f => match env.lval l with
+    | some (.strct n) =>
+      ((env.structs.find? (·.name == n)).bind fun sd => sd.fields.find? (·.1 == f)).map (·.2)
+    | _ => none
+  | .idx l _ => match env.lval l with | some (.arr t _) => some t | _ => none
+
+/-- The arithmetic and bitwise operators: the ones whose result has the
+operands' type. -/
+def arithOp : BinOp → Bool
+  | .add | .sub | .mul | .div | .mod | .band | .bor | .bxor | .shr => true
+  | _ => false
+
+/-- An expression's scalar type, as `Wf.inferExpr` gives it on a well-typed
+expression (the operands of an arithmetic operator agree; a constant takes
+its type from the other one). -/
+def exTy (env : Env) : Expr → Option ScalarTy
+  | .lit (.u8 _)   => some .u8
+  | .lit (.u32 _)  => some .u32
+  | .lit (.u64 _)  => some .u64
+  | .lit (.bool _) => some .bool
+  | .rd l => match env.lval l with | some (.scalar t) => some t | _ => none
+  | .un .bnot e => exTy env e
+  | .un _ _ => some .bool
+  | .bin o a b =>
+    if arithOp o then
+      match exTy env a with
+      | some t => some t
+      | none => exTy env b
+    else some .bool
+  | .cast t _ => some t
+  | .cond _ a b =>
+    match exTy env a with
+    | some t => some t
+    | none => exTy env b
+  | .spanLen _ => some .u32
+  | .spanAt _ _ => some .u8
+  | _ => none
+
+/-- Does the printer convert this expression's result back to `uint8_t`? -/
+def wrapU8 (env : Env) : Expr → Bool
+  | .un .bnot e  => env.castU8 && exTy env e == some .u8
+  | .bin o a b   => env.castU8 && arithOp o && exTy env (.bin o a b) == some .u8
+  | _            => false
+
+def u8Cast (s : String) : String := s!"((uint8_t){s})"
+
+def expr (env : Env) : Expr → String
   | .lit l            => lit l
   | .rd l             => lval l
-  | .un .isNeg e      => s!"cs_is_neg({expr e})"
-  | .un o e           => s!"({unOp o}{expr e})"
-  | .bin .slt a b     => s!"cs_slt({expr a}, {expr b})"
-  | .bin .sle a b     => s!"cs_sle({expr a}, {expr b})"
-  | .bin .addOvf a b  => s!"cs_add_ovf({expr a}, {expr b})"
-  | .bin .subOvf a b  => s!"cs_sub_ovf({expr a}, {expr b})"
-  | .bin .mulOvf a b  => s!"cs_mul_ovf({expr a}, {expr b})"
-  | .bin o a b        => s!"({expr a} {binOp o} {expr b})"
-  | .cast t e         => s!"(({scalarTy t}){expr e})"
+  | .un .isNeg e      => s!"cs_is_neg({expr env e})"
+  | .un o e           =>
+    let s := s!"({unOp o}{expr env e})"
+    if wrapU8 env (.un o e) then u8Cast s else s
+  | .bin .slt a b     => s!"cs_slt({expr env a}, {expr env b})"
+  | .bin .sle a b     => s!"cs_sle({expr env a}, {expr env b})"
+  | .bin .addOvf a b  => s!"cs_add_ovf({expr env a}, {expr env b})"
+  | .bin .subOvf a b  => s!"cs_sub_ovf({expr env a}, {expr env b})"
+  | .bin .mulOvf a b  => s!"cs_mul_ovf({expr env a}, {expr env b})"
+  | .bin o a b        =>
+    let s := s!"({expr env a} {binOp o} {expr env b})"
+    if wrapU8 env (.bin o a b) then u8Cast s else s
+  | .cast t e         => s!"(({scalarTy t}){expr env e})"
   | .addr l           => s!"(&{lval l})"
-  | .cond c a b       => s!"({expr c} ? {expr a} : {expr b})"
+  | .cond c a b       => s!"({expr env c} ? {expr env a} : {expr env b})"
   | .null _           => "NULL"
   -- Spans (card `csubset-bytespan`): the array decays to `const uint8_t *`;
   -- the span operand of `.n` and `.p[i]` is parenthesised, like any other.
-  | .spanOf l o n     => s!"amcc_span_of({lval l}, {expr o}, {expr n})"
-  | .spanLen e        => s!"({expr e}).n"
-  | .spanAt e i       => s!"({expr e}).p[{expr i}]"
-  | .spanSub e o n    => s!"amcc_span_sub({expr e}, {expr o}, {expr n})"
+  | .spanOf l o n     => s!"amcc_span_of({lval l}, {expr env o}, {expr env n})"
+  | .spanLen e        => s!"({expr env e}).n"
+  | .spanAt e i       => s!"({expr env e}).p[{expr env i}]"
+  | .spanSub e o n    => s!"amcc_span_sub({expr env e}, {expr env o}, {expr env n})"
 
-def condExpr : Expr → String
-  | .un o e    => if isParenUn o then s!"{unOp o}{expr e}" else expr (.un o e)
-  | .bin o a b => if isParenBin o then s!"{expr a} {binOp o} {expr b}" else expr (.bin o a b)
-  | e          => expr e
+/-- A condition, its outer parentheses dropped (a `uint8_t` result keeps its
+cast; `Wf` makes a condition `bool`, so that is never reached). -/
+def condExpr (env : Env) : Expr → String
+  | e@(.un o e') =>
+    if isParenUn o && !wrapU8 env e then s!"{unOp o}{expr env e'}" else expr env e
+  | e@(.bin o a b) =>
+    if isParenBin o && !wrapU8 env e then s!"{expr env a} {binOp o} {expr env b}" else expr env e
+  | e          => expr env e
 
 def indent (n : Nat) : String := String.join (List.replicate n "  ")
 
-def stmt (ind : Nat) : Stmt → String
+def stmt (env : Env) (ind : Nat) : Stmt → String
   | .skip => s!"{indent ind};\n"
-  | .assign l e => s!"{indent ind}{lval l} = {expr e};\n"
-  | .seq a b => stmt ind a ++ stmt ind b
+  | .assign l e => s!"{indent ind}{lval l} = {expr env e};\n"
+  | .seq a b => stmt env ind a ++ stmt env ind b
   | .cond c a .skip =>
-    s!"{indent ind}if ({condExpr c}) \{\n" ++ stmt (ind + 1) a
+    s!"{indent ind}if ({condExpr env c}) \{\n" ++ stmt env (ind + 1) a
       ++ s!"{indent ind}}\n"
   | .cond c a b =>
-    s!"{indent ind}if ({condExpr c}) \{\n" ++ stmt (ind + 1) a
-      ++ s!"{indent ind}} else \{\n" ++ stmt (ind + 1) b
+    s!"{indent ind}if ({condExpr env c}) \{\n" ++ stmt env (ind + 1) a
+      ++ s!"{indent ind}} else \{\n" ++ stmt env (ind + 1) b
       ++ s!"{indent ind}}\n"
   | .forN x b body =>
     s!"{indent ind}for ({x} = 0u; {x} < {index b}; ++{x}) \{\n"
-      ++ stmt (ind + 1) body ++ s!"{indent ind}}\n"
+      ++ stmt env (ind + 1) body ++ s!"{indent ind}}\n"
   | .forW x b g body =>
-    s!"{indent ind}for ({x} = 0u; ({x} < {index b}) && {expr g}; ++{x}) \{\n"
-      ++ stmt (ind + 1) body ++ s!"{indent ind}}\n"
+    s!"{indent ind}for ({x} = 0u; ({x} < {index b}) && {expr env g}; ++{x}) \{\n"
+      ++ stmt env (ind + 1) body ++ s!"{indent ind}}\n"
   | .call none f args =>
-    s!"{indent ind}{f}({String.intercalate ", " (args.map expr)});\n"
+    s!"{indent ind}{f}({String.intercalate ", " (args.map (expr env))});\n"
   | .call (some d) f args =>
-    s!"{indent ind}{d} = {f}({String.intercalate ", " (args.map expr)});\n"
+    s!"{indent ind}{d} = {f}({String.intercalate ", " (args.map (expr env))});\n"
   | .ret none => s!"{indent ind}return;\n"
-  | .ret (some e) => s!"{indent ind}return {expr e};\n"
+  | .ret (some e) => s!"{indent ind}return {expr env e};\n"
   | .trap k => s!"{indent ind}me_trap({k});\n"
   | .host none f args =>
-    s!"{indent ind}{f}({String.intercalate ", " (args.map expr)});\n"
+    s!"{indent ind}{f}({String.intercalate ", " (args.map (expr env))});\n"
   | .host (some d) f args =>
-    s!"{indent ind}{d} = {f}({String.intercalate ", " (args.map expr)});\n"
+    s!"{indent ind}{d} = {f}({String.intercalate ", " (args.map (expr env))});\n"
   -- Allocation goes through the runtime's `amcc_alloc.h`: a row by its size,
   -- an array by its count and element size (`Stmt.alloc`).
   | .alloc x (.arr e _) (some i) =>
@@ -217,11 +313,14 @@ def funSig (fd : FunDef) : String :=
   | none    => s!"void {fd.name}({params})"
   | some vt => declare vt.toTy s!"{fd.name}({params})"
 
-def funDef (fd : FunDef) : String :=
+/-- A definition. `env` gives the program's structs and globals; the
+function's own names are added here. -/
+def funDef (env : Env) (fd : FunDef) : String :=
+  let env := env.forFun fd
   funSig fd ++ s!" \{\n"
     ++ String.join (fd.locals.map
-        (fun ld => s!"  {declareVal ld.ty ld.name} = {expr ld.init};\n"))
-    ++ stmt 1 fd.body
+        (fun ld => s!"  {declareVal ld.ty ld.name} = {expr env ld.init};\n"))
+    ++ stmt env 1 fd.body
     ++ s!"}\n"
 
 /-- A prototype: the signature and nothing else. `amc` prefixes each with a
@@ -303,7 +402,7 @@ def usedHelpers (fs : List FunDef) : List FunDef :=
 def csHelpersDef (fs : List FunDef) : String :=
   let hs := usedHelpers fs
   if hs.isEmpty then ""
-  else String.join (hs.map fun fd => "static inline " ++ funDef fd) ++ "\n"
+  else String.join (hs.map fun fd => "static inline " ++ funDef {} fd) ++ "\n"
 
 /-! ## Spans (card `csubset-bytespan`) -/
 
@@ -398,7 +497,7 @@ def program (p : Program) : String :=
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ hostProtos p
     ++ String.join (p.globals.map (fun g => globalDef g ++ "\n"))
-    ++ String.intercalate "\n" (p.funs.map funDef)
+    ++ String.intercalate "\n" (p.funs.map (funDef (Env.ofProgram p)))
 
 /-! ## The two-file layout
 
@@ -437,18 +536,20 @@ def header (name : String) (p : Program) : String :=
 /-- `<name>_gen.c`: the header's `#include` first, then the database global's
 definition, then the bodies. `amc` prefixes each definition with a
 `// --- <...>` marker; the AST carries the C name, so that is what the marker
-carries. -/
-def impl (name : String) (p : Program) : String :=
+carries. `ss` are the whole program's structs (the implementation half has
+none of its own), which the bodies' field types come from. -/
+def impl (name : String) (ss : List StructDef) (p : Program) : String :=
   banner s!"{name}_gen.c"
     ++ s!"#include \"{name}_gen.h\"\n\n"
     ++ String.join (p.globals.map (fun g => globalExtDef g ++ "\n"))
     ++ String.intercalate "\n"
-        (p.funs.map (fun fd => s!"// --- {fd.name}\n" ++ funDef fd))
+        (p.funs.map (fun fd => s!"// --- {fd.name}\n"
+          ++ funDef { structs := ss, globals := p.globals } fd))
 
 /-- The two files, from one program: `(header text, implementation text)`.
 The partition is `Codegen.split`'s and is proved there. -/
 def splitFiles (name : String) (p : Program) : String × String :=
-  (header name (Codegen.header p), impl name (Codegen.impl p))
+  (header name (Codegen.header p), impl name p.structs (Codegen.impl p))
 
 end Print
 end Codegen

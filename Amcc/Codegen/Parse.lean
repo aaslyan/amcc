@@ -34,6 +34,12 @@ What the parser reads is C, read as C reads it, restricted to the dialect:
   being initialised. Likewise a constant `Nu` is a `uint8_t` literal where
   the context is `uint8_t` and a `uint32_t` one otherwise. Neither choice
   changes a value the evaluator computes.
+- **`uint8_t` arithmetic.** C computes `a + b` on two `uint8_t` in `int`
+  (C17 6.3.1.1p2), so the printer writes the subset's 8-bit operator with its
+  result cast back, `((uint8_t)(a + b))` (`Print.wrapU8`, `Codegen.IntC`).
+  That cast reads back as the operator; a `uint8_t` operator without it is
+  refused, since C would read it differently. A cast of anything else stays
+  a cast.
 - **Spans** (card `csubset-bytespan`). The span header
   (`Print.spanHeaderText`) is read only verbatim, as one token, and only
   where the program uses spans; `amcc_span_of(…)`, `amcc_span_sub(…)`,
@@ -875,6 +881,31 @@ def u64Ty  : Option Ty := some (.scalar .u64)
 def u32Ty  : Option Ty := some (.scalar .u32)
 def spanTy : Option Ty := some .span
 
+def u8Ty : Option Ty := some (.scalar .u8)
+
+/-- A binary operator's operands, resolved by `ra`/`rb` against the type the
+context expects: a constant or `NULL` takes its type from the other operand. -/
+def binWith (c : Ctx) (o : BinOp) (aflex bflex : Bool) (ra rb : Option Ty → Option Expr)
+    (exp : Option Ty) : Option Expr :=
+  if o = .land || o = .lor then do
+    let a' ← ra boolTy
+    let b' ← rb boolTy
+    pure (.bin o a' b')
+  else if isSignedBin o then do
+    let a' ← ra u64Ty
+    let b' ← rb u64Ty
+    pure (.bin o a' b')
+  else
+    let hint := if isCmp o then none else exp
+    if aflex && !bflex then do
+      let b' ← rb hint
+      let a' ← ra (orElse (exTy c b') hint)
+      pure (.bin o a' b')
+    else do
+      let a' ← ra hint
+      let b' ← rb (orElse (exTy c a') hint)
+      pure (.bin o a' b')
+
 /-- Resolve an expression against the type its context expects. -/
 def resolveE (c : Ctx) : PExpr → Option Ty → Option Expr
   | .null, some (.ptr t) => some (.null t)
@@ -889,7 +920,24 @@ def resolveE (c : Ctx) : PExpr → Option Ty → Option Expr
   | .addr l, _ => (resolveL c l).map .addr
   | .un .lnot e, _ => (resolveE c e boolTy).map (.un .lnot)
   | .un .isNeg e, _ => (resolveE c e u64Ty).map (.un .isNeg)
-  | .un .bnot e, exp => (resolveE c e exp).map (.un .bnot)
+  | .un .bnot e, exp => do
+    let r ← (resolveE c e exp).map (.un .bnot)
+    if exTy c r = u8Ty then none else pure r
+  -- `((uint8_t)(a op b))` with `a op b` a `uint8_t` operation is how the
+  -- printer writes the subset's 8-bit operation (`Print.wrapU8`): the cast is
+  -- C's reduction modulo 256 that the subset's operator includes, so it reads
+  -- back as the operation. Otherwise a cast is a cast.
+  | .cast .u8 (.bin o a b), _ =>
+    if Print.arithOp o then
+      match binWith c o a.flex b.flex (resolveE c a) (resolveE c b) u8Ty with
+      | some r => if exTy c r = u8Ty then some r else (resolveE c (.bin o a b) none).map (.cast .u8)
+      | none => (resolveE c (.bin o a b) none).map (.cast .u8)
+    else (resolveE c (.bin o a b) none).map (.cast .u8)
+  | .cast .u8 (.un .bnot e), _ =>
+    match resolveE c e u8Ty with
+    | some e' => if exTy c e' = u8Ty then some (.un .bnot e')
+                 else (resolveE c (.un .bnot e) none).map (.cast .u8)
+    | none => (resolveE c (.un .bnot e) none).map (.cast .u8)
   | .cast t e, _ => (resolveE c e none).map (.cast t)
   -- Spans. The operand of `.n` and `.p[i]` must be a span: `(g).n` on a
   -- struct is C's field access, which the printer never writes; refused.
@@ -916,25 +964,10 @@ def resolveE (c : Ctx) : PExpr → Option Ty → Option Expr
       let a' ← resolveE c a exp
       let b' ← resolveE c b (orElse (exTy c a') exp)
       pure (.cond e' a' b')
-  | .bin o a b, exp =>
-    if o = .land || o = .lor then do
-      let a' ← resolveE c a boolTy
-      let b' ← resolveE c b boolTy
-      pure (.bin o a' b')
-    else if isSignedBin o then do
-      let a' ← resolveE c a u64Ty
-      let b' ← resolveE c b u64Ty
-      pure (.bin o a' b')
-    else
-      let hint := if isCmp o then none else exp
-      if a.flex && !b.flex then do
-        let b' ← resolveE c b hint
-        let a' ← resolveE c a (orElse (exTy c b') hint)
-        pure (.bin o a' b')
-      else do
-        let a' ← resolveE c a hint
-        let b' ← resolveE c b (orElse (exTy c a') hint)
-        pure (.bin o a' b')
+  | .bin o a b, exp => do
+    let r ← binWith c o a.flex b.flex (resolveE c a) (resolveE c b) exp
+    -- C would compute a `uint8_t` operation in `int`: refused without its cast.
+    if Print.arithOp o && exTy c r = u8Ty then none else pure r
 
 def resolveArgs (c : Ctx) : List PExpr → List ValTy → Option (List Expr)
   | [], [] => some []
@@ -1110,17 +1143,18 @@ def implHead (name : String) : String :=
   Print.banner s!"{name}_gen.c" ++ s!"#include \"{name}_gen.h\"\n\n"
 
 /-- The rest of `Print.impl`. -/
-def implBody (p : Program) : String :=
+def implBody (ss : List StructDef) (p : Program) : String :=
   String.join (p.globals.map (fun g => Print.globalExtDef g ++ "\n"))
     ++ String.intercalate "\n"
-        (p.funs.map (fun fd => s!"// --- {fd.name}\n" ++ Print.funDef fd))
+        (p.funs.map (fun fd => s!"// --- {fd.name}\n"
+          ++ Print.funDef { structs := ss, globals := p.globals } fd))
 
 theorem header_eq (name : String) (p : Program) :
     Print.header name p = headerHead name ++ headerBody p := by
   simp only [Print.header, headerHead, headerBody, String.append_assoc]
 
-theorem impl_eq (name : String) (p : Program) :
-    Print.impl name p = implHead name ++ implBody p := by
+theorem impl_eq (name : String) (ss : List StructDef) (p : Program) :
+    Print.impl name ss p = implHead name ++ implBody ss p := by
   simp only [Print.impl, implHead, implBody, String.append_assoc]
 
 end Parse
