@@ -1375,6 +1375,117 @@ theorem {t}_Remove_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
   out := out ++ s!"end Generated.{stem}\n"
   return out
 
+/-! ## `cfmt` ctypes (card `ssim-read`) -/
+
+/-- The Lean constant of a library function the ssim readers and printers call. -/
+def libConst : String → String
+  | "span_eq" => "Amcc.Gen.SpanLib.eqDef"
+  | "span_find_byte" => "Amcc.Gen.SpanLib.findByteDef"
+  | "span_parse_u64_ok" => "Amcc.Gen.SpanLib.parseU64OkDef"
+  | "span_parse_u64" => "Amcc.Gen.SpanLib.parseU64Def"
+  | "span_parse_i64_ok" => "Amcc.Gen.SpanLib.parseI64OkDef"
+  | "span_parse_i64" => "Amcc.Gen.SpanLib.parseI64Def"
+  | "ssim_skip_ws" => "Amcc.Gen.SsimLib.skipWsDef"
+  | "ssim_find_ws" => "Amcc.Gen.SsimLib.findWsDef"
+  | "ssim_find_unsafe" => "Amcc.Gen.SsimLib.findUnsafeDef"
+  | "ssim_put_u64" => "Amcc.Gen.SsimLib.putU64Def"
+  | "ssim_put_i64" => "Amcc.Gen.SsimLib.putI64Def"
+  | "ssim_put_str" => "Amcc.Gen.SsimLib.putStrDef"
+  | n => s!"(default : FunDef) /- {n} -/"
+
+/-- A library function's memory-level call specification, if it has one. -/
+def libSpec : String → String
+  | "span_find_byte" => "Amcc.Gen.SpanLibMem.findByte_mspec"
+  | "span_parse_u64_ok" => "Amcc.Gen.SpanLibMem.parseU64Ok_mspec"
+  | "span_parse_u64" => "Amcc.Gen.SpanLibMem.parseU64_mspec"
+  | "span_parse_i64_ok" => "Amcc.Gen.SpanLibMem.parseI64Ok_mspec"
+  | "span_parse_i64" => "Amcc.Gen.SpanLibMem.parseI64_mspec"
+  | "ssim_skip_ws" => "Amcc.Gen.SsimLibProof.skipWs_mspec"
+  | "ssim_find_ws" => "Amcc.Gen.SsimLibProof.findWs_mspec"
+  | "ssim_find_unsafe" => "Amcc.Gen.SsimLibProof.findUnsafe_mspec"
+  | _ => ""
+
+def isLibFun (n : String) : Bool :=
+  (Amcc.Gen.SpanLib.defs ++ Amcc.Gen.SsimLib.defs).any (·.name == n)
+
+/-- Every `cfmt` ctype: its C name, its tag, its readable fields. -/
+def cfmtCtypes (d : Dmmeta.Db) : List (CSubset.Ident × List UInt8 × List Templates.Ssim.Fld) :=
+  d.cfmts.filterMap fun cn =>
+    match d.find? cn with
+    | none => none
+    | some c => (Templates.Ssim.fieldsOf d c).toOption.map (fun fs => (Dmmeta.mangle cn, cn.toUTF8.toList, fs))
+
+/-- `obtain rfl | rfl | … := hf` over `n` alternatives. -/
+def rflAlts (n : Nat) : String := " | ".intercalate (List.replicate (max n 1) "rfl")
+
+/-- One `cfmt` ctype's section: the lookups, what every reader needs, and the
+reader's call specifications and the requirement properties, instantiated. -/
+def ssimSection (c : CSubset.Ident) (fs : List Templates.Ssim.Fld) : String := Id.run do
+  let n := fs.length
+  let memb := s!"simp only [fmt_{c}, List.mem_cons, List.not_mem_nil, or_false] at hf\n    obtain {rflAlts n} := hf"
+  let mut out := s!"/-! ## `{c}` (`cfmt`): read and printed as one ssim line -/\n\n"
+  out := out ++ s!"theorem {c}_lk_ReadStrptrMaybe : lookupFun program (Templates.Ssim.names \"{c}\").readStrptr =
+    .ok (Templates.Ssim.readStrptrDef \"{c}\" tag_{c} fmt_{c}) := by rfl
+theorem {c}_lk_ReadFieldMaybe : lookupFun program (Templates.Ssim.names \"{c}\").readField =
+    .ok (Templates.Ssim.readFieldDef \"{c}\" fmt_{c}) := by rfl
+theorem {c}_lk_Print : lookupFun program (Templates.Ssim.names \"{c}\").print =
+    .ok (Templates.Ssim.printDef \"{c}\" tag_{c} fmt_{c}) := by rfl
+
+/-- What every generated reader of `{c}` needs from `program`. -/
+theorem {c}_readers : SsimProof.Readers program \"{c}\" fmt_{c} where
+  lib := ⟨by rfl, by rfl, by rfl, by rfl, by rfl, by rfl, by rfl, by rfl⟩
+  field := by
+    intro f hf
+    {memb} <;> rfl
+  str := by
+    intro f hf N hk
+    {memb} <;> (cases hk <;> exact ⟨by decide, by rfl⟩)
+  names := by
+    intro f hf
+    {memb} <;> decide
+
+theorem {c}_init : ∀ f ∈ fmt_{c}, ∀ N, f.kind = .str N →
+    lookupFun program (Templates.Smallstr.names \"{c}\" f.c).init =
+      .ok (Templates.Smallstr.initDef (Templates.Smallstr.names \"{c}\" f.c) \"{c}\") := by
+  intro f hf N hk
+  {memb.replace "\n    " "\n  "} <;> (cases hk <;> rfl)
+
+theorem {c}_distinct : SsimProof.Distinct fmt_{c} := by unfold SsimProof.Distinct; decide
+
+theorem {c}_fmtOk : SsimModel.FmtOk tag_{c} fmt_{c} := ⟨by decide, by decide, by decide, by decide, by decide⟩
+
+"
+  let thms : List (String × String) :=
+    [ ("ReadStrptrMaybe", s!"@SsimProof.readStrptr_spec program d \"{c}\" tag_{c} fmt_{c} {c}_readers {c}_lk_ReadFieldMaybe {c}_lk_ReadStrptrMaybe {c}_init {c}_distinct (by decide)"),
+      ("ReadFieldMaybe", s!"@SsimProof.readFieldMaybe_spec program d \"{c}\" fmt_{c} {c}_readers {c}_lk_ReadFieldMaybe {c}_distinct") ]
+  for (nm, term) in thms do
+    out := out ++ s!"/-- `{c}`: `SsimProof` for this ctype. -/
+theorem {c}_{nm} (d : Nat) : type_of% ({term}) :=
+  {term}
+
+"
+  for (f, i) in fs.zipIdx do
+    let term := s!"@SsimProof.readField_spec program d {c}_readers.lib \"{c}\" (fmt_{c}[{i}]'(by decide)) ({c}_readers.field _ (List.getElem_mem _)) ({c}_readers.str _ (List.getElem_mem _))"
+    out := out ++ s!"/-- `{c}.{String.fromUTF8! ⟨f.name.toArray⟩}`: `SsimProof.readField_spec`. -/
+theorem {c}_{f.c}_ReadStrptrMaybe (d : Nat) : type_of% ({term}) :=
+  {term}
+
+"
+  let reqs : List (String × String) :=
+    [ ("RoundTrip", s!"@SsimModel.read_print tag_{c} fmt_{c} {c}_fmtOk"),
+      ("BadTag", s!"@SsimModel.read_badtag tag_{c} {c}_fmtOk.tag_ne fmt_{c}"),
+      ("Reject", s!"@SsimModel.read_reject tag_{c} {c}_fmtOk.tag_ne fmt_{c}"),
+      ("Perm", s!"@SsimModel.read_perm tag_{c} {c}_fmtOk.tag_ne fmt_{c}"),
+      ("Missing", s!"@SsimModel.read_missing tag_{c} {c}_fmtOk.tag_ne fmt_{c}"),
+      ("PrintNone", s!"@SsimModel.print_none_iff tag_{c} fmt_{c}") ]
+  for (nm, term) in reqs do
+    out := out ++ s!"/-- `{c}`: `SsimModel` (requirement) for this ctype. -/
+theorem {c}_{nm} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- **The schema's Lean files**, as (file name, text), named as the modules
 `Amcc.Generated.<Stem>…` this repository builds them as:
 * `<Stem>.lean`: the spec, the schema, the fields, the program, and which
@@ -1402,8 +1513,12 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let rest := withFuns.filter (fun ix => ix.field.reftype != .Tpool)
   let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool)
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
-  let funText := rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
+  let ssimCs := cfmtCtypes d
+  let libNames := (p.funs.map (·.name)).filter isLibFun
+  let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
+    ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
     ++ pools.filterMap (emitTerm d unxrefOf)
+    ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
     (if ix.field.reftype == .Rbtree then
@@ -1420,13 +1535,20 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
     s!"/-- `{e}`'s indexes, in the order `{e}_XrefMaybe` visits them. -/\ndef xs_{e} : List XrefIx := [{", ".intercalate (xs.zipIdx.map (fun (_, k) => s!"xr_{e}_{k}"))}]\n\n"))
+  let sdecls := String.join (ssimCs.map (fun (c, t, fs) =>
+    s!"/-- `{c}`'s `cfmt`: the tag and the readable fields. -/\ndef tag_{c} : List UInt8 := {pr t}\n\n" ++
+    s!"def fmt_{c} : List Templates.Ssim.Fld := {pr fs}\n\n"))
   let numbered := (List.range ps.length).zip ps
   let fieldSpec (x : XrefIx) : Option Nat :=
     numbered.findSome? (fun (k, pf) => if tag pf.ix == tag x.ix then some (k + 1) else none)
   let xcov := (xrefs.filter (fun (_, xs) => xrefCovered xs)).zipIdx.map (fun ((e, xs), i) => (e, xs, ps.length + i + 1))
+  let scov := ssimCs.zipIdx.map (fun ((c, _, fs), i) => (c, fs, ps.length + xcov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
-    (numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
-      (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))
+    ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
+      (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
+      (fun _ => scov.findSome? (fun (c, fs, k) =>
+        if f == s!"{c}_ReadStrptrMaybe" || f == s!"{c}_ReadFieldMaybe" ||
+          fs.any (fun fl => f == Templates.Ssim.fieldReadName c fl) then some k else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -1468,7 +1590,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ decls ++ xdecls ++
+" ++ decls ++ xdecls ++ sdecls ++
 s!"/-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := {pr p.structs}
 
@@ -1489,6 +1611,7 @@ def program : Program :=
       | some (_, _, _, true), some k => s!" — internal; proved inside the call specifications of `{M}Spec{k}`"
       | none, some k => s!" — call specification in `{M}Spec{k}`"
       | _, _ =>
+        if libSpec f != "" then s!" — library function; call specification `{libSpec f}`" else
         let atreeX := xrefs.any (fun (e, xs) => (f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref") &&
           xs.any (fun x => x.ix.field.reftype == Dmmeta.Reftype.Atree))
         if atreeX then " — not covered (one of its indexes is an `Atree`)" else " — not covered"
@@ -1547,11 +1670,29 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ xrefSection e xs ((poolsOf e).map (·.2)) ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let sspecs := scov.map (fun (c, fs, k) =>
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
+import Amcc.Gen.SsimProof
+
+/-!
+# `{stem}`: `{c}` read from one ssim line (`cfmt`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ ssimSection c fs ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

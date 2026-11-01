@@ -106,6 +106,7 @@ import Amcc.Gen.SpanFuzz
 import Amcc.Gen.SpanLib
 import Amcc.Gen.SpanLibFuzz
 import Amcc.Gen.SsimFuzz
+import Amcc.Gen.SsimProof
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 import Amcc.Gen.Statements
