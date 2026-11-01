@@ -1134,6 +1134,105 @@ Amcc.Gen.Rbtree.rep_remove :
                                     Amcc.Logic.rdP m' q t.next = some CSubset.Value.null ∧
                                       Amcc.Logic.rdP m' q t.prev = some CSubset.Value.null
 
+Amcc.Gen.Smallstr.addStrptr_keeps_prefix :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).addStrptr =
+        Except.ok
+          (Templates.Smallstr.addStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Templates.Smallstr.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                (P = CSubset.fldPath o fld → off + len ≤ List.length v ∨ List.length v ≤ off) →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).addStrptr
+                            [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                          Except.ok (m', none) ∧
+                        ∀ (i : Nat),
+                          i < List.length v →
+                            CSubset.readMem m' (Amcc.Gen.Inlary.elemP o fld i) =
+                              CSubset.readMem m (Amcc.Gen.Inlary.elemP o fld i)
+
+Amcc.Gen.Smallstr.addStrptr_self :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).addStrptr =
+        Except.ok
+          (Templates.Smallstr.addStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {a b : Nat},
+              a + b ≤ List.length v →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).addStrptr
+                          [CSubset.Value.ptr o, CSubset.Value.span (CSubset.fldPath o fld) a b] =
+                        Except.ok (m', none) ∧
+                      Amcc.Gen.Smallstr.Rep fld N m' o
+                          (List.take N (v ++ List.take b (List.drop a v))) ∧
+                        Amcc.Gen.Smallstr.SpanRep m' (CSubset.fldPath o fld) a b
+                            (List.take b (List.drop a v)) ∧
+                          Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Smallstr.addStrptr_spec :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).addStrptr =
+        Except.ok
+          (Templates.Smallstr.addStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Templates.Smallstr.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                (P = CSubset.fldPath o fld → off + len ≤ List.length v ∨ List.length v ≤ off) →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).addStrptr
+                            [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                          Except.ok (m', none) ∧
+                        Amcc.Gen.Smallstr.Rep fld N m' o (Amcc.Gen.Smallstr.addStrM N v s) ∧
+                          Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Smallstr.addStrptr_src :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).addStrptr =
+        Except.ok
+          (Templates.Smallstr.addStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Templates.Smallstr.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                (P = CSubset.fldPath o fld → off + len ≤ List.length v) →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).addStrptr
+                            [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                          Except.ok (m', none) ∧
+                        Amcc.Gen.Smallstr.SpanRep m' P off len s
+
+Amcc.Gen.Smallstr.addStrptr_value :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).addStrptr =
+        Except.ok
+          (Templates.Smallstr.addStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Templates.Smallstr.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                (P = CSubset.fldPath o fld → off + len ≤ List.length v ∨ List.length v ≤ off) →
+                  ∀ (d : Nat),
+                    ∃ m' v',
+                      Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).addStrptr
+                            [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                          Except.ok (m', none) ∧
+                        Amcc.Gen.Smallstr.Rep fld N m' o v' ∧
+                          v <+: v' ∧
+                            v' <+: v ++ s ∧ List.length v' = min (List.length v + List.length s) N
+
 Amcc.Gen.Smallstr.add_full :
   ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
     CSubset.lookupFun p (Templates.Smallstr.names owner fld).add =
@@ -1194,6 +1293,39 @@ Amcc.Gen.Smallstr.add_spec :
                     Except.ok (m', none) ∧
                   Amcc.Gen.Smallstr.Rep fld N m' o (Amcc.Gen.Smallstr.addM N v c) ∧
                     Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Smallstr.getary_rep :
+  ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+    Amcc.Gen.Smallstr.Rep fld N m o v →
+      Amcc.Gen.Smallstr.SpanRep m (CSubset.fldPath o fld) 0 (List.length v) v
+
+Amcc.Gen.Smallstr.getary_spec :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).getary =
+        Except.ok (Templates.Smallstr.getaryDef (Templates.Smallstr.names owner fld) owner fld) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+        Amcc.Gen.Smallstr.Rep fld N m o v →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).getary
+                [CSubset.Value.ptr o] =
+              Except.ok (m, some (CSubset.Value.span (CSubset.fldPath o fld) 0 (List.length v)))
+
+Amcc.Gen.Smallstr.getary_value :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).getary =
+        Except.ok (Templates.Smallstr.getaryDef (Templates.Smallstr.names owner fld) owner fld) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+        Amcc.Gen.Smallstr.Rep fld N m o v →
+          ∀ (loc : CSubset.Env) (d : Nat),
+            ∃ sp,
+              Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).getary
+                    [CSubset.Value.ptr o] =
+                  Except.ok (m, some sp) ∧
+                CSubset.spanLenV sp = Except.ok (CSubset.Value.u32 (UInt32.ofNat (List.length v))) ∧
+                  ∀ (i : UInt32),
+                    i.toNat < List.length v →
+                      CSubset.spanAtV (m.toStore loc) sp (CSubset.Value.u32 i) =
+                        Except.ok (CSubset.Value.u8 (List.getD v i.toNat 0))
 
 Amcc.Gen.Smallstr.init_rep :
   ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path}
@@ -1292,6 +1424,105 @@ Amcc.Gen.Smallstr.n_spec :
             Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).size
                 [CSubset.Value.ptr o] =
               Except.ok (m, some (CSubset.Value.u8 (List.length v).toUInt8))
+
+Amcc.Gen.Smallstr.rep_bound :
+  ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+    Amcc.Gen.Smallstr.Rep fld N m o v → List.length v < 256
+
+Amcc.Gen.Smallstr.rep_spanRep :
+  ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+    Amcc.Gen.Smallstr.Rep fld N m o v →
+      ∀ {a b : Nat},
+        a + b ≤ List.length v →
+          Amcc.Gen.Smallstr.SpanRep m (CSubset.fldPath o fld) a b (List.take b (List.drop a v))
+
+Amcc.Gen.Smallstr.setStrptr_getary :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).setStrptr =
+        Except.ok
+          (Templates.Smallstr.setStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).setStrptr
+                      [CSubset.Value.ptr o,
+                        CSubset.Value.span (CSubset.fldPath o fld) 0 (List.length v)] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Smallstr.Rep fld N m' o v
+
+Amcc.Gen.Smallstr.setStrptr_self :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).setStrptr =
+        Except.ok
+          (Templates.Smallstr.setStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {a b : Nat},
+              a + b ≤ List.length v →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).setStrptr
+                          [CSubset.Value.ptr o, CSubset.Value.span (CSubset.fldPath o fld) a b] =
+                        Except.ok (m', none) ∧
+                      Amcc.Gen.Smallstr.Rep fld N m' o (List.take b (List.drop a v)) ∧
+                        Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Smallstr.setStrptr_spec :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).setStrptr =
+        Except.ok
+          (Templates.Smallstr.setStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Templates.Smallstr.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).setStrptr
+                          [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                        Except.ok (m', none) ∧
+                      Amcc.Gen.Smallstr.Rep fld N m' o (Amcc.Gen.Smallstr.setM N s) ∧
+                        Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Smallstr.setStrptr_src :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).setStrptr =
+        Except.ok
+          (Templates.Smallstr.setStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Templates.Smallstr.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                P ≠ CSubset.fldPath o fld →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).setStrptr
+                            [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                          Except.ok (m', none) ∧
+                        Amcc.Gen.Smallstr.SpanRep m' P off len s
+
+Amcc.Gen.Smallstr.setStrptr_value :
+  ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Smallstr.names owner fld).setStrptr =
+        Except.ok
+          (Templates.Smallstr.setStrptrDef (Templates.Smallstr.names owner fld) owner fld N) →
+      N < 256 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+          Amcc.Gen.Smallstr.Rep fld N m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Templates.Smallstr.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                ∀ (d : Nat),
+                  ∃ m' v',
+                    Amcc.Logic.callAt p d m (Templates.Smallstr.names owner fld).setStrptr
+                          [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                        Except.ok (m', none) ∧
+                      Amcc.Gen.Smallstr.Rep fld N m' o v' ∧
+                        v' <+: s ∧ List.length v' = min (List.length s) N
 
 Amcc.Gen.SpanLib.digits_eq :
   ∀ {L : UInt64},
