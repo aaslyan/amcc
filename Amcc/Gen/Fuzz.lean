@@ -69,6 +69,9 @@ structure St where
   m : Mem
   hs : Array Handle := #[]
   live : Array Bool := #[]
+  /-- Rows a pool's `Delete` took back and no call has handed out since
+  (card `thash-strkey`: not to be put in a string hash). -/
+  freed : List Value := []
 
 /-- The handle a pointer value is, registering it when new. `none` for a
 pointer into a freed block: its value is indeterminate in C (the address may
@@ -206,18 +209,97 @@ def strptrOracle (fd : FunDef) (m m' : Mem) (vs : List Value) : Bool :=
 where
   endsWith (a b : String) : Bool := a.endsWith b
 
+/-! ## The requirement oracle for a string-keyed `Thash` (card `thash-strkey`)
+
+For a hash under the root keyed by an `rpascal` field: `Find(s)` returns
+`NULL` exactly when no row in the hash (its flag set) has the key bytes `s`,
+and otherwise a row in the hash whose key bytes are `s`; `InsertMaybe(q)` of
+a row not in returns `false` exactly when another row in has `q`'s key bytes.
+The rows are the live handles of the element, keys compared as Lean lists;
+the hash is not consulted. A mismatch is answered `requirement`. -/
+
+/-- One string-keyed hash under the root: its `Find` and `InsertMaybe`, the
+element, the key field, the membership flag. -/
+structure StrHash where
+  find : Ident
+  ins : Ident
+  elem : Ident
+  key : Ident
+  flag : Ident
+  deriving Inhabited
+
+def strHashes (d0 : Dmmeta.Db) : List StrHash :=
+  let d := d0.layoutSorted.withBuiltins
+  (indexedFields d).filterMap (fun ix =>
+    if ix.field.reftype != .Thash || ix.ctx.glob.isNone then none
+    else (Dmmeta.thashStrKey? d ix.ownerName ix.field.name).map (fun (x, _) =>
+      { find := ix.ctx.fn "Find", ins := ix.ctx.fn "InsertMaybe", elem := ix.ctx.elem,
+        key := Dmmeta.mangle x, flag := memberFlag ix }))
+
+/-- Does a call meet the string hash's requirement? `true` for every other function. -/
+def strHashOracle (sh : List StrHash) (st : St) (fd : FunDef) (m' : Mem) (vs : List Value)
+    (r : Option Value) : Bool :=
+  let flagOf (m : Mem) (P : Path) (h : StrHash) : Bool :=
+    readMem m { P with steps := P.steps ++ [.fld h.flag] } == some (.bool true)
+  let keyOf (m : Mem) (P : Path) (h : StrHash) : Option (List UInt8) := (strAt m P h.key).map (·.1)
+  let rowsIn (h : StrHash) : List Path := (List.range st.hs.size).filterMap (fun i =>
+    if st.live[i]! && st.hs[i]!.s == h.elem then
+      match st.hs[i]!.v with
+      | .ptr P => if flagOf st.m P h then some P else none
+      | _ => none
+    else none)
+  match sh.find? (fun h => h.find == fd.name), sh.find? (fun h => h.ins == fd.name) with
+  | some h, _ =>
+    match vs, r with
+    | [.span Q o n], some w =>
+      match bytesAt st.m Q with
+      | none => true
+      | some src =>
+        let s := (src.drop o).take n
+        match w with
+        | .null => (rowsIn h).all (fun P => keyOf st.m P h != some s)
+        | .ptr P => flagOf st.m P h && keyOf st.m P h == some s
+        | _ => false
+    | _, _ => true
+  | none, some h =>
+    match vs, r with
+    | [.ptr q], some (.bool w) =>
+      if flagOf st.m q h then true
+      else
+        let dup := (rowsIn h).any (fun P => P != q && keyOf st.m P h == keyOf st.m q h)
+        w == !dup && (!w || flagOf m' q h)
+    | _, _ => true
+  | none, none => true
+
+/-- A call that would change the key of a row in a string hash, free it, or
+put a freed row in: outside the hash's contract (`amc`'s too), so not drawn. -/
+def keyWrite (sh : List StrHash) (st : St) (fd : FunDef) (vs : List Value) : Bool :=
+  sh.any (fun h => (["Init", "Add", "SetStrptr", "AddStrptr"].any (fun op => fd.name == s!"{h.elem}_{h.key}_{op}") ||
+      -- a pool's `Delete` of a row still in the hash (no `xref` takes it out)
+      (fd.name.endsWith "_Delete" && fd.params.any (·.2 == .ptr (.strct h.elem)))) &&
+    match vs with
+    | .ptr P :: _ => readMem st.m { P with steps := P.steps ++ [.fld h.flag] } == some (.bool true)
+    | _ => false) ||
+  -- a freed row put in a string hash: the next `Alloc` would clear its flag
+  sh.any (fun h => fd.name == h.ins && vs.any (fun v => st.freed.contains v))
+
 /-- Run one operation. `none` when the semantics rejects it. A trap is not a
 rejection — it is the program stopping, which C does too — so it comes back
 as the answer `trap k`, and the caller ends the sequence there. -/
-def run (p : Program) (st : St) : Op → Option (St × String)
+def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St × String)
   | .call f as => do
     let fd ← p.funs.find? (fun d => d.name == f)
     if fd.params.length != as.length then none
     let vs ← (fd.params.zip as).mapM (fun (pt, a) => st.argVal pt.2 a)
+    if keyWrite sh st fd vs then none
     match callFun p st.m f vs with
     | .ok (m', r) =>
-      if !strptrOracle fd st.m m' vs then some ({ st with m := m' }, "requirement")
-      else ({ st with m := m' } : St).result fd.ret r
+      let freed := match r with
+        | some v => st.freed.filter (· != v)
+        | none => if fd.name.endsWith "_Delete" then vs.take 1 ++ st.freed else st.freed
+      if !strptrOracle fd st.m m' vs || !strHashOracle sh st fd m' vs r then
+        some ({ st with m := m', freed }, "requirement")
+      else ({ st with m := m', freed } : St).result fd.ret r
     | .error (.trap k) => some (st, s!"trap {k}")
     | .error _ => none
   | .set s h f a => do
@@ -272,6 +354,12 @@ structure Info where
   /-- Byte array fields `(struct, field, length)`: what a span argument is
   drawn over. -/
   bytes : List (Ident × Ident × Nat) := []
+  /-- A string hash's `InsertMaybe` and `Remove`, drawn more often (card
+  `thash-strkey`). -/
+  often : List Ident := []
+  /-- A string hash's `Find`, its element and key field: half its spans are
+  a row's key. -/
+  skeys : List (Ident × Ident × Ident) := []
 
 def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   let d := d0.layoutSorted.withBuiltins
@@ -294,6 +382,8 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
           else none)
         if fs.isEmpty then none else some (Dmmeta.mangle c.name, fs))
   , vias := viaIx.filterMap (fun x => x.via.map (fun v => (x.ix.ctx.elem, v, [memberFlag x.ix])))
+  , often := (strHashes d0).flatMap (fun h => [h.ins, h.find, h.find.dropRight 4 ++ "Remove"])
+  , skeys := (strHashes d0).map (fun h => (h.find, h.elem, h.key))
   , bytes := p.structs.flatMap (fun sd => sd.fields.filterMap (fun (f, t) =>
       match t with
       | .arr (.scalar .u8) k => some (sd.name, f, k)
@@ -351,8 +441,8 @@ def drawSpan (inf : Info) (st : St) (r : Rng) : Rng × Arg :=
       let (r, n) := r.next (k - o + 1)
       (r, .span h f o n)
 
-def pickWeighted (faults : Bool) (r : Rng) (fs : List FunDef) : Rng × Option FunDef :=
-  let w := weight faults
+def pickWeighted (faults : Bool) (r : Rng) (fs : List FunDef) (often : List Ident := []) : Rng × Option FunDef :=
+  let w := fun f => if often.contains f then 6 else weight faults f
   let total := fs.foldl (fun a f => a + w f.name) 0
   let (r, k) := r.next total
   let rec go : List FunDef → Nat → Option FunDef
@@ -373,13 +463,28 @@ def viaFree (inf : Info) (st : St) (s : Ident) (h : Nat) (f : Ident) : Bool :=
 def drawOp (faults : Bool) (inf : Info) (st : St) (r : Rng) : Rng × Option Op :=
   let (r, kind) := r.next 100
   if kind < 75 then
-    let (r, fd?) := pickWeighted faults r inf.funs
+    let (r, fd?) := pickWeighted faults r inf.funs inf.often
     match fd? with
     | none => (r, none)
     | some fd =>
       let (r, as) := fd.params.foldl (fun (r, as) (_, t) =>
         let (r, a) := if t == .span then drawSpan inf st r else drawArg st r t
         (r, as ++ [a])) (r, [])
+      -- a string hash's `Find`: half the time, a row's key
+      let (r, as) : Rng × List Arg := match inf.skeys.find? (fun x => x.1 == fd.name), as with
+        | some (_, e, k), [Arg.span ..] =>
+          let hs := st.ofStruct e
+          let (r, z) := r.next 2
+          if z == 0 || hs.isEmpty then (r, as)
+          else
+            let (r, i) := r.next hs.length
+            let cnt : Nat := match st.hs[hs[i]!]!.v with
+              | .ptr P => match readMem st.m { P with steps := P.steps ++ [PathStep.fld ("n_" ++ k)] } with
+                | some (.u8 c) => c.toNat
+                | _ => 0
+              | _ => 0
+            (r, [Arg.span hs[i]! k 0 cnt])
+        | _, _ => (r, as)
       -- one copy in three reads the row's own array (aliasing)
       let (r, z) := r.next 3
       let as := match as with
@@ -418,8 +523,8 @@ disagree. -/
 abbrev Exec := St → Op → IO (Except String (Option (St × String)))
 
 /-- The semantics alone, every request granted. -/
-def offline (p : Program) : Exec := fun st op =>
-  pure (.ok (run p { st with m := { st.m with al := Alloc.always } } op))
+def offline (p : Program) (sh : List StrHash := []) : Exec := fun st op =>
+  pure (.ok (run p { st with m := { st.m with al := Alloc.always } } sh op))
 
 /-- The fuzzing loop, over an executor. Three steps in four draw one
 operation; the fourth runs a scenario, what a client does with a new row:
@@ -484,6 +589,15 @@ def fuzzWith (d : Dmmeta.Db) (p : Program) (seed n : Nat) (faults : Bool) (exec 
               let (r3, a) := drawArg st r vt
               r := r3
               more := more ++ [.set s h f a]
+          -- a string key: one to three bytes from `a`–`d`, so keys collide often
+          for x in strHashes d do
+            if x.elem == s then
+              let (r3, k) := r.next 3
+              r := r3
+              for _ in [0:k + 1] do
+                let (r4, b) := r.next 4
+                r := r4
+                more := more ++ [.call s!"{s}_{x.key}_Add" [.h h, .num (97 + b)]]
           if inf.funs.any (fun fd => fd.name == s!"{s}_XrefMaybe") then
             more := more ++ [.call s!"{s}_XrefMaybe" [.h h]]
           queue := more ++ queue
@@ -493,7 +607,7 @@ def fuzzWith (d : Dmmeta.Db) (p : Program) (seed n : Nat) (faults : Bool) (exec 
 /-- **The offline fuzzer**: the kept operations and the semantics' answers,
 every request granted. -/
 def fuzz (d : Dmmeta.Db) (p : Program) (seed n : Nat) : IO (Except String (List Op × List String)) :=
-  fuzzWith d p seed n false (offline p)
+  fuzzWith d p seed n false (offline p (strHashes d))
 
 /-- The live executor: the C driver as a child process. An operation the
 semantics finds undefined with every request granted is never sent. A sent
@@ -501,7 +615,7 @@ one comes back as the driver's allocator decisions (`#a 1`, `#a 0`) and its
 answer; the semantics then runs it again with exactly those decisions, and
 the two answers, and the two request counts, must agree. -/
 def live (p : Program) (child : IO.Process.Child { stdin := .piped, stdout := .piped, stderr := .inherit })
-    (log : IO.Ref (Array Bool)) : Exec := fun st op => do
+    (log : IO.Ref (Array Bool)) (sh : List StrHash := []) : Exec := fun st op => do
   match op with
   | .kill _ =>
     child.stdin.putStrLn op.render
@@ -509,7 +623,7 @@ def live (p : Program) (child : IO.Process.Child { stdin := .piped, stdout := .p
     return .ok (some (st, ""))
   | _ =>
   let ds ← log.get
-  match run p { st with m := { st.m with al := logAlloc ds true } } op with
+  match run p { st with m := { st.m with al := logAlloc ds true } } sh op with
   | none => return .ok none
   | some _ =>
     child.stdin.putStrLn op.render
@@ -524,7 +638,7 @@ def live (p : Program) (child : IO.Process.Child { stdin := .piped, stdout := .p
       else answer := some line
     log.set ds
     let some c := answer | return .error "no answer"
-    match run p { st with m := { st.m with al := logAlloc ds false } } op with
+    match run p { st with m := { st.m with al := logAlloc ds false } } sh op with
     | none => return .error s!"undefined in the semantics under the C allocator's decisions (C answered {c})"
     | some (st', l) =>
       -- a trap carries no memory (`run` hands back the state before the
@@ -541,7 +655,7 @@ def fuzzLive (d : Dmmeta.Db) (p : Program) (seed n every salt : Nat) (drv : Stri
   let child ← IO.Process.spawn
     { cmd := drv, args := #[toString every, toString salt], stdin := .piped, stdout := .piped, stderr := .inherit }
   let log ← IO.mkRef (#[] : Array Bool)
-  let res ← fuzzWith d p seed n (every != 0) (live p child log)
+  let res ← fuzzWith d p seed n (every != 0) (live p child log (strHashes d))
   let (stdin, child) ← child.takeStdin
   let _ := stdin
   let _ ← child.wait
