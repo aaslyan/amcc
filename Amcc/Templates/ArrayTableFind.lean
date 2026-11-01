@@ -180,6 +180,7 @@ theorem occupied_of_rowOk {row : Value} (h : RowOk s row) :
   | null => simp at hb
   | ptr _ => simp at hb
   | arr _ => simp at hb
+  | span _ _ _ => simp at hb
 
 /-! ## Keys
 
@@ -202,6 +203,7 @@ theorem toValue_ofValue {v : Value} {k : Interface.Key}
   | ptr _  => exact Option.noConfusion h
   | strct _ => exact Option.noConfusion h
   | arr _  => exact Option.noConfusion h
+  | span _ _ _ => exact Option.noConfusion h
 
 /-- `==` and `decide (· = ·)` agree wherever `BEq` is lawful. The generated
 comparison produces the former; `absOf` is stated with the latter, because
@@ -339,6 +341,7 @@ theorem strct_of_rowOk {row : Value} (h : RowOk s row) :
   | null => exact Option.noConfusion hb
   | ptr _ => exact Option.noConfusion hb
   | arr _ => exact Option.noConfusion hb
+  | span _ _ _ => exact Option.noConfusion hb
 
 /-- And its key field is present, converts, and stands at the primary key's
 declared type. -/

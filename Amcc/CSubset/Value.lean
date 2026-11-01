@@ -138,6 +138,10 @@ inductive Value where
   | strct : List (Ident × Value) → Value
   /-- Elements in index order. -/
   | arr   : List Value → Value
+  /-- A read-only span: bytes `off … off + len - 1` of the `u8` array at
+  `p`. It holds the path, not the bytes: reading it reads the array as it is
+  then. Only a local holds one (card `csubset-bytespan`). -/
+  | span  : Path → Nat → Nat → Value
   deriving Repr, Inhabited, BEq
 
 /-! ## Environments
@@ -808,6 +812,8 @@ def zeroOfTy (tbl : List (Ident × Value)) : Ty → Option Value
   | .ptr _        => some .null
   | .strct n      => Env.get? tbl n
   | .arr t n      => (zeroOfTy tbl t).map (fun v => .arr (List.replicate n v))
+  -- Not a storage type: no zero.
+  | .span         => none
 
 /-- Zero values for a program's structs, in declaration order. -/
 def zeroTable (structs : List StructDef) : Env :=

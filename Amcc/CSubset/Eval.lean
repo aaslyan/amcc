@@ -72,6 +72,10 @@ inductive Err where
   the inside of a block): undefined in C, a proof obligation on generated
   code. -/
   | badFree
+  /-- A span operation out of bounds (`Expr.spanOf`, `spanAt`, `spanSub`):
+  undefined in C, a proof obligation on generated code, like `oob`. Card
+  `csubset-bytespan`. -/
+  | span
   deriving DecidableEq, Repr, Inhabited
 
 /-- Where an lvalue lands.
@@ -292,6 +296,52 @@ def evalCast : ScalarTy → Value → Except Err Value
   | .bool, .bool b => .ok (.bool b)
   | _, _ => .error .typeErr
 
+/-! ## Spans (card `csubset-bytespan`)
+
+A span value names an array by its path; `spanOfLoc` checks the bounds when
+the span is made, `spanAtV` reads the array when a byte is read. Kept out of
+`evalExpr`'s own match, as `evalDivMod` is. -/
+
+/-- `amcc_span_of(&l, off, len)`, with `l` resolved: `l` holds an array and
+`off + len` is within it. -/
+def spanOfLoc (σ : Store) : Loc → Value → Value → Except Err Value
+  | .glb p, .u32 o, .u32 n =>
+    match σ.readPath p with
+    | some (.arr vs) =>
+      if o.toNat + n.toNat ≤ vs.length then .ok (.span p o.toNat n.toNat)
+      else .error .span
+    | _ => .error .typeErr
+  | _, _, _ => .error .typeErr
+
+/-- `s.n`. -/
+def spanLenV : Value → Except Err Value
+  | .span _ _ n => .ok (.u32 (UInt32.ofNat n))
+  | _           => .error .typeErr
+
+/-- `s.p[i]`: byte `off + i` of the array, as it is now. A freed block is
+`useAfterFree`, as for `*p`. -/
+def spanAtV (σ : Store) : Value → Value → Except Err Value
+  | .span p o n, .u32 i =>
+    if i.toNat < n then
+      match σ.rootVal p.root with
+      | none   => .error .useAfterFree
+      | some _ =>
+        match σ.readPath p with
+        | some (.arr vs) =>
+          match vs[o + i.toNat]? with
+          | some (.u8 b) => .ok (.u8 b)
+          | some _       => .error .typeErr
+          | none         => .error .span
+        | _ => .error .typeErr
+    else .error .span
+  | _, _ => .error .typeErr
+
+/-- `amcc_span_sub(s, off, len)`. -/
+def spanSubV : Value → Value → Value → Except Err Value
+  | .span p o n, .u32 a, .u32 b =>
+    if a.toNat + b.toNat ≤ n then .ok (.span p (o + a.toNat) b.toNat) else .error .span
+  | _, _, _ => .error .typeErr
+
 /-! ## Expressions
 
 Pure and store-independent-of-order: every subexpression reads the same `σ`,
@@ -332,6 +382,10 @@ def evalExpr (σ : Store) : Expr → Except Err Value
     | .bool true  => evalExpr σ a
     | .bool false => evalExpr σ b
     | _           => .error .typeErr
+  | .spanOf l o n => do spanOfLoc σ (← resolve σ l) (← evalExpr σ o) (← evalExpr σ n)
+  | .spanLen e => do spanLenV (← evalExpr σ e)
+  | .spanAt e i => do spanAtV σ (← evalExpr σ e) (← evalExpr σ i)
+  | .spanSub e o n => do spanSubV (← evalExpr σ e) (← evalExpr σ o) (← evalExpr σ n)
 
 /-! ## Statements -/
 

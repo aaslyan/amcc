@@ -67,6 +67,7 @@ def declare : Ty → String → String
   -- without them `T *x[n]` would bind as an array of pointers.
   | .ptr (.arr t k), x => declare (.arr t k) s!"(*{x})"
   | .ptr t,    x => declare t s!"*{x}"
+  | .span,     x => s!"amcc_span {x}"
 
 def declareVal (vt : ValTy) (x : String) : String := declare vt.toTy x
 
@@ -135,6 +136,12 @@ def expr : Expr → String
   | .addr l           => s!"(&{lval l})"
   | .cond c a b       => s!"({expr c} ? {expr a} : {expr b})"
   | .null _           => "NULL"
+  -- Spans (card `csubset-bytespan`): the array decays to `const uint8_t *`;
+  -- the span operand of `.n` and `.p[i]` is parenthesised, like any other.
+  | .spanOf l o n     => s!"amcc_span_of({lval l}, {expr o}, {expr n})"
+  | .spanLen e        => s!"({expr e}).n"
+  | .spanAt e i       => s!"({expr e}).p[{expr i}]"
+  | .spanSub e o n    => s!"amcc_span_sub({expr e}, {expr o}, {expr n})"
 
 def condExpr : Expr → String
   | .un o e    => if isParenUn o then s!"{unOp o}{expr e}" else expr (.un o e)
@@ -255,6 +262,9 @@ def usesUn (u : UnOp) : Expr → Bool
   | .bin _ a b  => usesUn u a || usesUn u b
   | .cast _ e   => usesUn u e
   | .cond c a b => usesUn u c || usesUn u a || usesUn u b
+  | .spanOf _ a b | .spanSub _ a b => usesUn u a || usesUn u b
+  | .spanLen e  => usesUn u e
+  | .spanAt e i => usesUn u e || usesUn u i
   | _           => false
 
 def usesBin (op : BinOp) : Expr → Bool
@@ -262,6 +272,9 @@ def usesBin (op : BinOp) : Expr → Bool
   | .bin o a b  => o == op || usesBin op a || usesBin op b
   | .cast _ e   => usesBin op e
   | .cond c a b => usesBin op c || usesBin op a || usesBin op b
+  | .spanOf _ a b | .spanSub _ a b => usesBin op a || usesBin op b
+  | .spanLen e  => usesBin op e
+  | .spanAt e i => usesBin op e || usesBin op i
   | _           => false
 
 def anyExprS (p : Expr → Bool) : Stmt → Bool
@@ -292,6 +305,74 @@ def csHelpersDef (fs : List FunDef) : String :=
   if hs.isEmpty then ""
   else String.join (hs.map fun fd => "static inline " ++ funDef fd) ++ "\n"
 
+/-! ## Spans (card `csubset-bytespan`) -/
+
+/-- Does a type mention `amcc_span`? -/
+def Ty.hasSpan : Ty → Bool
+  | .span     => true
+  | .arr t _  => Ty.hasSpan t
+  | .ptr t    => Ty.hasSpan t
+  | _         => false
+
+/-- Does an expression use a span form? -/
+def exprUsesSpan : Expr → Bool
+  | .spanOf _ _ _ | .spanLen _ | .spanAt _ _ | .spanSub _ _ _ => true
+  | .null t     => Ty.hasSpan t
+  | .un _ e     => exprUsesSpan e
+  | .bin _ a b  => exprUsesSpan a || exprUsesSpan b
+  | .cast _ e   => exprUsesSpan e
+  | .cond c a b => exprUsesSpan c || exprUsesSpan a || exprUsesSpan b
+  | _           => false
+
+/-- Does a statement allocate a type that mentions a span? (`Wf` refuses
+one; the printer still declares the type.) -/
+def Stmt.spanTy : Stmt → Bool
+  | .alloc _ t _ | .free _ t => Ty.hasSpan t
+  | .seq a b | .cond _ a b => Stmt.spanTy a || Stmt.spanTy b
+  | .forN _ _ b | .forW _ _ _ b => Stmt.spanTy b
+  | _ => false
+
+/-- Does a function mention spans, in a type or an expression? -/
+def funUsesSpan (fd : FunDef) : Bool :=
+  fd.params.any (fun pv => Ty.hasSpan pv.2.toTy)
+    || (match fd.ret with | some vt => Ty.hasSpan vt.toTy | none => false)
+    || fd.locals.any (fun ld => Ty.hasSpan ld.ty.toTy)
+    || anyExprF exprUsesSpan fd
+    || Stmt.spanTy fd.body
+
+/-- Does a program mention spans anywhere it is printed? -/
+def usesSpan (p : Program) : Bool :=
+  p.funs.any funUsesSpan
+    || p.structs.any (fun sd => sd.fields.any (fun fv => Ty.hasSpan fv.2))
+    || p.globals.any (fun g => Ty.hasSpan g.ty)
+    || p.hosts.any (fun hd =>
+        hd.params.any (fun vt => Ty.hasSpan vt.toTy)
+          || match hd.ret with | some vt => Ty.hasSpan vt.toTy | none => false)
+
+/-- The span header: fixed text, the same in every program that uses spans
+(the parser reads it back only verbatim). The two helpers are the only
+pointer arithmetic in printed C. Under `-DAMCC_SPAN_CHECK` the two
+constructors assert their bounds (`spanAt` is not checked). -/
+def spanHeaderText : String :=
+  "typedef struct { const uint8_t *p; uint32_t n; } amcc_span;\n"
+    ++ "static inline amcc_span amcc_span_of(const uint8_t *a, uint32_t off, uint32_t len)\n"
+    ++ "  { amcc_span s = { a + off, len }; return s; }\n"
+    ++ "static inline amcc_span amcc_span_sub(amcc_span s, uint32_t off, uint32_t len)\n"
+    ++ "  { amcc_span r = { s.p + off, len }; return r; }\n"
+    ++ "#ifdef AMCC_SPAN_CHECK\n"
+    ++ "#include <assert.h>\n"
+    ++ "static inline amcc_span amcc_span_sub_chk(amcc_span s, uint32_t off, uint32_t len)\n"
+    ++ "  { assert((uint64_t)off + len <= s.n); return amcc_span_sub(s, off, len); }\n"
+    ++ "#define amcc_span_of(a, off, len) \\\n"
+    ++ "  (assert((uint64_t)(off) + (len) <= sizeof(a)), amcc_span_of((a), (off), (len)))\n"
+    ++ "#define amcc_span_sub amcc_span_sub_chk\n"
+    ++ "#endif\n"
+
+/-- The span header, emitted only in a program that uses spans, so every
+other program prints exactly as before. -/
+def spanHeader (p : Program) : String :=
+  if usesSpan p then spanHeaderText ++ "\n" else ""
+
 /-- A host function's prototype (local change): the runtime defines it. -/
 def hostProto (hd : HostDecl) : String :=
   let params :=
@@ -312,6 +393,7 @@ made a topological order, so no forward declarations are needed. -/
 def program (p : Program) : String :=
   "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n"
     ++ allocInclude p
+    ++ spanHeader p
     ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ hostProtos p
@@ -346,6 +428,7 @@ def header (name : String) (p : Program) : String :=
     ++ "#pragma once\n"
     ++ "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n"
     ++ allocInclude p
+    ++ spanHeader p
     ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
     ++ String.join (p.globals.map (fun g => globalExtern g ++ "\n"))

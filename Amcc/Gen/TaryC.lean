@@ -309,6 +309,8 @@ theorem copyAtF_chain (dst src : LVal) :
   | _ + 1, .ptr (.scalar _), fs => by simp [copyAtF, zw]
   | _ + 1, .ptr (.ptr _), fs => by simp [copyAtF, zw]
   | _ + 1, .ptr (.arr _ _), fs => by simp [copyAtF, zw]
+  | _ + 1, .ptr .span, fs => by simp [copyAtF, zw]
+  | _ + 1, .span, fs => by simp [copyAtF, zw]
   | n + 1, .strct s, fs => by
     simp only [copyAtF, zw]
     cases structs.find? (fun d => d.name == s) with

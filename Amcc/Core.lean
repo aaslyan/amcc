@@ -9,6 +9,7 @@ import Amcc.CSubset.Calls
 import Amcc.CSubset.Chain
 import Amcc.CSubset.Wf
 import Amcc.CSubset.WfChecks
+import Amcc.CSubset.SpanChecks
 import Amcc.CSubset.SmallStep
 import Amcc.CSubset.Sanity
 import Amcc.CSubset.AllocChecks

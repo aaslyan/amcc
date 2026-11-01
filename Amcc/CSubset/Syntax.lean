@@ -38,7 +38,9 @@ stop `Stmt.trap` with `Err.trap`; see `README-VENDORED.md`):
 
 1. an array subscript whose index is out of range (`LVal.idx`);
 2. dereferencing a null pointer;
-3. following a path into a block that has been freed.
+3. following a path into a block that has been freed;
+4. a byte-span operation out of bounds (`Expr.spanOf`, `spanAt`, `spanSub`;
+   card `csubset-bytespan`), the subscript's partiality for a run of bytes.
 
 The original design had only the first, bought by forbidding dynamic storage
 entirely — every pointer rooted at a statically declared global, so a pointer
@@ -177,6 +179,11 @@ inductive Ty where
   are the values `Expr.addr` produces: global-rooted access paths. See the
   aliasing note in the module docstring. -/
   | ptr    : Ty → Ty
+  /-- A read-only byte span (`amcc_span`): the type of `ValTy.span` in the
+  typing judgement. **Not a storage type**: `Wf` rejects it in struct fields,
+  globals, array elements, pointees and allocations (`Wf.Ty.sizesOk`), so a
+  span never lives in memory. Card `csubset-bytespan`. -/
+  | span   : Ty
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The types a *value* may have — what a parameter, local, or return value
@@ -186,12 +193,17 @@ scalars and pointers only, with no impossible cases for Phase 1 to discharge. -/
 inductive ValTy where
   | scalar : ScalarTy → ValTy
   | ptr    : Ty → ValTy
+  /-- A read-only window onto bytes of a `u8` array: a value only, never
+  stored (card `csubset-bytespan`). -/
+  | span   : ValTy
   deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Every value type is a storage type. -/
+/-- A value type as a type of the typing judgement. Every value type but
+`span` is a storage type. -/
 def ValTy.toTy : ValTy → Ty
   | .scalar s => .scalar s
   | .ptr t    => .ptr t
+  | .span     => .span
 
 /-! ## Expressions
 
@@ -354,6 +366,19 @@ inductive Expr where
   /-- `c ? a : b` — conditional expression. `c` is boolean; only the selected
   branch is evaluated (C11 6.5.15p4). -/
   | cond : Expr → Expr → Expr → Expr
+  /-- `amcc_span_of(l, off, len)`: the bytes `off … off + len - 1` of the
+  array `l : u8[N]`, as a span. `l` must not be rooted at a local (as for
+  `addr`). **Partial**: `off + len > N` is `Err.span`. Card
+  `csubset-bytespan`, like the three below. -/
+  | spanOf  : LVal → Expr → Expr → Expr
+  /-- `s.n`: a span's length, `u32`. Total. -/
+  | spanLen : Expr → Expr
+  /-- `s.p[i]`: byte `i` of a span, read from the array when evaluated.
+  **Partial**: `i ≥ len` is `Err.span`. -/
+  | spanAt  : Expr → Expr → Expr
+  /-- `amcc_span_sub(s, off, len)`: the sub-span `off … off + len - 1` of
+  `s`. **Partial**: `off + len > s.len` is `Err.span`. -/
+  | spanSub : Expr → Expr → Expr → Expr
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-! ## Statements -/

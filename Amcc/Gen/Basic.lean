@@ -87,6 +87,10 @@ def exprMentions (x : Ident) : Expr → Bool
   | .un _ a | .cast _ a => exprMentions x a
   | .bin _ a b => exprMentions x a || exprMentions x b
   | .cond c a b => exprMentions x c || exprMentions x a || exprMentions x b
+  | .spanOf l o n => lvalMentions x l || exprMentions x o || exprMentions x n
+  | .spanLen a => exprMentions x a
+  | .spanAt a i => exprMentions x a || exprMentions x i
+  | .spanSub a o n => exprMentions x a || exprMentions x o || exprMentions x n
 
 def stmtMentions (x : Ident) : Stmt → Bool
   | .skip | .trap _ => false
@@ -208,6 +212,8 @@ def zeroAtF (structs : List StructDef) : Nat → LVal → Ty → List Stmt
     | some d => d.fields.flatMap (fun (f, t) => zeroAtF structs n (.fld l f) t)
     | none => []
   | n + 1, l, .arr t k => (List.range k).flatMap (fun i => zeroAtF structs n (.idx l (.lit i)) t)
+  -- Not a storage type.
+  | _ + 1, _, .span => []
 
 /-- The zero of a field type at `l`. A struct nests no deeper than there are
 structs (C has no struct containing itself by value), and each level is at
@@ -226,6 +232,7 @@ def copyAtF (structs : List StructDef) : Nat → LVal → LVal → Ty → List S
     | none => []
   | n + 1, dst, src, .arr t k =>
     (List.range k).flatMap (fun i => copyAtF structs n (.idx dst (.lit i)) (.idx src (.lit i)) t)
+  | _ + 1, _, _, .span => []
 
 /-- Copy a value of type `t` from `src` to `dst` (`zeroAt`'s depth bound). -/
 def copyAt (structs : List StructDef) (dst src : LVal) (t : Ty) : List Stmt :=

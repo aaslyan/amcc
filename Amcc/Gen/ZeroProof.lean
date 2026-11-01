@@ -266,6 +266,7 @@ def zw (structs : List StructDef) : Nat → Ty → List (List PathStep × Expr �
     | some d => d.fields.flatMap (fun (f, t) => (zw structs n t).map (fun (q, e, v) => (.fld f :: q, e, v)))
     | none => []
   | n + 1, .arr t k => (List.range k).flatMap (fun i => (zw structs n t).map (fun (q, e, v) => (.idx i :: q, e, v)))
+  | _ + 1, .span => []
 
 theorem zw_eval (structs : List StructDef) : ∀ n t, ∀ w ∈ zw structs n t, ∀ σ, evalExpr σ w.2.1 = .ok w.2.2
   | 0, _, w, hw, _ => by simp [zw] at hw
@@ -274,6 +275,8 @@ theorem zw_eval (structs : List StructDef) : ∀ n t, ∀ w ∈ zw structs n t, 
   | _ + 1, .ptr (.scalar _), w, hw, σ => by simp [zw] at hw; subst hw; rfl
   | _ + 1, .ptr (.ptr _), w, hw, σ => by simp [zw] at hw; subst hw; rfl
   | _ + 1, .ptr (.arr _ _), w, hw, σ => by simp [zw] at hw; subst hw; rfl
+  | _ + 1, .ptr .span, w, hw, σ => by simp [zw] at hw; subst hw; rfl
+  | _ + 1, .span, w, hw, _ => by simp [zw] at hw
   | n + 1, .strct s, w, hw, σ => by
     simp only [zw] at hw
     split at hw
@@ -296,6 +299,8 @@ theorem zeroAtF_chain (structs : List StructDef) (x : Ident) :
   | _ + 1, .ptr (.scalar _), fs => by simp [zeroAtF, zw]
   | _ + 1, .ptr (.ptr _), fs => by simp [zeroAtF, zw]
   | _ + 1, .ptr (.arr _ _), fs => by simp [zeroAtF, zw]
+  | _ + 1, .ptr .span, fs => by simp [zeroAtF, zw]
+  | _ + 1, .span, fs => by simp [zeroAtF, zw]
   | n + 1, .strct s, fs => by
     simp only [zeroAtF, zw]
     cases hf : structs.find? (fun d => d.name == s) with

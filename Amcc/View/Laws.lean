@@ -76,7 +76,7 @@ def decPtr : Value → Option Nat
     omega
   | u64 x => rfl
   | bool b => cases b <;> rfl
-  | null | ptr _ | arr _ | strct _ => rfl
+  | null | ptr _ | arr _ | strct _ | span _ _ _ => rfl
 
 theorem u64_beq_toNat (a b : UInt64) : (a == b) = (a.toNat == b.toNat) := by
   by_cases h : a = b

@@ -65,6 +65,8 @@ inductive Tok where
   | p   : Punct → Tok
   /-- `#include "amcc_alloc.h"`, the one preprocessor line the dialect has. -/
   | allocInc : Tok
+  /-- The span header, `Print.spanHeaderText`, read only verbatim. -/
+  | spanHdr : Tok
   deriving DecidableEq, Repr
 
 def isIdStart (c : Char) : Bool := c.isAlpha || c == '_'
@@ -126,6 +128,9 @@ def allocIncChars : List Char := "include \"amcc_alloc.h\"".toList
 
 def isWs (c : Char) : Bool := c == ' ' || c == '\n' || c == '\t' || c == '\r'
 
+/-- The span header's characters (card `csubset-bytespan`). -/
+def spanHdrChars : List Char := Print.spanHeaderText.toList
+
 /-- The suffix of an integer constant, and what follows it; `none` if an
 identifier character follows (another suffix, a hexadecimal constant). -/
 def numSfx (r : List Char) : Option (Sfx × List Char) :=
@@ -149,6 +154,8 @@ def lexF : Nat → List Char → List Tok → Option (List Tok)
       match dropBlock (cs.drop 1) with
       | some r => lexF n r acc
       | none => none
+    else if c == 't' && spanHdrChars.isPrefixOf (c :: cs) then
+      lexF n (cs.drop (spanHdrChars.length - 1)) (Tok.spanHdr :: acc)
     else if c == '#' then
       if allocIncChars.isPrefixOf cs then lexF n (cs.drop allocIncChars.length) (Tok.allocInc :: acc)
       else none
@@ -203,6 +210,10 @@ inductive PExpr where
   | cast   : ScalarTy → PExpr → PExpr
   | addr   : PLVal → PExpr
   | cond   : PExpr → PExpr → PExpr → PExpr
+  | spanOf  : PLVal → PExpr → PExpr → PExpr
+  | spanLen : PExpr → PExpr
+  | spanAt  : PExpr → PExpr → PExpr
+  | spanSub : PExpr → PExpr → PExpr → PExpr
   deriving Repr, Inhabited
 
 inductive PStmt where
@@ -249,6 +260,7 @@ inductive Stor where
 inductive Item where
   | trapProto : Item
   | allocInc  : Item
+  | spanHdr   : Item
   | strct     : StructDef → Item
   | glob      : Stor → GlobalDef → Item
   | proto     : Stor → Sig → Item
@@ -280,6 +292,7 @@ def scalarKw : List Char → Option ScalarTy
 
 def kwStruct : List Char := ['s','t','r','u','c','t']
 def kwVoid : List Char := ['v','o','i','d']
+def kwSpan : List Char := "amcc_span".toList
 
 /-- A declaration's base type: `none` for `void`. -/
 def baseTy : PM (Option Ty) := fun ts => match ts with
@@ -288,6 +301,7 @@ def baseTy : PM (Option Ty) := fun ts => match ts with
     | some s => some (some (.scalar s), r)
     | none =>
       if x = kwVoid then some (none, r)
+      else if x = kwSpan then some (some .span, r)
       else if x = kwStruct then match r with
         | .id n :: r' => some (some (.strct (str n)), r')
         | _ => none
@@ -296,7 +310,7 @@ def baseTy : PM (Option Ty) := fun ts => match ts with
 
 /-- Does the token begin a type? -/
 def startsTy : List Tok → Bool
-  | .id x :: _ => (scalarKw x).isSome || x = kwStruct
+  | .id x :: _ => (scalarKw x).isSome || x = kwStruct || x = kwSpan
   | _ => false
 
 mutual
@@ -350,6 +364,7 @@ def tyOf : Ty → Dcl → Option (Ident × Ty)
 def toValTy : Ty → Option ValTy
   | .scalar s => some (.scalar s)
   | .ptr t => some (.ptr t)
+  | .span => some .span
   | _ => none
 
 def param : Ty × Dcl → Option (Ident × ValTy)
@@ -413,6 +428,9 @@ def kwCsAddOvf : List Char := ['c','s','_','a','d','d','_','o','v','f']
 def kwCsSubOvf : List Char := ['c','s','_','s','u','b','_','o','v','f']
 def kwCsMulOvf : List Char := ['c','s','_','m','u','l','_','o','v','f']
 
+def kwSpanOf  : List Char := "amcc_span_of".toList
+def kwSpanSub : List Char := "amcc_span_sub".toList
+
 def csBinOpOf (x : List Char) : Option BinOp :=
   if x = kwCsSlt then some .slt
   else if x = kwCsSle then some .sle
@@ -438,7 +456,23 @@ def pExpr : Nat → PM PExpr
             | some (b, .p .rp :: r2) => some (.bin op a b, r2)
             | _ => none
           | _ => none
-        | none => none
+        | none =>
+          -- Spans: `amcc_span_of(l, o, n)`, `amcc_span_sub(s, o, n)`.
+          if x = kwSpanOf then match pLVal n r with
+            | some (l, .p .comma :: r1) => match pExpr n r1 with
+              | some (o, .p .comma :: r2) => match pExpr n r2 with
+                | some (k, .p .rp :: r3) => some (.spanOf l o k, r3)
+                | _ => none
+              | _ => none
+            | _ => none
+          else if x = kwSpanSub then match pExpr n r with
+            | some (s, .p .comma :: r1) => match pExpr n r1 with
+              | some (o, .p .comma :: r2) => match pExpr n r2 with
+                | some (k, .p .rp :: r3) => some (.spanSub s o k, r3)
+                | _ => none
+              | _ => none
+            | _ => none
+          else none
     | .id x :: r =>
       if x = kwTrue then some (.bool true, r)
       else if x = kwFalse then some (.bool false, r)
@@ -446,22 +480,30 @@ def pExpr : Nat → PM PExpr
       else (pLVal n ts).map fun (l, r) => (.rd l, r)
     | .p .lp :: .p .star :: _ => (pLVal n ts).map fun (l, r) => (.rd l, r)
     | .p .lp :: r =>
+      -- A compound after `(`; a lone `(e)` is `e`, which is how a span
+      -- operand of `.n` and `.p[i]` reads.
+      let general : Unit → Option (PExpr × List Tok) := fun _ => match pExpr n r with
+        | some (a, .p .qmark :: r) => match pExpr n r with
+          | some (b, .p .colon :: r) => (pExpr n r).map fun (c, r) => (.cond a b c, r)
+          | _ => none
+        | some (a, .p .rp :: r) => some (a, .p .rp :: r)
+        | some (a, .p o :: r) => match binOpOf o with
+          | some op => (pExpr n r).map fun (b, r) => (.bin op a b, r)
+          | none => none
+        | _ => none
       let inner : Option (PExpr × List Tok) := match r with
         | .p .bang :: r => (pExpr n r).map fun (e, r) => (.un .lnot e, r)
         | .p .tilde :: r => (pExpr n r).map fun (e, r) => (.un .bnot e, r)
         | .p .amp :: r => (pLVal n r).map fun (l, r) => (.addr l, r)
-        | .p .lp :: .id t :: .p .rp :: r => match scalarKw t with
-          | some s => (pExpr n r).map fun (e, r) => (.cast s e, r)
-          | none => none
-        | _ => match pExpr n r with
-          | some (a, .p .qmark :: r) => match pExpr n r with
-            | some (b, .p .colon :: r) => (pExpr n r).map fun (c, r) => (.cond a b c, r)
-            | _ => none
-          | some (a, .p o :: r) => match binOpOf o with
-            | some op => (pExpr n r).map fun (b, r) => (.bin op a b, r)
-            | none => none
-          | _ => none
+        | .p .lp :: .id t :: .p .rp :: r' => match scalarKw t with
+          | some s => (pExpr n r').map fun (e, r) => (.cast s e, r)
+          | none => general ()
+        | _ => general ()
       match inner with
+      | some (e, .p .rp :: .p .dot :: .id ['n'] :: r) => some (.spanLen e, r)
+      | some (e, .p .rp :: .p .dot :: .id ['p'] :: .p .ls :: r) => match pExpr n r with
+        | some (i, .p .rs :: r) => some (.spanAt e i, r)
+        | _ => none
       | some (e, .p .rp :: r) => some (e, r)
       | _ => none
     | _ => none
@@ -607,12 +649,13 @@ def pStmt : Nat → PM PStmt
           | _ => none
       else match r with
         | .p .lp :: r =>
-          if k = kwCsIsNeg || (csBinOpOf k).isSome then none
+          if k = kwCsIsNeg || (csBinOpOf k).isSome || k = kwSpanOf || k = kwSpanSub then none
           else match pArgs n r with
             | some (as, .p .semi :: r) => some (.call none (str k) as, r)
             | _ => none
         | .p .assign :: .id f :: .p .lp :: r =>
-          if f = kwCsIsNeg || (csBinOpOf f).isSome then pAssign n ts
+          if f = kwCsIsNeg || (csBinOpOf f).isSome || f = kwSpanOf || f = kwSpanSub then
+            pAssign n ts
           else match pArgs n r with
             | some (as, .p .semi :: r) => some (.call (some (str k)) (str f) as, r)
             | _ => none
@@ -733,6 +776,7 @@ def pDecl (n : Nat) : PM Item := fun ts =>
 def pItem (n : Nat) : PM Item := fun ts =>
   match ts with
   | .allocInc :: r => some (.allocInc, r)
+  | .spanHdr :: r => some (.spanHdr, r)
   | _ =>
   match pStruct n ts with
   | some r => some r
@@ -800,6 +844,9 @@ def exTy (c : Ctx) : Expr → Option Ty
   | .addr l => (lvTy c l).map .ptr
   | .cond _ a _ => exTy c a
   | .null t => some (.ptr t)
+  | .spanOf _ _ _ | .spanSub _ _ _ => some .span
+  | .spanLen _ => some (.scalar .u32)
+  | .spanAt _ _ => some (.scalar .u8)
 
 def resolveL (c : Ctx) : PLVal → Option LVal
   | .name x =>
@@ -820,6 +867,8 @@ def orElse (a b : Option Ty) : Option Ty := match a with | some t => some t | no
 
 def boolTy : Option Ty := some (.scalar .bool)
 def u64Ty  : Option Ty := some (.scalar .u64)
+def u32Ty  : Option Ty := some (.scalar .u32)
+def spanTy : Option Ty := some .span
 
 /-- Resolve an expression against the type its context expects. -/
 def resolveE (c : Ctx) : PExpr → Option Ty → Option Expr
@@ -837,6 +886,21 @@ def resolveE (c : Ctx) : PExpr → Option Ty → Option Expr
   | .un .isNeg e, _ => (resolveE c e u64Ty).map (.un .isNeg)
   | .un .bnot e, exp => (resolveE c e exp).map (.un .bnot)
   | .cast t e, _ => (resolveE c e none).map (.cast t)
+  -- Spans. The operand of `.n` and `.p[i]` must be a span: `(g).n` on a
+  -- struct is C's field access, which the printer never writes; refused.
+  | .spanOf l o k, _ => do
+    pure (.spanOf (← resolveL c l) (← resolveE c o u32Ty) (← resolveE c k u32Ty))
+  | .spanLen e, _ => do
+    let e' ← resolveE c e spanTy
+    if exTy c e' = spanTy then pure (.spanLen e') else none
+  | .spanAt e i, _ => do
+    let e' ← resolveE c e spanTy
+    if exTy c e' = spanTy then pure (.spanAt e' (← resolveE c i u32Ty)) else none
+  | .spanSub e o k, _ => do
+    let e' ← resolveE c e spanTy
+    if exTy c e' = spanTy then
+      pure (.spanSub e' (← resolveE c o u32Ty) (← resolveE c k u32Ty))
+    else none
   | .cond e a b, exp => do
     let e' ← resolveE c e boolTy
     if a.flex && !b.flex then do
@@ -936,7 +1000,7 @@ def Item.kind : Item → Nat
   | .strct _ => 0 | .glob _ _ => 1 | .proto _ _ => 2
   | .fn .statInline sg _ _ => if isCsName sg.name then 5 else if isStName sg.name then 3 else 6
   | .fn .stat sg _ _ => if isStName sg.name then 6 else 3
-  | .fn _ _ _ _ => 3 | .trapProto => 4 | .allocInc => 7
+  | .fn _ _ _ _ => 3 | .trapProto => 4 | .allocInc => 7 | .spanHdr => 8
 
 /-- Split items into the header's parts, in the header's order: the trap
 prototype (if any), the structs, the `extern` globals, the prototypes. -/
@@ -945,6 +1009,7 @@ def headerParts : List Item → Option (Bool × List StructDef × List GlobalDef
     let (b, r) ← headerParts is
     if b then none else pure (true, r)
   | .allocInc :: _ => none
+  | .spanHdr :: _ => none
   | is =>
     let ss := is.filterMap fun | .strct sd => some sd | _ => none
     let gs := is.filterMap fun | .glob .ext g => some g | _ => none
@@ -975,6 +1040,9 @@ def program2 (hosts : List HostDecl) (h c : String) : Option Program := do
   let (ai, his) : Bool × List Item := match ← items h with
     | .allocInc :: is => (true, is)
     | is => (false, is)
+  let (sh, his) : Bool × List Item := match his with
+    | .spanHdr :: is => (true, is)
+    | is => (false, is)
   let (tp, ss, gs, ps) ← headerParts his
   let (gs', fs) ← implParts (← items c)
   if gs' ≠ gs then none
@@ -983,7 +1051,9 @@ def program2 (hosts : List HostDecl) (h c : String) : Option Program := do
   let funs ← fs.mapM fun (sg, ls, b) => resolveFun ctx sg ls b
   if tp ≠ funs.any (fun fd => Print.Stmt.hasTrap fd.body) then none
   if ai ≠ funs.any (fun fd => Print.Stmt.hasAlloc fd.body) then none
-  pure { structs := ss, globals := gs, funs, hosts }
+  let p : Program := { structs := ss, globals := gs, funs, hosts }
+  if sh ≠ Print.usesSpan (Codegen.header p) then none
+  pure p
 
 /-- **Functions printed `static`, read back** (the layout `matcher.c` uses
 for its compiled part): the `static inline` signed-word helpers (`cs_*`) that
@@ -1024,6 +1094,7 @@ def headerHead (name : String) : String :=
 /-- The rest of `Print.header`: what `program2` reads. -/
 def headerBody (p : Program) : String :=
   Print.allocInclude p
+    ++ Print.spanHeader p
     ++ Print.trapProto p
     ++ String.join (p.structs.map (fun sd => Print.structDef sd ++ "\n"))
     ++ String.join (p.globals.map (fun g => Print.globalExtern g ++ "\n"))

@@ -271,6 +271,42 @@ theorem StR.writeLoc (R : StR K E s b) (l : Loc) (v : Value) :
       obtain ⟨b', hb, R'⟩ := R.writePath hw
       rw [hb]; exact ⟨b', rfl, R'⟩
 
+theorem StR.spanOfLoc (R : StR K E s b) (l : Loc) (o n : Value) :
+    Rel Eq (spanOfLoc s l o n) (spanOfLoc b l o n) := by
+  intro a h
+  match l, o, n with
+  | .glb p, .u32 o, .u32 n =>
+    simp only [CSubset.spanOfLoc] at h ⊢
+    cases hr : s.readPath p with
+    | none => rw [hr] at h; cases h
+    | some v => rw [hr] at h; rw [R.readPath hr]; exact ⟨a, h, rfl⟩
+  | .lcl _, _, _ | .glb _, .u8 _, _ | .glb _, .u64 _, _ | .glb _, .bool _, _
+  | .glb _, .null, _ | .glb _, .ptr _, _ | .glb _, .strct _, _ | .glb _, .arr _, _
+  | .glb _, .span _ _ _, _
+  | .glb _, .u32 _, .u8 _ | .glb _, .u32 _, .u64 _ | .glb _, .u32 _, .bool _
+  | .glb _, .u32 _, .null | .glb _, .u32 _, .ptr _ | .glb _, .u32 _, .strct _
+  | .glb _, .u32 _, .arr _ | .glb _, .u32 _, .span _ _ _ =>
+    simp [CSubset.spanOfLoc] at h
+
+theorem StR.spanAtV (R : StR K E s b) (v i : Value) :
+    Rel Eq (spanAtV s v i) (spanAtV b v i) := by
+  intro a h
+  cases v <;> cases i <;> try (simp [CSubset.spanAtV] at h)
+  rename_i p o n i
+  simp only [CSubset.spanAtV] at h ⊢
+  split at h
+  · cases hr : s.rootVal p.root with
+    | none => rw [hr] at h; cases h
+    | some rv =>
+      rw [hr] at h
+      cases hp : s.readPath p with
+      | none => rw [hp] at h; cases h
+      | some w =>
+        rw [hp] at h
+        rw [if_pos (by assumption), R.rootVal hr, R.readPath hp]
+        exact ⟨a, h, rfl⟩
+  · cases h
+
 theorem StR.evalExpr (R : StR K E s b) : ∀ e : Expr, Rel Eq (evalExpr s e) (evalExpr b e)
   | .lit l => by cases l <;> exact rel_eq_refl _
   | .null _ => rel_eq_refl _
@@ -322,6 +358,32 @@ theorem StR.evalExpr (R : StR K E s b) : ∀ e : Expr, Rel Eq (evalExpr s e) (ev
       simp only [CSubset.evalExpr]
       exact rel_bind (R.evalExpr e₁) fun a _ h => by
         subst h; exact rel_bind (R.evalExpr e₂) fun a _ h => by subst h; exact rel_eq_refl _
+  | .spanOf l o n => by
+    simp only [CSubset.evalExpr]
+    refine rel_bind (R.resolve l) fun a _ h => ?_
+    subst h
+    refine rel_bind (R.evalExpr o) fun x _ h => ?_
+    subst h
+    refine rel_bind (R.evalExpr n) fun y _ h => ?_
+    subst h
+    exact R.spanOfLoc a x y
+  | .spanLen e => by
+    simp only [CSubset.evalExpr]
+    exact rel_bind (R.evalExpr e) fun a _ h => by subst h; exact rel_eq_refl _
+  | .spanAt e i => by
+    simp only [CSubset.evalExpr]
+    refine rel_bind (R.evalExpr e) fun a _ h => ?_
+    subst h
+    refine rel_bind (R.evalExpr i) fun x _ h => ?_
+    subst h
+    exact R.spanAtV a x
+  | .spanSub e o n => by
+    simp only [CSubset.evalExpr]
+    refine rel_bind (R.evalExpr e) fun a _ h => ?_
+    subst h
+    refine rel_bind (R.evalExpr o) fun x _ h => ?_
+    subst h
+    exact rel_bind (R.evalExpr n) fun y _ h => by subst h; exact rel_eq_refl _
 
 theorem StR.mapM_evalExpr (R : StR K E s b) :
     ∀ es : List Expr, Rel Eq (es.mapM (CSubset.evalExpr s)) (es.mapM (CSubset.evalExpr b))

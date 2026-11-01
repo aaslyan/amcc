@@ -581,6 +581,8 @@ theorem zeroAtF_chainFrom (l : LVal) :
   | _ + 1, .ptr (.scalar _), fs => by simp [zeroAtF, zw]
   | _ + 1, .ptr (.ptr _), fs => by simp [zeroAtF, zw]
   | _ + 1, .ptr (.arr _ _), fs => by simp [zeroAtF, zw]
+  | _ + 1, .ptr .span, fs => by simp [zeroAtF, zw]
+  | _ + 1, .span, fs => by simp [zeroAtF, zw]
   | n + 1, .strct s, fs => by
     simp only [zeroAtF, zw]
     cases structs.find? (fun d => d.name == s) with

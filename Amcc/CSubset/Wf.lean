@@ -62,6 +62,7 @@ def Ty.allStructs : Ty → List Ident
   | .strct n  => [n]
   | .arr t _  => Ty.allStructs t
   | .ptr t    => Ty.allStructs t
+  | .span     => []
 
 /-- The struct names whose *layout* a type depends on. A pointer is exempt:
 `Row *` needs no knowledge of `Row`'s size, which is why obligation 2 can
@@ -71,19 +72,24 @@ def Ty.layoutDeps : Ty → List Ident
   | .strct n  => [n]
   | .arr t _  => Ty.layoutDeps t
   | .ptr _    => []
+  | .span     => []
 
-/-- Obligation 3, with the `u32` bound the semantics added. -/
+/-- Obligation 3, with the `u32` bound the semantics added. A span is not
+a storage type, so a type that mentions one fails here (card
+`csubset-bytespan`). -/
 def Ty.sizesOk : Ty → Bool
   | .scalar _ => true
   | .strct _  => true
   | .ptr t    => Ty.sizesOk t
   | .arr t n  => 0 < n && n < u32Bound && Ty.sizesOk t
+  | .span     => false
 
 def Ty.hasPtr : Ty → Bool
   | .scalar _ => false
   | .strct _  => false
   | .ptr _    => true
   | .arr t _  => Ty.hasPtr t
+  | .span     => false
 
 /-- The unsigned machine words: what arithmetic, comparison and `~` accept.
 `u8` is one of them — `amc` increments a `u8` count and masks `u8` bytes, and
@@ -103,6 +109,7 @@ else into an expression would be a struct or array copy, which Phase 0 excluded.
 def isValTy : Ty → Bool
   | .scalar _ => true
   | .ptr _    => true
+  | .span     => true
   | _         => false
 
 /-! ## Contexts -/
@@ -223,6 +230,29 @@ def inferExpr (c : Ctx) : Expr → Option Ty
     let ta ← inferExpr c a
     let tb ← inferExpr c b
     if tc == Ty.scalar .bool && ta == tb && isValTy ta then some ta else none
+  -- Spans (card `csubset-bytespan`): `spanOf`'s lvalue is a `u8` array not
+  -- rooted at a local (obligation 7, reused); offsets and lengths are `u32`.
+  | .spanOf l o n => do
+    let t ← inferLVal c l
+    let to ← inferExpr c o
+    let tn ← inferExpr c n
+    match t with
+    | .arr (.scalar .u8) _ =>
+      if !rootIsLocal l && to == Ty.scalar .u32 && tn == Ty.scalar .u32
+      then some .span else none
+    | _ => none
+  | .spanLen e => do
+    if (← inferExpr c e) == Ty.span then some (.scalar .u32) else none
+  | .spanAt e i => do
+    let te ← inferExpr c e
+    let ti ← inferExpr c i
+    if te == Ty.span && ti == Ty.scalar .u32 then some (.scalar .u8) else none
+  | .spanSub e o n => do
+    let te ← inferExpr c e
+    let to ← inferExpr c o
+    let tn ← inferExpr c n
+    if te == Ty.span && to == Ty.scalar .u32 && tn == Ty.scalar .u32
+    then some .span else none
 
 /-- Obligation 7, reported separately from type inference.
 
@@ -244,6 +274,13 @@ def addrChecks : Expr → List String
     if rootIsLocal l then
       [s!"& applied to a local-rooted lvalue: obligation 7 forbids taking the address of a frame"]
     else []
+  | .spanOf l o n =>
+    (if rootIsLocal l then
+      [s!"span of a local-rooted lvalue: obligation 7 forbids taking the address of a frame"]
+    else []) ++ addrChecks o ++ addrChecks n
+  | .spanLen e     => addrChecks e
+  | .spanAt e i    => addrChecks e ++ addrChecks i
+  | .spanSub e o n => addrChecks e ++ addrChecks o ++ addrChecks n
 
 /-! ## Statements -/
 
@@ -487,6 +524,11 @@ private theorem ty_eq_of_beq : ∀ (a b : Ty), (a == b) = true → a = b
   | .ptr _, .strct _, h => Bool.noConfusion h
   | .ptr _, .arr _ _, h => Bool.noConfusion h
   | .ptr t, .ptr u, h => by rw [ty_eq_of_beq t u (show (t == u) = true from h)]
+  | .span, .span, _ => rfl
+  | .span, .scalar _, h | .span, .strct _, h | .span, .arr _ _, h | .span, .ptr _, h =>
+    Bool.noConfusion h
+  | .scalar _, .span, h | .strct _, .span, h | .arr _ _, .span, h | .ptr _, .span, h =>
+    Bool.noConfusion h
 
 private theorem ty_beq_rfl : ∀ t : Ty, (t == t) = true
   | .scalar x => show (x == x) = true from beq_self_eq_true x
@@ -494,6 +536,7 @@ private theorem ty_beq_rfl : ∀ t : Ty, (t == t) = true
   | .arr t n => show ((t == t) && (n == n)) = true by
       rw [ty_beq_rfl t, beq_self_eq_true n]; rfl
   | .ptr t => ty_beq_rfl t
+  | .span => rfl
 
 instance : LawfulBEq Ty where
   eq_of_beq {a b} h := ty_eq_of_beq a b h
@@ -502,12 +545,14 @@ instance : LawfulBEq Ty where
 instance : LawfulBEq ValTy where
   eq_of_beq {a b} h := by
     cases a <;> cases b <;> first
+      | rfl
       | exact Bool.noConfusion h
       | rw [eq_of_beq (α := ScalarTy) h]
       | rw [eq_of_beq (α := Ty) h]
   rfl {a} := by cases a with
     | scalar t => exact beq_self_eq_true t
     | ptr t => exact beq_self_eq_true t
+    | span => rfl
 
 
 /-! ## Distinctness, characterised

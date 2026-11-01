@@ -400,6 +400,7 @@ theorem execAt_sound {p : Program} {callee : Stmt → Store → Except Err (Stor
     | null    => exact Except.noConfusion h
     | strct _ => exact Except.noConfusion h
     | arr _   => exact Except.noConfusion h
+    | span _ _ _ => exact Except.noConfusion h
   | forN x b body ih =>
     intro σ σ' out k h
     simp only [execAt] at h
