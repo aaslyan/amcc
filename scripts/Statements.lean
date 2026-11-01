@@ -91,9 +91,30 @@ def spanLibSpecs : List Name :=
    ``Amcc.Gen.SpanLib.parseU64_eq, ``Amcc.Gen.SpanLib.parseU64_some,
    ``Amcc.Gen.SpanLib.parseU64_none, ``Amcc.Gen.SpanLib.parseI64_eq]
 
+/-- The ssim readers and printers (card `ssim-read`): the library's
+memory-level call specifications, the generated functions', and the
+requirement properties of the model. -/
+def ssimSpecs : List Name :=
+  [``Amcc.Gen.SpanLibMem.findByte_mspec, ``Amcc.Gen.SpanLibMem.parseU64Ok_mspec,
+   ``Amcc.Gen.SpanLibMem.parseU64_mspec, ``Amcc.Gen.SpanLibMem.parseI64Ok_mspec,
+   ``Amcc.Gen.SpanLibMem.parseI64_mspec,
+   ``Amcc.Gen.SsimLibProof.findP_mspec, ``Amcc.Gen.SsimLibProof.skipWs_mspec,
+   ``Amcc.Gen.SsimLibProof.findWs_mspec, ``Amcc.Gen.SsimLibProof.findUnsafe_mspec,
+   ``Amcc.Gen.SsimPrint.putU64_spec, ``Amcc.Gen.SsimPrint.putI64_spec, ``Amcc.Gen.SsimPrint.putStr_spec,
+   ``Amcc.Gen.SsimProof.readField_spec, ``Amcc.Gen.SsimProof.readFieldMaybe_spec,
+   ``Amcc.Gen.SsimProof.readStrptr_spec,
+   ``Amcc.Gen.SsimPrint.print_spec, ``Amcc.Gen.SsimPrint.print_spec', ``Amcc.Gen.SsimPrint.printLine_len,
+   ``Amcc.Gen.SsimModel.readVal_num, ``Amcc.Gen.SsimModel.readVal_i64, ``Amcc.Gen.SsimModel.readVal_bool,
+   ``Amcc.Gen.SsimModel.readVal_str, ``Amcc.Gen.SsimModel.printVal_read, ``Amcc.Gen.SsimModel.tokF_eq,
+   ``Amcc.Gen.SsimModel.readLine_eq, ``Amcc.Gen.SsimModel.printLine_tokens,
+   ``Amcc.Gen.SsimModel.read_print, ``Amcc.Gen.SsimModel.read_badtag, ``Amcc.Gen.SsimModel.read_reject,
+   ``Amcc.Gen.SsimModel.attrOf_none, ``Amcc.Gen.SsimModel.readAttrs_fail, ``Amcc.Gen.SsimModel.readAttrs_true,
+   ``Amcc.Gen.SsimModel.read_perm, ``Amcc.Gen.SsimModel.read_missing, ``Amcc.Gen.SsimModel.print_none_iff]
+
 def isSpec (n : Name) : Bool :=
   spanSpecs.contains n ||
   spanLibSpecs.contains n ||
+  ssimSpecs.contains n ||
   match n with
   | .str (.str (.str (.str .anonymous "Amcc") "Gen") r) s =>
     s.startsWith "rep_" || s == "valid" || (r == "Tpool" && tpoolSpecs.contains s) ||
