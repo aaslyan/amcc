@@ -958,4 +958,83 @@ theorem unsafe_ex (hP : Printers q) {d : Nat} {owner : Ident} {o : Path} {m : Me
           · exact hsafe
           · exact hs x hx) loc' hA hu')
 
+theorem zip_rep {fs : List Fld} {m : Mem} {o : Path} {r : Row} (hR : RowRep fs m o r) :
+    ∀ p ∈ fs.zip r, FldRep m o p.1 p.2 := by
+  intro p hp
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
+  have hi' : i < fs.length := by simp at hi; omega
+  have hir : i < r.length := by simp at hi; omega
+  rw [List.getElem_zip]
+  exact hR.2 i _ _ (List.getElem?_eq_getElem hi') (List.getElem?_eq_getElem hir)
+
+theorem mem_zip_snd {fs : List Fld} {r : Row} (hl : r.length = fs.length) {v : Val} (hv : v ∈ r) :
+    ∃ f, (f, v) ∈ fs.zip r := by
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hv
+  refine ⟨fs[i]'(by omega), ?_⟩
+  have := List.getElem_mem (l := fs.zip r) (n := i) (by simp; omega)
+  simpa using this
+
+def prFrame (o Q : Path) : Env := [("row", .ptr o), ("out", .ptr Q), ("_p", .u32 0), ("_u", .u32 0)]
+
+/-- **`C_Print`, as a call**: when `printLine` refuses the row (a string
+with a byte `amc` would quote) it returns `0` and writes nothing; otherwise
+it writes the line from the start of the array at `Q` and returns its length.
+Only `Q` is written; `Q` is apart from the row. -/
+theorem print_spec (hP : Printers q) {d : Nat} {owner : Ident} {tag : List UInt8} {fs : List Fld}
+    (hlk : lookupFun q (names owner).print = .ok (printDef owner tag fs))
+    {m : Mem} {o : Path} {r : Row} (hR : RowRep fs m o r)
+    {Q : Path} {bs : List UInt8} (hQ : readMem m Q = some (.arr (bs.map .u8))) (hbl : bs.length < 4294967296)
+    (hap : o.overlaps Q = false) (hfit : ∀ l, printLine tag fs r = some l → l.length ≤ bs.length) :
+    ∃ m', callAt q (d + 2) m (names owner).print [.ptr o, .ptr Q]
+        = .ok (m', some (.u32 (UInt32.ofNat (((printLine tag fs r).map List.length).getD 0)))) ∧
+      (∀ l, printLine tag fs r = some l → readMem m' Q = some (.arr ((wr bs 0 l).map .u8))) ∧
+      PWrites (· = Q) m m' := by
+  have hmf : (fs.zip r).map Prod.fst = fs := List.map_fst_zip (Nat.le_of_eq hR.1.symm)
+  obtain ⟨m', rv, hc, h1, h2, h3⟩ := callAt_ex (d := d + 2) (m := m) (args := [.ptr o, .ptr Q])
+    (fr := prFrame o Q)
+    (R := fun m' rv => rv = some (.u32 (UInt32.ofNat (((printLine tag fs r).map List.length).getD 0))) ∧
+      (∀ l, printLine tag fs r = some l → readMem m' Q = some (.arr ((wr bs 0 l).map .u8))) ∧
+      PWrites (· = Q) m m') hlk rfl rfl (by
+    simp only [printDef, List.append_assoc]
+    have hb1 : fs.flatMap (unsafeCheck owner) = ((fs.zip r).map Prod.fst).flatMap (unsafeCheck owner) := by
+      rw [hmf]
+    have hb2 : fs.flatMap (printField owner) = ((fs.zip r).map Prod.fst).flatMap (printField owner) := by
+      rw [hmf]
+    rw [hb1, hb2]
+    refine unsafe_ex hP (d := d) (owner := owner) (o := o) (m := m) (fs.zip r) (prFrame o Q) (zip_rep hR) rfl rfl
+      (fun ⟨p, hp, hu⟩ loc' => ?_) (fun hs loc' hA hu' => ?_)
+    · have hn : printLine tag fs r = none := by
+        unfold printLine
+        rw [if_pos (List.any_eq_true.mpr ⟨p.2, (List.of_mem_zip hp).2, hu⟩)]
+      simp only [hn, Option.map_none, Option.getD_none, Mem.toStore_toMem]
+      exact ⟨rfl, fun l h => absurd h (by simp), PWrites.refl _ _⟩
+    · have hsafe : ¬ r.any unsafeVal = true := by
+        simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true]
+        intro v hv
+        obtain ⟨f, hf⟩ := mem_zip_snd hR.1 hv
+        exact hs _ hf
+      have hline : printLine tag fs r = some (tag ++ (fs.zip r).flatMap (fun p => piece p.1 p.2)) := by
+        unfold printLine; rw [if_neg hsafe]
+        congr 2
+      rw [hline]
+      have hlen := hfit _ hline
+      simp only [List.length_append] at hlen
+      have hrow : loc'.get? "row" = some (.ptr o) := by rw [hA _ (by decide)]; rfl
+      have hout : loc'.get? "out" = some (.ptr Q) := by rw [hA _ (by decide)]; rfl
+      have hp0 : loc'.get? "_p" = some (.u32 (UInt32.ofNat ([] : List UInt8).length)) := by
+        rw [hA _ (by decide)]; rfl
+      refine putBytes_ex hbl tag [] m loc' hout hp0 (by rw [wr_nil]; exact hQ) (by simp; omega)
+        (fun m1 loc1 hQ1 hW1 hA1 hp1 => ?_)
+      simp only [List.nil_append] at hQ1 hp1
+      refine fields_ex hP (d := d) (owner := owner) hap hbl (fs.zip r) tag m1 loc1
+        (fun p hp => ⟨FldRep_keepQ hW1 hap (zip_rep hR p hp), hs p hp⟩)
+        (by rw [hA1 _ (by decide)]; exact hrow) (by rw [hA1 _ (by decide)]; exact hout) hp1 hQ1
+        (by omega) (fun m2 loc2 hQ2 hW2 hA2 hp2 => ?_)
+      refine ex_ret (x_ret_some (ev_var hp2)) ?_
+      simp only [Mem.toStore_toMem, Option.map_some, Option.getD_some, outV]
+      refine ⟨by simp, fun l h => ?_, hW1.trans hW2⟩
+      obtain rfl := Option.some.inj h
+      exact hQ2)
+  exact ⟨m', by rw [hc, h1], h2, h3⟩
+
 end Amcc.Gen.SsimPrint
