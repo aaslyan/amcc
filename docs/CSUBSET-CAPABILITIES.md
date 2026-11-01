@@ -1,0 +1,51 @@
+# CSubset: what you can write today
+
+One page, kept current: every construct the verified C subset accepts, what it
+rejects and why, and what is planned. Source of truth:
+`Amcc/CSubset/Syntax.lean` (the forms) and `Amcc/CSubset/Eval.lean` (their
+meaning). `scripts/c2cs.py` (in the exchange) rejects anything outside this
+list with a `file:line:col` message.
+
+## Supported
+
+| area | what you can write |
+|---|---|
+| **integer types** | `uint8_t`, `uint32_t`, `uint64_t`, `bool` (unsigned; arithmetic wraps as C defines) |
+| **signed values** | as 64-bit words with explicit helpers: `cs_is_neg`, `cs_slt`, `cs_sle`, overflow-checked `+ - *` (`addOvf`, `subOvf`, `mulOvf`) |
+| **structs** | named structs with scalar, array, struct and pointer fields |
+| **arrays** | fixed size (`T a[N]`, `N` a constant), indexed by a `uint32_t` local; out-of-range is a proof obligation, not a run-time check |
+| **pointers** | to structs and arrays; `NULL`; `&` of a global or heap object; `p->f`, `(*p)[i]` |
+| **heap** | allocation and free (`malloc`/`free` shape) through the verified allocator; refusal handled (`NULL`) |
+| **operators** | `+ - * / %`, `& | ^ ~`, `>>`, `== != < <=` (and `> >=` via `c2cs`), `&& || !`, casts between the integer types, `c ? a : b` |
+| **statements** | assignment, `if`/`else`, blocks, `return`, function calls (as statements: `x = f(…);` or `f(…);`) |
+| **loops** | `for (i = 0; i < n; ++i)` with `n` fixed at entry; the same with an extra guard (`&& cond`), which covers "walk until NULL" |
+| **functions** | parameters and locals of scalar or pointer type; one return value; no recursion (callees are defined first) |
+| **outside world** | host calls (`me_emit`-style callbacks: recorded on a trace, no heap effect); `trap(code)` to stop |
+| **data structures** | everything AMCC generates from a schema: pools, lists, red-black trees, hash tables (unique), heaps, arrays, inline arrays, up-pointers, `rpascal` strings (Init, N, Max, Add), with proofs |
+
+## Not supported, and why
+
+| construct | why not |
+|---|---|
+| **pointer arithmetic** (`p + 1`, `p[i]` on a pointer) | would make memory aliasing undecidable by a prefix test; every proof would need separation logic (the VST cost) |
+| **`&` of a local** | same: locals would become aliasable |
+| **function pointers** | calls would no longer have a known callee; the call-graph and frame arguments break |
+| **recursion, `while (1)`, `goto`** | every program terminates by construction; loops are bounded |
+| **side effects inside expressions** (`a[i++]`, `f(x) + g(y)`) | expressions are pure; `c2cs` splits them into statements |
+| **floats** | not needed for integer prices; their C semantics is a large separate model |
+| **unions, bit-fields** | not yet needed; tagged unions are planned only when a real design needs them |
+| **structs passed or returned by value** | planned (small, when needed) |
+| **`switch`** | planned; until then nested `if`s |
+| **native signed integers** (`int64_t` arithmetic) | planned (prices that can be negative, O-5); until then the helpers above |
+| **variable-length byte data** (string copy, parsing a buffer) | planned next: read-only byte spans (`docs/port/cards/csubset-bytespan.md`) |
+| **`<<`** | not yet needed; trivial to add |
+| **threads, atomics, I/O** | stay outside, in host C/C++ (the kernel), modeled in TLA+ |
+
+## How it grows
+
+A missing construct is added as a CSubset card (semantics, printer and
+parse-back, well-formedness, agreement with C, proof rules, the ripple through
+existing proofs), when real code needs it. Additions that keep the
+no-aliasing rule (everything planned above) leave every existing proof's
+meaning intact and make only the programs that use them pay for them;
+additions that break it (the "why not" rows) are not planned.
