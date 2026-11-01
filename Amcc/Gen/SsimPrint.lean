@@ -439,4 +439,127 @@ theorem putI64_spec {d : Nat} (hlk : lookupFun q "ssim_put_i64" = .ok putI64Def)
       exact ⟨rfl, hQ2, hW2⟩)
   exact ⟨m', by rw [hc, h1], h2, h3⟩
 
+def sFrame' (Q : Path) (posV sV nV iV kV : Value) : Env :=
+  [("out", .ptr Q), ("pos", posV), ("s", sV), ("n", nV), ("i", iV), ("k", kV)]
+
+theorem readMem_keepQ {m m' : Mem} {Q P : Path} (h : PWrites (· = Q) m m') (hap : Q.overlaps P = false)
+    {v : Value} (hP : readMem m P = some v) : readMem m' P = some v := by
+  rw [h.2 P (fun w hw => hw ▸ hap) (by rw [hP]; rfl), hP]
+
+/-- **`ssim_put_str`, as a call**: the span's bytes at `pos`, or `""` for
+an empty span (`strOut`); only the line written. The span's array is apart
+from the line. -/
+theorem putStr_spec {d : Nat} (hlk : lookupFun q "ssim_put_str" = .ok putStrDef)
+    {m : Mem} {Q : Path} {bs : List UInt8} (hQ : readMem m Q = some (.arr (bs.map .u8)))
+    {P : Path} {src : List UInt8} {a n : Nat} (hS : readMem m P = some (.arr (src.map .u8)))
+    (hin : a + n ≤ src.length) (hn : n < 4294967296) (hap : Q.overlaps P = false)
+    {pos : Nat} (hpos : pos + (strOut (Amcc.Gen.SpanLib.win src a n)).length ≤ bs.length)
+    (hb : bs.length < 4294967296) :
+    ∃ m', callAt q d m "ssim_put_str" [.ptr Q, .u32 (UInt32.ofNat pos), .span P a n]
+        = .ok (m', some (.u32 (UInt32.ofNat (pos + (strOut (Amcc.Gen.SpanLib.win src a n)).length)))) ∧
+      readMem m' Q = some (.arr ((wr bs pos (strOut (Amcc.Gen.SpanLib.win src a n))).map .u8)) ∧
+      PWrites (· = Q) m m' := by
+  have hwl := Amcc.View.SpanLib.win_length hin
+  have hp32 : (UInt32.ofNat pos).toNat = pos := UInt32.toNat_ofNat_of_lt' (show pos < 4294967296 by omega)
+  have hn32 : (UInt32.ofNat n).toNat = n := UInt32.toNat_ofNat_of_lt' hn
+  obtain ⟨m', rv, hc, h1, h2, h3⟩ := callAt_ex (d := d) (m := m) (args := [.ptr Q, .u32 (UInt32.ofNat pos), .span P a n])
+    (fr := sFrame' Q (.u32 (UInt32.ofNat pos)) (.span P a n) (.u32 0) (.u32 0) (.u32 0))
+    (R := fun m' rv => rv = some (.u32 (UInt32.ofNat (pos + (strOut (Amcc.Gen.SpanLib.win src a n)).length))) ∧
+      readMem m' Q = some (.arr ((wr bs pos (strOut (Amcc.Gen.SpanLib.win src a n))).map .u8)) ∧
+      PWrites (· = Q) m m')
+    hlk rfl rfl (by
+    refine ex_cons (x_set_var rfl (me_spanLen (ev_var rfl))) ?_
+    by_cases h0 : n = 0
+    · subst h0
+      have hw0 : Amcc.Gen.SpanLib.win src a 0 = [] := by simp [Amcc.Gen.SpanLib.win]
+      rw [hw0] at hpos ⊢
+      simp only [strOut, if_true, List.length_cons, List.length_nil] at hpos ⊢
+      have hq1 : pos + 1 < 4294967296 := by omega
+      have hq1' : (UInt32.ofNat (pos + 1)).toNat = pos + 1 := UInt32.toNat_ofNat_of_lt' hq1
+      refine ex_cond (β := true) (me_bin (o := .eq) (by decide) (by decide) (ev_var rfl) rfl rfl) ?_
+      simp only [if_true]
+      refine ex_blk ?_
+      simp only [put1, List.cons_append, List.nil_append]
+      refine ex_cons (x_set_didx (x := "out") (i := "pos") rfl hQ rfl
+        (by rw [hp32, List.length_map]; omega) rfl) ?_
+      refine ex_cons (x_set_var rfl (me_bin (o := .add) (by decide) (by decide) (ev_var rfl) rfl rfl)) ?_
+      have hpos1 : UInt32.ofNat pos + UInt32.ofNat 1 = UInt32.ofNat (pos + 1) := by
+        apply UInt32.toNat_inj.mp
+        rw [u32_add_toNat (by rw [hp32]; simp; omega), hp32]; simp; omega
+      have hpos2 : UInt32.ofNat (pos + 1) + UInt32.ofNat 1 = UInt32.ofNat (pos + 2) := by
+        apply UInt32.toNat_inj.mp
+        rw [u32_add_toNat (by rw [hq1']; simp; omega), hq1']; simp; omega
+      have hQ1 := readMem_wrM_self hQ (.arr ((bs.map Value.u8).set (UInt32.ofNat pos).toNat (.u8 (UInt8.ofNat 34))))
+      rw [hpos1]
+      have hl1 : (UInt32.ofNat (pos + 1)).toNat < ((bs.map Value.u8).set (UInt32.ofNat pos).toNat
+          (.u8 (UInt8.ofNat 34))).length := by
+        rw [hq1']; simp; omega
+      refine ex_cons (x_set_didx (x := "out") (i := "pos") rfl hQ1 rfl hl1 rfl) ?_
+      refine ex_cons (x_set_var rfl (me_bin (o := .add) (by decide) (by decide) (ev_var rfl) rfl rfl)) ?_
+      rw [hpos2]
+      refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+      simp only [Mem.toStore_toMem]
+      refine ⟨rfl, ?_, pwrites_wrM (pwrites_wrM (PWrites.refl (fun x => x = Q) m) rfl _) rfl _⟩
+      rw [readMem_wrM_self hQ1, hp32, hq1']
+      have e1 := wr_snoc (bs := bs) (pos := pos) (w := []) (by simp; omega) (UInt8.ofNat 34)
+      have e2 := wr_snoc (bs := bs) (pos := pos) (w := [UInt8.ofNat 34]) (by simp; omega) (UInt8.ofNat 34)
+      simp only [List.length_nil, Nat.add_zero, wr_nil, List.nil_append, List.length_singleton,
+        List.singleton_append] at e1 e2
+      rw [← List.map_set, e1, ← List.map_set, e2]; rfl
+    · have hne : Amcc.Gen.SpanLib.win src a n ≠ [] := by
+        intro e; rw [e] at hwl; simp at hwl; omega
+      have hso : strOut (Amcc.Gen.SpanLib.win src a n) = Amcc.Gen.SpanLib.win src a n := by
+        simp [strOut, hne]
+      rw [hso] at hpos ⊢
+      rw [hwl] at hpos
+      have hne32 : (UInt32.ofNat n == UInt32.ofNat 0) = false := by
+        simp only [beq_eq_false_iff_ne, ne_eq]
+        intro e; have := congrArg UInt32.toNat e; rw [hn32] at this; simp at this; omega
+      refine ex_cond (β := false) (me_bin (o := .eq) (by decide) (by decide) (ev_var rfl) rfl
+        (by simp only [evalBin, hne32])) ?_
+      simp only [Bool.false_eq_true, if_false]
+      refine ex_cons rfl ?_
+      refine ex_forN_inv (n := n) (by rw [evalIndex_var rfl, hn32])
+        (fun i σ => ∃ m' iV kV, σ = m'.toStore (sFrame' Q (.u32 (UInt32.ofNat pos)) (.span P a n)
+            (.u32 (UInt32.ofNat n)) iV kV) ∧
+          readMem m' Q = some (.arr ((wr bs pos ((Amcc.Gen.SpanLib.win src a n).take i)).map .u8)) ∧
+          PWrites (· = Q) m m')
+        (fun i σ hi hI => ?_) ⟨m, .u32 0, .u32 0, rfl, by simp [wr_nil, hQ], PWrites.refl _ _⟩
+        (fun σ hI => ?_)
+      · obtain ⟨m', iV, kV, rfl, hQ', hW⟩ := hI
+        rw [toStore_setLocal]
+        have hS' := readMem_keepQ hW hap hS
+        have hi32 : (UInt32.ofNat i).toNat = i := UInt32.toNat_ofNat_of_lt' (show i < 4294967296 by omega)
+        have hk : UInt32.ofNat pos + UInt32.ofNat i = UInt32.ofNat (pos + i) := by
+          apply UInt32.toNat_inj.mp
+          rw [u32_add_toNat (by rw [hp32, hi32]; omega), hp32, hi32]
+          exact (UInt32.toNat_ofNat_of_lt' (show pos + i < 4294967296 by omega)).symm
+        have hk32 : (UInt32.ofNat (pos + i)).toNat = pos + i :=
+          UInt32.toNat_ofNat_of_lt' (show pos + i < 4294967296 by omega)
+        refine ex_cons (x_set_var rfl (me_bin (o := .add) (by decide) (by decide) (ev_var rfl) (ev_var rfl) rfl)) ?_
+        rw [hk]
+        have htl : ((Amcc.Gen.SpanLib.win src a n).take i).length = i := by simp [hwl]; omega
+        have hlt : pos + ((Amcc.Gen.SpanLib.win src a n).take i).length < bs.length := by rw [htl]; omega
+        refine ex_cons (x_set_didx (x := "out") (i := "k") rfl hQ' rfl
+          (by rw [hk32, List.length_map, wr_length (by omega)]; omega)
+          (me_spanAt (ev_var rfl) (ev_var rfl) hS' hin (by rw [hi32]; omega))) ?_
+        refine ex_nil ⟨rfl, _, .u32 (UInt32.ofNat i), .u32 (UInt32.ofNat (pos + i)), rfl, ?_,
+          pwrites_wrM hW rfl _⟩
+        rw [readMem_wrM_self hQ', hk32, hi32]
+        have hget : (Amcc.Gen.SpanLib.win src a n)[i]? = some (Amcc.View.byteAt src (a + i)) :=
+          Amcc.View.SpanLib.win_getElem? hin hi
+        rw [List.take_add_one, hget, Option.toList_some, ← wr_snoc hlt, htl, ← List.map_set]
+      · obtain ⟨m', iV, kV, rfl, hQ', hW⟩ := hI
+        rw [toStore_setLocal]
+        refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+        simp only [Mem.toStore_toMem]
+        rw [List.take_of_length_le (Nat.le_of_eq hwl)] at hQ'
+        refine ⟨?_, hQ', hW⟩
+        have : UInt32.ofNat pos + UInt32.ofNat n = UInt32.ofNat (pos + n) := by
+          apply UInt32.toNat_inj.mp
+          rw [u32_add_toNat (by rw [hp32, hn32]; omega), hp32, hn32]
+          exact (UInt32.toNat_ofNat_of_lt' (show pos + n < 4294967296 by omega)).symm
+        simp only [outV, hwl, this])
+  exact ⟨m', by rw [hc, h1], h2, h3⟩
+
 end Amcc.Gen.SsimPrint
