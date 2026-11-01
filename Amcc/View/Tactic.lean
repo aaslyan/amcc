@@ -1,4 +1,5 @@
 import Amcc.View.Laws
+import Amcc.View.Span
 
 /-!
 # Symbolic Execution Tactic and Cursor Loop Rules for Client Code
@@ -6,7 +7,9 @@ import Amcc.View.Laws
 Automates client-code proofs over `V.VEx` and `V.VExR` (`docs/CLIENT-TACTIC.md`):
 1. **Expression & argument evaluation (`veval_tac`, `vargs_tac`)**:
    Syntax-directed evaluation of literals, nulls, local variables (`rfl` on concrete
-   `Env` frames), typed row field reads (`veval_fld_eq`), binary/unary/cast operators;
+   `Env` frames), typed row field reads (`veval_fld_eq`), binary/unary/cast operators,
+   and the four byte-span forms (`veval_spanOf_*`, `veval_spanLen`, `veval_spanSub`,
+   `veval_spanAt`, with a `VBytes` hypothesis; `Amcc/View/Span.lean`);
 2. **Statement stepping (`vstep`, `vsteps`, `vcall_read`, `vcall_some`, `vcall_none`)**:
    Automatic stepping through straight-line blocks, local assignments, non-key and
    key field writes (`vex_set`, `vex_setW`), resolved conditionals, returns, and
@@ -418,7 +421,39 @@ macro_rules
          · simp [evalUn, *]; try rfl; done)
       | (apply veval_cast
          · veval_tac
-         · simp [evalCast, *]; try rfl; done))
+         · simp [evalCast, *]; try rfl; done)
+      -- Spans (card `csubset-bytespan`): the bytes from a `VBytes` hypothesis,
+      -- the bounds from the context.
+      | (apply veval_spanLen
+         · veval_tac)
+      | (apply veval_spanSub
+         · veval_tac
+         · veval_tac
+         · veval_tac
+         · first | assumption | omega)
+      | (apply veval_spanAt
+         · veval_tac
+         · veval_tac
+         · assumption
+         · first | assumption | omega
+         · first | assumption | omega)
+      | (apply veval_spanOf_glob
+         · assumption
+         · veval_tac
+         · veval_tac
+         · first | assumption | omega)
+      | (apply veval_spanOf_deref
+         · exact rfl
+         · assumption
+         · veval_tac
+         · veval_tac
+         · first | assumption | omega)
+      | (apply veval_spanOf_fld
+         · exact rfl
+         · assumption
+         · veval_tac
+         · veval_tac
+         · first | assumption | omega))
 
 /-- Evaluate a list of CSubset argument expressions (`V.VArgs`). -/
 syntax "vargs_tac" : tactic
