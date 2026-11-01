@@ -562,4 +562,63 @@ theorem putStr_spec {d : Nat} (hlk : lookupFun q "ssim_put_str" = .ok putStrDef)
         simp only [outV, hwl, this])
   exact ⟨m', by rw [hc, h1], h2, h3⟩
 
+/-! ## `C_Print` -/
+
+/-- Locals that agree except at `_p`. -/
+def AgreeP (loc loc' : Env) : Prop := ∀ y, y ≠ "_p" → loc'.get? y = loc.get? y
+
+theorem AgreeP.refl (loc : Env) : AgreeP loc loc := fun _ _ => rfl
+
+theorem AgreeP.trans {a b c : Env} (h1 : AgreeP a b) (h2 : AgreeP b c) : AgreeP a c :=
+  fun y hy => (h2 y hy).trans (h1 y hy)
+
+theorem AgreeP.set (loc : Env) (v : Value) : AgreeP loc (loc.set "_p" v) :=
+  fun _ hy => Env.get?_set_ne loc hy v
+
+theorem u32_succ {k : Nat} (hk : k + 1 < 4294967296) :
+    UInt32.ofNat k + UInt32.ofNat 1 = UInt32.ofNat (k + 1) := by
+  apply UInt32.toNat_inj.mp
+  rw [u32_add_toNat (by rw [UInt32.toNat_ofNat_of_lt' (show k < 4294967296 by omega)]; simp; omega),
+    UInt32.toNat_ofNat_of_lt' (show k < 4294967296 by omega),
+    UInt32.toNat_ofNat_of_lt' hk]
+  rfl
+
+/-- **Fixed bytes into the line**: `putBytes bytes` writes them at `_p` and
+advances it. -/
+theorem putBytes_ex {c : Cl} {Q : Path} {bs : List UInt8} (hbl : bs.length < 4294967296)
+    {rest : List Stmt} {Qp : CSubset.Store → Outcome → Prop} :
+    ∀ (bytes acc : List UInt8) (m : Mem) (loc : Env), loc.get? "out" = some (.ptr Q) →
+      loc.get? "_p" = some (.u32 (UInt32.ofNat acc.length)) →
+      readMem m Q = some (.arr ((wr bs 0 acc).map .u8)) → acc.length + bytes.length ≤ bs.length →
+      (∀ m' loc', readMem m' Q = some (.arr ((wr bs 0 (acc ++ bytes)).map .u8)) → PWrites (· = Q) m m' →
+        AgreeP loc loc' → loc'.get? "_p" = some (.u32 (UInt32.ofNat (acc ++ bytes).length)) →
+        Ex q c rest (m'.toStore loc') Qp) →
+      Ex q c (putBytes bytes ++ rest) (m.toStore loc) Qp := by
+  intro bytes
+  induction bytes with
+  | nil =>
+    intro acc m loc hout hp hQ _ k
+    simp only [putBytes, List.flatMap_nil, List.nil_append]
+    exact k m loc (by simpa using hQ) (PWrites.refl _ _) (AgreeP.refl _) (by simpa using hp)
+  | cons b bytes ih =>
+    intro acc m loc hout hp hQ hlen k
+    simp only [putBytes, List.flatMap_cons, List.cons_append, List.nil_append] at ih ⊢
+    have ha32 : (UInt32.ofNat acc.length).toNat = acc.length :=
+      UInt32.toNat_ofNat_of_lt' (show acc.length < 4294967296 by simp at hlen; omega)
+    have hlt : 0 + acc.length < bs.length := by simp at hlen; omega
+    refine ex_cons (x_set_didx (x := "out") (i := "_p") hout hQ hp
+      (by rw [ha32, List.length_map, wr_length (by omega)]; omega) rfl) ?_
+    refine ex_cons (x_set_var hp (me_bin (o := .add) (by decide) (by decide) (ev_var hp) rfl rfl)) ?_
+    rw [u32_succ (by simp at hlen; omega)]
+    have hset : ((wr bs 0 acc).map Value.u8).set (UInt32.ofNat acc.length).toNat (.u8 b)
+        = (wr bs 0 (acc ++ [b])).map Value.u8 := by
+      rw [ha32, ← List.map_set, show acc.length = 0 + acc.length by omega, wr_snoc hlt]
+    rw [hset]
+    have hQ1 := readMem_wrM_self hQ (.arr ((wr bs 0 (acc ++ [b])).map Value.u8))
+    exact ih (acc ++ [b]) _ _ (by rw [Env.get?_set_ne _ (by decide)]; exact hout)
+      (by rw [Env.get?_set_self, hp]; simp) hQ1 (by simp at hlen ⊢; omega)
+      (fun m' loc' h1 h2 h3 h4 => k m' loc' (by simpa using h1)
+        ((pwrites_wrM (PWrites.refl (fun x => x = Q) m) rfl _).trans h2)
+        ((AgreeP.set loc _).trans h3) (by simpa using h4))
+
 end Amcc.Gen.SsimPrint
