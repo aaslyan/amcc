@@ -12,7 +12,7 @@
 | reference template | the chained `Thash` (`Gen/Thash.lean`, `Gen/ThashC.lean`, `ThashFind/Insert/Remove/Grow`): this card parameterizes its key |
 | shared files touched | `Gen/Schema.lean` (`keyOf` accepts a `Smallstr` key), `Gen/Statements.lean` (`hasIxSpec`, per-field rows), `Gen/Thash*.lean`, `docs/API.md`, `docs/DIVERGENCE.md` |
 | budget | S1–S2 2 h, S3 1 h, S4 8 h, S5 1 h |
-| status | `todo` |
+| status | `S2`: emitted and fuzz-tested (merged 2026-11-01); proofs (S3–S6) todo. S4 work in progress kept in `git stash` on `port/thash-strkey` (ThashC/ThashFind key generalization) |
 
 ## 1. Scope
 
