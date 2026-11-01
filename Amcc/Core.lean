@@ -104,6 +104,7 @@ import Amcc.Gen.Fuzz
 import Amcc.Gen.SpanFuzz
 import Amcc.Gen.SpanLib
 import Amcc.Gen.SpanLibFuzz
+import Amcc.Gen.SmallstrStrptrChecks
 import Amcc.Gen.Statements
 
 /-!

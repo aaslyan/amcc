@@ -36,6 +36,9 @@ inductive Arg where
   | num (n : Nat)
   | h (k : Nat)
   | null
+  /-- A span of `off … off + len - 1` of the byte array field `f` of handle
+  `h` (card `smallstr-strptr`). -/
+  | span (k : Nat) (f : Ident) (off len : Nat)
   deriving Repr, Inhabited
 
 inductive Op where
@@ -49,6 +52,7 @@ def Arg.render : Arg → String
   | .num n => toString n
   | .h k => s!"h{k}"
   | .null => "null"
+  | .span k f o n => s!"@{k}.{f}.{o}.{n}"
 
 def Op.render : Op → String
   | .call f as => " ".intercalate (["call", f] ++ as.map Arg.render)
@@ -89,9 +93,22 @@ def renderScalar : Value → String
   | .bool b => if b then "1" else "0"
   | _ => "?"
 
+/-- The bytes of the `u8` array at `P`. -/
+def bytesAt (m : Mem) (P : Path) : Option (List UInt8) :=
+  match readMem m P with
+  | some (.arr vs) => vs.mapM (fun v => match v with | .u8 b => some b | _ => none)
+  | _ => none
+
+/-- A span, as its length and bytes, read when printed (as the C reads it). -/
+def spanText (m : Mem) : Value → Option String
+  | .span P o n => (bytesAt m P).map (fun bs =>
+      s!"span {n}:" ++ ",".intercalate (((bs.drop o).take n).map (fun b => toString b.toNat)))
+  | _ => none
+
 /-- A result, by the type the function declares. -/
 def St.result (st : St) : Option ValTy → Option Value → Option (St × String)
   | none, _ => some (st, "ok")
+  | some .span, some v => (spanText st.m v).map (fun t => (st, t))
   | some (.ptr (.strct s)), some v => st.handle v s
   | some _, some v => some (st, renderScalar v)
   | some _, none => none
@@ -106,6 +123,16 @@ def St.argVal (st : St) : ValTy → Arg → Option Value
   | .scalar t, .num n => some (litVal t n)
   | .ptr _, .null => some .null
   | .ptr _, .h k => if st.live[k]! then some st.hs[k]!.v else none
+  | .span, .span k f o n =>
+    if k < st.hs.size && st.live[k]! then
+      match st.hs[k]!.v with
+      | .ptr P =>
+        let Q : Path := { P with steps := P.steps ++ [.fld f] }
+        match bytesAt st.m Q with
+        | some bs => if o + n ≤ bs.length then some (.span Q o n) else none
+        | none => none
+      | _ => none
+    else none
   | _, _ => none
 
 /-- Mark the handles whose block the memory no longer holds. -/
@@ -135,6 +162,44 @@ def logAlloc (ds : Array Bool) (dflt : Bool) : Alloc :=
 def requests (h : List AllocEv) : Nat :=
   h.countP (fun e => match e with | .free _ => false | _ => true)
 
+/-! ## The requirement oracle for the string copies (card `smallstr-strptr`)
+
+After `SetStrptr(row, s)` the row's string is `s.take N`; after
+`AddStrptr(row, s)` it is `(v ++ s).take N`. Computed on Lean lists from the
+memory before and after the call, not from the emitted code: a mismatch is
+answered `requirement`, which the C (answering `ok`) never matches. -/
+
+/-- The field a `<owner>_<f>_<op>` function is about. -/
+def fieldOf (owner fname op : String) : String :=
+  let cs := fname.toList.drop (owner.length + 1)
+  String.ofList (cs.take (cs.length - (op.length + 1)))
+
+/-- The `rpascal` string of field `f` of the row at `P`, and its capacity. -/
+def strAt (m : Mem) (P : Path) (f : Ident) : Option (List UInt8 × Nat) := do
+  let a ← bytesAt m { P with steps := P.steps ++ [.fld f] }
+  match readMem m { P with steps := P.steps ++ [.fld ("n_" ++ f)] } with
+  | some (.u8 k) => some (a.take k.toNat, a.length - 1)
+  | _ => none
+
+/-- Does a call of `fd` from `m` to `m'` meet the requirement? `true` for
+every function but the two copies. -/
+def strptrOracle (fd : FunDef) (m m' : Mem) (vs : List Value) : Bool :=
+  let isSet := endsWith fd.name "_SetStrptr"
+  let isAdd := endsWith fd.name "_AddStrptr"
+  if !(isSet || isAdd) then true
+  else
+    match fd.params, vs with
+    | [(_, .ptr (.strct owner)), _], [.ptr P, .span Q o n] =>
+      let f := fieldOf owner fd.name (if isSet then "SetStrptr" else "AddStrptr")
+      match strAt m P f, strAt m' P f, bytesAt m Q with
+      | some (v, cap), some (v', _), some src =>
+        let sb := (src.drop o).take n
+        v' == (if isSet then sb.take cap else (v ++ sb).take cap)
+      | _, _, _ => false
+    | _, _ => false
+where
+  endsWith (a b : String) : Bool := a.endsWith b
+
 /-- Run one operation. `none` when the semantics rejects it. A trap is not a
 rejection — it is the program stopping, which C does too — so it comes back
 as the answer `trap k`, and the caller ends the sequence there. -/
@@ -144,7 +209,9 @@ def run (p : Program) (st : St) : Op → Option (St × String)
     if fd.params.length != as.length then none
     let vs ← (fd.params.zip as).mapM (fun (pt, a) => st.argVal pt.2 a)
     match callFun p st.m f vs with
-    | .ok (m', r) => ({ st with m := m' } : St).result fd.ret r
+    | .ok (m', r) =>
+      if !strptrOracle fd st.m m' vs then some ({ st with m := m' }, "requirement")
+      else ({ st with m := m' } : St).result fd.ret r
     | .error (.trap k) => some (st, s!"trap {k}")
     | .error _ => none
   | .set s h f a => do
@@ -196,6 +263,9 @@ structure Info where
   fields : List (Ident × List (Ident × Ty))
   /-- `(element, via field, membership flags of the indexes using it)`. -/
   vias : List (Ident × Ident × List Ident)
+  /-- Byte array fields `(struct, field, length)`: what a span argument is
+  drawn over. -/
+  bytes : List (Ident × Ident × Nat) := []
 
 def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   let d := d0.layoutSorted.withBuiltins
@@ -217,7 +287,11 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
             | _ => none
           else none)
         if fs.isEmpty then none else some (Dmmeta.mangle c.name, fs))
-  , vias := viaIx.filterMap (fun x => x.via.map (fun v => (x.ix.ctx.elem, v, [memberFlag x.ix]))) }
+  , vias := viaIx.filterMap (fun x => x.via.map (fun v => (x.ix.ctx.elem, v, [memberFlag x.ix])))
+  , bytes := p.structs.flatMap (fun sd => sd.fields.filterMap (fun (f, t) =>
+      match t with
+      | .arr (.scalar .u8) k => some (sd.name, f, k)
+      | _ => none)) }
 
 def weight (faults : Bool) (f : String) : Nat :=
   -- with faults injected, a pool's trapping `Alloc` ends the run at its first
@@ -226,6 +300,8 @@ def weight (faults : Bool) (f : String) : Nat :=
   else if endsWithOp f "AllocMaybe" then 8
   else if f.endsWith "_XrefMaybe" then 12
   else if endsWithOp f "Find" || endsWithOp f "qFind" then 3
+  -- the string copies and `Getary`: a few rows' strings, often changed
+  else if endsWithOp f "SetStrptr" || endsWithOp f "AddStrptr" || endsWithOp f "Getary" then 8
   else 1
 
 /-- Live handles of struct `s`. -/
@@ -245,6 +321,29 @@ def drawArg (st : St) (r : Rng) : ValTy → Rng × Arg
     if z == 0 || hs.isEmpty then (r, .null)
     else let (r, k) := r.next hs.length; (r, .h hs[k]!)
   | _ => (r, .null)
+
+/-- A span argument: over a byte array of a live row, in bounds; one in five
+the row's string as `Getary` gives it, one in five the whole array (longer
+than the capacity: the clip), one in five from 0. -/
+def drawSpan (inf : Info) (st : St) (r : Rng) : Rng × Arg :=
+  let cands := inf.bytes.flatMap (fun (s, f, k) => (st.ofStruct s).map (fun h => (h, f, k)))
+  if cands.isEmpty then (r, .null)
+  else
+    let (r, i) := r.next cands.length
+    let (h, f, k) := cands[i]!
+    let cnt : Nat := match st.hs[h]!.v with
+      | .ptr P => match readMem st.m { P with steps := P.steps ++ [.fld ("n_" ++ f)] } with
+        | some (.u8 c) => min c.toNat k
+        | _ => 0
+      | _ => 0
+    let (r, z) := r.next 5
+    if z == 0 then (r, .span h f 0 cnt)
+    else if z == 1 then (r, .span h f 0 k)
+    else if z == 2 then let (r, n) := r.next (k + 1); (r, .span h f 0 n)
+    else
+      let (r, o) := r.next (k + 1)
+      let (r, n) := r.next (k - o + 1)
+      (r, .span h f o n)
 
 def pickWeighted (faults : Bool) (r : Rng) (fs : List FunDef) : Rng × Option FunDef :=
   let w := weight faults
@@ -272,7 +371,9 @@ def drawOp (faults : Bool) (inf : Info) (st : St) (r : Rng) : Rng × Option Op :
     match fd? with
     | none => (r, none)
     | some fd =>
-      let (r, as) := fd.params.foldl (fun (r, as) (_, t) => let (r, a) := drawArg st r t; (r, as ++ [a])) (r, [])
+      let (r, as) := fd.params.foldl (fun (r, as) (_, t) =>
+        let (r, a) := if t == .span then drawSpan inf st r else drawArg st r t
+        (r, as ++ [a])) (r, [])
       (r, some (.call fd.name as))
   else
     -- up-pointers five times as often: they are what an `XrefMaybe` needs
@@ -450,11 +551,13 @@ def cTy : ValTy → String
 
 def parseArg (i : Nat) : ValTy → String
   | .ptr (.strct s) => s!"(struct {s} *)arg_ptr(tok[{i}])"
+  | .span => s!"arg_span(tok[{i}])"
   | .scalar .bool => s!"(bool)(strtoull(tok[{i}], NULL, 10) != 0)"
   | t => s!"({cTy t})strtoull(tok[{i}], NULL, 10)"
 
 def printRes (call : String) : Option ValTy → String
   | none => s!"{call}; puts(\"ok\");"
+  | some .span => s!"put_span({call});"
   | some (.ptr (.strct u)) => s!"put_ptr({call}, \"{u}\");"
   | some (.ptr _) => s!"put_ptr({call}, \"\");"
   | some (.scalar .bool) => s!"printf(\"%d\\n\", (int)({call}));"
@@ -469,6 +572,26 @@ def fieldCase (s f : Ident) (t : Ty) : String :=
                     s!"printf(\"%llu\\n\", (unsigned long long){lhs});")
     | _ => ("0", "puts(\"?\");")
   s!"    if (!strcmp(tok[1], \"{s}\") && !strcmp(tok[3], \"{f}\")) \{ if (set) \{ {lhs} = {setv}; puts(\"ok\"); } else \{ {getp} } continue; }\n"
+
+/-- Span arguments and results, when the program has spans: `@h.f.off.len`
+is `amcc_span_of(H[h]->f, off, len)`, and a span prints as its bytes. -/
+def spanHelpers (inf : Info) : String :=
+  if !inf.funs.any (fun fd => fd.ret == some .span || fd.params.any (·.2 == .span)) then ""
+  else
+    let cases := String.join (inf.bytes.map (fun (s, f, _) =>
+      s!"  if (!strcmp(T[h], \"{s}\") && !strcmp(f, \"{f}\")) " ++
+        s!"return amcc_span_of(((struct {s} *)H[h])->{f}, o, n);\n"))
+    s!"static amcc_span arg_span(const char *t) \{
+  int h = 0; char f[64] = \"\"; unsigned o = 0, n = 0;
+  sscanf(t, \"@%d.%63[^.].%u.%u\", &h, f, &o, &n);
+{cases}  amcc_span z = \{ NULL, 0 }; return z;
+}
+static void put_span(amcc_span s) \{
+  printf(\"span %u:\", (unsigned)s.n);
+  for (uint32_t i = 0; i < s.n; i++) printf(i ? \",%u\" : \"%u\", (unsigned)s.p[i]);
+  printf(\"\\n\");
+}
+"
 
 /-- The driver: reads operations on stdin, prints one answer per operation. -/
 def driver (stem : String) (inf : Info) : String :=
@@ -511,7 +634,7 @@ static void put_ptr(const void *p, const char *t) \{
   for (int i = HN - 1; i >= 0; i--) if (L[i] && H[i] == p && !strcmp(T[i], t)) \{ printf(\"h%d\\n\", i); return; }
   H[HN] = (void *)p; T[HN] = t; L[HN] = 1; printf(\"h%d\\n\", HN); HN++;
 }
-
+{spanHelpers inf}
 int main(int argc, char **argv) \{
   (void)arg_ptr; (void)put_ptr;  /* a schema may hand no pointer in or out */
   if (argc > 1) FAULT_EVERY = strtoul(argv[1], NULL, 10);
