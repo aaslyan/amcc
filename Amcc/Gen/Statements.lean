@@ -188,7 +188,11 @@ def smallstrOps (t : String) (n : Nat) : List (String × String) :=
   [ ("Init", s!"Templates.Smallstr.initDef {nm} ctx_{t}.owner")
   , ("N", s!"Templates.Smallstr.sizeDef {nm} ctx_{t}.owner")
   , ("Max", s!"Templates.Smallstr.maxDef {nm} {n}")
-  , ("Add", s!"Templates.Smallstr.addDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
+  , ("Add", s!"Templates.Smallstr.addDef {nm} ctx_{t}.owner ctx_{t}.fld {n}")
+  -- card `smallstr-strptr`
+  , ("Getary", s!"Templates.Smallstr.getaryDef {nm} ctx_{t}.owner ctx_{t}.fld")
+  , ("SetStrptr", s!"Templates.Smallstr.setStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}")
+  , ("AddStrptr", s!"Templates.Smallstr.addStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
 
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
@@ -638,7 +642,9 @@ def smallstrSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
   let nm := s!"(Templates.Smallstr.names ctx_{t}.owner ctx_{t}.fld)"
   let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Smallstr`, rpascal, {n} bytes) -/\n\n"
   for (op, tm, _) in pf.ops do
-    let acc := match op with | "Init" => "init" | "N" => "size" | "Max" => "max" | _ => "add"
+    let acc := match op with
+      | "Init" => "init" | "N" => "size" | "Max" => "max" | "Getary" => "getary"
+      | "SetStrptr" => "setStrptr" | "AddStrptr" => "addStrptr" | _ => "add"
     out := out ++ s!"theorem {t}_lk_{op} : lookupFun program {nm}.{acc} = .ok ({tm}) := by rfl\n"
   out := out ++ "\n"
   let base := s!"ctx_{t}.owner ctx_{t}.fld"

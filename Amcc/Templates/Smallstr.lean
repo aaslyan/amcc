@@ -274,6 +274,10 @@ structure Names where
   size  : CSubset.Ident
   max   : CSubset.Ident
   add   : CSubset.Ident
+  /-- Card `smallstr-strptr`: the value as a span, and the two copies. -/
+  getary    : CSubset.Ident
+  setStrptr : CSubset.Ident
+  addStrptr : CSubset.Ident
   deriving Repr, Inhabited, DecidableEq
 
 def names (owner fld : CSubset.Ident) : Names where
@@ -282,6 +286,9 @@ def names (owner fld : CSubset.Ident) : Names where
   size  := owner ++ "_" ++ fld ++ "_N"
   max   := owner ++ "_" ++ fld ++ "_Max"
   add   := owner ++ "_" ++ fld ++ "_Add"
+  getary    := owner ++ "_" ++ fld ++ "_Getary"
+  setStrptr := owner ++ "_" ++ fld ++ "_SetStrptr"
+  addStrptr := owner ++ "_" ++ fld ++ "_AddStrptr"
 
 def parRow : CSubset.Ident := "row"
 def parCh  : CSubset.Ident := "c"
@@ -361,9 +368,88 @@ def addDef (nm : Names) (owner fld : CSubset.Ident) (n : Nat) : FunDef where
           (.cast .u8 (.bin .add (.rd (.var tmpI)) (.lit (.u32 1))))))
       .skip)
 
-/-- The four operations for one `rpascal` field. -/
+/-! ## The span functions (card `smallstr-strptr`)
+
+`amc`'s `Getary`, `SetStrptr`, `AddStrptr`, over a read-only span
+(`csubset-bytespan`). The bytes are copied by a bounded loop over `spanAt`,
+written through the row's array, never through the span. -/
+
+def parS  : CSubset.Ident := "s"
+def tmpN  : CSubset.Ident := "_n"
+def tmpK  : CSubset.Ident := "_k"
+def tmpJ  : CSubset.Ident := "_j"
+
+/-- `_x` -/
+def rdv (x : CSubset.Ident) : Expr := .rd (.var x)
+
+/-- ```c
+amcc_span C_f_Getary(C *row) { return amcc_span_of(row->f, 0u, (uint32_t)row->n_f); }
+``` -/
+def getaryDef (nm : Names) (owner fld : CSubset.Ident) : FunDef where
+  name   := nm.getary
+  params := [(parRow, .ptr (.strct owner))]
+  ret    := some .span
+  locals := []
+  body   := .ret (some (.spanOf (rowFld fld) (.lit (.u32 0))
+    (.cast .u32 (.rd (rowFld nm.count)))))
+
+/-- ```c
+void C_f_SetStrptr(C *row, amcc_span s) {
+  uint32_t _n = 0u; uint32_t _i = 0u;
+  _n = (s).n;
+  _n = ((_n < N) ? _n : N);
+  for (_i = 0; _i < _n; ++_i) { row->f[_i] = (s).p[_i]; }
+  row->n_f = (uint8_t)_n;
+}
+```
+`amc`'s `tfunc_Smallstr_SetStrptr`: clipped to `N`, a forward byte loop. -/
+def setStrptrDef (nm : Names) (owner fld : CSubset.Ident) (n : Nat) : FunDef where
+  name   := nm.setStrptr
+  params := [(parRow, .ptr (.strct owner)), (parS, .span)]
+  ret    := none
+  locals := [LocalDef.zeroed tmpN .u32, LocalDef.zeroed tmpI .u32]
+  body   := Stmt.block [
+    .assign (.var tmpN) (.spanLen (rdv parS)),
+    .assign (.var tmpN) (.cond (.bin .lt (rdv tmpN) (.lit (.u32 (UInt32.ofNat n))))
+      (rdv tmpN) (.lit (.u32 (UInt32.ofNat n)))),
+    .forN tmpI (.var tmpN) (Stmt.block [
+      .assign (.idx (rowFld fld) (.var tmpI)) (.spanAt (rdv parS) (rdv tmpI))]),
+    .assign (rowFld nm.count) (.cast .u8 (rdv tmpN))]
+
+/-- ```c
+void C_f_AddStrptr(C *row, amcc_span s) {
+  uint32_t _k = 0u; uint32_t _n = 0u; uint32_t _i = 0u; uint32_t _j = 0u;
+  _k = (uint32_t)row->n_f;
+  _n = (s).n;
+  _n = ((_n < (N - _k)) ? _n : (N - _k));
+  for (_i = 0; _i < _n; ++_i) { _j = (_k + _i); row->f[_j] = (s).p[_i]; }
+  row->n_f = (uint8_t)(_k + _n);
+}
+```
+`amc`'s `tfunc_Smallstr_AddStrptr`, with `memcpy` as a forward byte loop.
+The clip subtracts from `N` instead of adding to the count, so a long span
+cannot wrap the sum. -/
+def addStrptrDef (nm : Names) (owner fld : CSubset.Ident) (n : Nat) : FunDef where
+  name   := nm.addStrptr
+  params := [(parRow, .ptr (.strct owner)), (parS, .span)]
+  ret    := none
+  locals := [LocalDef.zeroed tmpK .u32, LocalDef.zeroed tmpN .u32,
+             LocalDef.zeroed tmpI .u32, LocalDef.zeroed tmpJ .u32]
+  body   := Stmt.block [
+    .assign (.var tmpK) (.cast .u32 (.rd (rowFld nm.count))),
+    .assign (.var tmpN) (.spanLen (rdv parS)),
+    .assign (.var tmpN) (.cond
+      (.bin .lt (rdv tmpN) (.bin .sub (.lit (.u32 (UInt32.ofNat n))) (rdv tmpK)))
+      (rdv tmpN) (.bin .sub (.lit (.u32 (UInt32.ofNat n))) (rdv tmpK))),
+    .forN tmpI (.var tmpN) (Stmt.block [
+      .assign (.var tmpJ) (.bin .add (rdv tmpK) (rdv tmpI)),
+      .assign (.idx (rowFld fld) (.var tmpJ)) (.spanAt (rdv parS) (rdv tmpI))]),
+    .assign (rowFld nm.count) (.cast .u8 (.bin .add (rdv tmpK) (rdv tmpN)))]
+
+/-- The seven operations for one `rpascal` field. -/
 def defsFor (nm : Names) (owner fld : CSubset.Ident) (n : Nat) : List FunDef :=
-  [ initDef nm owner, sizeDef nm owner, maxDef nm n, addDef nm owner fld n ]
+  [ initDef nm owner, sizeDef nm owner, maxDef nm n, addDef nm owner fld n,
+    getaryDef nm owner fld, setStrptrDef nm owner fld n, addStrptrDef nm owner fld n ]
 
 /-! ## Assembling a program -/
 
@@ -424,12 +510,13 @@ example : (genSmallstr strDb).structs.map
                   , ("ch", Ty.arr (.scalar .u8) 17)
                   , ("n_ch", Ty.scalar .u8) ])] := rfl
 
-/-- Four functions, `amc`'s names.
+/-- Seven functions, `amc`'s names.
 
 checked by: `lake build` -/
 example : (genSmallstr strDb).funs.map FunDef.name =
     ["name_row_ch_Init", "name_row_ch_N", "name_row_ch_Max",
-     "name_row_ch_Add"] := rfl
+     "name_row_ch_Add", "name_row_ch_Getary", "name_row_ch_SetStrptr",
+     "name_row_ch_AddStrptr"] := rfl
 
 /-- And the generated program is accepted by the C subset's checker.
 
