@@ -521,13 +521,39 @@ returning `N` (`amc`: an enum constant), and `Add` copies the count into a
 **Not emitted:**
 - operations on padded strings (`rightpad`, `leftpad`): they are storage
   only; their read-back law needs a side condition `amc` never states (§3.7);
-- `Getary`, `AddStrptr`, `SetStrptr`, `AssignStrptr`, `CtorStrptr`,
-  `ReadStrptrMaybe`, `Print`: they take or return a byte span (`strptr`,
-  `aryptr`); the subset has read-only byte spans since card
-  `csubset-bytespan`, and these functions are card `smallstr-strptr`;
+- `AssignStrptr`, `CtorStrptr`, `ReadStrptrMaybe`, `Print` (§3.9);
+  `Getary`, `SetStrptr`, `AddStrptr` are emitted since card
+  `smallstr-strptr` (§3.9);
 - a view-level field rule: the database view (`Amcc/View/`) models scalar
   fields only, so a client reasons about a string through the call
   specifications above, not through `vcall_*`.
+
+### 3.9 `Smallstr`: the span functions (card `smallstr-strptr`)
+
+`Getary`, `SetStrptr`, `AddStrptr` are emitted and proved for `rpascal`
+fields (`Gen/SmallstrStrptr.lean`), over the read-only span of card
+`csubset-bytespan`. Where they depart from `amc`:
+
+- **Clipping is kept.** `SetStrptr` and `AddStrptr` silently clip at `N`, as
+  `amc`'s do; the call specifications state it (`s.take N`,
+  `(v ++ s).take N`). `amc`'s comment on `AddStrptr` says it dumps core in
+  debug mode when there is no room; its code does not, and neither does
+  AMCC's.
+- **`Getary` returns `amcc_span`** (read-only), not `aryptr<char>`
+  (writable): bytes are written through the array, never through a span.
+- **`AddStrptr` copies with a forward byte loop, not `memcpy`.** A source
+  that overlaps the bytes written is undefined in `amc` (`memcpy` with
+  overlap) and defined, but not specified, in AMCC. The specification covers
+  every source apart from the row's array, and a source in it that lies
+  within the value (self-append through `Getary`) or past it. `SetStrptr`'s
+  forward loop is `amc`'s and is specified for every source.
+- **The clip subtracts.** `AddStrptr` clips with `n < N - k` (`k ≤ N`)
+  rather than `amc`'s `k + n > N` in `int`, so a span of any `u32` length
+  cannot wrap the comparison.
+- **`AssignStrptr`, `CtorStrptr` are not emitted**: in `amc` they are a C++
+  `operator=` and a constructor (only for a ctype with one field) whose body
+  is `SetStrptr`; C has neither form, and a client calls `SetStrptr`.
+- `ReadStrptrMaybe`, `Print`: parsing and printing, card `ssim-read`.
 
 ---
 

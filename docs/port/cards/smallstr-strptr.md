@@ -12,7 +12,7 @@
 | reference template | `Templates/Smallstr.lean` + `Gen/SmallstrProof.lean` (`Rep`, `Foot`, `x_set_fidx`); loops by `ex_forN_inv` (`Logic/Ex.lean`); spans by `CSubset/Span.lean` |
 | shared files touched | `Gen/Statements.lean` (the `Smallstr` arms: three more ops and their theorems), `scripts/Statements.lean`, `Gen/Fuzz.lean` (span arguments and results), `docs/API.md`, `docs/DIVERGENCE.md`, `docs/port/catalog.tsv` |
 | budget | S1–S2 1 h, S3 1 h, S4 6 h, S5 1 h |
-| status | S0 |
+| status | S6 (proved) |
 
 ## 1. Scope
 
@@ -115,19 +115,37 @@ holding `src` (`readMem m P = some (.arr (src.map .u8))`,
   `addStrptr_keeps_prefix` (the bytes before the old count are not altered,
   so a source within the value reads the same bytes after the call).
 ### 5.6 Strengthenings: none.
+### 5.7 As proved (`Gen/SmallstrStrptr.lean`)
+As listed, with the source given as `SpanRep m P off len s` (the array at `P`
+holds `src`, `off + len ≤ |src|`, `len < 2^32`, `s = (src.drop off).take len`)
+and `setM`, `addStrM` for the models. Additions: `getary_rep` (the returned
+span reads `v`, as `SpanRep`), `setStrptr_src` (a source apart from the
+row's field reads the same after `SetStrptr`), `addStrptr_src` (any source
+`AddStrptr` is specified for, except one past the value, reads the same
+after: so the stated aliasing case is "the source is unmodified"). For
+`SetStrptr` from its own field the source is the destination, so the
+aliasing statements are `setStrptr_self` (the value becomes the sub-string
+read before the call) and `setStrptr_getary`. Internal: `setStrptr_core`,
+`addStrptr_core` (the loops, by `ex_forN_inv` with the invariant "the array
+is `cpy bs sb j i`"), `src_cases` (a `u8` array path overlapping the row's
+string is that string's array, and never its count byte), `src_read`,
+`src_spanAt`. The client tactic (`vsteps`) is not used: these are
+memory-level call specifications like `smallstr`'s, with no view rule yet.
 
 ## 6. Tests
 
 - Schema `scripts/ssim/smallstr_ops.ssim`, extended with a second `rpascal`
-  field of the maximum length 255 (`note`), so the clip and the `u8` count
-  meet their boundary.
+  field `note` of length 64, so long spans are clipped. (The plan was 255,
+  `amc`'s ceiling; a 256-byte inline array makes `Tpool.ZOk`'s `decide` in the
+  schema's spec file exceed the default heartbeats — 40 s unbounded — a
+  `Tpool` limit outside this card. The `N = 255` boundary is in the `#guard`s.)
 - Differential: `scripts/fuzz.sh scripts/ssim/smallstr_ops.ssim 4000 1 2 3`.
   The fuzzer draws span arguments over the live rows' byte arrays (the row's
   own field included), in bounds; a span result is printed as its bytes.
 - Requirement oracle: after each `SetStrptr` / `AddStrptr` the fuzzer checks
   the new value against `s.take N` / `(v ++ s).take N` computed on Lean lists
   (unbounded), independent of the emitted code; `#guard`s in
-  `Templates/SmallstrStrptrChecks.lean` run the oracle at the boundaries
+  `Gen/SmallstrStrptrChecks.lean` run the oracle at the boundaries
   (`N = 255`, a full string, a span longer than `N`, self-append) and a
   planted `AddStrptr` that clips to `N` instead of `N - n` must fail them.
 - Acceptance: `scripts/schema-proofs.sh --random 1 2 3 4 5` (`randschema.py`
@@ -135,11 +153,12 @@ holding `src` (`readMem m P = some (.arr (src.map .u8))`,
 
 ## 7. Acceptance checklist
 
-- [ ] every catalog row in §0 is `proved` or `excluded` with a reason
-- [ ] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`)
-- [ ] `docs/API.md` section added; `docs/DIVERGENCE.md` lines added
-- [ ] report written (`docs/port/reports/smallstr-strptr.md`)
+- [x] every catalog row in §0 is `proved` or `excluded` with a reason
+  (`ReadStrptrMaybe`, `Print` moved to card `ssim-read`)
+- [x] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`)
+- [x] `docs/API.md` section added; `docs/DIVERGENCE.md` §3.8 updated, §3.9 added
+- [x] report written (`docs/port/reports/smallstr-strptr.md`)
 
 ## 8. Files to read
 

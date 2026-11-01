@@ -1,15 +1,15 @@
 tier	reftype	function	corpus_fields	amcc	card	amc_comment
 1	Smallstr	Add	140	proved	smallstr	
-1	Smallstr	AddStrptr	140	todo	smallstr-strptr	
-1	Smallstr	AssignStrptr	140	todo	smallstr-strptr	Copy from strptr (operator=)
-1	Smallstr	CtorStrptr	140	todo	smallstr-strptr	Construct from aryptr
-1	Smallstr	Getary	140	todo	smallstr-strptr	
+1	Smallstr	AddStrptr	140	proved	smallstr-strptr	
+1	Smallstr	AssignStrptr	140	excluded	smallstr-strptr	Copy from strptr (operator=)
+1	Smallstr	CtorStrptr	140	excluded	smallstr-strptr	Construct from aryptr
+1	Smallstr	Getary	140	proved	smallstr-strptr	
 1	Smallstr	Init	140	proved	smallstr	
 1	Smallstr	Max	140	proved	smallstr	
 1	Smallstr	N	140	proved	smallstr	
-1	Smallstr	Print	140	todo	smallstr-strptr	
-1	Smallstr	ReadStrptrMaybe	140	todo	smallstr-strptr	
-1	Smallstr	SetStrptr	140	todo	smallstr-strptr	Copy from strptr, clipping length
+1	Smallstr	Print	140	todo	ssim-read	
+1	Smallstr	ReadStrptrMaybe	140	todo	ssim-read	
+1	Smallstr	SetStrptr	140	proved	smallstr-strptr	Copy from strptr, clipping length
 1	Varlen	Addr	39	todo		
 1	Varlen	Getary	39	todo		Access var-length portion as an aryptr. Length is determined from one of the fields.
 1	Varlen	Init	39	todo		

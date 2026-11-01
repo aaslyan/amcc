@@ -60,18 +60,21 @@ that; picking between them is not this module's business.
 ## What is generated, and what is not
 
 `u8` is in the C subset now, so `Dmmeta.fieldTy` lowers the array and this
-module emits four of `amc`'s functions for an `rpascal` field:
+module emits seven of `amc`'s functions for an `rpascal` field:
 
 ```c
 void  C_f_Init(C *row);            // row->n_f = 0
 uint8_t C_f_N(C *row);             // return row->n_f
 uint32_t C_f_Max(void);            // return N
 void  C_f_Add(C *row, uint8_t c);  // if (n < N) { f[n] = c; n = n + 1; }
+amcc_span C_f_Getary(C *row);                // the string as a span
+void  C_f_SetStrptr(C *row, amcc_span s);    // the span's bytes, clipped at N
+void  C_f_AddStrptr(C *row, amcc_span s);    // appended, clipped at N
 ```
 
-`Getary` and `SetStrptr` are **not** emitted: their signatures are
-`algo::aryptr<char>` and `algo::strptr`, and the C subset has no aggregate
-value type and no way to pass one. `docs/DIVERGENCE.md` §3.9.
+The last three take or return a read-only span (card `smallstr-strptr`,
+`docs/DIVERGENCE.md` §3.9); `AssignStrptr` and `CtorStrptr` are C++
+`operator=` and a constructor over `SetStrptr`, and are not emitted.
 
 Only `rpascal` is emitted at all. `leftpad` and `rightpad` lower to their
 array — a schema declaring one gets the storage — and get no operations,

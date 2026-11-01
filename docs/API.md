@@ -107,7 +107,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | proved: `Amcc.Gen.ThashC.Th.*` (chained) and `Amcc.Gen.OhashC.Oh.*` (`open:Y`), below |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
-| `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)` | the string of at most `N` bytes; `Add` appends when there is room | proved: `Amcc.Gen.Smallstr.*`, below |
+| `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)`, `Getary(row)`, `SetStrptr(row, s)`, `AddStrptr(row, s)` | the string of at most `N` bytes; `Add` appends when there is room; the copies clip at `N` | proved: `Amcc.Gen.Smallstr.*`, below |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
 | `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree` (`Thash` next) |
@@ -446,6 +446,39 @@ Hypotheses: the program's function under each name is the template's
 (`lookupFun`), `N < 256` (the checker's ceiling; the schema file discharges
 it by `decide`), and `Rep f N m o v`. There is no view-level rule: the
 database view models scalar fields only.
+
+### `Smallstr` span functions (`Amcc/Gen/SmallstrStrptr.lean`, card `smallstr-strptr`)
+
+`Getary(row)` returns `amcc_span`; `SetStrptr(row, s)` and `AddStrptr(row, s)`
+take one (`csubset-bytespan`). `SpanRep m P off len s`: the span
+`.span P off len` reads the bytes `s` in `m` (the `u8` array at `P` holds
+`src`, `off + len ≤ |src|`, `len < 2^32`, `s = (src.drop off).take len`).
+`setM N s = s.take N`, `addStrM N v s = (v ++ s).take N`.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `getary_spec` | `Getary(o)` | `.span (fldPath o f) 0 v.length` | unchanged | nothing |
+| `getary_rep` | — | — | that span reads `v` (`SpanRep`) | — |
+| `setStrptr_spec` | `SetStrptr(o, s)`, any source | — | `Rep … (setM N s)` | `f`, `n_f` |
+| `addStrptr_spec` | `AddStrptr(o, s)`, a source in the row's `f` within or past the value | — | `Rep … (addStrM N v s)` | `f`, `n_f` |
+
+Requirement properties (lengths in `Nat`) and the aliasing cases:
+
+| Theorem | Says |
+| --- | --- |
+| `getary_value` | `Getary` returns a span of length `v.length` whose byte `i` is `v[i]` |
+| `setStrptr_value` | after `SetStrptr(s)` the value is a prefix of `s` of length `min s.length N` |
+| `addStrptr_value` | after `AddStrptr(s)` the value extends `v`, is a prefix of `v ++ s`, length `min (v.length + s.length) N` |
+| `setStrptr_src` | a source apart from the row's `f` reads the same bytes after `SetStrptr` |
+| `addStrptr_src` | the source reads the same bytes after `AddStrptr`, the row's own value included |
+| `addStrptr_keeps_prefix` | `AddStrptr` leaves the first `v.length` bytes of the array as they were |
+| `setStrptr_self` | `SetStrptr` from bytes `a … a + b - 1` of its own value makes the value `(v.drop a).take b` |
+| `setStrptr_getary` | `SetStrptr(Getary())` leaves the value `v` |
+| `addStrptr_self` | `AddStrptr` from a part of its own value appends it, clipped, and the part reads as before |
+
+Hypotheses: as for the four above (`lookupFun`, `N < 256`, `Rep f N m o v`),
+and `SpanRep` for the source. `AddStrptr` from its own array straddling the
+count is not specified (`docs/DIVERGENCE.md` §3.9).
 
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 

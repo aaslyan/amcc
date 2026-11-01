@@ -54,6 +54,12 @@ def smallstrSpecs : List String :=
   ["init_spec", "init_rep", "init_writes", "n_spec", "max_spec", "add_room", "add_full", "add_spec",
    "n_init", "n_add", "n_le_max", "add_keeps_prefix"]
 
+/-- `Smallstr`'s span functions (card `smallstr-strptr`, `Gen/SmallstrStrptr.lean`). -/
+def smallstrStrptrSpecs : List String :=
+  ["getary_spec", "getary_rep", "getary_value", "setStrptr_spec", "addStrptr_spec",
+   "setStrptr_value", "addStrptr_value", "setStrptr_src", "addStrptr_src",
+   "addStrptr_keeps_prefix", "setStrptr_self", "setStrptr_getary", "addStrptr_self"]
+
 /-- The byte-span theorems (card `csubset-bytespan`), outside `Amcc.Gen`: what a
 span reads and writes, the helpers read as C, the view rules and the
 `count` example. Recorded, and their axioms checked, by name. -/
@@ -92,7 +98,7 @@ def isSpec (n : Name) : Bool :=
       (r == "Xref" && xrefSpecs.contains s) || (r == "ThashC" && s == "hash_call") ||
       (r == "Ptr" && ptrSpecs.contains s) || (r == "Inlary" && inlarySpecs.contains s) ||
       (r == "Tary" && tarySpecs.contains s) || (r == "Delete" && s == "delete_spec") ||
-      (r == "Empty" && s == "cleared_zeroOn") || (r == "Smallstr" && smallstrSpecs.contains s)
+      (r == "Empty" && s == "cleared_zeroOn") || (r == "Smallstr" && (smallstrSpecs ++ smallstrStrptrSpecs).contains s)
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "ThashC") "Th") s => thashSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "BheapC") "Bh") s => bheapSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "OhashC") "Oh") s => ohashSpecs.contains s
