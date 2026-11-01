@@ -1037,4 +1037,90 @@ theorem print_spec (hP : Printers q) {d : Nat} {owner : Ident} {tag : List UInt8
       exact hQ2)
   exact ⟨m', by rw [hc, h1], h2, h3⟩
 
+/-! ## The line fits -/
+
+theorem decNZ_len_lt {n k : Nat} (h : n < 10 ^ k) : (decNZ n).length ≤ k := by
+  induction k generalizing n with
+  | zero => have : n = 0 := by simp at h; omega
+            subst this; simp [decNZ_zero]
+  | succ k ih =>
+    rw [decNZ_eq]
+    split
+    · simp
+    · have := ih (n := n / 10) (by rw [Nat.pow_succ] at h; omega)
+      simp; omega
+
+theorem decStr_len_lt {n k : Nat} (h : n < 10 ^ k) (hk : 1 ≤ k) : (decStr n).length ≤ k := by
+  unfold decStr; split
+  · simp; omega
+  · exact decNZ_len_lt h
+
+/-- A value the row holds prints within its kind's width. -/
+theorem printVal_len {m : Mem} {o : Path} {f : Fld} {v : Val} (hF : FldRep m o f v) :
+    (printVal v).length ≤ maxWidth f.kind := by
+  unfold FldRep at hF
+  split at hF
+  · next N hk =>
+    obtain ⟨w, rfl, hR⟩ := hF
+    have := Amcc.Gen.Smallstr.Rep.length_le hR
+    rw [hk]; simp only [printVal, strOut, maxWidth]
+    split <;> simp_all <;> omega
+  · next k hk =>
+    obtain ⟨hv, -⟩ := hF
+    cases hkk : f.kind <;> rw [hkk] at hv <;> simp only [maxWidth]
+    · cases v <;> simp only [ValidV] at hv; exact decStr_len_lt (by omega) (by decide)
+    · cases v <;> simp only [ValidV] at hv; exact decStr_len_lt (by omega) (by decide)
+    · cases v <;> simp only [ValidV] at hv; exact decStr_len_lt (by omega) (by decide)
+    · cases v <;> simp only [ValidV] at hv
+      next i =>
+      simp only [printVal]
+      rw [i64Str_wordOfInt hv.1 hv.2]
+      split
+      · exact Nat.le_trans (decStr_len_lt (k := 19) (by omega) (by decide)) (by decide)
+      · simp only [List.length_cons]
+        have := decStr_len_lt (n := (-i).toNat) (k := 19) (by omega) (by decide); omega
+    · cases v <;> simp only [ValidV] at hv; next b => cases b <;> simp [printVal]
+    · exact absurd hkk (hk _)
+
+theorem pieces_len : ∀ (fs : List Fld) (r : Row), (∀ p ∈ fs.zip r, (printVal p.2).length ≤ maxWidth p.1.kind) →
+    ((fs.zip r).flatMap (fun p => piece p.1 p.2)).length ≤
+      (fs.map (fun f => 3 + f.name.length + maxWidth f.kind)).sum
+  | [], _, _ => by simp
+  | _ :: _, [], _ => by simp
+  | f :: fs, v :: r, h => by
+    simp only [List.zip_cons_cons, List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons]
+    have h1 := h (f, v) List.mem_cons_self
+    have h2 := pieces_len fs r (fun p hp => h p (List.mem_cons_of_mem _ hp))
+    have hp : (piece f v).length = 3 + f.name.length + (printVal v).length := by
+      simp [piece]; omega
+    simp only at h1
+    omega
+
+/-- **The printed line is at most `maxLine` bytes** (the generator rejects a
+`cfmt` whose `maxLine` exceeds the 1024-byte line). -/
+theorem printLine_len {tag : List UInt8} {fs : List Fld} {m : Mem} {o : Path} {r : Row}
+    (hR : RowRep fs m o r) {l : List UInt8} (h : printLine tag fs r = some l) : l.length ≤ maxLine tag fs := by
+  unfold printLine at h
+  split at h
+  · cases h
+  · obtain rfl := Option.some.inj h
+    have := pieces_len fs r (fun p hp => printVal_len (zip_rep hR p hp))
+    simp only [maxLine, List.length_append]
+    have e : ((fs.zip r).flatMap (fun (x : Fld × Val) => match x with
+        | (f, v) => [32, 32] ++ f.name ++ [58] ++ printVal v)) = (fs.zip r).flatMap (fun p => piece p.1 p.2) := by
+      congr 1
+    rw [e]; omega
+
+/-- `print_spec` with the line's bound from the format. -/
+theorem print_spec' (hP : Printers q) {d : Nat} {owner : Ident} {tag : List UInt8} {fs : List Fld}
+    (hlk : lookupFun q (names owner).print = .ok (printDef owner tag fs))
+    {m : Mem} {o : Path} {r : Row} (hR : RowRep fs m o r)
+    {Q : Path} {bs : List UInt8} (hQ : readMem m Q = some (.arr (bs.map .u8))) (hbl : bs.length < 4294967296)
+    (hap : o.overlaps Q = false) (hmax : maxLine tag fs ≤ bs.length) :
+    ∃ m', callAt q (d + 2) m (names owner).print [.ptr o, .ptr Q]
+        = .ok (m', some (.u32 (UInt32.ofNat (((printLine tag fs r).map List.length).getD 0)))) ∧
+      (∀ l, printLine tag fs r = some l → readMem m' Q = some (.arr ((wr bs 0 l).map .u8))) ∧
+      PWrites (· = Q) m m' :=
+  print_spec hP hlk hR hQ hbl hap (fun _ h => Nat.le_trans (printLine_len hR h) hmax)
+
 end Amcc.Gen.SsimPrint
