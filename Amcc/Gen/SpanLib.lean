@@ -138,12 +138,13 @@ def parseI64Def : FunDef :=
 def defs : List FunDef :=
   [eqDef, findByteDef, parseU64OkDef, parseU64Def, parseI64OkDef, parseI64Def]
 
-/-- **`p` with the library functions it calls and does not define.** The
-library functions call nothing, so one pass is enough. -/
+/-- **`p` with the library functions it calls and does not define**, first,
+since a function is declared before its callers. The library functions call
+nothing, so one pass is enough. -/
 def withLib (p : Program) : Program :=
   let called := p.funs.flatMap (·.body.callees)
-  { p with funs := p.funs ++ defs.filter (fun d =>
-      called.contains d.name && !(p.funs.any (·.name == d.name))) }
+  { p with funs := defs.filter (fun d =>
+      called.contains d.name && !(p.funs.any (·.name == d.name))) ++ p.funs }
 
 /-- checked by: `lake build` -/
 example : Wf.check { structs := [], globals := [], funs := defs } = [] := rfl
