@@ -1,0 +1,24 @@
+dmmeta.ctype  ctype:Exch    comment:"Root: reference data keyed by name"
+dmmeta.ctype  ctype:Symbol  comment:"An instrument, found by its symbol"
+dmmeta.ctype  ctype:User    comment:"A user, found by name or by id"
+
+dmmeta.field  field:Symbol.sym     arg:char    reftype:Smallstr  comment:"Symbol (rpascal, 16): the hash key"
+dmmeta.field  field:Symbol.alias   arg:char    reftype:Smallstr  comment:"Another name (rpascal, 16): spans to look up with"
+dmmeta.field  field:Symbol.tick    arg:u64     reftype:Val       comment:"Tick size"
+
+dmmeta.field  field:User.id        arg:u64     reftype:Pkey      comment:"User id: the scalar key"
+dmmeta.field  field:User.name      arg:char    reftype:Smallstr  comment:"User name (rpascal, 32): the hash key"
+
+dmmeta.field  field:Exch.sym_pool  arg:Symbol  reftype:Tpool     comment:"Symbol pool"
+dmmeta.field  field:Exch.user_pool arg:User    reftype:Tpool     comment:"User pool"
+dmmeta.field  field:Exch.ind_sym   arg:Symbol  reftype:Thash     comment:"Symbols by symbol"
+dmmeta.field  field:Exch.ind_user  arg:User    reftype:Thash     comment:"Users by name"
+dmmeta.field  field:Exch.ind_uid   arg:User    reftype:Thash     comment:"Users by id"
+
+dmmeta.smallstr  field:Symbol.sym    length:16  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Symbol.alias  length:16  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:User.name     length:32  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.thash     field:Exch.ind_sym   hashfld:Symbol.sym  unique:Y
+dmmeta.thash     field:Exch.ind_user  hashfld:User.name   unique:Y
+dmmeta.thash     field:Exch.ind_uid   hashfld:User.id     unique:Y
+amcc.root  ctype:Exch  comment:""

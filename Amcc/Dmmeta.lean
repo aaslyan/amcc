@@ -1017,6 +1017,24 @@ def scalarField (d : Db) (ctype f : Ident) : Option CSubset.ScalarTy := do
     c.scalar
   else none
 
+/-- A `Smallstr` field of `ctype` used as a hash key, and its shape (card
+`thash-strkey`). -/
+def strKeyField? (d : Db) (ctype f : Ident) : Option (Nat × Strtype) := do
+  let fd ← d.field? ctype f
+  if fd.reftype == .Smallstr then
+    let (n, st, _, _) ← d.smallstr? ctype f
+    some (n, st)
+  else none
+
+/-- A `Thash` keyed by an `rpascal` `Smallstr`: the key field and its capacity. -/
+def thashStrKey? (d : Db) (owner f : Ident) : Option (Ident × Nat) :=
+  match d.attr? .thash owner f with
+  | some (.thash c x _ _) =>
+    match strKeyField? d c x with
+    | some (n, .rpascal) => some (x, n)
+    | _ => none
+  | _ => none
+
 /-- One record against the schema. -/
 def checkRecord (d : Db) (a : Attr) : List String :=
   let loc := s!"{a.data.tag.name} {a.ctype}.{a.field}"
@@ -1032,16 +1050,25 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         ++ (match scalarField d c x with
             | some .bool | none => [s!"{loc}: sort field {c}.{x} is not an integer field"]
             | some _ => [])
-      | .thash c x u _ =>
+      | .thash c x u o =>
         (if c == f.arg then [] else [s!"{loc}: hash field {c}.{x} is not a field of {f.arg}"])
         ++ (match scalarField d c x with
-            | some .bool | none => [s!"{loc}: hash field {c}.{x} is not an integer field"]
-            | some _ => [])
+            | some .bool => [s!"{loc}: hash field {c}.{x} is not an integer field"]
+            | some _ => []
+            | none =>
+              -- card `thash-strkey`: an `rpascal` `Smallstr` key, chained only
+              match strKeyField? d c x with
+              | some (_, .rpascal) => if o then [s!"{loc}: open:Y requires a scalar key"] else []
+              | some _ => [s!"{loc}: key {c}.{x} is a padded Smallstr"]
+              | none => [s!"{loc}: hash field {c}.{x} is not an integer field"])
         ++ (if u then [] else [s!"{loc}: only unique:Y is supported"])
       | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       | .xref ic via =>
-        (match Cond.parse ic with
+        (match thashStrKey? d a.ctype a.field with
+         | some (x, _) => [s!"{loc}: the hash's key {f.arg}.{x} is a string; xref over a string key is not generated this round"]
+         | none => [])
+        ++ (match Cond.parse ic with
          | .error e => [s!"{loc}: inscond: {e}"]
          | .ok c => c.fields.filterMap (fun (x, isB) =>
              match scalarField d f.arg x with

@@ -79,20 +79,26 @@ def reserveDef : FunDef :=
   c.fnP "Reserve" [("n", .scalar .u32)] none []
     [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]
 
-def insertMaybeDef : FunDef :=
+/-- The search of a chain for a row with `row`'s key, scalar key. -/
+def dupLoop : Stmt :=
+  loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (rv "_ret"))
+    [ ifte (eq (rf "_e" key) (rf "row" key)) [set (lv "_ret") (bl false)] [set (lv "_e") (rf "_e" (nextF c))] ]
+
+/-- `InsertMaybe`, given how the row's key goes to `Hash` (`harg`), the
+duplicate search (`dup`) and the locals it adds (`xs`). -/
+def insertMaybeG (harg : Expr) (dup : Stmt) (xs : List LocalDef) : FunDef :=
   c.fnP "InsertMaybe" [("row", c.eT)] (some (.scalar .bool))
-    [boolL "_ret", u32L "_idx", u32L "_it", u32L "_bd", bucketsL c "_b", ptrL "_e" c.elem]
+    ([boolL "_ret", u32L "_idx", u32L "_it", u32L "_bd", bucketsL c "_b", ptrL "_e" c.elem] ++ xs)
     [ set (lv "_ret") (bl true)
     , when (lnot (rf "row" (inF c)))
-      [ callTo "_idx" (c.fn "Hash") [rf "row" key]
+      [ callTo "_idx" (c.fn "Hash") [harg]
       , set (fx "row" (hashF c)) (rv "_idx")
       , call (c.fn "Reserve") (c.args ++ [u32l 1])
       , set (lv "_idx") (.bin .band (rf "row" (hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
       , set (lv "_b") (c.rpf "buckets_elems")
       , set (lv "_e") (.rd (slot "_b" "_idx"))
       , set (lv "_bd") (add (c.rpf "n") (u32l 1))
-      , loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (rv "_ret"))
-        [ ifte (eq (rf "_e" key) (rf "row" key)) [set (lv "_ret") (bl false)] [set (lv "_e") (rf "_e" (nextF c))] ]
+      , dup
       , when (rv "_ret")
         [ set (fx "row" (nextF c)) (.rd (slot "_b" "_idx"))
         , set (slot "_b" "_idx") (rv "row")
@@ -100,18 +106,25 @@ def insertMaybeDef : FunDef :=
         , set (c.pf "n") (add (c.rpf "n") (u32l 1)) ] ]
     , ret (rv "_ret") ]
 
+def insertMaybeDef : FunDef := insertMaybeG c (rf "row" key) (dupLoop c key) []
+
+/-- `Find`, given the key's parameter type, the walk of the chain from `_e`
+(`scan`) and the locals it adds (`xs`). -/
+def findG (kty : ValTy) (scan : List Stmt) (xs : List LocalDef) : FunDef :=
+  c.fnP "Find" [("key", kty)] (some c.eT)
+    ([u32L "_idx", u32L "_it", u32L "_bd", bucketsL c "_b", ptrL "_e" c.elem] ++ xs)
+    ([ when (eq (c.rpf "buckets_n") (u32l 0)) [ret c.enul]
+     , callTo "_idx" (c.fn "Hash") [rv "key"]
+     , set (lv "_idx") (.bin .band (rv "_idx") (sub (c.rpf "buckets_n") (u32l 1)))
+     , set (lv "_b") (c.rpf "buckets_elems")
+     , set (lv "_e") (.rd (slot "_b" "_idx"))
+     , set (lv "_bd") (add (c.rpf "n") (u32l 1)) ] ++ scan ++
+     [ ret (rv "_e") ])
+
 def findDef : FunDef :=
-  c.fnP "Find" [("key", .scalar kt)] (some c.eT)
-    [u32L "_idx", u32L "_it", u32L "_bd", bucketsL c "_b", ptrL "_e" c.elem]
-    [ when (eq (c.rpf "buckets_n") (u32l 0)) [ret c.enul]
-    , callTo "_idx" (c.fn "Hash") [rv "key"]
-    , set (lv "_idx") (.bin .band (rv "_idx") (sub (c.rpf "buckets_n") (u32l 1)))
-    , set (lv "_b") (c.rpf "buckets_elems")
-    , set (lv "_e") (.rd (slot "_b" "_idx"))
-    , set (lv "_bd") (add (c.rpf "n") (u32l 1))
-    , loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (ne (rf "_e" key) (rv "key")))
-      [ set (lv "_e") (rf "_e" (nextF c)) ]
-    , ret (rv "_e") ]
+  findG c (.scalar kt)
+    [ loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (ne (rf "_e" key) (rv "key")))
+      [ set (lv "_e") (rf "_e" (nextF c)) ] ] []
 
 def removeDef : FunDef :=
   c.fnP "Remove" [("row", c.eT)] none
@@ -132,6 +145,51 @@ def removeDef : FunDef :=
 
 def nDef : FunDef := c.fnP "N" [] (some (.scalar .u32)) [] [ret (c.rpf "n")]
 def inHashQDef : FunDef := c.fnR "InHashQ" [("row", c.eT)] (some (.scalar .bool)) [] [ret (rf "row" (inF c))]
+
+/-! ## A string key (card `thash-strkey`)
+
+The key is an `rpascal` `Smallstr` field `k` of the element: the bytes
+`k[0 .. n_k)`. `Find` takes it as a span (`amc`'s `const algo::strptr&`);
+two keys are equal when `span_eq` says so (same length, same bytes). The
+hash is FNV-1a over the bytes, `h = (h ^ b) * 16777619` from `2166136261`,
+where `amc` uses CRC32C (`docs/DIVERGENCE.md`). `AbsReserve` and `Remove`
+use the stored hash and are the scalar ones. -/
+
+/-- `amcc_span_of(x->k, 0, x->n_k)`: a row's key as a span. -/
+def keySpan (x : Ident) : Expr := .spanOf (fx x key) (u32l 0) (.cast .u32 (rf x ("n_" ++ key)))
+
+/-- `uint32_t Hash(amcc_span key)`: FNV-1a. -/
+def hashStrDef : FunDef :=
+  c.fnR "Hash" [("key", .span)] (some (.scalar .u32)) [u32L "_h", u32L "_i", u32L "_n"]
+    [ set (lv "_h") (u32l 2166136261)
+    , set (lv "_n") (.spanLen (rv "key"))
+    , .forN "_i" (.var "_n") (blk
+      [ set (lv "_h") (.bin .mul (.bin .bxor (rv "_h") (.cast .u32 (.spanAt (rv "key") (rv "_i")))) (u32l 16777619)) ])
+    , ret (rv "_h") ]
+
+/-- The duplicate search, string key: `span_eq` on the two rows' keys. -/
+def dupStr : Stmt :=
+  loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (rv "_ret"))
+    [ callTo "_eq" "span_eq" [keySpan key "_e", keySpan key "row"]
+    , ifte (rv "_eq") [set (lv "_ret") (bl false)] [set (lv "_e") (rf "_e" (nextF c))] ]
+
+def insertMaybeStrDef : FunDef := insertMaybeG c (keySpan key "row") (dupStr c key) [boolL "_eq"]
+
+/-- The walk, string key: until `span_eq` holds or the chain ends. -/
+def scanStr : List Stmt :=
+  [ set (lv "_eq") (bl false)
+  , loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (lnot (rv "_eq")))
+    [ callTo "_eq" "span_eq" [keySpan key "_e", rv "key"]
+    , when (lnot (rv "_eq")) [set (lv "_e") (rf "_e" (nextF c))] ] ]
+
+def findStrDef : FunDef := findG c .span (scanStr c key) [boolL "_eq"]
+
+def emitStr : Emit where
+  ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
+                  (c.pfN "n", .scalar .u32)]
+  elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
+  funs := [hashStrDef c, absReserveDef c, reserveDef c, insertMaybeStrDef c key, findStrDef c key,
+           removeDef c, nDef c, inHashQDef c]
 
 def emit : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),

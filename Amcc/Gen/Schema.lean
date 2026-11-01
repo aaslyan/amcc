@@ -180,9 +180,13 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Atree.emit c k t)
   | .Rbtree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
-  | .Thash => do
-    let (k, t) ← keyOf .thash
-    if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t)
+  | .Thash =>
+    -- card `thash-strkey`: a key that is an `rpascal` `Smallstr` field
+    match thashStrKey? d ix.ownerName ix.field.name with
+    | some (x, _) => .ok (Thash.emitStr c (mangle x))
+    | none => do
+      let (k, t) ← keyOf .thash
+      if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t)
   | .Tary => .ok (Tary.emit c structs)
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
@@ -278,6 +282,7 @@ def genSchema (d0 : Db) : Except String Program := do
     { structs
     , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
     , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs) ++ ssim }
-  return if ssim.isEmpty then p else Amcc.Gen.SsimLib.withLib p
+  -- `span_eq`, for a string-keyed `Thash` (card `thash-strkey`)
+  return if ssim.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p
 
 end Amcc.Gen
