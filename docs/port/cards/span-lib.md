@@ -12,16 +12,17 @@
 | reference template | `View/SpanCount.lean` (a span loop proved with `vstep` and `vexr_forN`, its call through `vcallR`); `Templates/Smallstr.lean` for fixed `FunDef`s |
 | shared files touched | `Amcc/Core.lean`, `Amcc.lean` (imports), `Main.lean` (one dispatch line), `scripts/Statements.lean` (`spanLibSpecs`), `docs/API.md`, `docs/CSUBSET-CAPABILITIES.md`, `docs/port/catalog.tsv`, `docs/STATEMENTS.txt`; appended sections only |
 | budget | S1–S2 1 h, S3 1 h, S4 4 h, S5 1 h |
-| status | S0 |
+| status | proved (S6; report `docs/port/reports/span-lib.md`) |
 
 ## 1. Scope
 
 - In: `span_eq`, `span_find_byte`, `span_parse_u64_ok` + `span_parse_u64`
   (decimal, overflow checked), `span_parse_i64_ok` + `span_parse_i64`
-  (optional leading `-`) if the budget allows.
+  (optional leading `-`).
 - The functions are fixed `FunDef`s (`Amcc/Gen/SpanLib.lean`), and
-  `SpanLib.withLib p` adds to a program the library functions it calls and
-  does not define, so they are printed into any program using them.
+  `SpanLib.withLib p` puts in front of a program's functions the library
+  functions it calls and does not define (a callee is declared first), so
+  they are printed into any program using them.
 - Excluded: writable spans, allocation, a span result (no user yet),
   hexadecimal and signs other than a leading `-` (no user yet), whitespace
   trimming (the caller narrows with `spanSub`).
@@ -85,10 +86,15 @@ for (i = 0; i < n; i++) if (ok) {
   c = t.p[i];
   if (c < 48) { ok = false; acc = 0; }
   else if (57 < c) { ok = false; acc = 0; }
-  else { d = (uint64_t)(c - 48);
+  else { d = (uint64_t)c - 48;
          if ((lim - d) / 10 < acc) { ok = false; acc = 0; } else acc = acc * 10 + d; }
 }
 ```
+
+`span_parse_i64*` first look at the sign: on a leading `-`, `t` becomes
+`amcc_span_sub(s, 1, s.n - 1)` and `lim` becomes `2^63` (else `2^63 - 1`);
+the value function negates `acc` when `lim == 2^63`, so it needs no extra
+local (an unused one is a `-Werror` failure in the `_ok` function).
 
 `span_eq` compares the lengths, then one `forN` setting `ok = false` on a
 differing byte. `span_find_byte` keeps `r = n` until the first hit. All
@@ -112,7 +118,7 @@ function (`lookupFun q "<name>" = .ok <def>`), a state `s` with
   (.bool (parseU64 (win bs o n)).isSome))`.
 - `parseU64_spec`: `… "span_parse_u64" … = .ok (m, some (.u64 ((parseU64
   (win bs o n)).getD 0)))`.
-- `parseI64Ok_spec`, `parseI64_spec`: the same with `parseI64` (if built).
+- `parseI64Ok_spec`, `parseI64_spec`: the same with `parseI64`.
 
 Each has its block lemma `<op>_body` (a `V.VExR` judgement, as
 `SpanCount.count_spec`), and the parsers share `digitsLoop_body`.
@@ -158,11 +164,11 @@ In `Amcc/Gen/SpanLib.lean`:
 
 ## 7. Acceptance checklist
 
-- [ ] every catalog row in §0 is `proved` or `excluded` with a reason
-- [ ] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3`, `span-lib-fuzz.sh`, `statements.sh`)
-- [ ] `docs/API.md` section added; `docs/CSUBSET-CAPABILITIES.md` updated
-- [ ] report written (`docs/port/reports/span-lib.md`)
+- [x] every catalog row in §0 is `proved` or `excluded` with a reason
+- [x] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3`, `span-lib-fuzz.sh`, `statements.sh`), locally
+- [x] `docs/API.md` section added; `docs/CSUBSET-CAPABILITIES.md` updated
+- [x] report written (`docs/port/reports/span-lib.md`)
 
 ## 8. Files to read
 

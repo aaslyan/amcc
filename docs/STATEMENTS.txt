@@ -1293,6 +1293,59 @@ Amcc.Gen.Smallstr.n_spec :
                 [CSubset.Value.ptr o] =
               Except.ok (m, some (CSubset.Value.u8 (List.length v).toUInt8))
 
+Amcc.Gen.SpanLib.digits_eq :
+  ∀ {L : UInt64},
+    9 ≤ L.toNat →
+      ∀ (w : List UInt8),
+        Amcc.Gen.SpanLib.digits L w =
+          if
+              w ≠ [] ∧
+                (∀ (c : UInt8), c ∈ w → Amcc.Gen.SpanLib.isDigit c = true) ∧
+                  Amcc.Gen.SpanLib.decVal w ≤ L.toNat then
+            some (UInt64.ofNat (Amcc.Gen.SpanLib.decVal w))
+          else none
+
+Amcc.Gen.SpanLib.eq_iff :
+  ∀ (a b : List UInt8),
+    decide (a = b) = true ↔ a.length = b.length ∧ ∀ (i : Nat), i < a.length → a[i]? = b[i]?
+
+Amcc.Gen.SpanLib.findByte_eq_length :
+  ∀ {c : UInt8} {w : List UInt8}, Amcc.Gen.SpanLib.findByte c w = w.length ↔ ¬c ∈ w
+
+Amcc.Gen.SpanLib.findByte_first :
+  ∀ {c : UInt8} {w : List UInt8} {j : Nat}, j < Amcc.Gen.SpanLib.findByte c w → w[j]? ≠ some c
+
+Amcc.Gen.SpanLib.findByte_getElem :
+  ∀ {c : UInt8} {w : List UInt8},
+    Amcc.Gen.SpanLib.findByte c w < w.length → w[Amcc.Gen.SpanLib.findByte c w]? = some c
+
+Amcc.Gen.SpanLib.findByte_le :
+  ∀ (c : UInt8) (w : List UInt8), Amcc.Gen.SpanLib.findByte c w ≤ w.length
+
+Amcc.Gen.SpanLib.parseI64_eq :
+  ∀ (w : List UInt8),
+    Option.map Amcc.Gen.SpanLib.toInt64 (Amcc.Gen.SpanLib.parseI64 w) = Amcc.Gen.SpanLib.i64Req w
+
+Amcc.Gen.SpanLib.parseU64_eq :
+  ∀ (w : List UInt8),
+    Amcc.Gen.SpanLib.parseU64 w =
+      if
+          w ≠ [] ∧
+            (∀ (c : UInt8), c ∈ w → Amcc.Gen.SpanLib.isDigit c = true) ∧
+              Amcc.Gen.SpanLib.decVal w < 2 ^ 64 then
+        some (UInt64.ofNat (Amcc.Gen.SpanLib.decVal w))
+      else none
+
+Amcc.Gen.SpanLib.parseU64_none :
+  ∀ (w : List UInt8),
+    Amcc.Gen.SpanLib.parseU64 w = none ↔
+      w = [] ∨
+        (∃ c, c ∈ w ∧ Amcc.Gen.SpanLib.isDigit c = false) ∨ 2 ^ 64 ≤ Amcc.Gen.SpanLib.decVal w
+
+Amcc.Gen.SpanLib.parseU64_some :
+  ∀ {w : List UInt8} {v : UInt64},
+    Amcc.Gen.SpanLib.parseU64 w = some v → v.toNat = Amcc.Gen.SpanLib.decVal w
+
 Amcc.Gen.Tary.absReserve_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
     CSubset.lookupFun p (c.fn "AbsReserve") = Except.ok (Amcc.Gen.Tary.absReserveDef c structs) →
@@ -2006,6 +2059,176 @@ Amcc.View.SpanCount.count_spec :
             fun x r =>
             Amcc.Exec.outV r =
               some (CSubset.Value.u32 (UInt32.ofNat (Amcc.View.SpanCount.cnt bs o n b)))
+
+Amcc.View.SpanLib.digitsLoop_body :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {cl : Amcc.Exec.Cl} {s : Amcc.View.State V.np V.ni}
+    {P : CSubset.Path} {bs : List UInt8} {o n : Nat} {L : UInt64} {as : List CSubset.Stmt}
+    {Q : CSubset.Env → CSubset.Outcome → Prop} (sv nV iV cV dV okV : CSubset.Value),
+    V.VBytes s P bs →
+      o + n ≤ bs.length →
+        n < 4294967296 →
+          (∀ (iV cV dV : CSubset.Value),
+              V.VExR q cl as s
+                (Amcc.View.SpanLib.pFrame sv (CSubset.Value.span P o n)
+                  (CSubset.Value.u32 (UInt32.ofNat n)) iV cV dV
+                  (CSubset.Value.u64
+                    ((Amcc.Gen.SpanLib.digits L (Amcc.Gen.SpanLib.win bs o n)).getD 0))
+                  (CSubset.Value.u64 L)
+                  (CSubset.Value.bool
+                    (Amcc.Gen.SpanLib.digits L (Amcc.Gen.SpanLib.win bs o n)).isSome))
+                Q) →
+            V.VExR q cl (Amcc.Gen.SpanLib.digitsLoop ++ as) s
+              (Amcc.View.SpanLib.pFrame sv (CSubset.Value.span P o n) nV iV cV dV
+                (CSubset.Value.u64 0) (CSubset.Value.u64 L) okV)
+              Q
+
+Amcc.View.SpanLib.eq_body :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {cl : Amcc.Exec.Cl} {s : Amcc.View.State V.np V.ni}
+    {P P' : CSubset.Path} {bs bs' : List UInt8} {o n o' n' : Nat} (iV nV : CSubset.Value),
+    V.VBytes s P bs →
+      o + n ≤ bs.length →
+        n < 4294967296 →
+          V.VBytes s P' bs' →
+            o' + n' ≤ bs'.length →
+              n' < 4294967296 →
+                V.VExR q cl Amcc.Gen.SpanLib.eqBody s
+                  (Amcc.View.SpanLib.eqFrame (CSubset.Value.span P o n)
+                    (CSubset.Value.span P' o' n') (CSubset.Value.bool true) iV nV)
+                  fun x r =>
+                  Amcc.Exec.outV r =
+                    some
+                      (CSubset.Value.bool
+                        (decide (Amcc.Gen.SpanLib.win bs o n = Amcc.Gen.SpanLib.win bs' o' n')))
+
+Amcc.View.SpanLib.eq_spec :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
+    {m : CSubset.Mem} {P P' : CSubset.Path} {bs bs' : List UInt8} {o n o' n' : Nat},
+    CSubset.lookupFun q "span_eq" = Except.ok Amcc.Gen.SpanLib.eqDef →
+      V.VBytes s P bs →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            V.VBytes s P' bs' →
+              o' + n' ≤ bs'.length →
+                n' < 4294967296 →
+                  V.Abs m s →
+                    Amcc.Logic.callAt q d m "span_eq"
+                        [CSubset.Value.span P o n, CSubset.Value.span P' o' n'] =
+                      Except.ok
+                        (m,
+                          some
+                            (CSubset.Value.bool
+                              (decide
+                                (Amcc.Gen.SpanLib.win bs o n = Amcc.Gen.SpanLib.win bs' o' n'))))
+
+Amcc.View.SpanLib.findByte_body :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {cl : Amcc.Exec.Cl} {s : Amcc.View.State V.np V.ni}
+    {P : CSubset.Path} {bs : List UInt8} {o n : Nat} {c : UInt8} (rV iV nV : CSubset.Value),
+    V.VBytes s P bs →
+      o + n ≤ bs.length →
+        n < 4294967296 →
+          V.VExR q cl Amcc.Gen.SpanLib.findBody s
+            (Amcc.View.SpanLib.findFrame (CSubset.Value.span P o n) c rV iV nV) fun x r =>
+            Amcc.Exec.outV r =
+              some
+                (CSubset.Value.u32
+                  (UInt32.ofNat (Amcc.Gen.SpanLib.findByte c (Amcc.Gen.SpanLib.win bs o n))))
+
+Amcc.View.SpanLib.findByte_spec :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
+    {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat} {c : UInt8},
+    CSubset.lookupFun q "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef →
+      V.VBytes s P bs →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            V.Abs m s →
+              Amcc.Logic.callAt q d m "span_find_byte"
+                  [CSubset.Value.span P o n, CSubset.Value.u8 c] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.u32
+                        (UInt32.ofNat (Amcc.Gen.SpanLib.findByte c (Amcc.Gen.SpanLib.win bs o n)))))
+
+Amcc.View.SpanLib.parseI64Ok_spec :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
+    {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+    CSubset.lookupFun q "span_parse_i64_ok" = Except.ok Amcc.Gen.SpanLib.parseI64OkDef →
+      V.VBytes s P bs →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            V.Abs m s →
+              Amcc.Logic.callAt q d m "span_parse_i64_ok" [CSubset.Value.span P o n] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.bool
+                        (Amcc.Gen.SpanLib.parseI64 (Amcc.Gen.SpanLib.win bs o n)).isSome))
+
+Amcc.View.SpanLib.parseI64_spec :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
+    {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+    CSubset.lookupFun q "span_parse_i64" = Except.ok Amcc.Gen.SpanLib.parseI64Def →
+      V.VBytes s P bs →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            V.Abs m s →
+              Amcc.Logic.callAt q d m "span_parse_i64" [CSubset.Value.span P o n] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.u64
+                        ((Amcc.Gen.SpanLib.parseI64 (Amcc.Gen.SpanLib.win bs o n)).getD 0)))
+
+Amcc.View.SpanLib.parseU64Ok_spec :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
+    {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+    CSubset.lookupFun q "span_parse_u64_ok" = Except.ok Amcc.Gen.SpanLib.parseU64OkDef →
+      V.VBytes s P bs →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            V.Abs m s →
+              Amcc.Logic.callAt q d m "span_parse_u64_ok" [CSubset.Value.span P o n] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.bool
+                        (Amcc.Gen.SpanLib.parseU64 (Amcc.Gen.SpanLib.win bs o n)).isSome))
+
+Amcc.View.SpanLib.parseU64_spec :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
+    {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat},
+    CSubset.lookupFun q "span_parse_u64" = Except.ok Amcc.Gen.SpanLib.parseU64Def →
+      V.VBytes s P bs →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            V.Abs m s →
+              Amcc.Logic.callAt q d m "span_parse_u64" [CSubset.Value.span P o n] =
+                Except.ok
+                  (m,
+                    some
+                      (CSubset.Value.u64
+                        ((Amcc.Gen.SpanLib.parseU64 (Amcc.Gen.SpanLib.win bs o n)).getD 0)))
+
+Amcc.View.SpanLib.signDigits_body :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {cl : Amcc.Exec.Cl} {s : Amcc.View.State V.np V.ni}
+    {P : CSubset.Path} {bs : List UInt8} {o n : Nat} {as : List CSubset.Stmt}
+    {Q : CSubset.Env → CSubset.Outcome → Prop},
+    V.VBytes s P bs →
+      o + n ≤ bs.length →
+        n < 4294967296 →
+          (∀ (r : Option UInt64) (L : UInt64) (tv nV iV cV dV : CSubset.Value),
+              Option.map (fun x => 0 - x) r =
+                      Amcc.Gen.SpanLib.parseI64 (Amcc.Gen.SpanLib.win bs o n) ∧
+                    L = 9223372036854775808 ∨
+                  r = Amcc.Gen.SpanLib.parseI64 (Amcc.Gen.SpanLib.win bs o n) ∧
+                    L = 9223372036854775807 →
+                V.VExR q cl as s
+                  (Amcc.View.SpanLib.pFrame (CSubset.Value.span P o n) tv nV iV cV dV
+                    (CSubset.Value.u64 (r.getD 0)) (CSubset.Value.u64 L)
+                    (CSubset.Value.bool r.isSome))
+                  Q) →
+            V.VExR q cl (Amcc.Gen.SpanLib.signPrefix ++ Amcc.Gen.SpanLib.digitsLoop ++ as) s
+              (Amcc.View.SpanLib.pFrame0 (CSubset.Value.span P o n) 9223372036854775807) Q
 
 Amcc.View.rep_spanAt :
   ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},

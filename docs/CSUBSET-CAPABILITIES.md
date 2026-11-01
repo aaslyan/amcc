@@ -50,3 +50,21 @@ existing proofs), when real code needs it. Additions that keep the
 no-aliasing rule (everything planned above) leave every existing proof's
 meaning intact and make only the programs that use them pay for them;
 additions that break it (the "why not" rows) are not planned.
+
+## Library functions over spans
+
+Fixed functions, printed into a program that calls them
+(`SpanLib.withLib`), each with a call specification proved once
+(`Amcc/View/SpanLib.lean`, card `span-lib`; `docs/API.md`):
+
+| function | returns |
+|---|---|
+| `bool span_eq(amcc_span a, amcc_span b)` | same length and same bytes |
+| `uint32_t span_find_byte(amcc_span s, uint8_t c)` | index of the first `c`, or `s.n` |
+| `bool span_parse_u64_ok(amcc_span s)`, `uint64_t span_parse_u64(amcc_span s)` | one or more decimal digits, value below 2^64; the value (`0` if not) |
+| `bool span_parse_i64_ok(amcc_span s)`, `uint64_t span_parse_i64(amcc_span s)` | optional `-`, one or more digits, value in [-2^63, 2^63); the value in two's complement (`0` if not) |
+
+A parser is a predicate and a value, called one after the other: a function
+returns one scalar, and every `u64` is a valid parse, so there is no
+sentinel. No `+`, whitespace or hexadecimal; narrow the span with
+`amcc_span_sub` first.

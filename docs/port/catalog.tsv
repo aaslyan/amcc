@@ -432,3 +432,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Step	UpdateCycles	0	todo		
 5	Substr	Get	0	todo		
 5	Substr	Get2	0	todo		
+1	SpanLib	span_eq	0	proved	span-lib	same length and bytes (algo::strptr_Eq)
+1	SpanLib	span_find_byte	0	proved	span-lib	index of the first byte, or the length (algo::FindChar)
+1	SpanLib	span_parse_u64	0	proved	span-lib	decimal u64, overflow checked, as _ok + value (u64_ReadStrptrMaybe)
+1	SpanLib	span_parse_i64	0	proved	span-lib	decimal i64 with optional -, as _ok + value (i64_ReadStrptrMaybe)

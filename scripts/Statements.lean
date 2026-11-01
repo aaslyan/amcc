@@ -69,8 +69,23 @@ def spanSpecs : List Name :=
    ``Amcc.View.veval_spanAt, ``Amcc.View.rep_spanAt,
    ``Amcc.View.SpanCount.count_spec, ``Amcc.View.SpanCount.count_call]
 
+/-- The span library (card `span-lib`): the call specifications, outside
+`Amcc.Gen`, and the requirement properties of its models. -/
+def spanLibSpecs : List Name :=
+  [``Amcc.View.SpanLib.eq_spec, ``Amcc.View.SpanLib.findByte_spec,
+   ``Amcc.View.SpanLib.parseU64Ok_spec, ``Amcc.View.SpanLib.parseU64_spec,
+   ``Amcc.View.SpanLib.parseI64Ok_spec, ``Amcc.View.SpanLib.parseI64_spec,
+   ``Amcc.View.SpanLib.eq_body, ``Amcc.View.SpanLib.findByte_body,
+   ``Amcc.View.SpanLib.digitsLoop_body, ``Amcc.View.SpanLib.signDigits_body,
+   ``Amcc.Gen.SpanLib.eq_iff, ``Amcc.Gen.SpanLib.findByte_le,
+   ``Amcc.Gen.SpanLib.findByte_getElem, ``Amcc.Gen.SpanLib.findByte_first,
+   ``Amcc.Gen.SpanLib.findByte_eq_length, ``Amcc.Gen.SpanLib.digits_eq,
+   ``Amcc.Gen.SpanLib.parseU64_eq, ``Amcc.Gen.SpanLib.parseU64_some,
+   ``Amcc.Gen.SpanLib.parseU64_none, ``Amcc.Gen.SpanLib.parseI64_eq]
+
 def isSpec (n : Name) : Bool :=
   spanSpecs.contains n ||
+  spanLibSpecs.contains n ||
   match n with
   | .str (.str (.str (.str .anonymous "Amcc") "Gen") r) s =>
     s.startsWith "rep_" || s == "valid" || (r == "Tpool" && tpoolSpecs.contains s) ||
@@ -86,7 +101,7 @@ def isSpec (n : Name) : Bool :=
 
 def checked (n : Name) : Bool :=
   (`Amcc.Gen).isPrefixOf n || (`Amcc.Logic).isPrefixOf n || (`Generated).isPrefixOf n
-    || spanSpecs.contains n
+    || spanSpecs.contains n || spanLibSpecs.contains n
 
 def stdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 

@@ -537,3 +537,56 @@ A schema's Lean file states, per pool and per index its row owns,
 per `Inlary` of the row and index inside its element,
 `<Pool>_new_<Inlary>_<Index>`: empty at `Inlary.elemP (rowP b) g i` for
 every `i` below the bound. The `ZeroLeaves` side conditions are decided.
+
+## The span library (`Amcc.Gen.SpanLib`, `Amcc/View/SpanLib.lean`)
+
+Fixed CSubset functions over read-only byte spans (card `span-lib`), in
+`SpanLib.defs`; `SpanLib.withLib p` puts the ones `p` calls in front of
+`p`'s functions, so the printer prints them. No writes, no allocation, no
+calls; every loop is a `forN` over the span's length. Proved once, for any
+view `V` and any program `q` holding the function (`lookupFun q "<name>" =
+.ok <def>`).
+
+| function (C) | `FunDef` | returns |
+| --- | --- | --- |
+| `bool span_eq(amcc_span a, amcc_span b)` | `eqDef` | same length and bytes |
+| `uint32_t span_find_byte(amcc_span s, uint8_t c)` | `findByteDef` | index of the first `c`, or the length |
+| `bool span_parse_u64_ok(amcc_span s)` | `parseU64OkDef` | one or more digits, value < 2^64 |
+| `uint64_t span_parse_u64(amcc_span s)` | `parseU64Def` | that value, `0` if not |
+| `bool span_parse_i64_ok(amcc_span s)` | `parseI64OkDef` | optional `-`, one or more digits, value in [-2^63, 2^63) |
+| `uint64_t span_parse_i64(amcc_span s)` | `parseI64Def` | that value (two's complement), `0` if not |
+
+A parser is two functions because CSubset returns scalars only and every
+`u64` is a valid result, so there is no sentinel; a caller writes
+`if (span_parse_u64_ok(s)) { v = span_parse_u64(s); … }`.
+
+Call specifications (`Amcc.View.SpanLib`). Hypotheses for a span
+`(P, o, n)`: `V.VBytes s P bs` (the array at `P` holds `bs`), `o + n ≤
+bs.length`, `n < 2^32`, and `V.Abs m s`. `win bs o n` is the window
+`(bs.drop o).take n`. Each call returns memory `m` unchanged.
+
+| Theorem | Call | Result |
+| --- | --- | --- |
+| `eq_spec` | `span_eq(.span P o n, .span P' o' n')` | `.bool (decide (win bs o n = win bs' o' n'))` |
+| `findByte_spec` | `span_find_byte(.span P o n, .u8 c)` | `.u32 (findByte c (win bs o n))` |
+| `parseU64Ok_spec` | `span_parse_u64_ok(.span P o n)` | `.bool (parseU64 (win bs o n)).isSome` |
+| `parseU64_spec` | `span_parse_u64(.span P o n)` | `.u64 ((parseU64 (win bs o n)).getD 0)` |
+| `parseI64Ok_spec` | `span_parse_i64_ok(.span P o n)` | `.bool (parseI64 (win bs o n)).isSome` |
+| `parseI64_spec` | `span_parse_i64(.span P o n)` | `.u64 ((parseI64 (win bs o n)).getD 0)` |
+
+The block lemmas behind them (`eq_body`, `findByte_body`, `digitsLoop_body`,
+`signDigits_body`) are `V.VExR` judgements, for a client that inlines the
+loop.
+
+Requirement properties (`Amcc.Gen.SpanLib`), in `Nat` and `Int`:
+`isDigit c` is `48 ≤ c ≤ 57`, `decVal w` the decimal value of `w` in `Nat`,
+`toInt64 v` a `u64` read as two's complement.
+
+| Theorem | Says |
+| --- | --- |
+| `eq_iff` | `span_eq` is true iff same length and `a[i]? = b[i]?` at every index |
+| `findByte_le`, `findByte_getElem`, `findByte_first`, `findByte_eq_length` | the index is at most the length; the byte there is `c`; no earlier byte is `c`; it is the length iff `c` is absent |
+| `parseU64_eq` | `parseU64 w = if w ≠ [] ∧ (∀ c ∈ w, isDigit c) ∧ decVal w < 2^64 then some (ofNat (decVal w)) else none` |
+| `parseU64_some`, `parseU64_none` | on success `v.toNat = decVal w`; failure iff empty, a non-digit, or `2^64 ≤ decVal w` |
+| `parseI64_eq` | `(parseI64 w).map toInt64 = i64Req w`: an optional `-` and one or more digits, the signed value in `[-2^63, 2^63)` in `Int` |
+| `digits_eq` | the shared loop with limit `L ≥ 9`: one or more digits of value `≤ L` |
