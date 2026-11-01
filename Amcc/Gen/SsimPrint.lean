@@ -1,0 +1,357 @@
+import Amcc.Gen.SsimProof
+
+/-!
+# The ssim printers' call specifications (card `ssim-read`)
+
+Memory level: the writers of the ssim library (`ssim_put_u64`,
+`ssim_put_i64`, `ssim_put_str`) write the model's bytes (`decStr`, `i64Str`,
+`strOut`) into the caller's line from `pos`; `C_Print` writes `printLine`
+from the line's start and returns its length, or returns `0` when
+`printLine` refuses the row. The line is a `u8` array at any path `Q`
+apart from the row; only `Q` is written.
+-/
+
+namespace Amcc.Gen.SsimPrint
+
+open CSubset Amcc.Logic Amcc.Exec Amcc.Gen.MemStep
+open Templates.Ssim
+open Amcc.Gen.SsimModel
+open Amcc.Gen.SsimProof
+open Amcc.Gen.SsimLib
+
+/-! ## Writing a whole path -/
+
+/-- Write the value at path `Q` (unchanged when there is none). -/
+def wrM (m : Mem) (Q : Path) (w : Value) : Mem :=
+  match (m.toStore []).writePath Q w with
+  | some σ => σ.toMem
+  | none => m
+
+theorem wrM_next (m : Mem) (Q : Path) (w : Value) : (wrM m Q w).next = m.next := by
+  unfold wrM
+  cases hw : (m.toStore []).writePath Q w with
+  | none => rfl
+  | some σ =>
+    have := Store.writePath_next hw
+    simp only
+    exact this
+
+theorem readMem_wrM_of {m : Mem} {Q : Path} {w : Value} {p : Path} (h : Q.overlaps p = false) :
+    readMem (wrM m Q w) p = readMem m p := by
+  unfold wrM
+  cases hw : (m.toStore []).writePath Q w with
+  | none => rfl
+  | some σ =>
+    simp only
+    have := Store.readPath_writePath_disjoint hw h
+    simp only [readMem] at this ⊢
+    rw [← this]
+    simp only [Mem.toStore, Store.toMem]
+    have hl := Store.writePath_loc hw
+    simp only [Mem.toStore] at hl
+    rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
+    simp only at hl
+    subst hl
+    rfl
+
+theorem readMem_wrM_self {m : Mem} {Q : Path} {v : Value} (h : readMem m Q = some v) (w : Value) :
+    readMem (wrM m Q w) Q = some w := by
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (by simp only [readMem] at h; exact h)
+  unfold wrM
+  rw [hσ]
+  simp only [readMem]
+  have := Store.readPath_writePath_self hσ
+  rw [← this]
+  have hl := Store.writePath_loc hσ
+  simp only [Mem.toStore] at hl
+  rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
+  simp only at hl
+  subst hl
+  rfl
+
+theorem pwrites_wrM {W : Path → Prop} {m m' : Mem} (h : PWrites W m m') {Q : Path} (hQ : W Q) (w : Value) :
+    PWrites W m (wrM m' Q w) := by
+  refine ⟨by rw [wrM_next]; exact h.1, fun r hr hs => ?_⟩
+  rw [readMem_wrM_of (hr _ hQ)]
+  exact h.2 r hr hs
+
+/-- `(*out)[i] = e`, into the array at `Q`. -/
+theorem x_set_didx {p : Program} {c : Stmt → Store → Except Err (Store × Outcome)} {m : Mem} {loc : Env}
+    {x i : Ident} {Q : Path} {vs : List Value} {k : UInt32} {e : Expr} {w : Value}
+    (hx : loc.get? x = some (.ptr Q)) (hQ : readMem m Q = some (.arr vs))
+    (hi : loc.get? i = some (.u32 k)) (hk : k.toNat < vs.length)
+    (he : evalExpr (m.toStore loc) e = .ok w) :
+    execAt p c (.assign (.idx (.deref x) (.var i)) e) (m.toStore loc)
+      = .ok ((wrM m Q (.arr (vs.set k.toNat w))).toStore loc, .normal) := by
+  have hr : (m.toStore loc).readPath Q = some (.arr vs) := by
+    rw [readMem_toStore]; exact hQ
+  obtain ⟨v, hv⟩ : ∃ v, (m.toStore loc).rootVal Q.root = some v := by
+    simp only [Store.readPath] at hr
+    cases h : (m.toStore loc).rootVal Q.root with
+    | none => simp [h] at hr
+    | some v => exact ⟨v, rfl⟩
+  have hgp : v.getPath Q.steps = some (.arr vs) := by
+    simp only [Store.readPath, hv] at hr; exact hr
+  have hset : (Value.arr vs).setStep (.idx k.toNat) w = some (.arr (vs.set k.toNat w)) := by
+    simp [Value.setStep, hk]
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := .arr (vs.set k.toNat w))
+    (by simp only [readMem] at hQ; exact hQ)
+  have hw := writePath_toStore (loc := loc) hσ
+  have hwrM : wrM m Q (.arr (vs.set k.toNat w)) = σ.toMem := by unfold wrM; rw [hσ]
+  have hw2 : (m.toStore loc).writePath ⟨Q.root, Q.steps ++ [.idx k.toNat]⟩ w =
+      some (σ.toMem.toStore loc) := by
+    rw [← hw]; simp only [Store.writePath, hv, Amcc.Gen.Smallstr.setPath_snoc hgp hset]
+  rw [execAt_assign']
+  simp only [Mem.toStore] at hv hr he hw2
+  simp only [resolve, evalIndex, Store.getLocal, Mem.toStore, hx, hi, bind, Except.bind]
+  rw [hv]; simp only
+  rw [hr]; simp only [hk, if_true]
+  rw [he]; simp only [writeLoc]
+  rw [hw2, hwrM]
+
+/-! ## Bytes written into the line -/
+
+theorem wr_length {bs : List UInt8} {pos : Nat} {w : List UInt8} (h : pos + w.length ≤ bs.length) :
+    (wr bs pos w).length = bs.length := by
+  simp [wr]; omega
+
+theorem wr_nil {bs : List UInt8} {pos : Nat} : wr bs pos [] = bs := by simp [wr]
+
+theorem wr_snoc {bs : List UInt8} {pos : Nat} {w : List UInt8} (h : pos + w.length < bs.length) (b : UInt8) :
+    (wr bs pos w).set (pos + w.length) b = wr bs pos (w ++ [b]) := by
+  obtain ⟨x, B, hB⟩ : ∃ x B, bs.drop (pos + w.length) = x :: B := by
+    cases e : bs.drop (pos + w.length) with
+    | nil => have := congrArg List.length e; simp at this; omega
+    | cons x B => exact ⟨x, B, rfl⟩
+  have hB' : bs.drop (pos + (w ++ [b]).length) = B := by
+    rw [List.length_append, List.length_singleton, ← Nat.add_assoc, ← List.drop_drop, hB]; rfl
+  unfold wr
+  rw [hB, hB', List.set_append_right _ _ (by simp; omega)]
+  have : pos + w.length - (List.take pos bs ++ w).length = 0 := by simp; omega
+  rw [this]
+  simp
+
+theorem decNZ_zero : decNZ 0 = [] := by rw [decNZ_eq]; simp
+
+theorem decNZ_div_len (n : Nat) : (decNZ (n / 10)).length ≤ (decNZ n).length := by
+  by_cases h : n = 0
+  · subst h; simp [decNZ_zero]
+  · rw [decNZ_eq n, if_neg h]; simp
+
+theorem decNZ_div_pow_len (n k : Nat) : (decNZ (n / 10 ^ k)).length ≤ (decNZ n).length := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [Nat.pow_succ, ← Nat.div_div_eq_div_mul]
+    exact Nat.le_trans (decNZ_div_len _) ih
+
+theorem decNZ_le_decStr (n : Nat) : (decNZ n).length ≤ (decStr n).length := by
+  unfold decStr; split
+  · next h => subst h; simp [decNZ_zero]
+  · exact Nat.le_refl _
+
+/-! ## `ssim_put_u64` -/
+
+/-- The digits written after `j` rounds. -/
+def dig (v j : Nat) : List UInt8 := if j = 20 then decStr v else decNZ (v / 10 ^ (20 - j))
+
+/-- `st` after `j` rounds. -/
+def stv (v j : Nat) : Bool := decide (v / 10 ^ (20 - j) ≠ 0) || decide (j = 20)
+
+def uFrame (Q : Path) (posV vV pV dV jV stV : Value) : Env :=
+  [("out", .ptr Q), ("pos", posV), ("v", vV), ("p", pV), ("d", dV), ("j", jV), ("st", stV)]
+
+theorem dig_len (v : Nat) {j : Nat} (hj : j ≤ 20) : (dig v j).length ≤ (decStr v).length := by
+  unfold dig; split
+  · exact Nat.le_refl _
+  · exact Nat.le_trans (decNZ_div_pow_len v _) (decNZ_le_decStr v)
+
+theorem dig_zero {v : Nat} (hv : v < 2 ^ 64) : dig v 0 = [] := by
+  simp only [dig]
+  rw [if_neg (by decide), Nat.div_eq_of_lt (by omega), decNZ_zero]
+
+theorem pow_div_eq {j : Nat} (hj : j ≤ 19) : 10 ^ 19 / 10 ^ j = 10 ^ (19 - j) := Nat.pow_div hj (by decide)
+
+theorem u64_bne_zero (x : UInt64) : (x != 0) = decide (x.toNat ≠ 0) := by
+  by_cases h : x.toNat = 0
+  · have : x = 0 := UInt64.toNat_inj.mp (by simpa using h)
+    subst this; rfl
+  · have : x ≠ 0 := fun e => h (by subst e; rfl)
+    simp [this, h]
+
+theorem u64_beq_one (x : UInt64) : (x == 1) = decide (x.toNat = 1) := by
+  by_cases h : x.toNat = 1
+  · have : x = 1 := UInt64.toNat_inj.mp (by simpa using h)
+    subst this; rfl
+  · have : x ≠ 1 := fun e => h (by subst e; rfl)
+    simp [this, h]
+
+theorem div_pow_succ (v j : Nat) (hj : j ≤ 19) : v / 10 ^ (20 - j) = v / 10 ^ (19 - j) / 10 := by
+  rw [Nat.div_div_eq_div_mul, ← Nat.pow_succ]; congr 2; omega
+
+/-- One round of `ssim_put_u64` on the digits: a digit is written exactly
+when the number so far is nonzero, or at the last power. -/
+theorem dig_succ {v j : Nat} (hj : j < 20) :
+    dig v (j + 1) = if v / 10 ^ (19 - j) ≠ 0 ∨ j = 19
+      then dig v j ++ [UInt8.ofNat (v / 10 ^ (19 - j) % 10 + 48)] else dig v j := by
+  have hn := div_pow_succ v j (by omega)
+  by_cases h19 : j = 19
+  · subst h19
+    simp only [dig, show (19 : Nat) + 1 = 20 from rfl, if_true, show ¬ (19 : Nat) = 20 by decide, if_false,
+      Nat.sub_self, Nat.pow_zero, Nat.div_one, or_true]
+    unfold decStr
+    by_cases hv : v = 0
+    · subst hv; simp [decNZ_zero]
+    · rw [if_neg hv, decNZ_eq v, if_neg hv]
+  · have h20 : ¬ j + 1 = 20 := by omega
+    have h20' : ¬ j = 20 := by omega
+    simp only [dig, h20, h20', if_false, h19, or_false]
+    rw [show 20 - (j + 1) = 19 - j by omega, hn]
+    by_cases hz : v / 10 ^ (19 - j) = 0
+    · rw [if_neg (by simpa using hz), hz]
+    · rw [decNZ_eq (v / 10 ^ (19 - j)), if_neg hz, if_pos hz]
+
+theorem stv_succ {v j : Nat} (hj : j < 20) :
+    stv v (j + 1) = decide (v / 10 ^ (19 - j) ≠ 0 ∨ j = 19) := by
+  simp only [stv, show 20 - (j + 1) = 19 - j by omega]
+  by_cases h : j = 19
+  · subst h; simp
+  · simp [h, show ¬ j + 1 = 20 by omega]
+
+variable {q : Program}
+
+/-- **`ssim_put_u64`, as a call**: `v` in decimal written at `pos`, the
+position after it returned; only the line written. -/
+theorem putU64_spec {d : Nat} (hlk : lookupFun q "ssim_put_u64" = .ok putU64Def)
+    {m : Mem} {Q : Path} {bs : List UInt8} (hQ : readMem m Q = some (.arr (bs.map .u8)))
+    {pos : Nat} {v : UInt64} (hpos : pos + (decStr v.toNat).length ≤ bs.length) (hb : bs.length < 4294967296) :
+    ∃ m', callAt q d m "ssim_put_u64" [.ptr Q, .u32 (UInt32.ofNat pos), .u64 v]
+        = .ok (m', some (.u32 (UInt32.ofNat (pos + (decStr v.toNat).length)))) ∧
+      readMem m' Q = some (.arr ((wr bs pos (decStr v.toNat)).map .u8)) ∧ PWrites (· = Q) m m' := by
+  have hv := UInt64.toNat_lt v
+  obtain ⟨m', rv, hc, h1, h2, h3⟩ := callAt_ex (d := d) (args := [.ptr Q, .u32 (UInt32.ofNat pos), .u64 v])
+    (fr := uFrame Q (.u32 (UInt32.ofNat pos)) (.u64 v) (.u64 p19) (.u64 0) (.u32 0) (.bool false))
+    (R := fun m' rv => rv = some (.u32 (UInt32.ofNat (pos + (decStr v.toNat).length))) ∧
+      readMem m' Q = some (.arr ((wr bs pos (decStr v.toNat)).map .u8)) ∧ PWrites (· = Q) m m')
+    hlk rfl rfl (by
+    refine ex_forN_inv (n := 20) rfl
+      (fun j σ => ∃ m' dV jV, σ = m'.toStore (uFrame Q (.u32 (UInt32.ofNat (pos + (dig v.toNat j).length)))
+          (.u64 v) (.u64 (UInt64.ofNat (10 ^ 19 / 10 ^ j))) dV jV (.bool (stv v.toNat j))) ∧
+        readMem m' Q = some (.arr ((wr bs pos (dig v.toNat j)).map .u8)) ∧ PWrites (· = Q) m m')
+      (fun j σ hj hI => ?_)
+      ⟨m, .u64 0, .u32 0, by
+        rw [dig_zero hv]
+        simp only [List.length_nil, Nat.add_zero, Nat.pow_zero, Nat.div_one, stv]
+        rw [Nat.div_eq_of_lt (show v.toNat < 10 ^ 20 by omega)]
+        rfl, by rw [dig_zero hv, wr_nil]; exact hQ, PWrites.refl _ _⟩
+      (fun σ hI => ?_)
+    · obtain ⟨m', dV, jV, rfl, hQ', hW⟩ := hI
+      rw [toStore_setLocal]
+      have hj19 : j ≤ 19 := by omega
+      have hp19 : 10 ^ (19 - j) ≤ 10 ^ 19 := Nat.pow_le_pow_right (by decide) (by omega)
+      have hpos1 : 0 < 10 ^ (19 - j) := Nat.pow_pos (by decide)
+      have hP : (UInt64.ofNat (10 ^ 19 / 10 ^ j)).toNat = 10 ^ (19 - j) := by
+        rw [pow_div_eq hj19, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+      have hPne : UInt64.ofNat (10 ^ 19 / 10 ^ j) ≠ 0 := by
+        intro e; have := congrArg UInt64.toNat e; rw [hP] at this; simp at this <;> omega
+      have hn := div_pow_succ v.toNat j hj19
+      have hdv : ((v / UInt64.ofNat (10 ^ 19 / 10 ^ j)) % 10).toNat = v.toNat / 10 ^ (19 - j) % 10 := by
+        simp [UInt64.toNat_div, UInt64.toNat_mod, hP]
+      -- `d = (v / p) % 10`
+      refine ex_cons (x_set_var rfl (me_bin (o := .mod) (w := .u64 ((v / UInt64.ofNat (10 ^ 19 / 10 ^ j)) % 10))
+        (by decide) (by decide)
+        (me_bin (o := .div) (w := .u64 (v / UInt64.ofNat (10 ^ 19 / 10 ^ j))) (by decide) (by decide)
+          (ev_var rfl) (ev_var rfl) (by simp [evalBin, evalDivMod, hPne])) rfl
+        (by simp [evalBin, evalDivMod]))) ?_
+      generalize hdd : (v / UInt64.ofNat (10 ^ 19 / 10 ^ j)) % 10 = dd at hdv
+      -- the condition
+      have hcond : (stv v.toNat j || ((dd != 0) || (UInt64.ofNat (10 ^ 19 / 10 ^ j) == 1)))
+          = decide (v.toNat / 10 ^ (19 - j) ≠ 0 ∨ j = 19) := by
+        rw [u64_bne_zero, u64_beq_one, hdv, hP]
+        simp only [stv, hn, show ¬ j = 20 by omega, decide_false, Bool.or_false]
+        have h1 : 10 ^ (19 - j) = 1 ↔ j = 19 := by
+          constructor
+          · intro h
+            refine Classical.byContradiction fun hne => ?_
+            have := Nat.one_lt_pow (n := 19 - j) (a := 10) (by omega) (by decide); omega
+          · intro h; subst h; rfl
+        apply Bool.eq_iff_iff.mpr
+        simp only [Bool.or_eq_true, decide_eq_true_eq]
+        rw [h1]; omega
+      have hcv : ME m' ((uFrame Q (.u32 (UInt32.ofNat (pos + (dig v.toNat j).length))) (.u64 v)
+          (.u64 (UInt64.ofNat (10 ^ 19 / 10 ^ j))) dV (.u32 (UInt32.ofNat j)) (.bool (stv v.toNat j))).set
+          "d" (.u64 dd))
+          (.bin .lor (.rd (.var "st")) (.bin .lor (.bin .ne (.rd (.var "d")) (.lit (.u64 0)))
+            (.bin .eq (.rd (.var "p")) (.lit (.u64 1)))))
+          (.bool (decide (v.toNat / 10 ^ (19 - j) ≠ 0 ∨ j = 19))) := by
+        rw [← hcond]
+        exact me_lor (ev_var rfl) (me_lor (me_bin (o := .ne) (by decide) (by decide) (ev_var rfl) rfl rfl)
+          (me_bin (o := .eq) (by decide) (by decide) (ev_var rfl) rfl rfl))
+      have hpd : (UInt64.ofNat (10 ^ 19 / 10 ^ j) / 10) = UInt64.ofNat (10 ^ 19 / 10 ^ (j + 1)) := by
+        apply UInt64.toNat_inj.mp
+        have e1 : (UInt64.ofNat (10 ^ 19 / 10 ^ j) / 10).toNat = 10 ^ (19 - j) / 10 := by
+          rw [UInt64.toNat_div, hP]; rfl
+        have e2 : (UInt64.ofNat (10 ^ 19 / 10 ^ (j + 1))).toNat = 10 ^ 19 / 10 ^ (j + 1) := by
+          rw [UInt64.toNat_ofNat']
+          exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (by decide))
+        rw [e1, e2, show 10 ^ (j + 1) = 10 ^ j * 10 from Nat.pow_succ _ _, ← Nat.div_div_eq_div_mul,
+          pow_div_eq hj19]
+      have hlen := dig_len v.toNat (show j + 1 ≤ 20 by omega)
+      by_cases hc : v.toNat / 10 ^ (19 - j) ≠ 0 ∨ j = 19
+      · refine ex_cond (β := true) (hcv.trans (by rw [decide_eq_true hc])) ?_
+        simp only [if_true]
+        refine ex_blk ?_
+        simp only [put1, List.cons_append, List.nil_append]
+        have hds := dig_succ (v := v.toNat) hj
+        rw [if_pos hc] at hds
+        have hl1 : (dig v.toNat (j + 1)).length = (dig v.toNat j).length + 1 := by rw [hds]; simp
+        have hlj : pos + (dig v.toNat j).length < bs.length := by omega
+        have hk32 : (UInt32.ofNat (pos + (dig v.toNat j).length)).toNat = pos + (dig v.toNat j).length :=
+          UInt32.toNat_ofNat_of_lt' (show pos + (dig v.toNat j).length < 4294967296 by omega)
+        have hbyte : ((dd + 48 : UInt64)).toUInt8 = UInt8.ofNat (v.toNat / 10 ^ (19 - j) % 10 + 48) := by
+          apply UInt8.toNat_inj.mp
+          have : dd.toNat < 10 := by rw [hdv]; omega
+          simp; omega
+        refine ex_cons (x_set_didx (x := "out") (i := "pos") rfl hQ' rfl
+          (by rw [hk32, List.length_map, wr_length (by omega)]; exact hlj)
+          (me_cast (me_bin (o := .add) (by decide) (by decide) (ev_var rfl) rfl rfl)
+            (show evalCast .u8 (.u64 (dd + 48)) = .ok (.u8 (UInt8.ofNat (v.toNat / 10 ^ (19 - j) % 10 + 48)))
+              by rw [← hbyte]; rfl))) ?_
+        refine ex_cons (x_set_var rfl (me_bin (o := .add) (by decide) (by decide) (ev_var rfl) rfl rfl)) ?_
+        refine ex_cons (x_set_var rfl rfl) ?_
+        refine ex_cons (x_set_var rfl (me_bin (o := .div) (w := .u64 (UInt64.ofNat (10 ^ 19 / 10 ^ j) / 10))
+          (by decide) (by decide) (ev_var rfl) rfl (by simp [evalBin, evalDivMod]))) ?_
+        refine ex_nil ⟨rfl, wrM m' Q (.arr (((wr bs pos (dig v.toNat j)).map Value.u8).set
+          (UInt32.ofNat (pos + (dig v.toNat j).length)).toNat
+          (.u8 (UInt8.ofNat (v.toNat / 10 ^ (19 - j) % 10 + 48))))), .u64 dd, .u32 (UInt32.ofNat j),
+          ?_, ?_, pwrites_wrM hW rfl _⟩
+        · rw [hpd, stv_succ hj, decide_eq_true hc, hds]
+          simp only [List.length_append, List.length_singleton]
+          have : UInt32.ofNat (pos + (dig v.toNat j).length) + UInt32.ofNat 1 = UInt32.ofNat (pos + ((dig v.toNat j).length + 1)) := by
+            apply UInt32.toNat_inj.mp
+            rw [u32_add_toNat (by rw [hk32]; simp; omega), hk32]
+            simp; omega
+          rw [this]; rfl
+        · rw [readMem_wrM_self hQ', hds, ← wr_snoc hlj, ← List.map_set, hk32]
+      · refine ex_cond (β := false) (hcv.trans (by rw [decide_eq_false hc])) ?_
+        simp only [Bool.false_eq_true, if_false]
+        refine ex_cons rfl ?_
+        refine ex_cons (x_set_var rfl (me_bin (o := .div) (w := .u64 (UInt64.ofNat (10 ^ 19 / 10 ^ j) / 10))
+          (by decide) (by decide) (ev_var rfl) rfl (by simp [evalBin, evalDivMod]))) ?_
+        have hds := dig_succ (v := v.toNat) hj
+        rw [if_neg hc] at hds
+        refine ex_nil ⟨rfl, m', .u64 dd, .u32 (UInt32.ofNat j), ?_, by rw [hds]; exact hQ', hW⟩
+        rw [hpd, stv_succ hj, hds]
+        have hs : stv v.toNat j = decide (v.toNat / 10 ^ (19 - j) ≠ 0 ∨ j = 19) := by
+          simp only [stv, hn, show ¬ j = 20 by omega, decide_false, Bool.or_false]
+          have : v.toNat / 10 ^ (19 - j) = 0 := by omega
+          simp [this, show ¬ j = 19 by omega]
+        rw [← hs]; rfl
+    · obtain ⟨m', dV, jV, rfl, hQ', hW⟩ := hI
+      rw [toStore_setLocal]
+      refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+      simp only [dig, if_true] at hQ' ⊢
+      exact ⟨rfl, hQ', hW⟩)
+  exact ⟨m', by rw [hc, h1], h2, h3⟩
+
+end Amcc.Gen.SsimPrint
