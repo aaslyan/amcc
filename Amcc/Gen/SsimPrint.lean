@@ -621,4 +621,212 @@ theorem putBytes_ex {c : Cl} {Q : Path} {bs : List UInt8} (hbl : bs.length < 429
         ((pwrites_wrM (PWrites.refl (fun x => x = Q) m) rfl _).trans h2)
         ((AgreeP.set loc _).trans h3) (by simpa using h4))
 
+/-- The library functions the generated printers call. -/
+structure Printers (q : Program) : Prop where
+  u64 : lookupFun q "ssim_put_u64" = .ok putU64Def
+  i64 : lookupFun q "ssim_put_i64" = .ok putI64Def
+  str : lookupFun q "ssim_put_str" = .ok putStrDef
+  unsafeF : lookupFun q "ssim_find_unsafe" = .ok findUnsafeDef
+
+theorem rdP_keepQ {m m' : Mem} {Q o : Path} (h : PWrites (· = Q) m m') (hap : o.overlaps Q = false)
+    {c : Ident} {v : Value} (hr : rdP m o c = some v) : rdP m' o c = some v := by
+  unfold rdP at hr ⊢
+  refine readMem_keepQ h ?_ hr
+  rw [CSubset.overlaps_symm]; exact fldPath_apart hap c
+
+theorem Rep_keepQ {m m' : Mem} {Q o : Path} (h : PWrites (· = Q) m m') (hap : o.overlaps Q = false)
+    {c : Ident} {N : Nat} {w : List UInt8} (hR : Amcc.Gen.Smallstr.Rep c N m o w) :
+    Amcc.Gen.Smallstr.Rep c N m' o w := by
+  obtain ⟨bs, k, h1, h2, h3, h4⟩ := hR
+  exact ⟨bs, k, rdP_keepQ h hap h1, rdP_keepQ h hap h2, h3, h4⟩
+
+/-- The string field `c` as a span: its array, from `0`, its count. -/
+theorem me_strSpan {m : Mem} {loc : Env} {o : Path} {owner c : Ident} {N : Nat} {w : List UInt8}
+    (hrow : loc.get? "row" = some (.ptr o)) (hR : Amcc.Gen.Smallstr.Rep c N m o w) :
+    ∃ bsf, rdP m o c = some (.arr (bsf.map .u8)) ∧ bsf.length = N + 1 ∧ w.length ≤ N ∧
+      Amcc.Gen.SpanLib.win bsf 0 w.length = w ∧
+      ME m loc (strSpan owner c) (.span (fldPath o c) 0 w.length) := by
+  obtain ⟨bsf, k, h1, h2, h3, rfl⟩ := hR
+  have hwl : (Templates.Smallstr.absRpascal bsf k.toNat).length = k.toNat := by
+    simp [Templates.Smallstr.absRpascal]; have := h3.count; have := h3.size; omega
+  refine ⟨bsf, h1, h3.size, by rw [hwl]; exact h3.count, ?_, ?_⟩
+  · rw [hwl]; simp [Amcc.Gen.SpanLib.win, Templates.Smallstr.absRpascal]
+  · have hss : strSpan owner c = .spanOf (.fld (.deref "row") c) (.lit (.u32 (UInt32.ofNat 0)))
+        (.cast .u32 (.rd (.fld (.deref "row") (Templates.Smallstr.names owner c).count))) := rfl
+    rw [hss]
+    have hk : ME m loc (.cast .u32 (.rd (.fld (.deref "row") (Templates.Smallstr.names owner c).count)))
+        (.u32 (UInt32.ofNat k.toNat)) := by
+      refine me_cast (ev_pq hrow h2) ?_
+      simp only [evalCast]; congr 2
+      exact UInt32.toNat_inj.mp (by simp)
+    unfold ME
+    rw [evalExpr_spanOf_ok (Amcc.View.resolve_fld_of_readPath (q := o) (by simpa [Store.getLocal, Mem.toStore] using hrow)
+      (by rw [readMem_toStore]; exact h1)) rfl hk, hwl]
+    have := spanOfLoc_ok (σ := m.toStore loc) (o := UInt32.ofNat 0) (n := UInt32.ofNat k.toNat)
+      (by rw [readMem_toStore]; exact h1) (by
+        rw [UInt32.toNat_ofNat_of_lt' (show k.toNat < 4294967296 by have := UInt8.toNat_lt k; omega)]
+        simp; have := h3.count; have := h3.size; omega)
+    rw [this, UInt32.toNat_ofNat_of_lt' (show k.toNat < 4294967296 by have := UInt8.toNat_lt k; omega)]
+    rfl
+
+theorem FldRep_keepQ {m m' : Mem} {Q o : Path} (h : PWrites (· = Q) m m') (hap : o.overlaps Q = false)
+    {f : Fld} {v : Val} (hF : FldRep m o f v) : FldRep m' o f v := by
+  unfold FldRep at hF ⊢
+  split at hF
+  · obtain ⟨w, hv, hR⟩ := hF; exact ⟨w, hv, Rep_keepQ h hap hR⟩
+  · obtain ⟨hv, x, hx, hr⟩ := hF; exact ⟨hv, x, hx, rdP_keepQ h hap hr⟩
+
+theorem me_condE {m : Mem} {loc : Env} {c a b : Expr} {β : Bool} {va vb : Value}
+    (hc : ME m loc c (.bool β)) (ha : ME m loc a va) (hb : ME m loc b vb) :
+    ME m loc (.cond c a b) (if β then va else vb) := by
+  unfold ME at *
+  cases β <;> simp only [evalExpr, hc, bind, Except.bind, ha, hb] <;> rfl
+
+/-- A number field's printing: `ssim_put_u64` on the field's value as `u64`. -/
+theorem putNum_ex (hP : Printers q) {d : Nat} {m : Mem} {Q : Path} {bs : List UInt8} {loc : Env}
+    {acc : List UInt8} {e : Expr} {n : Nat} (hn : n < 2 ^ 64)
+    (he : ME m loc e (.u64 (UInt64.ofNat n)))
+    (hout : loc.get? "out" = some (.ptr Q)) (hp : loc.get? "_p" = some (.u32 (UInt32.ofNat acc.length)))
+    (hQ : readMem m Q = some (.arr ((wr bs 0 acc).map .u8)))
+    (hlen : acc.length + (decStr n).length ≤ bs.length) (hbl : bs.length < 4294967296)
+    {rest : List Stmt} {Qp : CSubset.Store → Outcome → Prop}
+    (k : ∀ m' loc', readMem m' Q = some (.arr ((wr bs 0 (acc ++ decStr n)).map .u8)) → PWrites (· = Q) m m' →
+      AgreeP loc loc' → loc'.get? "_p" = some (.u32 (UInt32.ofNat (acc ++ decStr n).length)) →
+      Ex q (cl q (d + 2)) rest (m'.toStore loc') Qp) :
+    Ex q (cl q (d + 2)) (.call (some "_p") "ssim_put_u64" [.rd (.var "out"), .rd (.var "_p"), e] :: rest)
+      (m.toStore loc) Qp := by
+  have hnn : (UInt64.ofNat n).toNat = n := by rw [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt hn
+  have hl1 : (wr bs 0 acc).length = bs.length := wr_length (by simp at hlen ⊢; omega)
+  obtain ⟨m', hc, hQ', hW⟩ := putU64_spec (q := q) (d := d + 1) hP.u64 hQ (pos := acc.length)
+    (v := UInt64.ofNat n) (by rw [hnn, hl1]; exact hlen) (by rw [hl1]; exact hbl)
+  refine ex_cons (x_call_some (x := "_p") hp (mapM_evalExpr_cons (ev_var hout)
+    (mapM_evalExpr_cons (ev_var hp) (mapM_evalExpr_cons he mapM_evalExpr_nil))) hc) ?_
+  rw [hnn] at hQ' ⊢
+  rw [show acc.length = 0 + acc.length by omega, wr_wr (by simp; omega)] at hQ'
+  exact k m' _ hQ' hW (AgreeP.set loc _) (by rw [Env.get?_set_self, hp]; simp)
+
+/-- `  name:` and the field's value. -/
+def piece (f : Fld) (v : Val) : List UInt8 := [32, 32] ++ f.name ++ [58] ++ printVal v
+
+/-- **One field printed**: `  name:value` at `_p`, `_p` advanced. -/
+theorem printField_ex (hP : Printers q) {d : Nat} {owner : Ident} {f : Fld} {v : Val} {m : Mem} {o Q : Path}
+    {bs : List UInt8} {loc : Env} {acc : List UInt8} (hF : FldRep m o f v) (hsafe : unsafeVal v = false)
+    (hap : o.overlaps Q = false) (hbl : bs.length < 4294967296)
+    (hrow : loc.get? "row" = some (.ptr o)) (hout : loc.get? "out" = some (.ptr Q))
+    (hp : loc.get? "_p" = some (.u32 (UInt32.ofNat acc.length)))
+    (hQ : readMem m Q = some (.arr ((wr bs 0 acc).map .u8)))
+    (hlen : acc.length + (piece f v).length ≤ bs.length)
+    {rest : List Stmt} {Qp : CSubset.Store → Outcome → Prop}
+    (k : ∀ m' loc', readMem m' Q = some (.arr ((wr bs 0 (acc ++ piece f v)).map .u8)) → PWrites (· = Q) m m' →
+      AgreeP loc loc' → loc'.get? "_p" = some (.u32 (UInt32.ofNat (acc ++ piece f v).length)) →
+      Ex q (cl q (d + 2)) rest (m'.toStore loc') Qp) :
+    Ex q (cl q (d + 2)) (printField owner f ++ rest) (m.toStore loc) Qp := by
+  unfold printField
+  rw [List.append_assoc]
+  refine putBytes_ex hbl ([32, 32] ++ f.name ++ [58]) acc m loc hout hp hQ
+    (by simp [piece] at hlen ⊢; omega) (fun m1 loc1 hQ1 hW1 hA1 hp1 => ?_)
+  have hF1 := FldRep_keepQ hW1 hap hF
+  have hrow1 : loc1.get? "row" = some (.ptr o) := by rw [hA1 _ (by decide)]; exact hrow
+  have hout1 : loc1.get? "out" = some (.ptr Q) := by rw [hA1 _ (by decide)]; exact hout
+  have hpc : piece f v = ([32, 32] ++ f.name ++ [58]) ++ printVal v := rfl
+  have hlen1 : (acc ++ ([32, 32] ++ f.name ++ [58])).length + (printVal v).length ≤ bs.length := by
+    simp [piece] at hlen ⊢; omega
+  have kk : ∀ m' loc', readMem m' Q = some (.arr ((wr bs 0 ((acc ++ ([32, 32] ++ f.name ++ [58])) ++
+      printVal v)).map .u8)) → PWrites (· = Q) m1 m' → AgreeP loc1 loc' →
+      loc'.get? "_p" = some (.u32 (UInt32.ofNat ((acc ++ ([32, 32] ++ f.name ++ [58])) ++ printVal v).length)) →
+      Ex q (cl q (d + 2)) rest (m'.toStore loc') Qp := fun m' loc' h1 h2 h3 h4 =>
+    k m' loc' (by rw [hpc, ← List.append_assoc]; exact h1) (hW1.trans h2) (hA1.trans h3)
+      (by rw [hpc, ← List.append_assoc]; exact h4)
+  generalize hH : acc ++ ([32, 32] ++ f.name ++ [58]) = H at hQ1 hp1 hlen1 kk
+  cases hk : f.kind with
+  | u8 =>
+    simp only [FldRep, hk] at hF1
+    obtain ⟨hv, x, hx, hr⟩ := hF1
+    cases v <;> simp only [ValidV] at hv <;> simp only [scalarOf] at hx
+    next n =>
+    cases hx
+    refine putNum_ex hP (n := n) (by omega) (me_cast (ev_pq hrow1 hr) ?_) hout1 hp1 hQ1 hlen1 hbl kk
+    simp only [evalCast]; congr 2
+    apply UInt64.toNat_inj.mp; simp; omega
+  | u32 =>
+    simp only [FldRep, hk] at hF1
+    obtain ⟨hv, x, hx, hr⟩ := hF1
+    cases v <;> simp only [ValidV] at hv <;> simp only [scalarOf] at hx
+    next n =>
+    cases hx
+    refine putNum_ex hP (n := n) (by omega) (me_cast (ev_pq hrow1 hr) ?_) hout1 hp1 hQ1 hlen1 hbl kk
+    simp only [evalCast]; congr 2
+    apply UInt64.toNat_inj.mp; simp; omega
+  | u64 =>
+    simp only [FldRep, hk] at hF1
+    obtain ⟨hv, x, hx, hr⟩ := hF1
+    cases v <;> simp only [ValidV] at hv <;> simp only [scalarOf] at hx
+    next n =>
+    cases hx
+    exact putNum_ex hP (n := n) hv (ev_pq hrow1 hr) hout1 hp1 hQ1 hlen1 hbl kk
+  | i64 =>
+    simp only [FldRep, hk] at hF1
+    obtain ⟨hv, x, hx, hr⟩ := hF1
+    cases v <;> simp only [ValidV] at hv <;> simp only [scalarOf] at hx
+    next i =>
+    cases hx
+    have hl1 : (wr bs 0 H).length = bs.length :=
+      wr_length (by simp [printVal] at hlen1 ⊢; omega)
+    obtain ⟨m', hc, hQ', hW⟩ := putI64_spec (q := q) (d := d) hP.i64 hP.u64 hQ1
+      (pos := H.length) (v := wordOfInt i)
+      (by rw [hl1]; exact hlen1) (by rw [hl1]; exact hbl)
+    refine ex_cons (x_call_some (x := "_p") hp1 (mapM_evalExpr_cons (ev_var hout1)
+      (mapM_evalExpr_cons (ev_var hp1) (mapM_evalExpr_cons (ev_pq hrow1 hr) mapM_evalExpr_nil))) hc) ?_
+    rw [show H.length = 0 + H.length
+      by omega, wr_wr (by simp [printVal] at hlen1 ⊢; omega)] at hQ'
+    exact kk m' _ hQ' hW (AgreeP.set loc1 _) (by rw [Env.get?_set_self, hp1]; simp [printVal])
+  | bool =>
+    simp only [FldRep, hk] at hF1
+    obtain ⟨-, x, hx, hr⟩ := hF1
+    cases v with
+    | bool b =>
+      simp only [scalarOf, Option.some.injEq] at hx
+      subst hx
+      have hlt : 0 + H.length < bs.length := by
+        cases b <;> simp [printVal] at hlen1 ⊢ <;> omega
+      have ha32 : (UInt32.ofNat H.length).toNat = H.length :=
+        UInt32.toNat_ofNat_of_lt' (show H.length < 4294967296 by omega)
+      have hbyte : ME m1 loc1 (.cond (.rd (.fld (.deref "row") f.c)) (.lit (.u8 (UInt8.ofNat 89)))
+          (.lit (.u8 (UInt8.ofNat 78)))) (.u8 (if b then 89 else 78)) := by
+        have := me_condE (m := m1) (loc := loc1) (a := .lit (.u8 (UInt8.ofNat 89)))
+          (b := .lit (.u8 (UInt8.ofNat 78))) (ev_pq hrow1 hr) rfl rfl
+        cases b <;> exact this
+      refine ex_cons (x_set_didx (x := "out") (i := "_p") hout1 hQ1 hp1
+        (by rw [ha32, List.length_map, wr_length (by omega)]; omega) hbyte) ?_
+      refine ex_cons (x_set_var hp1 (me_bin (o := .add) (by decide) (by decide) (ev_var hp1) rfl rfl)) ?_
+      rw [u32_succ (by cases b <;> simp [printVal] at hlen1 ⊢ <;> omega)]
+      have hset : ((wr bs 0 H).map Value.u8).set (UInt32.ofNat H.length).toNat (.u8 (if b then 89 else 78))
+          = (wr bs 0 (H ++ printVal (.bool b))).map Value.u8 := by
+        rw [ha32, ← List.map_set]
+        have := wr_snoc hlt (if b then 89 else 78)
+        rw [Nat.zero_add] at this
+        rw [this]; cases b <;> rfl
+      rw [hset]
+      exact kk _ _ (readMem_wrM_self hQ1 _) (pwrites_wrM (PWrites.refl (fun x => x = Q) m1) rfl _)
+        (AgreeP.set loc1 _) (by rw [Env.get?_set_self, hp1]; cases b <;> simp [printVal])
+    | _ => simp [scalarOf] at hx
+  | str N =>
+    simp only [FldRep, hk] at hF1
+    obtain ⟨w, rfl, hR⟩ := hF1
+    obtain ⟨bsf, hbsf, hbl', hwN, hwin, hsp⟩ := me_strSpan (owner := owner) hrow1 hR
+    have hwp : w.length ≤ (printVal (.str w)).length := by
+      simp only [printVal, strOut]; split <;> simp_all
+    have hl1 : (wr bs 0 H).length = bs.length :=
+      wr_length (by simp [printVal] at hlen1 ⊢; omega)
+    obtain ⟨m', hc, hQ', hW⟩ := putStr_spec (q := q) (d := d + 1) hP.str hQ1 (P := fldPath o f.c)
+      (src := bsf) (a := 0) (n := w.length) hbsf (by omega) (by omega)
+      (by rw [CSubset.overlaps_symm]; exact fldPath_apart hap _)
+      (pos := H.length)
+      (by rw [hwin, hl1]; exact hlen1) (by rw [hl1]; exact hbl)
+    refine ex_cons (x_call_some (x := "_p") hp1 (mapM_evalExpr_cons (ev_var hout1)
+      (mapM_evalExpr_cons (ev_var hp1) (mapM_evalExpr_cons hsp mapM_evalExpr_nil))) hc) ?_
+    rw [hwin, show H.length = 0 + H.length
+      by omega, wr_wr (by simp [printVal] at hlen1 ⊢; omega)] at hQ'
+    exact kk m' _ hQ' hW (AgreeP.set loc1 _) (by rw [Env.get?_set_self, hp1, hwin]; simp [printVal])
+
 end Amcc.Gen.SsimPrint
