@@ -277,6 +277,7 @@ def main (args : List String) : IO UInt32 :=
     runFuzzLive f seed.toNat! n.toNat! every.toNat! salt.toNat! drv d
   | ["--span-fuzz", seed, n, d] => Amcc.Gen.SpanFuzz.main seed.toNat! n.toNat! d
   | ["--span-lib-fuzz", seed, n, d] => Amcc.Gen.SpanLibFuzz.main seed.toNat! n.toNat! d
+  | ["--ssim-read-fuzz", seed, n, d] => Amcc.Gen.SsimFuzz.main seed.toNat! n.toNat! d
   | ["--ssim-of", n]       => runSsimOf n
   | ["--conformance", f]   => runConformance f
   | [s]                    => run .stdout s
