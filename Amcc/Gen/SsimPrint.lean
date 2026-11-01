@@ -829,4 +829,133 @@ theorem printField_ex (hP : Printers q) {d : Nat} {owner : Ident} {f : Fld} {v :
       by omega, wr_wr (by simp [printVal] at hlen1 ⊢; omega)] at hQ'
     exact kk m' _ hQ' hW (AgreeP.set loc1 _) (by rw [Env.get?_set_self, hp1, hwin]; simp [printVal])
 
+/-- **The fields printed in turn.** -/
+theorem fields_ex (hP : Printers q) {d : Nat} {owner : Ident} {o Q : Path} {bs : List UInt8}
+    (hap : o.overlaps Q = false) (hbl : bs.length < 4294967296)
+    {rest : List Stmt} {Qp : CSubset.Store → Outcome → Prop} :
+    ∀ (ps : List (Fld × Val)) (acc : List UInt8) (m : Mem) (loc : Env),
+      (∀ p ∈ ps, FldRep m o p.1 p.2 ∧ unsafeVal p.2 = false) →
+      loc.get? "row" = some (.ptr o) → loc.get? "out" = some (.ptr Q) →
+      loc.get? "_p" = some (.u32 (UInt32.ofNat acc.length)) →
+      readMem m Q = some (.arr ((wr bs 0 acc).map .u8)) →
+      acc.length + (ps.flatMap (fun p => piece p.1 p.2)).length ≤ bs.length →
+      (∀ m' loc', readMem m' Q = some (.arr ((wr bs 0 (acc ++ ps.flatMap (fun p => piece p.1 p.2))).map .u8)) →
+        PWrites (· = Q) m m' → AgreeP loc loc' →
+        loc'.get? "_p" = some (.u32 (UInt32.ofNat (acc ++ ps.flatMap (fun p => piece p.1 p.2)).length)) →
+        Ex q (cl q (d + 2)) rest (m'.toStore loc') Qp) →
+      Ex q (cl q (d + 2)) ((ps.map Prod.fst).flatMap (printField owner) ++ rest) (m.toStore loc) Qp := by
+  intro ps
+  induction ps with
+  | nil =>
+    intro acc m loc _ _ _ hp hQ _ k
+    simp only [List.map_nil, List.flatMap_nil, List.nil_append]
+    exact k m loc (by simpa using hQ) (PWrites.refl _ _) (AgreeP.refl _) (by simpa using hp)
+  | cons p ps ih =>
+    intro acc m loc hall hrow hout hp hQ hlen k
+    simp only [List.map_cons, List.flatMap_cons, List.append_assoc]
+    have hp0 := hall p List.mem_cons_self
+    refine printField_ex hP (d := d) (owner := owner) hp0.1 hp0.2 hap hbl hrow hout hp hQ
+      (by simp at hlen ⊢; omega) (fun m1 loc1 hQ1 hW1 hA1 hp1 => ?_)
+    refine ih (acc ++ piece p.1 p.2) m1 loc1
+      (fun x hx => ⟨FldRep_keepQ hW1 hap (hall x (List.mem_cons_of_mem _ hx)).1,
+        (hall x (List.mem_cons_of_mem _ hx)).2⟩)
+      (by rw [hA1 _ (by decide)]; exact hrow) (by rw [hA1 _ (by decide)]; exact hout) hp1 hQ1
+      (by simp at hlen ⊢; omega) (fun m' loc' h1 h2 h3 h4 => k m' loc' (by simpa using h1) (hW1.trans h2)
+        (hA1.trans h3) (by simpa using h4))
+
+theorem Env.get?_set_self' (loc : Env) (x : Ident) (v : Value) {v0 : Value} (h : loc.get? x = some v0) :
+    (loc.set x v).get? x = some v := by
+  rw [Env.get?_set_self, h]; rfl
+
+/-- Locals that agree except at `_u`. -/
+def AgreeU (loc loc' : Env) : Prop := ∀ y, y ≠ "_u" → loc'.get? y = loc.get? y
+
+/-- **The refusal**: the strings are checked first, and a byte `amc` would
+quote returns `0` with nothing written. -/
+theorem unsafe_ex (hP : Printers q) {d : Nat} {owner : Ident} {o : Path} {m : Mem}
+    {rest : List Stmt} {Qp : CSubset.Store → Outcome → Prop} :
+    ∀ (ps : List (Fld × Val)) (loc : Env), (∀ p ∈ ps, FldRep m o p.1 p.2) →
+      loc.get? "row" = some (.ptr o) → (loc.get? "_u").isSome →
+      ((∃ p ∈ ps, unsafeVal p.2 = true) → ∀ loc', Qp (m.toStore loc') (.ret (some (.u32 (UInt32.ofNat 0))))) →
+      ((∀ p ∈ ps, unsafeVal p.2 = false) → ∀ loc', AgreeU loc loc' → (loc'.get? "_u").isSome →
+        Ex q (cl q (d + 2)) rest (m.toStore loc') Qp) →
+      Ex q (cl q (d + 2)) ((ps.map Prod.fst).flatMap (unsafeCheck owner) ++ rest) (m.toStore loc) Qp := by
+  intro ps
+  induction ps with
+  | nil =>
+    intro loc _ _ hu _ kc
+    simp only [List.map_nil, List.flatMap_nil, List.nil_append]
+    exact kc (by simp) loc (fun _ _ => rfl) hu
+  | cons p ps ih =>
+    intro loc hall hrow hu kr kc
+    simp only [List.map_cons, List.flatMap_cons, List.append_assoc]
+    obtain ⟨f, v⟩ := p
+    have hF := hall (f, v) List.mem_cons_self
+    have kr' : (∃ p ∈ ps, unsafeVal p.2 = true) → ∀ loc', Qp (m.toStore loc') (.ret (some (.u32 (UInt32.ofNat 0)))) :=
+      fun ⟨x, hx, hux⟩ => kr ⟨x, List.mem_cons_of_mem _ hx, hux⟩
+    unfold unsafeCheck
+    cases hk : f.kind with
+    | str N =>
+      simp only [FldRep, hk] at hF
+      obtain ⟨w, rfl, hR⟩ := hF
+      obtain ⟨bsf, hbsf, hbl', hwN, hwin, hsp⟩ := me_strSpan (owner := owner) hrow hR
+      obtain ⟨bs0, k0, -, hk0, hI, hw0⟩ := hR
+      have hwl : w.length = k0.toNat := by
+        rw [← hw0]; simp [Templates.Smallstr.absRpascal]; have := hI.count; have := hI.size; omega
+      obtain ⟨u0, hu0⟩ := Option.isSome_iff_exists.mp hu
+      have hF32 := findP_le (fun c => !isSafe c) w
+      have hk32 : k0.toNat < 4294967296 := by have := UInt8.toNat_lt k0; omega
+      refine ex_cons (x_call_some (x := "_u") hu0 (mapM_evalExpr_cons hsp mapM_evalExpr_nil)
+        (Amcc.Gen.SsimLibProof.findUnsafe_mspec (d := d + 1) hP.unsafeF hbsf (by omega) (by omega))) ?_
+      rw [hwin]
+      have hcnt : ME m (loc.set "_u" (.u32 (UInt32.ofNat (findP (fun c => !isSafe c) w))))
+          (.cast .u32 (.rd (.fld (.deref "row") (Templates.Smallstr.names owner f.c).count)))
+          (.u32 (UInt32.ofNat w.length)) := by
+        refine me_cast (ev_pq (by rw [Env.get?_set_ne _ (by decide)]; exact hrow) hk0) ?_
+        simp only [evalCast]; congr 2
+        exact UInt32.toNat_inj.mp (by simp [hwl])
+      have hne : (UInt32.ofNat (findP (fun c => !isSafe c) w) != UInt32.ofNat w.length)
+          = unsafeVal (.str w) := by
+        have hiff : findP (fun c => !isSafe c) w = w.length ↔ unsafeVal (.str w) = false := by
+          rw [Amcc.Gen.SsimModel.findP_eq_length]; simp [unsafeVal]
+        cases hu' : unsafeVal (.str w)
+        · rw [hiff.mpr hu']; simp
+        · have : findP (fun c => !isSafe c) w ≠ w.length := fun h => by rw [hiff.mp h] at hu'; cases hu'
+          simp only [bne_iff_ne, ne_eq]
+          intro e
+          have := congrArg UInt32.toNat e
+          rw [UInt32.toNat_ofNat_of_lt' (show findP (fun c => !isSafe c) w < 4294967296 by omega),
+            UInt32.toNat_ofNat_of_lt' (show w.length < 4294967296 by omega)] at this
+          exact (by assumption : findP (fun c => !isSafe c) w ≠ w.length) this
+      have hcond := me_bin (o := .ne) (m := m) (by decide) (by decide) (ev_var (Env.get?_set_self' loc "_u" _ hu0)) hcnt
+        (show evalBin .ne _ _ = .ok (.bool (unsafeVal (.str w))) by simp only [evalBin, hne])
+      cases hux : unsafeVal (.str w)
+      · rw [hux] at hcond
+        refine ex_cond (β := false) hcond ?_
+        simp only [Bool.false_eq_true, if_false]
+        refine ex_cons rfl ?_
+        exact ih _ (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+          (by rw [Env.get?_set_ne _ (by decide)]; exact hrow) (by rw [Env.get?_set_self, hu0]; rfl) kr'
+          (fun hs loc' hA hu' => kc (fun x hx => by
+            rcases List.mem_cons.mp hx with rfl | hx
+            · exact hux
+            · exact hs x hx) loc' (fun y hy => (hA y hy).trans (Env.get?_set_ne _ hy _)) hu')
+      · rw [hux] at hcond
+        refine ex_cond (β := true) hcond ?_
+        simp only [if_true]
+        exact ex_ret (by simp only [execAt, bind, Except.bind]; rfl) (kr ⟨_, List.mem_cons_self, hux⟩ _)
+    | _ =>
+      simp only [List.nil_append]
+      have hsafe : unsafeVal v = false := by
+        cases v with
+        | str w =>
+          simp only [FldRep, hk] at hF
+          exact absurd hF.1 (by simp [ValidV])
+        | _ => rfl
+      exact ih loc (fun x hx => hall x (List.mem_cons_of_mem _ hx)) hrow hu kr'
+        (fun hs loc' hA hu' => kc (fun x hx => by
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact hsafe
+          · exact hs x hx) loc' hA hu')
+
 end Amcc.Gen.SsimPrint
