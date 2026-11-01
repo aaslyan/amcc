@@ -78,6 +78,8 @@ inductive Tok where
   | allocInc : Tok
   /-- The span header, `Print.spanHeaderText`, read only verbatim. -/
   | spanHdr : Tok
+  /-- `// ro\n`, the marker prefixing a `Program.ro` declaration. -/
+  | roMark : Tok
   deriving DecidableEq, Repr
 
 def isIdStart (c : Char) : Bool := c.isAlpha || c == '_'
@@ -142,6 +144,9 @@ def isWs (c : Char) : Bool := c == ' ' || c == '\n' || c == '\t' || c == '\r'
 /-- The span header's characters (card `csubset-bytespan`). -/
 def spanHdrChars : List Char := Print.spanHeaderText.toList
 
+/-- `/ ro\n`, after the leading `/`. -/
+def roMarkChars : List Char := "/ ro\n".toList
+
 /-- The suffix of an integer constant, and what follows it; `none` if an
 identifier character follows (another suffix, a hexadecimal constant). -/
 def numSfx (r : List Char) : Option (Sfx × List Char) :=
@@ -160,6 +165,8 @@ def lexF : Nat → List Char → List Tok → Option (List Tok)
   | 0, _ :: _, _ => none
   | n + 1, c :: cs, acc =>
     if isWs c then lexF n cs acc
+    else if c == '/' && roMarkChars.isPrefixOf cs then
+      lexF n (cs.drop roMarkChars.length) (Tok.roMark :: acc)
     else if c == '/' && cs.head? == some '/' then lexF n (dropLine cs) acc
     else if c == '/' && cs.head? == some '*' then
       match dropBlock (cs.drop 1) with
@@ -766,6 +773,9 @@ def pTrapProto : PM Item := fun ts => match ts with
 
 /-- A global, a prototype or a function definition. -/
 def pDecl (n : Nat) : PM Item := fun ts =>
+  let (isRo, ts) : Bool × List Tok := match ts with
+    | .roMark :: r => (true, r)
+    | _ => (false, ts)
   let (st, ts) : Stor × List Tok := match ts with
     | .id k :: .id m :: r =>
       if k = kwStatic && m = kwInline then (.statInline, r)
@@ -777,19 +787,22 @@ def pDecl (n : Nat) : PM Item := fun ts =>
   match cBaseTy ts with
   | some ((isC, b), r) => match pDcl n r with
     | some (d, r) =>
-      if isFunDcl d then match funOf isC b d with
-        | some sg => match r with
-          | .p .semi :: r => some (.proto st sg, r)
-          | .p .lb :: r => match pLocals n r with
-            | some (ls, r) => match pStmts n r with
-              | some (ss, .p .rb :: r) => (blockOf ss).map fun body => (.fn st sg ls body, r)
-              | _ => none
-            | none => none
-          | _ => none
-        | none => none
+      if isFunDcl d then
+        if isRo then none
+        else match funOf isC b d with
+          | some sg => match r with
+            | .p .semi :: r => some (.proto st sg, r)
+            | .p .lb :: r => match pLocals n r with
+              | some (ls, r) => match pStmts n r with
+                | some (ss, .p .rb :: r) => (blockOf ss).map fun body => (.fn st sg ls body, r)
+                | _ => none
+              | none => none
+            | _ => none
+          | none => none
+      else if isC then none
       else match b, r with
         | some b, .p .semi :: r =>
-          (tyOf b d).map fun (x, t) => (if isC then .roGlob st ⟨x, t⟩ else .glob st ⟨x, t⟩, r)
+          (tyOf b d).map fun (x, t) => (if isRo then .roGlob st ⟨x, t⟩ else .glob st ⟨x, t⟩, r)
         | _, _ => none
     | none => none
   | none => none

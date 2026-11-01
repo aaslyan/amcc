@@ -201,5 +201,9 @@ example : CSubset.Wf.check cptrProg = [] := rfl
 
 #guard roundTrips cptrProg
 
+-- Read-only globals print without `const` (`// ro\nextern ...` in header, `// ro\n...` in impl).
+#guard ((Print.header "cptr" (Codegen.header cptrProg)).splitOn "// ro\nextern struct Params g_params;\n").length == 2
+#guard ((Print.impl "cptr" cptrProg.structs (Codegen.impl cptrProg)).splitOn "// ro\nstruct Params g_params;\n").length == 2
+
 end ParseChecks
 end Codegen

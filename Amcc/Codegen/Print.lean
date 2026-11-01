@@ -305,17 +305,18 @@ def globalExtDef (g : GlobalDef) : String :=
 def globalExtern (g : GlobalDef) : String :=
   s!"extern {declare g.ty g.name};\n"
 
-/-- Read-only global declarations (`Program.ro`), printed `const` so the
-parse-back (`Codegen.Parse`) distinguishes them from `Program.globals` and
-places them back in `ro`. -/
+/-- Read-only global declarations (`Program.ro`), printed without `const` so the
+kernel can fill them at start without C undefined behaviour, and prefixed with
+`// ro` so the parse-back (`Codegen.Parse`) distinguishes them from
+`Program.globals` and places them back in `ro`. -/
 def roGlobalDef (g : GlobalDef) : String :=
-  s!"static const {declare g.ty g.name};\n"
+  s!"// ro\nstatic {declare g.ty g.name};\n"
 
 def roGlobalExtDef (g : GlobalDef) : String :=
-  s!"const {declare g.ty g.name};\n"
+  s!"// ro\n{declare g.ty g.name};\n"
 
 def roGlobalExtern (g : GlobalDef) : String :=
-  s!"extern const {declare g.ty g.name};\n"
+  s!"// ro\nextern {declare g.ty g.name};\n"
 
 /-- The signature, shared by the prototype and the definition. -/
 def funSig (fd : FunDef) : String :=

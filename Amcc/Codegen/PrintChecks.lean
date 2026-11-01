@@ -208,7 +208,7 @@ example : Wf.check roProg = [] := rfl
 #guard Print.program roProg ==
   "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n" ++
   "typedef struct Params {\n  uint64_t tick;\n} Params;\n\n" ++
-  "static const struct Params g_params;\n\n" ++
+  "// ro\nstatic struct Params g_params;\n\n" ++
   "uint64_t get_tick(const struct Params *p) {\n  return p->tick;\n}\n"
 
 #guard (match callFun roProg
