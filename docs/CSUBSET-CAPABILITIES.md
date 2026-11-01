@@ -15,6 +15,7 @@ list with a `file:line:col` message.
 | **structs** | named structs with scalar, array, struct and pointer fields |
 | **arrays** | fixed size (`T a[N]`, `N` a constant), indexed by a `uint32_t` local; out-of-range is a proof obligation, not a run-time check |
 | **pointers** | to structs and arrays; `NULL`; `&` of a global or heap object; `p->f`, `(*p)[i]` |
+| **byte spans** | `amcc_span`, a read-only window onto a `uint8_t` array (global, field or heap): `amcc_span_of(a, off, len)`, `amcc_span_sub(s, off, len)`, `(s).p[i]`, `(s).n`; as parameters, locals and return values, never stored; out of bounds is a proof obligation (checked under `-DAMCC_SPAN_CHECK`); bytes are written through the array, never through a span (card `csubset-bytespan`; the exchange's `c2cs` does not read them yet) |
 | **heap** | allocation and free (`malloc`/`free` shape) through the verified allocator; refusal handled (`NULL`) |
 | **operators** | `+ - * / %`, `& | ^ ~`, `>>`, `== != < <=` (and `> >=` via `c2cs`), `&& || !`, casts between the integer types, `c ? a : b` |
 | **statements** | assignment, `if`/`else`, blocks, `return`, function calls (as statements: `x = f(…);` or `f(…);`) |
@@ -37,7 +38,7 @@ list with a `file:line:col` message.
 | **structs passed or returned by value** | planned (small, when needed) |
 | **`switch`** | planned; until then nested `if`s |
 | **native signed integers** (`int64_t` arithmetic) | planned (prices that can be negative, O-5); until then the helpers above |
-| **variable-length byte data** (string copy, parsing a buffer) | planned next: read-only byte spans (`docs/port/cards/csubset-bytespan.md`) |
+| **writable spans, spans of other element types, a span stored in memory** | writes stay on the array, so aliasing stays a prefix test; a stored span would need a lifetime rule (`docs/port/cards/csubset-bytespan.md` §5). String copy and parsing are library code over read-only spans (cards `smallstr-strptr`, `span-lib`) |
 | **`<<`** | not yet needed; trivial to add |
 | **threads, atomics, I/O** | stay outside, in host C/C++ (the kernel), modeled in TLA+ |
 

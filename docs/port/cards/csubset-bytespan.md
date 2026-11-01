@@ -1,7 +1,8 @@
 # Card: csubset-bytespan — read-only byte spans in CSubset (design note)
 
-Status: draft for review, 2026-10-31. A CSubset card: it changes the language,
-not a template. Nothing here is implemented.
+Status: implemented, 2026-10-31, on branch `port/csubset-bytespan` (phases
+1–5; report `docs/port/reports/csubset-bytespan.md`). A CSubset card: it
+changes the language, not a template. §7 took its defaults.
 
 ## 0. Why
 

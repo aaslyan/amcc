@@ -1983,3 +1983,233 @@ Amcc.Gen.Xref.xrefMaybe_spec :
                                         [CSubset.Value.ptr q] =
                                       Except.error (CSubset.Err.trap kt))
 
+Amcc.View.SpanCount.count_call :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
+    {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat} {b : UInt8},
+    CSubset.lookupFun q "count" = Except.ok Amcc.View.SpanCount.countFun →
+      V.VBytes s P bs →
+        o + n ≤ bs.length →
+          n < 4294967296 →
+            V.Abs m s →
+              Amcc.Logic.callAt q d m "count" [CSubset.Value.span P o n, CSubset.Value.u8 b] =
+                Except.ok
+                  (m, some (CSubset.Value.u32 (UInt32.ofNat (Amcc.View.SpanCount.cnt bs o n b))))
+
+Amcc.View.SpanCount.count_spec :
+  ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {cl : Amcc.Exec.Cl} {s : Amcc.View.State V.np V.ni}
+    {P : CSubset.Path} {bs : List UInt8} {o n : Nat} {b : UInt8} (i0 n0 : CSubset.Value),
+    V.VBytes s P bs →
+      o + n ≤ bs.length →
+        n < 4294967296 →
+          V.VExR q cl Amcc.View.SpanCount.countBody s
+            (Amcc.View.SpanCount.frame (CSubset.Value.span P o n) b (CSubset.Value.u32 0) i0 n0)
+            fun x r =>
+            Amcc.Exec.outV r =
+              some (CSubset.Value.u32 (UInt32.ofNat (Amcc.View.SpanCount.cnt bs o n b)))
+
+Amcc.View.rep_spanAt :
+  ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
+    Amcc.Gen.Smallstr.Rep fld N m o v →
+      ∀ (loc : CSubset.Env) {i : UInt32},
+        i.toNat < List.length v →
+          CSubset.spanAtV (m.toStore loc)
+              (CSubset.Value.span (CSubset.fldPath o fld) 0 (List.length v)) (CSubset.Value.u32 i) =
+            Except.ok (CSubset.Value.u8 (List.getD v i.toNat 0))
+
+Amcc.View.veval_spanAt :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
+    {e ei : CSubset.Expr} {P : CSubset.Path} {o n : Nat} {i : UInt32} {bs : List UInt8},
+    V.VEval s loc e (CSubset.Value.span P o n) →
+      V.VEval s loc ei (CSubset.Value.u32 i) →
+        V.VBytes s P bs →
+          i.toNat < n →
+            o + i.toNat < bs.length →
+              V.VEval s loc (e.spanAt ei) (CSubset.Value.u8 (Amcc.View.byteAt bs (o + i.toNat)))
+
+Amcc.View.veval_spanLen :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
+    {e : CSubset.Expr} {P : CSubset.Path} {o n : Nat},
+    V.VEval s loc e (CSubset.Value.span P o n) →
+      V.VEval s loc e.spanLen (CSubset.Value.u32 (UInt32.ofNat n))
+
+Amcc.View.veval_spanOf :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
+    {l : CSubset.LVal} {P : CSubset.Path} {bs : List UInt8} {eo en : CSubset.Expr} {o n : UInt32},
+    (∀ (m : CSubset.Mem),
+        V.Abs m s → CSubset.resolve (m.toStore loc) l = Except.ok (CSubset.Loc.glb P)) →
+      V.VBytes s P bs →
+        V.VEval s loc eo (CSubset.Value.u32 o) →
+          V.VEval s loc en (CSubset.Value.u32 n) →
+            o.toNat + n.toNat ≤ bs.length →
+              V.VEval s loc (CSubset.Expr.spanOf l eo en) (CSubset.Value.span P o.toNat n.toNat)
+
+Amcc.View.veval_spanOf_deref :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
+    {x : CSubset.Ident} {P : CSubset.Path} {bs : List UInt8} {eo en : CSubset.Expr} {o n : UInt32},
+    loc.get? x = some (CSubset.Value.ptr P) →
+      V.VBytes s P bs →
+        V.VEval s loc eo (CSubset.Value.u32 o) →
+          V.VEval s loc en (CSubset.Value.u32 n) →
+            o.toNat + n.toNat ≤ bs.length →
+              V.VEval s loc (CSubset.Expr.spanOf (CSubset.LVal.deref x) eo en)
+                (CSubset.Value.span P o.toNat n.toNat)
+
+Amcc.View.veval_spanOf_fld :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
+    {x f : CSubset.Ident} {q : CSubset.Path} {bs : List UInt8} {eo en : CSubset.Expr}
+    {o n : UInt32},
+    loc.get? x = some (CSubset.Value.ptr q) →
+      V.VBytes s (CSubset.fldPath q f) bs →
+        V.VEval s loc eo (CSubset.Value.u32 o) →
+          V.VEval s loc en (CSubset.Value.u32 n) →
+            o.toNat + n.toNat ≤ bs.length →
+              V.VEval s loc (CSubset.Expr.spanOf ((CSubset.LVal.deref x).fld f) eo en)
+                (CSubset.Value.span (CSubset.fldPath q f) o.toNat n.toNat)
+
+Amcc.View.veval_spanOf_glob :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
+    {g : CSubset.Ident} {bs : List UInt8} {eo en : CSubset.Expr} {o n : UInt32},
+    V.VBytes s { root := CSubset.Root.glob g, steps := [] } bs →
+      V.VEval s loc eo (CSubset.Value.u32 o) →
+        V.VEval s loc en (CSubset.Value.u32 n) →
+          o.toNat + n.toNat ≤ bs.length →
+            V.VEval s loc (CSubset.Expr.spanOf (CSubset.LVal.glob g) eo en)
+              (CSubset.Value.span { root := CSubset.Root.glob g, steps := [] } o.toNat n.toNat)
+
+Amcc.View.veval_spanSub :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
+    {e eo en : CSubset.Expr} {P : CSubset.Path} {o n : Nat} {a b : UInt32},
+    V.VEval s loc e (CSubset.Value.span P o n) →
+      V.VEval s loc eo (CSubset.Value.u32 a) →
+        V.VEval s loc en (CSubset.Value.u32 b) →
+          a.toNat + b.toNat ≤ n →
+            V.VEval s loc (e.spanSub eo en) (CSubset.Value.span P (o + a.toNat) b.toNat)
+
+CSubset.assign_local_toMem :
+  ∀ {p : CSubset.Program}
+    {callee : CSubset.Stmt → CSubset.Store → Except CSubset.Err (CSubset.Store × CSubset.Outcome)}
+    {x : CSubset.Ident} {e : CSubset.Expr} {σ σ' : CSubset.Store} {out : CSubset.Outcome},
+    CSubset.execAt p callee (CSubset.Stmt.assign (CSubset.LVal.var x) e) σ = Except.ok (σ', out) →
+      σ'.toMem = σ.toMem
+
+CSubset.spanAtV_frame :
+  ∀ {σ σ' : CSubset.Store} {P : CSubset.Path} {o n : Nat} {x w : CSubset.Value},
+    σ'.readPath P = σ.readPath P →
+      CSubset.spanAtV σ (CSubset.Value.span P o n) x = Except.ok w →
+        CSubset.spanAtV σ' (CSubset.Value.span P o n) x = Except.ok w
+
+CSubset.spanAtV_inv :
+  ∀ {σ : CSubset.Store} {v x w : CSubset.Value},
+    CSubset.spanAtV σ v x = Except.ok w →
+      ∃ P o n i vs b,
+        v = CSubset.Value.span P o n ∧
+          x = CSubset.Value.u32 i ∧
+            i.toNat < n ∧
+              σ.readPath P = some (CSubset.Value.arr vs) ∧
+                vs[o + i.toNat]? = some (CSubset.Value.u8 b) ∧ w = CSubset.Value.u8 b
+
+CSubset.spanAtV_writePath_disjoint :
+  ∀ {σ σ' : CSubset.Store} {q P : CSubset.Path} {w : CSubset.Value} {o n : Nat},
+    σ.writePath q w = some σ' →
+      q.overlaps P = false →
+        ∀ (x : CSubset.Value),
+          CSubset.spanAtV σ' (CSubset.Value.span P o n) x =
+            CSubset.spanAtV σ (CSubset.Value.span P o n) x
+
+CSubset.spanAtV_write_elem :
+  ∀ {σ σ' : CSubset.Store} {P : CSubset.Path} {vs : List CSubset.Value} {j : Nat} {b : UInt8}
+    {o n : Nat} {i : UInt32},
+    σ.readPath P = some (CSubset.Value.arr vs) →
+      σ.writePath { root := P.root, steps := P.steps ++ [CSubset.PathStep.idx j] }
+            (CSubset.Value.u8 b) =
+          some σ' →
+        i.toNat < n →
+          o + i.toNat = j →
+            CSubset.spanAtV σ' (CSubset.Value.span P o n) (CSubset.Value.u32 i) =
+              Except.ok (CSubset.Value.u8 b)
+
+CSubset.spanAtV_write_elem_ne :
+  ∀ {σ σ' : CSubset.Store} {P : CSubset.Path} {vs : List CSubset.Value} {j : Nat} {b : UInt8}
+    {o n : Nat},
+    σ.readPath P = some (CSubset.Value.arr vs) →
+      σ.writePath { root := P.root, steps := P.steps ++ [CSubset.PathStep.idx j] }
+            (CSubset.Value.u8 b) =
+          some σ' →
+        ∀ (i : UInt32),
+          o + i.toNat ≠ j →
+            CSubset.spanAtV σ' (CSubset.Value.span P o n) (CSubset.Value.u32 i) =
+              CSubset.spanAtV σ (CSubset.Value.span P o n) (CSubset.Value.u32 i)
+
+CSubset.spanIn_of_spanOfLoc :
+  ∀ {σ : CSubset.Store} {l : CSubset.Loc} {x y v : CSubset.Value},
+    CSubset.spanOfLoc σ l x y = Except.ok v → CSubset.SpanIn σ v
+
+CSubset.spanIn_of_spanSubV :
+  ∀ {σ : CSubset.Store} {v x y w : CSubset.Value},
+    CSubset.SpanIn σ v → CSubset.spanSubV v x y = Except.ok w → CSubset.SpanIn σ w
+
+CSubset.spanOfLoc_frame :
+  ∀ {σ σ' : CSubset.Store} {P : CSubset.Path} {x y v : CSubset.Value},
+    σ'.readPath P = σ.readPath P →
+      CSubset.spanOfLoc σ (CSubset.Loc.glb P) x y = Except.ok v →
+        CSubset.spanOfLoc σ' (CSubset.Loc.glb P) x y = Except.ok v
+
+CSubset.spanOfLoc_inv :
+  ∀ {σ : CSubset.Store} {l : CSubset.Loc} {x y v : CSubset.Value},
+    CSubset.spanOfLoc σ l x y = Except.ok v →
+      ∃ P o n vs,
+        l = CSubset.Loc.glb P ∧
+          x = CSubset.Value.u32 o ∧
+            y = CSubset.Value.u32 n ∧
+              σ.readPath P = some (CSubset.Value.arr vs) ∧
+                o.toNat + n.toNat ≤ vs.length ∧ v = CSubset.Value.span P o.toNat n.toNat
+
+CSubset.spanSubV_inv :
+  ∀ {v x y w : CSubset.Value},
+    CSubset.spanSubV v x y = Except.ok w →
+      ∃ P o n a b,
+        v = CSubset.Value.span P o n ∧
+          x = CSubset.Value.u32 a ∧
+            y = CSubset.Value.u32 b ∧
+              a.toNat + b.toNat ≤ n ∧ w = CSubset.Value.span P (o + a.toNat) b.toNat
+
+Codegen.SpanC.spanAt_agrees :
+  ∀ {σ : CSubset.Store} {v : CSubset.Value} {s : Codegen.SpanC.CSpan} {i : UInt32}
+    {w : CSubset.Value},
+    Codegen.SpanC.Rep v s →
+      CSubset.spanAtV σ v (CSubset.Value.u32 i) = Except.ok w →
+        ∃ P vs b,
+          σ.readPath P = some (CSubset.Value.arr vs) ∧
+            Codegen.SpanC.cSpanAt σ vs.length s i = some b ∧ w = CSubset.Value.u8 b
+
+Codegen.SpanC.spanLen_agrees :
+  ∀ {v : CSubset.Value} {s : Codegen.SpanC.CSpan} {w : CSubset.Value},
+    Codegen.SpanC.Rep v s →
+      CSubset.spanLenV v = Except.ok w → w = CSubset.Value.u32 (Codegen.SpanC.cSpanLen s)
+
+Codegen.SpanC.spanOf_agrees :
+  ∀ {σ : CSubset.Store} {P : CSubset.Path} {vs : List CSubset.Value} {o n : UInt32}
+    {v : CSubset.Value},
+    σ.readPath P = some (CSubset.Value.arr vs) →
+      CSubset.spanOfLoc σ (CSubset.Loc.glb P) (CSubset.Value.u32 o) (CSubset.Value.u32 n) =
+          Except.ok v →
+        ∃ s, Codegen.SpanC.cSpanOf vs.length P o n = some s ∧ Codegen.SpanC.Rep v s
+
+Codegen.SpanC.spanOf_check_agrees :
+  ∀ {σ : CSubset.Store} {P : CSubset.Path} {vs : List CSubset.Value} {o n : UInt32},
+    σ.readPath P = some (CSubset.Value.arr vs) →
+      ((∃ v,
+          CSubset.spanOfLoc σ (CSubset.Loc.glb P) (CSubset.Value.u32 o) (CSubset.Value.u32 n) =
+            Except.ok v) ↔
+        o.toNat + n.toNat ≤ vs.length)
+
+Codegen.SpanC.spanSub_agrees :
+  ∀ {σ : CSubset.Store} {P : CSubset.Path} {vs : List CSubset.Value} {o n : Nat}
+    {s : Codegen.SpanC.CSpan} {a b : UInt32} {v' : CSubset.Value},
+    σ.readPath P = some (CSubset.Value.arr vs) →
+      o + n ≤ vs.length →
+        Codegen.SpanC.Rep (CSubset.Value.span P o n) s →
+          CSubset.spanSubV (CSubset.Value.span P o n) (CSubset.Value.u32 a) (CSubset.Value.u32 b) =
+              Except.ok v' →
+            ∃ s', Codegen.SpanC.cSpanSub vs.length s a b = some s' ∧ Codegen.SpanC.Rep v' s'
+

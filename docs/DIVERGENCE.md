@@ -523,7 +523,8 @@ returning `N` (`amc`: an enum constant), and `Add` copies the count into a
   only; their read-back law needs a side condition `amc` never states (§3.7);
 - `Getary`, `AddStrptr`, `SetStrptr`, `AssignStrptr`, `CtorStrptr`,
   `ReadStrptrMaybe`, `Print`: they take or return a byte span (`strptr`,
-  `aryptr`), which the subset has no type for; card `smallstr-strptr`;
+  `aryptr`); the subset has read-only byte spans since card
+  `csubset-bytespan`, and these functions are card `smallstr-strptr`;
 - a view-level field rule: the database view (`Amcc/View/`) models scalar
   fields only, so a client reasons about a string through the call
   specifications above, not through `vcall_*`.

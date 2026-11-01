@@ -6,7 +6,7 @@ specification's statement text, and every theorem's axioms.
 
 * The call specifications are the theorems `rep_*` and `valid` in
   `Amcc.Gen.<Reftype>`, `Tpool`'s (`tpoolSpecs`), `Xref`'s (`xrefSpecs`), `Thash`'s
-  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s, the open `Thash`'s (`ohashSpecs`), `Delete.delete_spec`, zero-is-empty (`Empty`) and `Smallstr`'s (`smallstrSpecs`): one per reftype
+  (`thashSpecs`), `Bheap`'s (`bheapSpecs`), `Ptr`'s, `Inlary`'s, `Tary`'s, the open `Thash`'s (`ohashSpecs`), `Delete.delete_spec`, zero-is-empty (`Empty`), `Smallstr`'s (`smallstrSpecs`) and the byte-span theorems (`spanSpecs`): one per reftype
   operation, proved once for every field. Their statements, pretty-printed, one per entry, go to stdout; the
   script diffs them against `docs/STATEMENTS.txt`.
 * Every theorem in `Amcc.Gen.*`, `Amcc.Logic.*` and `Generated.*` (the
@@ -54,7 +54,23 @@ def smallstrSpecs : List String :=
   ["init_spec", "init_rep", "init_writes", "n_spec", "max_spec", "add_room", "add_full", "add_spec",
    "n_init", "n_add", "n_le_max", "add_keeps_prefix"]
 
+/-- The byte-span theorems (card `csubset-bytespan`), outside `Amcc.Gen`: what a
+span reads and writes, the helpers read as C, the view rules and the
+`count` example. Recorded, and their axioms checked, by name. -/
+def spanSpecs : List Name :=
+  [``CSubset.spanOfLoc_inv, ``CSubset.spanAtV_inv, ``CSubset.spanSubV_inv,
+   ``CSubset.spanIn_of_spanOfLoc, ``CSubset.spanIn_of_spanSubV,
+   ``CSubset.spanAtV_frame, ``CSubset.spanOfLoc_frame, ``CSubset.spanAtV_writePath_disjoint,
+   ``CSubset.spanAtV_write_elem, ``CSubset.spanAtV_write_elem_ne, ``CSubset.assign_local_toMem,
+   ``Codegen.SpanC.spanOf_agrees, ``Codegen.SpanC.spanOf_check_agrees,
+   ``Codegen.SpanC.spanSub_agrees, ``Codegen.SpanC.spanAt_agrees, ``Codegen.SpanC.spanLen_agrees,
+   ``Amcc.View.veval_spanOf, ``Amcc.View.veval_spanOf_glob, ``Amcc.View.veval_spanOf_deref,
+   ``Amcc.View.veval_spanOf_fld, ``Amcc.View.veval_spanLen, ``Amcc.View.veval_spanSub,
+   ``Amcc.View.veval_spanAt, ``Amcc.View.rep_spanAt,
+   ``Amcc.View.SpanCount.count_spec, ``Amcc.View.SpanCount.count_call]
+
 def isSpec (n : Name) : Bool :=
+  spanSpecs.contains n ||
   match n with
   | .str (.str (.str (.str .anonymous "Amcc") "Gen") r) s =>
     s.startsWith "rep_" || s == "valid" || (r == "Tpool" && tpoolSpecs.contains s) ||
@@ -70,6 +86,7 @@ def isSpec (n : Name) : Bool :=
 
 def checked (n : Name) : Bool :=
   (`Amcc.Gen).isPrefixOf n || (`Amcc.Logic).isPrefixOf n || (`Generated).isPrefixOf n
+    || spanSpecs.contains n
 
 def stdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
