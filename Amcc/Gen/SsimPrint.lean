@@ -354,4 +354,89 @@ theorem putU64_spec {d : Nat} (hlk : lookupFun q "ssim_put_u64" = .ok putU64Def)
       exact ⟨rfl, hQ', hW⟩)
   exact ⟨m', by rw [hc, h1], h2, h3⟩
 
+/-- Writing `u` then `w` right after it is writing `u ++ w`. -/
+theorem wr_wr {bs : List UInt8} {pos : Nat} {u w : List UInt8} (h : pos + u.length + w.length ≤ bs.length) :
+    wr (wr bs pos u) (pos + u.length) w = wr bs pos (u ++ w) := by
+  unfold wr
+  have hT : (bs.take pos ++ u).length = pos + u.length := by simp; omega
+  have e1 : (bs.take pos ++ u ++ bs.drop (pos + u.length)).take (pos + u.length) = bs.take pos ++ u :=
+    List.take_left' hT
+  have e2 : (bs.take pos ++ u ++ bs.drop (pos + u.length)).drop (pos + u.length + w.length)
+      = bs.drop (pos + u.length + w.length) := by
+    rw [← List.drop_drop, List.drop_left' hT, List.drop_drop]
+  rw [e1, e2]
+  simp [List.append_assoc, Nat.add_assoc]
+
+def iFrame (Q : Path) (posV vV rV : Value) : Env :=
+  [("out", .ptr Q), ("pos", posV), ("v", vV), ("r", rV)]
+
+/-- **`ssim_put_i64`, as a call**: the two's complement `v` in signed
+decimal (`i64Str`) at `pos`; only the line written. -/
+theorem putI64_spec {d : Nat} (hlk : lookupFun q "ssim_put_i64" = .ok putI64Def)
+    (hlk64 : lookupFun q "ssim_put_u64" = .ok putU64Def)
+    {m : Mem} {Q : Path} {bs : List UInt8} (hQ : readMem m Q = some (.arr (bs.map .u8)))
+    {pos : Nat} {v : UInt64} (hpos : pos + (i64Str v).length ≤ bs.length) (hb : bs.length < 4294967296) :
+    ∃ m', callAt q (d + 1) m "ssim_put_i64" [.ptr Q, .u32 (UInt32.ofNat pos), .u64 v]
+        = .ok (m', some (.u32 (UInt32.ofNat (pos + (i64Str v).length)))) ∧
+      readMem m' Q = some (.arr ((wr bs pos (i64Str v)).map .u8)) ∧ PWrites (· = Q) m m' := by
+  have hv := UInt64.toNat_lt v
+  obtain ⟨m', rv, hc, h1, h2, h3⟩ := callAt_ex (d := d + 1) (args := [.ptr Q, .u32 (UInt32.ofNat pos), .u64 v])
+    (fr := iFrame Q (.u32 (UInt32.ofNat pos)) (.u64 v) (.u32 0))
+    (R := fun m' rv => rv = some (.u32 (UInt32.ofNat (pos + (i64Str v).length))) ∧
+      readMem m' Q = some (.arr ((wr bs pos (i64Str v)).map .u8)) ∧ PWrites (· = Q) m m')
+    hlk rfl rfl (by
+    have hcmp : decide ((9223372036854775808 : UInt64) ≤ v) = decide (2 ^ 63 ≤ v.toNat) := by
+      simp [UInt64.le_iff_toNat_le]
+    by_cases hneg : 2 ^ 63 ≤ v.toNat
+    · have hi : i64Str v = 45 :: decStr (2 ^ 64 - v.toNat) := by
+        unfold i64Str; rw [if_neg (by omega)]
+      rw [hi] at hpos ⊢
+      simp only [List.length_cons] at hpos ⊢
+      refine ex_cond (β := true) (me_bin (o := .le) (by decide) (by decide) rfl (ev_var rfl)
+        (by simp only [evalBin]; rw [hcmp, decide_eq_true hneg])) ?_
+      simp only [if_true]
+      refine ex_blk ?_
+      simp only [put1, List.cons_append, List.nil_append]
+      have hp32 : (UInt32.ofNat pos).toNat = pos := UInt32.toNat_ofNat_of_lt' (show pos < 4294967296 by omega)
+      refine ex_cons (x_set_didx (x := "out") (i := "pos") rfl hQ rfl
+        (by rw [hp32, List.length_map]; omega) rfl) ?_
+      refine ex_cons (x_set_var rfl (me_bin (o := .add) (by decide) (by decide) (ev_var rfl) rfl rfl)) ?_
+      refine ex_cons (x_set_var rfl (me_bin (o := .sub) (by decide) (by decide) rfl (ev_var rfl) rfl)) ?_
+      have hpos1 : UInt32.ofNat pos + UInt32.ofNat 1 = UInt32.ofNat (pos + 1) := by
+        apply UInt32.toNat_inj.mp
+        rw [u32_add_toNat (by rw [hp32]; simp; omega), hp32]; simp; omega
+      have hneg' : (0 - v).toNat = 2 ^ 64 - v.toNat := by
+        rw [UInt64.toNat_sub, UInt64.toNat_zero]; omega
+      have hbs1 : (bs.map Value.u8).set pos (.u8 (UInt8.ofNat 45)) = (wr bs pos [45]).map Value.u8 := by
+        have := wr_snoc (bs := bs) (pos := pos) (w := []) (by simp; omega) 45
+        simp only [List.length_nil, Nat.add_zero, wr_nil, List.nil_append] at this
+        rw [← this, List.map_set]; rfl
+      rw [hp32, hbs1]
+      have hQ1 := readMem_wrM_self hQ (.arr ((wr bs pos [45]).map Value.u8))
+      have hl1 : (wr bs pos [45]).length = bs.length := wr_length (by simp; omega)
+      obtain ⟨m2, hc2, hQ2, hW2⟩ := putU64_spec (q := q) (d := d) hlk64 hQ1 (pos := pos + 1) (v := 0 - v)
+        (by rw [hneg', hl1]; omega) (by omega)
+      refine ex_cons (x_call_some (x := "r") rfl
+        (mapM_evalExpr_cons (ev_var rfl) (mapM_evalExpr_cons (by rw [hpos1]; exact ev_var rfl)
+          (mapM_evalExpr_cons (ev_var rfl) mapM_evalExpr_nil))) hc2) ?_
+      refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+      simp only [Mem.toStore_toMem]
+      refine ⟨?_, ?_, (pwrites_wrM (PWrites.refl (fun x => x = Q) m) rfl _).trans hW2⟩
+      · simp only [outV]; rw [hneg', Nat.add_assoc, Nat.add_comm 1]
+      · rw [hQ2, hneg', show pos + 1 = pos + [(45 : UInt8)].length from rfl,
+          wr_wr (by simp only [List.length_singleton]; omega)]; rfl
+    · have hi : i64Str v = decStr v.toNat := by unfold i64Str; rw [if_pos (by omega)]
+      rw [hi] at hpos ⊢
+      refine ex_cond (β := false) (me_bin (o := .le) (by decide) (by decide) rfl (ev_var rfl)
+        (by simp only [evalBin]; rw [hcmp, decide_eq_false hneg])) ?_
+      simp only [Bool.false_eq_true, if_false]
+      refine ex_cons rfl ?_
+      obtain ⟨m2, hc2, hQ2, hW2⟩ := putU64_spec (q := q) (d := d) hlk64 hQ (pos := pos) (v := v) hpos hb
+      refine ex_cons (x_call_some (x := "r") rfl
+        (mapM_evalExpr_cons (ev_var rfl) (mapM_evalExpr_cons (ev_var rfl)
+          (mapM_evalExpr_cons (ev_var rfl) mapM_evalExpr_nil))) hc2) ?_
+      refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+      exact ⟨rfl, hQ2, hW2⟩)
+  exact ⟨m', by rw [hc, h1], h2, h3⟩
+
 end Amcc.Gen.SsimPrint
