@@ -1244,4 +1244,234 @@ theorem attrStep_ex {owner : Ident} {fs : List Fld} (hQ : Readers q owner fs)
         exact cont _ _ (by rw [hV, unquote, if_neg hqq]) hinV hnV
 
 
+/-! ### Reset -/
+
+theorem reset_one {owner : Ident} {f : Fld}
+    (hinit : ∀ N, f.kind = .str N → lookupFun q (Templates.Smallstr.names owner f.c).init
+      = .ok (Templates.Smallstr.initDef (Templates.Smallstr.names owner f.c) owner))
+    {m : Mem} {o : Path} {v0 : Val} (hF : FldRep m o f v0) {loc : Env}
+    (hrow : loc.get? "row" = some (.ptr o)) :
+    ∃ m', execAt q (cl q (d + 3)) (resetStmt owner f) (m.toStore loc) = .ok (m'.toStore loc, .normal) ∧
+      FldRep m' o f (dflt f.kind) ∧ PWrites (FFoot o f) m m' := by
+  unfold resetStmt
+  cases hk : f.kind with
+  | str N =>
+    simp only [FldRep, hk] at hF
+    obtain ⟨w, -, bs, k, h1, h2, h3, -⟩ := hF
+    refine ⟨_, x_call_none (mapM_evalExpr_cons (ev_var hrow) mapM_evalExpr_nil)
+      (Amcc.Gen.Smallstr.init_spec (hinit N hk) h2 (d + 2)), ?_, ?_⟩
+    · simp only [FldRep, hk, dflt]
+      exact ⟨[], rfl, Amcc.Gen.Smallstr.init_rep h1 h3.size h2⟩
+    · exact Amcc.Gen.Smallstr.init_writes m o _
+  | _ =>
+    simp only [FldRep, hk] at hF
+    obtain ⟨-, x, -, hx⟩ := hF
+    refine ⟨_, x_set_pq (x := "row") hrow hx rfl, ?_, (PWrites.refl _ _).wrP (Or.inl rfl) _⟩
+    simp only [FldRep, hk, dflt]
+    refine ⟨by simp [ValidV], _, rfl, ?_⟩
+    rw [rdP_wrP_self (by rw [hx]; rfl)]
+    all_goals rfl
+
+theorem reset_ex {owner : Ident} {fs : List Fld}
+    (hinit : ∀ f ∈ fs, ∀ N, f.kind = .str N → lookupFun q (Templates.Smallstr.names owner f.c).init
+      = .ok (Templates.Smallstr.initDef (Templates.Smallstr.names owner f.c) owner))
+    (hD : Distinct fs) {o : Path} {loc : Env} (hrow : loc.get? "row" = some (.ptr o))
+    {as : List Stmt} {Q : CSubset.Store → Outcome → Prop} {m0 : Mem}
+    (k : ∀ m', RowRep fs m' o (dflts fs) → PWrites (RowFoot fs o) m0 m' →
+      Ex q (cl q (d + 3)) as (m'.toStore loc) Q) :
+    ∀ (suf pre : List Fld) (m : Mem) (r : Row), fs = pre ++ suf → RowRep fs m o r →
+      PWrites (RowFoot fs o) m0 m →
+      (∀ i (hi : i < pre.length), r[i]? = some (dflt pre[i].kind)) →
+      Ex q (cl q (d + 3)) (suf.map (resetStmt owner) ++ as) (m.toStore loc) Q := by
+  intro suf
+  induction suf with
+  | nil =>
+    intro pre m r hfs hR hW hpre
+    simp only [List.append_nil] at hfs
+    subst hfs
+    have : r = dflts fs := by
+      apply List.ext_getElem?
+      intro i
+      by_cases hi : i < fs.length
+      · rw [hpre i hi]; simp [dflts, hi]
+      · rw [List.getElem?_eq_none (by rw [hR.1]; omega), List.getElem?_eq_none (by simp [dflts]; omega)]
+    subst this
+    exact k m hR hW
+  | cons f suf ih =>
+    intro pre m r hfs hR hW hpre
+    have hfmem : f ∈ fs := by rw [hfs]; simp
+    have hlt : pre.length < fs.length := by rw [hfs]; simp
+    have hget : fs[pre.length] = f := by
+      have : fs[pre.length]? = some f := by rw [hfs]; simp
+      rw [List.getElem?_eq_getElem hlt] at this; exact Option.some.inj this
+    have hrl : pre.length < r.length := by rw [hR.1]; exact hlt
+    have hF := hR.2 pre.length f (r[pre.length]'hrl) (by rw [List.getElem?_eq_getElem hlt, hget])
+      (List.getElem?_eq_getElem hrl)
+    obtain ⟨m', hx, hF', hW'⟩ := reset_one (q := q) (d := d) (hinit f hfmem) hF hrow
+    simp only [List.map_cons, List.cons_append]
+    refine ex_cons hx ?_
+    refine ih (pre ++ [f]) m' (r.set pre.length (dflt f.kind)) (by rw [hfs]; simp)
+      (RowRep_set hD hR hlt (by rw [hget]; exact hW') (by rw [hget]; exact hF'))
+      (hW.trans (hW'.mono (fun w hw => ⟨f, hfmem, hw⟩))) ?_
+    intro i hi
+    simp only [List.length_append, List.length_singleton] at hi
+    rw [List.getElem?_set]
+    by_cases hij : pre.length = i
+    · subst hij
+      rw [if_pos rfl, if_pos hrl]
+      simp
+    · rw [if_neg hij, hpre i (by omega)]
+      simp [List.getElem_append_left (show i < pre.length by omega)]
+
+/-! ### The line -/
+
+theorem ex_weaken {c : Cl} {ss : List Stmt} {σ : CSubset.Store} {Q Q' : CSubset.Store → Outcome → Prop}
+    (h : Ex q c ss σ Q) (hq : ∀ σ o, Q σ o → Q' σ o) : Ex q c ss σ Q' := by
+  obtain ⟨σ', o, h1, h2⟩ := h
+  exact ⟨σ', o, h1, hq _ _ h2⟩
+
+theorem lsteps_succ (fs : List Fld) (k : Nat) (x : Bool × Bool × List UInt8 × Row) :
+    lsteps fs (k + 1) x = lstep fs (lsteps fs k x) := by
+  induction k generalizing x with
+  | zero => rfl
+  | succ k ih => exact ih (lstep fs x)
+
+theorem lstep_go_false (fs : List Fld) (x : Bool × Bool × List UInt8 × Row) (h : x.1 = false) :
+    lstep fs x = x := by
+  obtain ⟨g, ok, t, r⟩ := x
+  simp only at h; subst h; rfl
+
+/-- **`C_ReadStrptrMaybe`, as a call**: the line `s` is read as `readLine`
+says — the tag, then every attribute from the defaults, stopping at the first
+that fails — and the row holds the result; only the readable fields are
+written. The line is a span over any `u8` array apart from the row. -/
+theorem readStrptr_spec {owner : Ident} {tag : List UInt8} {fs : List Fld} (hQ : Readers q owner fs)
+    (hlkF : lookupFun q (names owner).readField = .ok (readFieldDef owner fs))
+    (hlk : lookupFun q (names owner).readStrptr = .ok (readStrptrDef owner tag fs))
+    (hinit : ∀ f ∈ fs, ∀ N, f.kind = .str N → lookupFun q (Templates.Smallstr.names owner f.c).init
+      = .ok (Templates.Smallstr.initDef (Templates.Smallstr.names owner f.c) owner))
+    (hD : Distinct fs) (htag : tag.length < 4294967296)
+    {m : Mem} {o : Path} {r : Row} (hR : RowRep fs m o r)
+    {P : Path} {bs : List UInt8} {a n : Nat} (hB : readMem m P = some (.arr (bs.map .u8)))
+    (hin : a + n ≤ bs.length) (hn : n < 4294967296) (hap : o.overlaps P = false) :
+    ∃ m', callAt q (d + 3) m (names owner).readStrptr [.ptr o, .span P a n]
+        = .ok (m', some (.bool (readLine tag fs (win bs a n) r).1)) ∧
+      RowRep fs m' o (readLine tag fs (win bs a n) r).2 ∧ PWrites (RowFoot fs o) m m' := by
+  have hL := hQ.lib
+  obtain ⟨m', rv, hc, h1, h2, h3⟩ := callAt_ex (d := d + 3) (args := [.ptr o, .span P a n])
+    (fr := rFrame o (.span P a n) (.u32 0) (.u32 0) (.u32 0) (.u32 0) (.u32 0) (.span P a n)
+      (.span P a n) (.span P a n) (.bool false) (.bool false) (.bool false))
+    (R := fun m' rv => rv = some (.bool (readLine tag fs (win bs a n) r).1) ∧
+      RowRep fs m' o (readLine tag fs (win bs a n) r).2 ∧ PWrites (RowFoot fs o) m m') hlk rfl rfl (by
+    have htl : (win bs a n).length = n := win_length hin
+    have hi1 := findP_le (fun c => !isWs c) (win bs a n)
+    refine ex_cons (x_call_some (x := "_i") rfl (mapM_evalExpr_cons (ev_var rfl) mapM_evalExpr_nil)
+      (Amcc.Gen.SsimLibProof.skipWs_mspec (d := d + 2) hL.skip hB hin hn)) ?_
+    rw [rFrame_set_i]
+    refine ex_cons (x_set_var rfl (me_drop (ev_var rfl) rfl (by omega) hn)) ?_
+    rw [rFrame_set_t]
+    have hu : win bs (a + findP (fun c => !isWs c) (win bs a n)) (n - findP (fun c => !isWs c) (win bs a n))
+        = dropWs (win bs a n) := by
+      rw [win_drop (by omega)]; rfl
+    have hin' : a + findP (fun c => !isWs c) (win bs a n) + (n - findP (fun c => !isWs c) (win bs a n))
+        ≤ bs.length := by omega
+    have hn' : n - findP (fun c => !isWs c) (win bs a n) < 4294967296 := by omega
+    have hul : (dropWs (win bs a n)).length = n - findP (fun c => !isWs c) (win bs a n) := by
+      rw [← hu, win_length hin']
+    have hj1 := findP_le isWs (dropWs (win bs a n))
+    refine ex_cons (x_call_some (x := "_j") rfl (mapM_evalExpr_cons (ev_var rfl) mapM_evalExpr_nil)
+      (Amcc.Gen.SsimLibProof.findWs_mspec (d := d + 2) hL.fws hB hin' hn')) ?_
+    rw [rFrame_set_j, hu]
+    refine ex_cons (x_set_var rfl (me_take (ev_var rfl) rfl (by omega) hn')) ?_
+    rw [rFrame_set_a]
+    have htg : win bs (a + findP (fun c => !isWs c) (win bs a n)) (findP isWs (dropWs (win bs a n)))
+        = (dropWs (win bs a n)).take (findP isWs (dropWs (win bs a n))) := by
+      rw [win_take (n := n - findP (fun c => !isWs c) (win bs a n)) (by omega), hu]
+    have hcond := me_isBytes (m := m) (e := .rd (.var "_a")) (ev_var rfl) hB (by omega) (by omega) tag htag
+      (loc := (rFrame o (.span P a n) (.u32 (UInt32.ofNat (findP (fun c => !isWs c) (win bs a n))))
+          (.u32 (UInt32.ofNat (findP isWs (dropWs (win bs a n))))) (.u32 0) (.u32 0) (.u32 0)
+          (.span P (a + findP (fun c => !isWs c) (win bs a n)) (n - findP (fun c => !isWs c) (win bs a n)))
+          (.span P (a + findP (fun c => !isWs c) (win bs a n)) (findP isWs (dropWs (win bs a n))))
+          (.span P a n) (.bool false) (.bool false) (.bool false)))
+    rw [htg] at hcond
+    by_cases ht : (dropWs (win bs a n)).take (findP isWs (dropWs (win bs a n))) = tag
+    · refine ex_cond (β := true) (hcond.trans (by rw [decide_eq_true ht])) ?_
+      simp only [if_true]
+      refine ex_cons rfl ?_
+      refine ex_cons (x_set_var rfl (me_drop (ev_var rfl) rfl (by omega) hn')) ?_
+      rw [rFrame_set_t]
+      have hrest : win bs (a + findP (fun c => !isWs c) (win bs a n) + findP isWs (dropWs (win bs a n)))
+          (n - findP (fun c => !isWs c) (win bs a n) - findP isWs (dropWs (win bs a n)))
+          = (dropWs (win bs a n)).drop (findP isWs (dropWs (win bs a n))) := by
+        rw [win_drop (by omega), hu]
+      have hrl : ((dropWs (win bs a n)).drop (findP isWs (dropWs (win bs a n)))).length
+          = n - findP (fun c => !isWs c) (win bs a n) - findP isWs (dropWs (win bs a n)) := by
+        rw [← hrest, win_length (by omega)]
+      have hrl' : readLine tag fs (win bs a n) r = readAttrs fs (dflts fs)
+          (tokF (n - findP (fun c => !isWs c) (win bs a n) - findP isWs (dropWs (win bs a n)))
+            ((dropWs (win bs a n)).drop (findP isWs (dropWs (win bs a n))))) := by
+        unfold readLine; simp only; rw [if_pos ht, hrl]
+      rw [hrl']
+      generalize hKd : findP (fun c => !isWs c) (win bs a n) = K at *
+      generalize hJd : findP isWs (dropWs (win bs a n)) = J at *
+      generalize hRd : (dropWs (win bs a n)).drop J = rest at *
+      refine reset_ex (q := q) (d := d) hinit hD rfl (m0 := m) (fun m1 hR1 hW1 => ?_) fs [] m r rfl hR
+        (PWrites.refl _ _) (by simp)
+      -- `_ok = true; _go = true; _n = _t.n`
+      refine ex_cons (x_set_var rfl (ev_lit_bool true)) ?_
+      refine ex_cons (x_set_var rfl (ev_lit_bool true)) ?_
+      refine ex_cons (x_set_var rfl (me_spanLen (ev_var rfl))) ?_
+      rw [rFrame_set_ok, rFrame_set_go, rFrame_set_n]
+      have hN32 : (UInt32.ofNat (n - K - J)).toNat = n - K - J :=
+        UInt32.toNat_ofNat_of_lt' (show n - K - J < 4294967296 by omega)
+      refine ex_forN_inv (n := n - K - J) (by rw [evalIndex_var rfl, hN32])
+        (fun i σ => ∃ vk, RoundPost fs o P bs m1 (.span P a n) (.u32 (UInt32.ofNat (n - K - J))) vk
+          (lsteps fs i (true, true, rest, dflts fs)) σ)
+        (fun i σ hi hI => ?_) ⟨.u32 0, m1, _, _, _, _, _, _, _, _, rfl, by omega, by omega, hrest, hR1,
+          PWrites.refl _ _⟩ (fun σ hI => ?_)
+      · obtain ⟨vk, m', ta', nt', vi, vj, vc, va, vv, vr, rfl, hb1, hb2, hwin, hRr, hWr⟩ := hI
+        rw [toStore_setLocal, rFrame_set_k]
+        have hB' : readMem m' P = some (.arr (bs.map .u8)) := readMem_keep hap (hW1.trans hWr) hB
+        cases hx : lsteps fs i (true, true, rest, dflts fs) with
+        | mk g rest2 =>
+          obtain ⟨ok, t, rr⟩ := rest2
+          rw [hx] at hwin hRr
+          simp only at hwin hRr ⊢
+          cases g with
+          | true =>
+            refine ex_cond (β := true) (ev_var rfl) ?_
+            simp only [if_true]
+            refine ex_blk ?_
+            rw [List.append_nil]
+            refine ex_weaken (attrStep_ex (q := q) (d := d) hQ hlkF hD hRr hB' hb1 hb2 ok _ _ _ _ _ _ _ _ _) ?_
+            rintro σ1 o1 ⟨rfl, m'', ta'', nt'', vi', vj', vc', va', vv', vr', hσ1, hc1, hc2, hc3, hc4, hc5⟩
+            refine ⟨rfl, .u32 (UInt32.ofNat i), m'', ta'', nt'', vi', vj', vc', va', vv', vr', ?_, hc1, hc2, ?_, ?_,
+              hWr.trans hc5⟩
+            · rw [hσ1, lsteps_succ, hx, ← hwin]
+            · rw [lsteps_succ, hx, ← hwin]; exact hc3
+            · rw [lsteps_succ, hx, ← hwin]; exact hc4
+          | false =>
+            refine ex_cond (β := false) (ev_var rfl) ?_
+            simp only [Bool.false_eq_true, if_false]
+            refine ex_cons rfl ?_
+            refine ex_nil ⟨rfl, .u32 (UInt32.ofNat i), m', ta', nt', vi, vj, vc, va, vv, vr, ?_, hb1, hb2, ?_, ?_, hWr⟩
+            · rw [lsteps_succ, hx]; rfl
+            · rw [lsteps_succ, hx]; exact hwin
+            · rw [lsteps_succ, hx]; exact hRr
+      · obtain ⟨vk, m', ta', nt', vi, vj, vc, va, vv, vr, rfl, -, -, -, hRr, hWr⟩ := hI
+        rw [toStore_setLocal, rFrame_set_k]
+        refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+        have hit := lstep_iter fs (n - K - J) rest (dflts fs)
+        simp only [Mem.toStore_toMem, outV]
+        rw [← hit]
+        exact ⟨rfl, hRr, hW1.trans hWr⟩
+    · refine ex_cond (β := false) (hcond.trans (by rw [decide_eq_false ht])) ?_
+      simp only [Bool.false_eq_true, if_false]
+      refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+      have hrl' : readLine tag fs (win bs a n) r = (false, r) := by
+        unfold readLine; simp only; rw [if_neg ht]
+      rw [hrl']
+      exact ⟨rfl, hR, PWrites.refl _ _⟩)
+  exact ⟨m', by rw [hc, h1], h2, h3⟩
+
 end Amcc.Gen.SsimProof
