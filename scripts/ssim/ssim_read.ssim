@@ -1,0 +1,29 @@
+dmmeta.ctype  ctype:Ref   comment:"Root: reference data loaded from ssim lines"
+dmmeta.ctype  ctype:Sym   comment:"An instrument, read from one line"
+dmmeta.ctype  ctype:User  comment:"A user, read from one line"
+
+dmmeta.field  field:Sym.id      arg:u64   reftype:Pkey      comment:"Symbol id"
+dmmeta.field  field:Sym.sym     arg:char  reftype:Smallstr  comment:"Ticker (rpascal, 16)"
+dmmeta.field  field:Sym.desc    arg:char  reftype:Smallstr  comment:"Description (rpascal, 40)"
+dmmeta.field  field:Sym.lot     arg:u32   reftype:Val       comment:"Lot size"
+dmmeta.field  field:Sym.tick    arg:u64   reftype:Val       comment:"Tick size"
+dmmeta.field  field:Sym.prec    arg:u8    reftype:Val       comment:"Decimal places"
+dmmeta.field  field:Sym.offset  arg:i64   reftype:Val       comment:"Price offset, signed"
+dmmeta.field  field:Sym.active  arg:bool  reftype:Val       comment:"Tradable"
+dmmeta.field  field:Sym.cls     arg:char  reftype:Smallstr  comment:"Class (rpascal, 1)"
+dmmeta.field  field:User.uid    arg:u32   reftype:Pkey      comment:"User id"
+dmmeta.field  field:User.name   arg:char  reftype:Smallstr  comment:"Login (rpascal, 8)"
+dmmeta.field  field:User.admin  arg:bool  reftype:Val       comment:"Administrator"
+
+dmmeta.field  field:Ref.sym_pool   arg:Sym   reftype:Tpool  comment:"Symbol pool"
+dmmeta.field  field:Ref.zd_sym     arg:Sym   reftype:Llist  comment:"Symbols in load order"
+dmmeta.field  field:Ref.user_pool  arg:User  reftype:Tpool  comment:"User pool"
+
+dmmeta.smallstr  field:Sym.sym   length:16  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Sym.desc  length:40  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Sym.cls   length:1   strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:User.name  length:8  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.llist     field:Ref.zd_sym  havetail:Y  havecount:Y
+dmmeta.cfmt  cfmt:Sym.String  printfmt:Tuple  read:Y  print:Y  sep:""  genop:Y  comment:""
+dmmeta.cfmt  cfmt:User.String  printfmt:Tuple  read:Y  print:Y  sep:""  genop:Y  comment:""
+amcc.root  ctype:Ref  comment:""

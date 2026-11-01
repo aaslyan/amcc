@@ -120,6 +120,8 @@ structure Raw where
   root   : Option Ident := none
   /-- Each ctype's `comment:`. -/
   comments : List (Ident × String) := []
+  /-- `dmmeta.cfmt` ctypes (card `ssim-read`). -/
+  cfmts : List Ident := []
   deriving Inhabited
 
 /-- A builtin is not a declarable ctype: `Db.withBuiltins` supplies `u32`,
@@ -243,6 +245,14 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
     let rt ← readReftype (← need t "reftype")
     .ok { r with fields := r.fields ++ [(owner, { name, arg, reftype := rt
                                                 , comment := (t.get? "comment").getD "" })] }
+  | "dmmeta.cfmt" =>
+    -- card `ssim-read`: only the ssim tuple form, read and printed
+    let (c, f) ← splitQual (← need t "cfmt")
+    if f != "String" || t.get? "printfmt" != some "Tuple" || t.get? "read" != some "Y"
+        || t.get? "print" != some "Y" then
+      .error "dmmeta.cfmt: only cfmt:<ctype>.String printfmt:Tuple read:Y print:Y"
+    else if r.cfmts.contains c then .error s!"dmmeta.cfmt {c}: declared twice"
+    else .ok { r with cfmts := r.cfmts ++ [c] }
   | "amcc.root" =>
     let n ← need t "ctype"
     match r.root with
@@ -272,12 +282,15 @@ def assemble (r : Raw) : Except String Db := do
   | some n =>
     if !r.ctypes.contains n then throw s!"amcc.root: ctype {n} is not declared"
   | none => pure ()
+  for c in r.cfmts do
+    if !r.ctypes.contains c then throw s!"dmmeta.cfmt: ctype {c} is not declared"
   .ok { ctypes := r.ctypes.map (fun n =>
           { name := n
           , fields := (r.fields.filter (fun cf => cf.1 == n)).map Prod.snd
           , comment := ((r.comments.find? (fun c => c.1 == n)).map Prod.snd).getD "" })
       , attrs  := r.attrs
-      , root   := r.root }
+      , root   := r.root
+      , cfmts  := r.cfmts }
 
 /-- **Located tuples into a schema.** Record-level rejections are prefixed
 with the line they came from; the whole-file conditions `assemble` checks are
@@ -325,10 +338,16 @@ def rootTuple (n : Ident) : Tuple :=
 
 /-- **A schema as tuples**, grouped by head as the ssim directory groups them
 by file, and in declaration order within each head. -/
+def cfmtTuple (c : Ident) : Tuple :=
+  { head := "dmmeta.cfmt"
+  , attrs := [⟨"cfmt", c ++ ".String"⟩, ⟨"printfmt", "Tuple"⟩, ⟨"read", "Y"⟩, ⟨"print", "Y"⟩,
+              ⟨"sep", ""⟩, ⟨"genop", "Y"⟩, ⟨"comment", ""⟩] }
+
 def ofDb (d : Db) : List Tuple :=
   d.ctypes.map ctypeTuple
     ++ d.ctypes.flatMap (fun c => c.fields.map (fieldTuple c.name))
     ++ d.attrs.map attrTuple
+    ++ d.cfmts.map cfmtTuple
     ++ (match d.root with | none => [] | some n => [rootTuple n])
 
 /-- **A schema as ssim text.** -/

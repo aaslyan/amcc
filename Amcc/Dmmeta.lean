@@ -403,6 +403,10 @@ structure Db where
   /-- The database ctype, if there is one: `amc`'s `FDb`, the single global
   whose fields are the pools and the indexes. -/
   root   : Option Ident := none
+  /-- The ctypes with a `dmmeta.cfmt cfmt:<ctype>.String printfmt:Tuple
+  read:Y print:Y` record: read from and printed as one ssim line (card
+  `ssim-read`). -/
+  cfmts  : List Ident := []
   deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace Db
@@ -499,7 +503,10 @@ def builtins : List Ctype :=
   , { name := "char", scalar := some .u8 }
   , { name := "u32",  scalar := some .u32 }
   , { name := "u64",  scalar := some .u64 }
-  , { name := "bool", scalar := some .bool } ]
+  , { name := "bool", scalar := some .bool }
+  -- card `ssim-read`: a signed 64-bit value, stored as its two's complement
+  -- `u64` (CSubset has no signed type); read and printed as signed
+  , { name := "i64",  scalar := some .u64 } ]
 
 /-- A `Db` with the builtins prepended, which is what the checker and the
 lowering both work against. -/

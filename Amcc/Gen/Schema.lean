@@ -6,6 +6,7 @@ import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
+import Amcc.Templates.Ssim
 
 /-!
 # A whole schema into one translation unit
@@ -263,8 +264,20 @@ def genSchema (d0 : Db) : Except String Program := do
   let pools := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype == .Tpool)
   let rest := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype != .Tpool)
   let xfuns := xrefs.flatMap (fun (e, xs) => [xrefMaybeDef e xs, unxrefDef e xs])
-  return { structs
-         , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
-         , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs) }
+  -- card `ssim-read`: an `i64` sorts unsigned in the ordered indexes
+  for a in full.attrs do
+    match a.data with
+    | .sortfld c f =>
+      if ((full.field? c f).map (·.arg)) == some "i64" then
+        throw s!"{c}.{f}: an i64 field cannot be a sort key"
+    | _ => pure ()
+  -- card `ssim-read`: each `cfmt` ctype's reader and printer, then the
+  -- library functions they call
+  let ssim ← Templates.Ssim.gen full
+  let p : Program :=
+    { structs
+    , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
+    , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs) ++ ssim }
+  return if ssim.isEmpty then p else Amcc.Gen.SsimLib.withLib p
 
 end Amcc.Gen
