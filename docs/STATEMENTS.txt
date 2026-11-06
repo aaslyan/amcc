@@ -310,6 +310,10 @@ Amcc.Gen.Empty.Bh.rep_zero :
   ∀ {t : Amcc.Gen.BheapC.Bh} {m : CSubset.Mem} {o : CSubset.Path},
     Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.bheapZ t) → t.Rep m o []
 
+Amcc.Gen.Empty.G.rep_zero :
+  ∀ {t : Amcc.Gen.ThashC.G} {m : CSubset.Mem} {o : CSubset.Path},
+    Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.thashGZ t) → t.Rep m o []
+
 Amcc.Gen.Empty.Llist.rep_zero :
   ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path},
     Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.llistZ c) → Amcc.Gen.Llist.Rep c m o []

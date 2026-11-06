@@ -74,6 +74,7 @@ def main():
         return [f for f, t in scal[r] if t == "bool"]
 
     nidx = 0
+    srnd0 = random.Random(seed * 104729 + 3)
     for r in rows:
         # owners: the root, and every row ctype `r` points up to
         owners = ["Root"] + [t for _, t in ups[r]]
@@ -92,7 +93,10 @@ def main():
                     attrs.append(f"dmmeta.sortfld  field:{o}.{name}  sortfld:{r}.{rnd.choice(ints(r))}")
                 elif rt == "Thash":
                     op = "  open:Y" if rnd.random() < 0.5 else ""
-                    attrs.append(f"dmmeta.thash  field:{o}.{name}  hashfld:{r}.{rnd.choice(ints(r))}  unique:Y{op}")
+                    # card `thash-nonunique`: unique:N for a chained hash, a third of the time
+                    # (drawn from the second stream, so the other draws of a seed are unchanged)
+                    uq = "N" if not op and srnd0.random() < 1 / 3 else "Y"
+                    attrs.append(f"dmmeta.thash  field:{o}.{name}  hashfld:{r}.{rnd.choice(ints(r))}  unique:{uq}{op}")
                 conds = ["true", "true"] + [f'"row.{b}"' for b in bools(r)] + [f'"!row.{b}"' for b in bools(r)] \
                     + [f'"row.{x} != 0"' for x in ints(r)]
                 cond = rnd.choice(conds)
@@ -113,7 +117,8 @@ def main():
             # (no xref: an xref over a string key is not generated yet)
             if srnd.random() < 0.5:
                 fields.append(("Root", f"ind_{r.lower()}_name", r, "Thash"))
-                attrs.append(f"dmmeta.thash  field:Root.ind_{r.lower()}_name  hashfld:{r}.name  unique:Y")
+                uq = "N" if srnd.random() < 1 / 3 else "Y"
+                attrs.append(f"dmmeta.thash  field:Root.ind_{r.lower()}_name  hashfld:{r}.name  unique:{uq}")
         if srnd.random() < 0.3:
             fields.append((r, "code", "char", "Smallstr"))
             attrs.append(f"dmmeta.smallstr  field:{r}.code  length:{srnd.randint(1, 12)}"

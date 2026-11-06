@@ -276,6 +276,26 @@ Requirement properties: `find_some`, `find_none` (on `Find`'s result),
 yet: the view rule (`vcall_*`, card `smallstr-view`) and an `IxSpec`, so an
 xref over a string-keyed hash is listed as not covered.
 
+### `Thash` with `unique:N` (card `thash-nonunique`)
+
+`ThashC.G` carries `uniq : Bool` (default `true`); `G.Rep`'s "no two rows
+have one key" holds only when `uniq = true`. A `unique:N` field is stated
+through `G` at `uniq = false`: at the scalar key `Th.toGU false`
+(`findCodeU`, `hashCodeU`), or at the string key `ThashStr.strG c k false`
+(`ThashStr.findCode`, `ThashStr.hashCode`). `InsertMaybe` has no duplicate
+search (`amc`: `if (thash.unique)` guards it).
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `G.find_spec_nu` | `Find(o, kv)`, `kv` standing for key `k` | `x` with `G.FindRel`: `x = NULL` exactly when no row of `rs` has key `k`; else `x ∈ rs` with key `k` — which one is not stated | unchanged | nothing |
+| `G.insertMaybeNu_spec` | `InsertMaybe(o, q)`, `uniq = false`, `q ∉ rs` ready | `true` | `Rep … (q :: rs)` (keys may repeat); with `buckets_n ≥ |rs| + 1` before, `buckets_n` unchanged | `opW m o (q :: rs)`; or a trap when the growth it needs is refused, only when `buckets_n < |rs| + 1` |
+| `G.insertMaybeNu_reserved` | as above, with `|rs| + 1 ≤ buckets_n` | `true` | as above; **never traps** | as above |
+
+`remove_spec`, `reserve_spec`, `absReserve_spec`, `n_spec`, `inHashQ_spec`
+hold for either value of `uniq`. `G.find_spec` (the row `rs.find?` gives) is
+`find_spec_nu` with `uniq = true`. Not yet: an `IxSpec` for `G`, so an `xref`
+over a `unique:N` or string-keyed hash is listed as not covered.
+
 ## `Thash open:Y` (`Amcc.Gen.OhashC`, `Amcc/Gen/OhashC.lean` … `OhashProof.lean`)
 
 AMCC's open-addressing variant (`docs/DIVERGENCE.md` §4.13): the same

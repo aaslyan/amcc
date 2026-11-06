@@ -12,7 +12,7 @@
 | reference template | the chained `Thash` (`unique:Y`) itself: this card parameterizes it |
 | shared files touched | `Dmmeta.lean` (lift the rejection), `Schema.lean` (pass `unique`), `Statements.lean` (`hasIxSpec`, the spec table for `unique:N`), `View/Ix.lean` (`thashV` for both), `View/Read.lean` (a relational find rule), `View/Laws.lean`, `docs/API.md` |
 | budget | S1–S2 2 h, S3 1 h, S4 6 h, S5 1 h |
-| status | `todo` |
+| status | `S6` (call specifications proved, 2026-11-05; §5.2–5.4 moved to card `thash-g-ixspec`; report `docs/port/reports/thash-nonunique.md`) |
 
 ## 1. Scope
 
