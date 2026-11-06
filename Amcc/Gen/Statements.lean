@@ -119,6 +119,17 @@ def thashOps : List (String × String) :=
   , ("InsertMaybe", "Thash.insertMaybeDef T.c T.key"), ("Find", "Thash.findDef T.c T.key T.kt")
   , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c") ]
 
+/-- A string-keyed `Thash`'s functions (card `thash-strkey`), from the field's
+`th` (written `T`, a `ThashC.G`) and its key field's name (written `@K`). -/
+def thashStrOps : List (String × String) :=
+  [ ("Hash", "Thash.hashStrDef T.c"), ("AbsReserve", "Thash.absReserveDef T.c"), ("Reserve", "Thash.reserveDef T.c")
+  , ("InsertMaybe", "Thash.insertMaybeStrDef T.c @K"), ("Find", "Thash.findStrDef T.c @K")
+  , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c") ]
+
+/-- The key field of a string-keyed `Thash`, mangled. -/
+def strKeyOf (d : Dmmeta.Db) (ix : Indexed) : Option CSubset.Ident :=
+  if ix.openHash then none else (Dmmeta.thashStrKey? d ix.ownerName ix.field.name).map (Dmmeta.mangle ·.1)
+
 /-- `Thash`'s call specifications: the operation, the theorem (in
 `ThashC.Th`), and its arguments after the field (`!V`: `Valid`, else a
 lookup). -/
@@ -209,7 +220,10 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Rbtree => some ⟨ix, .Rbtree, rbtreeOps.map (fun (op, tm, i) => (op, tm.replace "T." s!"tr_{t}.", i))⟩
     | .Thash =>
       if ix.openHash then some ⟨ix, .Thash, ohashOps.map (fun (op, tm) => (op, tm.replace "T." s!"oh_{t}.", false))⟩
-      else some ⟨ix, .Thash, thashOps.map (fun (op, tm) => (op, tm.replace "T." s!"th_{t}.", false))⟩
+      else match strKeyOf d ix with
+        | some k => some ⟨ix, .Thash, thashStrOps.map (fun (op, tm) =>
+            (op, (tm.replace "T." s!"th_{t}.").replace "@K" k.quote, false))⟩
+        | none => some ⟨ix, .Thash, thashOps.map (fun (op, tm) => (op, tm.replace "T." s!"th_{t}.", false))⟩
     | .Tpool =>
       let xrefs := (xrefsByElem d ixs).toOption.getD []
       let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
@@ -300,11 +314,45 @@ theorem {t}_reads (o : Path) (zs : List Path) :
 "
   return out
 
-/-- One `Thash` field's section: the chained table's theorems (`ThashC.Th`),
-or the open one's (`OhashC.Oh`). -/
-def thashSection (pf : Proved) : String := Id.run do
+/-- One string-keyed `Thash` field's section (card `thash-strkey`): the
+general table's theorems (`ThashC.G`) at the string key (`ThashStr`). -/
+def thashStrSection (pf : Proved) (k : CSubset.Ident) : String := Id.run do
   let ix := pf.ix
   let t := tag ix
+  let th := s!"th_{t}"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`, string key `{k}`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {th}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{th}.c"
+  out := out ++ s!"theorem {t}_lk_span_eq : lookupFun program \"span_eq\" = .ok SpanLib.eqDef := by rfl\n\n"
+  let code := s!"(ThashStr.insertCode {t}_lk_Hash {t}_lk_span_eq)"
+  let terms : List (String × String × String) :=
+    [ ("Hash", "ThashStr.hash_spec", s!"@ThashStr.hash_spec program {th}.c {t}_lk_Hash")
+    , ("Find", "ThashStr.find_spec", s!"@ThashStr.find_spec program {th}.c {k.quote} {t}_lk_Find {t}_lk_Hash {t}_lk_span_eq")
+    , ("Remove", "ThashC.G.remove_spec", s!"@ThashC.G.remove_spec {th} {t}_valid program {t}_lk_Remove")
+    , ("AbsReserve", "ThashC.G.absReserve_spec", s!"@ThashC.G.absReserve_spec {th} {t}_valid program {t}_lk_AbsReserve")
+    , ("Reserve", "ThashC.G.reserve_spec",
+        s!"@ThashC.G.reserve_spec {th} {t}_valid program {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("InsertMaybe", "ThashC.G.insertMaybe_spec",
+        s!"@ThashC.G.insertMaybe_spec {th} {t}_valid program _ _ _ {t}_lk_InsertMaybe {code} {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("InsertMaybeReserved", "ThashC.G.insertMaybe_reserved",
+        s!"@ThashC.G.insertMaybe_reserved {th} {t}_valid program _ _ _ {t}_lk_InsertMaybe {code} {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("N", "ThashC.G.n_spec", s!"@ThashC.G.n_spec {th} program {t}_lk_N")
+    , ("InHashQ", "ThashC.G.inHashQ_spec", s!"@ThashC.G.inHashQ_spec {th} program {t}_lk_InHashQ") ]
+  for (op, thm, term) in terms do
+    out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
+/-- One `Thash` field's section: the chained table's theorems (`ThashC.Th`),
+or the open one's (`OhashC.Oh`). -/
+def thashSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  if let some k := strKeyOf d ix then
+    return thashStrSection pf k
   let th := if ix.openHash then s!"oh_{t}" else s!"th_{t}"
   let ns := if ix.openHash then "OhashC.Oh" else "ThashC.Th"
   let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`{if ix.openHash then ", open" else ""}) -/\n\n"
@@ -540,7 +588,7 @@ def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   match ix.field.reftype with
   | .Llist | .Rbtree | .Bheap => true
   | .Thash => match d.attr? .thash ix.ownerName ix.field.name with
-    | some (.thash _ _ u _) => u
+    | some (.thash _ _ u _) => u && (strKeyOf d ix).isNone   -- a string key's IxSpec: not yet
     | _ => false
   | _ => false
 
@@ -691,7 +739,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   match pf.rt with
   | .Rbtree => rbtreeSection pf
   | .Tpool => tpoolSection d ixs pf
-  | .Thash => thashSection pf
+  | .Thash => thashSection d pf
   | .Ptr => ptrSection pf
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
@@ -714,7 +762,9 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Bheap => some s!"(Bheap.emit bh_{t}.c bh_{t}.key).funs"
   | .Thash =>
     if ix.openHash then some s!"(Ohash.emit oh_{t}.c oh_{t}.key oh_{t}.kt).funs"
-    else some s!"(Thash.emit th_{t}.c th_{t}.key th_{t}.kt).funs"
+    else match strKeyOf d ix with
+      | some k => some s!"(Thash.emitStr th_{t}.c {k.quote}).funs"
+      | none => some s!"(Thash.emit th_{t}.c th_{t}.key th_{t}.kt).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
@@ -1535,7 +1585,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     else if ix.field.reftype == .Thash then
       let (k, kt) := hashKey d ix
       if ix.openHash then s!"def oh_{tag ix} : OhashC.Oh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
-      else s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+      else match strKeyOf d ix with
+        | some sk => s!"def th_{tag ix} : ThashC.G := ThashStr.strG ctx_{tag ix} {sk.quote}\n\n"
+        | none => s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
     else if ix.field.reftype == .Bheap then
       let (k, kt) := sortKey d ix
       s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
@@ -1563,6 +1615,7 @@ import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
+import Amcc.Gen.ThashStr
 import Amcc.Gen.OhashProof
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof

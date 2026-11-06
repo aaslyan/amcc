@@ -702,9 +702,21 @@ abbrev Distinct : Prop := t.toG.Distinct
 theorem Valid.distinct {t : Th} (hv : t.Valid) : t.Distinct := G.Valid.distinct hv
 abbrev removed (m : Mem) (o q : Path) (b : Nat) (vs : List Value) (i : Nat) (pre post : List Path) (len : Nat) : Mem :=
   t.toG.removed m o q b vs i pre post len
-abbrev blkW (m : Mem) (o : Path) : Path → Prop := t.toG.blkW m o
-abbrev opW (m : Mem) (o : Path) (S : Path → Prop) : Path → Prop := t.toG.opW m o S
-abbrev repFp (m : Mem) (o : Path) (rs : List Path) : Path → Prop := t.toG.repFp m o rs
+/-- The block the owner's `buckets_elems` points at, as a footprint (its root
+path covers every slot). -/
+def blkW (m : Mem) (o : Path) : Path → Prop := fun w =>
+  ∃ b, rdP m o t.bE = some (.ptr ⟨.blk b, []⟩) ∧ w = ⟨.blk b, []⟩
+
+/-- **What a `Thash` operation writes**: the owner's three fields, the three
+written fields of the rows `S`, and the bucket block. -/
+def opW (m : Mem) (o : Path) (S : Path → Prop) : Path → Prop := fun w =>
+  (∃ f, f ∈ t.parFields ∧ w = fldPath o f) ∨ (∃ a f, S a ∧ f ∈ t.wFields ∧ w = fldPath a f) ∨ t.blkW m o w
+
+/-- **What the representation reads**: the owner's three fields, the rows'
+four, and the bucket block the owner points at (its root covers its slots). -/
+def repFp (m : Mem) (o : Path) (rs : List Path) : Path → Prop := fun r =>
+  (∃ f, f ∈ t.parFields ∧ r = fldPath o f) ∨ (∃ x f, x ∈ rs ∧ f ∈ t.rowFields ∧ r = fldPath x f) ∨ t.blkW m o r
+
 
 /-- **`Remove(o, q)`, `q` in the set**: the memory holds `rs.erase q`, `q`'s
 flag is clear, and only the owner's count, the links and flags of `q` and its

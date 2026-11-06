@@ -1,4 +1,5 @@
 import Amcc.Gen.ThashFind
+import Amcc.Gen.ThashInsert
 import Amcc.Gen.SpanLibMem
 import Amcc.Gen.SmallstrStrptr
 
@@ -159,8 +160,8 @@ theorem hash_mbody {cl : Cl} {m : Mem} {P : Path} {bs : List UInt8} {o n : Nat} 
     rw [List.take_of_length_le (Nat.le_of_eq hwl)]
 
 /-- **`Hash(key)`, a span of `bs`**: FNV-1a of its bytes; memory unchanged. -/
-theorem hash_spec {c : FieldCtx} {d : Nat} {m : Mem} {P : Path} {bs : List UInt8} {o n : Nat}
-    (hlk : lookupFun q (c.fn "Hash") = .ok (Thash.hashStrDef c))
+theorem hash_spec {c : FieldCtx} (hlk : lookupFun q (c.fn "Hash") = .ok (Thash.hashStrDef c))
+    {d : Nat} {m : Mem} {P : Path} {bs : List UInt8} {o n : Nat}
     (hB : readMem m P = some (.arr (bs.map .u8))) (hin : o + n ≤ bs.length) (hn : n < 4294967296) :
     callAt q d m (c.fn "Hash") [.span P o n] = .ok (m, some (.u32 (fnv (win bs o n)))) :=
   mr_callR (fr := hashFrame (.span P o n) (.u32 0) (.u32 0) (.u32 0)) hlk rfl rfl
@@ -316,5 +317,144 @@ theorem find_spec {p : Program} {c : FieldCtx} {key : Ident}
     callAt p (d + 1) m (c.fn "Find") (argsV c o ++ [kv]) =
       .ok (m, some (encPtr (rs.find? (fun r => decide (strGet key m r = some k))))) :=
   (strG c key).find_spec (kty := .span) hlk (findCode hlkH hlkE) hown hr hk d
+
+/-! ## `InsertMaybe` -/
+
+/-- **The duplicate search, string key**: walking chain `ch` with `span_eq`, it
+ends with `_ret` true exactly when no row on the chain has `q`'s key. -/
+theorem dup_scan {p : Program} (key : Ident) (c : FieldCtx) (hlkE : lookupFun p "span_eq" = .ok eqDef)
+    (d : Nat) {Q : CSubset.Store → Outcome → Prop} {as : List Stmt} {M : Mem} {ch : List Path}
+    (hchain : Chain M (Thash.nextF c) ch.head? ch) (hks : ∀ r ∈ ch, (strGet key M r).isSome)
+    {q : Path} {kq : List UInt8} (hqk : strGet key M q = some kq) {len : Nat} (hlen : ch.length ≤ len)
+    (hlen32 : len + 1 < 2 ^ 32) {loc : Env}
+    (he : loc.get? "_e" = some (encPtr ch.head?)) (hret : loc.get? "_ret" = some (.bool true))
+    (hrow : loc.get? "row" = some (.ptr q)) (hbd : loc.get? "_bd" = some (.u32 (UInt32.ofNat len + 1)))
+    (hit : (loc.get? "_it").isSome) (heq : (loc.get? "_eq").isSome)
+    (k : ∀ loc' (w : Bool), (w = true ↔ ∀ r ∈ ch, strGet key M r ≠ some kq) → loc'.get? "_ret" = some (.bool w) →
+      (∀ y, y ≠ "_e" → y ≠ "_ret" → y ≠ "_it" → y ≠ "_eq" → loc'.get? y = loc.get? y) →
+      Ex p (cl p (d + 1)) as (M.toStore loc') Q) :
+    Ex p (cl p (d + 1)) (Thash.dupStr c key :: as) (M.toStore loc) Q := by
+  have hlen1 : (UInt32.ofNat len + 1).toNat = len + 1 := by
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat']; simp; omega
+  let Fr : Env → Prop := fun loc' => ∀ y, y ≠ "_e" → y ≠ "_ret" → y ≠ "_it" → y ≠ "_eq" → loc'.get? y = loc.get? y
+  let L : Nat → CSubset.Store → Prop := fun i σ => ∃ loc', σ = M.toStore loc' ∧ Fr loc' ∧
+    (loc'.get? "_it").isSome ∧ (loc'.get? "_eq").isSome ∧
+    ((∃ pre suf, ch = pre ++ suf ∧ pre.length = i ∧ (∀ r ∈ pre, strGet key M r ≠ some kq) ∧
+        Chain M (Thash.nextF c) suf.head? suf ∧
+        loc'.get? "_e" = some (encPtr suf.head?) ∧ loc'.get? "_ret" = some (.bool true)) ∨
+      ((∃ r ∈ ch, strGet key M r = some kq) ∧ loc'.get? "_ret" = some (.bool false) ∧
+        ∃ pv, loc'.get? "_e" = some (encPtr pv)))
+  let E : CSubset.Store → Prop := fun σ => ∃ loc' w, σ = M.toStore loc' ∧
+    (w = true ↔ ∀ r ∈ ch, strGet key M r ≠ some kq) ∧ loc'.get? "_ret" = some (.bool w) ∧ Fr loc'
+  refine ex_forW_inv (n := len + 1) (by rw [evalIndex_var hbd, hlen1]) L E ?_ ?_
+    ⟨loc, rfl, fun _ _ _ _ _ => rfl, hit, heq, Or.inl ⟨[], ch, rfl, rfl, fun _ h => by simp at h, hchain, he, hret⟩⟩
+    (fun σ' ⟨loc', w, h1, h2, h3, h4⟩ => h1 ▸ k loc' w h2 h3 h4)
+  · rintro i σ hi ⟨loc', rfl, hfr, hit', heq', hst⟩
+    rw [toStore_setLocal]
+    generalize hl : loc'.set "_it" (.u32 (UInt32.ofNat i)) = l1
+    have hl1 : ∀ y, y ≠ "_it" → l1.get? y = loc'.get? y := fun y hy => by rw [← hl, Env.get?_set_ne _ hy]
+    have hfr' : Fr l1 := fun y a b c' e => by rw [hl1 y c']; exact hfr y a b c' e
+    have hrow' : l1.get? "row" = some (.ptr q) := by
+      rw [hfr' "row" (by decide) (by decide) (by decide) (by decide)]; exact hrow
+    have hit1 : (l1.get? "_it").isSome := by rw [← hl, Env.isSome_get?_set]; exact hit'
+    have heq1 : (l1.get? "_eq").isSome := by rw [hl1 _ (by decide)]; exact heq'
+    rcases hst with ⟨pre, suf, hch, hpl, hpre, hsuf, he', hret'⟩ | ⟨hfound, hret', pv, he'⟩
+    · have he'' := (hl1 "_e" (by decide)).trans he'
+      have hret'' := (hl1 "_ret" (by decide)).trans hret'
+      cases suf with
+      | nil =>
+        refine Or.inl ⟨ev_land_false (RbtreeC.ev_ne_null_ptr he'' _), _, true, rfl,
+          ⟨fun _ r hr => hpre r (by rw [hch, List.append_nil] at hr; exact hr), fun _ => rfl⟩, hret'', hfr'⟩
+      | cons r rest =>
+        obtain ⟨-, nr, hnx, hrest⟩ := hsuf
+        have hrc : r ∈ ch := by rw [hch]; simp
+        obtain ⟨sr, hsr⟩ := Option.isSome_iff_exists.mp (hks r hrc)
+        refine Or.inr ⟨ev_land_true (RbtreeC.ev_ne_null_ptr he'' _) (ev_var hret''), ?_⟩
+        obtain ⟨bs, kr, hks1, hB, hkb, hw⟩ := ev_keySpan (x := "_e") (m := M) (loc := l1) he'' hsr
+        obtain ⟨bsq, kkq, hks2, hBq, hkbq, hwq⟩ := ev_keySpan (x := "row") (m := M) (loc := l1) hrow' hqk
+        refine ex_call_to (d := d) heq1 (args2 hks1 hks2)
+          (Amcc.Gen.SpanLibMem.eq_mspec (q := p) hlkE hB (by omega) (Nat.lt_of_lt_of_le kr.toNat_lt (by decide))
+            hBq (by omega) (Nat.lt_of_lt_of_le kkq.toNat_lt (by decide))) ?_
+        rw [hw, hwq]
+        generalize hl2 : l1.set "_eq" (.bool (decide (sr = kq))) = l2
+        have hq2 : l2.get? "_eq" = some (.bool (decide (sr = kq))) := by
+          rw [← hl2, Env.get?_set_self]; obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp heq1; rw [hv]; rfl
+        have h2 : ∀ y, y ≠ "_eq" → l2.get? y = l1.get? y := fun y hy => by rw [← hl2, Env.get?_set_ne _ hy]
+        refine ex_ifB (ev_var hq2) (fun hb => ?_) (fun hb => ?_)
+        · have hm : sr = kq := of_decide_eq_true hb
+          refine s_var (by rw [h2 _ (by decide), hret'']; rfl) rfl (Amcc.Exec.ex_nil ⟨rfl, _, rfl, ?_, ?_, ?_,
+            Or.inr ⟨⟨r, hrc, hm ▸ hsr⟩, ?_, some r, ?_⟩⟩)
+          · intro y a b c' e; rw [Env.get?_set_ne _ b, h2 y e]; exact hfr' y a b c' e
+          · rw [Env.isSome_get?_set, h2 _ (by decide)]; exact hit1
+          · rw [Env.get?_set_ne _ (by decide), hq2]; rfl
+          · rw [Env.get?_set_self, h2 _ (by decide), hret'']; rfl
+          · rw [Env.get?_set_ne _ (by decide), h2 _ (by decide), he'']; rfl
+        · have hm : sr ≠ kq := of_decide_eq_false hb
+          refine s_var (by rw [h2 _ (by decide), he'']; rfl) (ev_pq (by rw [h2 _ (by decide)]; exact he'') hnx)
+            (Amcc.Exec.ex_nil ⟨rfl, _, rfl, ?_, ?_, ?_, Or.inl ⟨pre ++ [r], rest, ?_, ?_, ?_, hrest.head ▸ hrest, ?_, ?_⟩⟩)
+          · intro y a b c' e; rw [Env.get?_set_ne _ a, h2 y e]; exact hfr' y a b c' e
+          · rw [Env.isSome_get?_set, h2 _ (by decide)]; exact hit1
+          · rw [Env.get?_set_ne _ (by decide), hq2]; rfl
+          · rw [hch]; simp
+          · simp [hpl]
+          · intro r' hr'
+            rcases List.mem_append.mp hr' with h | h
+            · exact hpre r' h
+            · simp at h; subst h; rw [hsr]; simpa using hm
+          · rw [Env.get?_set_self, h2 _ (by decide), he'']; simp [hrest.head]
+          · rw [Env.get?_set_ne _ (by decide), h2 _ (by decide)]; exact hret''
+    · have he'' := (hl1 "_e" (by decide)).trans he'
+      have hret'' := (hl1 "_ret" (by decide)).trans hret'
+      have hg : evalExpr (M.toStore l1) (land (notNull "_e" c.elem) (rv "_ret")) = .ok (.bool false) := by
+        cases pv with
+        | none => exact ev_land_false (RbtreeC.ev_ne_null_ptr he'' _)
+        | some _ => exact ev_land_true (RbtreeC.ev_ne_null_ptr he'' _) (ev_var hret'')
+      refine Or.inl ⟨hg, _, false, rfl, ⟨(fun h => nomatch h), fun h => ?_⟩, hret'', hfr'⟩
+      obtain ⟨r, hr, hkr⟩ := hfound
+      exact absurd hkr (h r hr)
+  · rintro σ ⟨loc', rfl, hfr, -, -, hst⟩
+    rcases hst with ⟨pre, suf, hch, hpl, -⟩ | ⟨hfound, hret', -⟩
+    · exfalso
+      have : pre.length ≤ ch.length := by rw [hch]; simp
+      omega
+    · refine ⟨_, false, rfl, ⟨(fun h => nomatch h), fun h => ?_⟩, by rw [Env.get?_set_ne _ (by decide)]; exact hret',
+        fun y a b c' e => by rw [Env.get?_set_ne _ c']; exact hfr y a b c' e⟩
+      obtain ⟨r, hr, hkr⟩ := hfound
+      exact absurd hkr (h r hr)
+
+/-- The string key's `InsertMaybe` parts. -/
+theorem insertCode {p : Program} {c : FieldCtx} {key : Ident}
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c)) (hlkE : lookupFun p "span_eq" = .ok eqDef) :
+    (strG c key).InsertCode p (Thash.keySpan key "row") (Thash.dupStr c key) [boolL "_eq"] where
+  consts ld h := by simp only [List.mem_singleton] at h; subst h; exact Or.inl ⟨_, rfl⟩
+  fresh y h := by simp [boolL, LocalDef.zeroed] at h; subst h; decide
+  hash := @fun m loc q k d hrow hk => by
+    obtain ⟨bs, kk, hev, hB, hkb, hw⟩ := ev_keySpan hrow hk
+    refine ⟨_, hev, ?_⟩
+    rw [← hw]
+    exact hash_spec hlkH hB (by omega) (Nat.lt_of_lt_of_le kk.toNat_lt (by decide))
+  dup := @fun d Q as M ch hchain hks q kq hqk len hlen hlen32 loc he hret hrow hbd hit hxs k =>
+    dup_scan key c hlkE d hchain hks hqk hlen hlen32 he hret hrow hbd hit
+      (hxs "_eq" (by simp [boolL, LocalDef.zeroed]))
+      (fun loc' w hw hret' hfr => k loc' w hw hret' (fun y a b c' e => hfr y a b c' (by
+        simpa [boolL, LocalDef.zeroed] using e)))
+
+/-! ## Requirement properties (on lists) -/
+
+/-- `Find` returns `r` only if `r` is in and its key bytes are `k`. -/
+theorem find_some {rs : List Path} {get : Path → Option (List UInt8)} {k : List UInt8} {r : Path}
+    (h : rs.find? (fun r => decide (get r = some k)) = some r) : r ∈ rs ∧ get r = some k :=
+  ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
+
+/-- `Find` returns `NULL` only if no row's key bytes are `k`. -/
+theorem find_none {rs : List Path} {get : Path → Option (List UInt8)} {k : List UInt8}
+    (h : rs.find? (fun r => decide (get r = some k)) = none) : ∀ r ∈ rs, get r ≠ some k :=
+  fun r hr e => by simpa [e] using List.find?_eq_none.mp h r hr
+
+/-- The indexed rows have pairwise different key bytes. -/
+theorem keys_distinct {c : FieldCtx} {key : Ident} {m : Mem} {o : Path} {rs : List Path}
+    (hr : (strG c key).Rep m o rs) : rs.Pairwise (fun a b => strGet key m a ≠ strGet key m b) := by
+  obtain ⟨_, _, _, _, _, _, _, _, hkeys, -⟩ := hr
+  exact hkeys
 
 end Amcc.Gen.ThashStr
