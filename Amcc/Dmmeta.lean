@@ -455,6 +455,12 @@ def thashOpen (d : Db) (owner f : Ident) : Bool :=
   | some (.thash _ _ _ o) => o
   | _ => false
 
+/-- Whether a `Thash` is `unique:Y` (card `thash-nonunique`: `unique:N`). -/
+def thashUnique (d : Db) (owner f : Ident) : Bool :=
+  match d.attr? .thash owner f with
+  | some (.thash _ _ u _) => u
+  | _ => true
+
 /-- A joined record belongs to the table it was asked for. Needed wherever a
 view has to rule out the wrong payload. -/
 theorem attr?_tag {d : Db} {tag : AttrTag} {owner f : Ident} {a : AttrData}
@@ -1061,7 +1067,8 @@ def checkRecord (d : Db) (a : Attr) : List String :=
               | some (_, .rpascal) => if o then [s!"{loc}: open:Y requires a scalar key"] else []
               | some _ => [s!"{loc}: key {c}.{x} is a padded Smallstr"]
               | none => [s!"{loc}: hash field {c}.{x} is not an integer field"])
-        ++ (if u then [] else [s!"{loc}: only unique:Y is supported"])
+        -- card `thash-nonunique`: `unique:N` for the chained hash
+        ++ (if u || !o then [] else [s!"{loc}: open:Y requires unique:Y"])
       | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       | .xref ic via =>
@@ -1540,9 +1547,11 @@ def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
 -- a hash over a bool
 #guard check (r1With { ctype := "D", field := "ind_it", data := .thash "It" "on" true })
   == ["thash D.ind_it: hash field It.on is not an integer field"]
--- a non-unique hash
-#guard check (r1With { ctype := "D", field := "ind_it", data := .thash "It" "id" false })
-  == ["thash D.ind_it: only unique:Y is supported"]
+-- a non-unique hash (card `thash-nonunique`)
+#guard check (r1With { ctype := "D", field := "ind_it", data := .thash "It" "id" false }) == []
+-- a non-unique open hash
+#guard check (r1With { ctype := "D", field := "ind_it", data := .thash "It" "id" false true })
+  == ["thash D.ind_it: open:Y requires unique:Y"]
 -- a list without its tail
 #guard check (r1With { ctype := "D", field := "zd_it", data := .llist false true })
   == ["llist D.zd_it: only havetail:Y havecount:Y is supported"]

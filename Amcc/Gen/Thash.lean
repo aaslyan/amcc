@@ -108,6 +108,27 @@ def insertMaybeG (harg : Expr) (dup : Stmt) (xs : List LocalDef) : FunDef :=
 
 def insertMaybeDef : FunDef := insertMaybeG c (rf "row" key) (dupLoop c key) []
 
+/-- `InsertMaybe` of a `unique:N` hash (card `thash-nonunique`), given how the
+row's key goes to `Hash` (`harg`): no duplicate search, the row is pushed on
+its chain, and the answer is `true` (`amc`: `if (thash.unique)` guards the
+scan). -/
+def insertMaybeNuG (harg : Expr) : FunDef :=
+  c.fnP "InsertMaybe" [("row", c.eT)] (some (.scalar .bool)) [boolL "_ret", u32L "_idx", bucketsL c "_b"]
+    [ set (lv "_ret") (bl true)
+    , when (lnot (rf "row" (inF c)))
+      [ callTo "_idx" (c.fn "Hash") [harg]
+      , set (fx "row" (hashF c)) (rv "_idx")
+      , call (c.fn "Reserve") (c.args ++ [u32l 1])
+      , set (lv "_idx") (.bin .band (rf "row" (hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
+      , set (lv "_b") (c.rpf "buckets_elems")
+      , set (fx "row" (nextF c)) (.rd (slot "_b" "_idx"))
+      , set (slot "_b" "_idx") (rv "row")
+      , set (fx "row" (inF c)) (bl true)
+      , set (c.pf "n") (add (c.rpf "n") (u32l 1)) ]
+    , ret (rv "_ret") ]
+
+def insertMaybeNuDef : FunDef := insertMaybeNuG c (rf "row" key)
+
 /-- `Find`, given the key's parameter type, the walk of the chain from `_e`
 (`scan`) and the locals it adds (`xs`). -/
 def findG (kty : ValTy) (scan : List Stmt) (xs : List LocalDef) : FunDef :=
@@ -175,6 +196,8 @@ def dupStr : Stmt :=
 
 def insertMaybeStrDef : FunDef := insertMaybeG c (keySpan key "row") (dupStr c key) [boolL "_eq"]
 
+def insertMaybeNuStrDef : FunDef := insertMaybeNuG c (keySpan key "row")
+
 /-- The walk, string key: until `span_eq` holds or the chain ends. -/
 def scanStr : List Stmt :=
   [ set (lv "_eq") (bl false)
@@ -184,18 +207,20 @@ def scanStr : List Stmt :=
 
 def findStrDef : FunDef := findG c .span (scanStr c key) [boolL "_eq"]
 
-def emitStr : Emit where
+def emitStr (uniq : Bool := true) : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
                   (c.pfN "n", .scalar .u32)]
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [hashStrDef c, absReserveDef c, reserveDef c, insertMaybeStrDef c key, findStrDef c key,
+  funs := [hashStrDef c, absReserveDef c, reserveDef c,
+           if uniq then insertMaybeStrDef c key else insertMaybeNuStrDef c key, findStrDef c key,
            removeDef c, nDef c, inHashQDef c]
 
-def emit : Emit where
+def emit (uniq : Bool := true) : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
                   (c.pfN "n", .scalar .u32)]
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [hashDef c kt, absReserveDef c, reserveDef c, insertMaybeDef c key, findDef c key kt,
+  funs := [hashDef c kt, absReserveDef c, reserveDef c,
+           if uniq then insertMaybeDef c key else insertMaybeNuDef c key, findDef c key kt,
            removeDef c, nDef c, inHashQDef c]
 
 end Amcc.Gen.Thash

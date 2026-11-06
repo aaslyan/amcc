@@ -1,0 +1,25 @@
+dmmeta.ctype  ctype:Shop      comment:"Root: orders by status (non-unique) and by id (unique)"
+dmmeta.ctype  ctype:Customer  comment:"A customer, with its orders by day (non-unique)"
+dmmeta.ctype  ctype:Order     comment:"An order of one customer"
+
+dmmeta.field  field:Order.id          arg:u64       reftype:Pkey   comment:"Unique id: the unique hash's key"
+dmmeta.field  field:Order.status      arg:u8        reftype:Val    comment:"Status: many orders share one"
+dmmeta.field  field:Order.day         arg:u32       reftype:Val    comment:"Day: many orders of a customer share one"
+dmmeta.field  field:Order.p_customer  arg:Customer  reftype:Upptr  comment:"Owning customer"
+
+dmmeta.field  field:Customer.id         arg:u64    reftype:Pkey   comment:"Customer id"
+dmmeta.field  field:Customer.ind_day    arg:Order  reftype:Thash  comment:"The customer's orders by day (unique:N)"
+
+dmmeta.field  field:Shop.customer_pool  arg:Customer  reftype:Tpool  comment:"Customer rows"
+dmmeta.field  field:Shop.order_pool     arg:Order     reftype:Tpool  comment:"Order rows"
+dmmeta.field  field:Shop.ind_status     arg:Order     reftype:Thash  comment:"Orders by status (unique:N)"
+dmmeta.field  field:Shop.ind_order      arg:Order     reftype:Thash  comment:"Orders by id (unique:Y)"
+
+dmmeta.thash  field:Shop.ind_status     hashfld:Order.status  unique:N
+dmmeta.thash  field:Shop.ind_order      hashfld:Order.id      unique:Y
+dmmeta.thash  field:Customer.ind_day    hashfld:Order.day     unique:N
+dmmeta.xref   field:Shop.ind_status     inscond:true  via:""
+dmmeta.xref   field:Shop.ind_order      inscond:true  via:""
+dmmeta.xref   field:Customer.ind_day    inscond:true  via:Order.p_customer
+
+amcc.root  ctype:Shop  comment:""

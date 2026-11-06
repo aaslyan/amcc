@@ -182,11 +182,13 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
   | .Thash =>
     -- card `thash-strkey`: a key that is an `rpascal` `Smallstr` field
+    -- card `thash-nonunique`: `unique:N` (chained only) has no duplicate search
+    let u := d.thashUnique ix.ownerName ix.field.name
     match thashStrKey? d ix.ownerName ix.field.name with
-    | some (x, _) => .ok (Thash.emitStr c (mangle x))
+    | some (x, _) => .ok (Thash.emitStr c (mangle x) u)
     | none => do
       let (k, t) ← keyOf .thash
-      if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t)
+      if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t u)
   | .Tary => .ok (Tary.emit c structs)
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
