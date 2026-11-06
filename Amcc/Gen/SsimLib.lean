@@ -157,14 +157,15 @@ def putStrDef : FunDef :=
 def defs : List FunDef :=
   [skipWsDef, findWsDef, findUnsafeDef, putU64Def, putI64Def, putStrDef]
 
-/-- **`p` with the span and ssim library functions it calls and does not
-define**, first. `ssim_put_i64` calls `ssim_put_u64`, so a program calling
-the former gets both. -/
+/-- **`p` with the span and ssim library functions it does not define**,
+first (the span functions before the ssim ones that use them). -/
 def withLib (p : Program) : Program :=
-  let called := p.funs.flatMap (·.body.callees)
-  let need (n : Ident) := (called.contains n || (n == "ssim_put_u64" && called.contains "ssim_put_i64"))
-    && !(p.funs.any (·.name == n))
-  let p' := { p with funs := defs.filter (fun d => need d.name) ++ p.funs }
+  let absent (n : Ident) := !(p.funs.any (·.name == n))
+  -- The readers' and printers' statements (`SsimProof.Lib`, `SsimPrint.Printers`)
+  -- cite the whole library, so all of it goes in, whichever field kinds the
+  -- schema has (`span_eq` only when called).
+  let span := SpanLib.defs.filter (fun d => d.name != "span_eq" && absent d.name)
+  let p' := { p with funs := span ++ defs.filter (fun d => absent d.name) ++ p.funs }
   SpanLib.withLib p'
 
 /-- checked by: `lake build` -/
