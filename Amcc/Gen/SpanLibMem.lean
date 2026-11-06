@@ -15,11 +15,85 @@ namespace Amcc.Gen.SpanLibMem
 open CSubset Amcc.Logic Amcc.Exec Amcc.Gen.MemStep
 open Amcc.Gen.SpanLib
 open Amcc.View (byteAt)
+open Amcc.View.SpanLib (eqFrame eqFrame_set_n eqFrame_set_i eqFrame_set_ok take_succ_eq_iff)
 open Amcc.View.SpanLib (win_length win_getElem? findByte_at findFrame findFrame_set_n findFrame_set_i
   findFrame_set_r pst pst_succ pst_length pst_zero pFrame pFrame_set_n pFrame_set_ok pFrame_set_t
   pFrame_set_lim pFrame_set_i pFrame0 win_cons parseI64_cons_ne)
 
 variable {q : Program} {cl : Cl} {m : Mem}
+
+/-- **`span_eq`, on one memory** (card `thash-strkey`). -/
+theorem eq_mbody {P P' : Path} {bs bs' : List UInt8} {o n o' n' : Nat} (iV nV : Value)
+    (hB : readMem m P = some (.arr (bs.map .u8))) (hin : o + n ≤ bs.length) (hn : n < 4294967296)
+    (hB' : readMem m P' = some (.arr (bs'.map .u8))) (hin' : o' + n' ≤ bs'.length) (hn' : n' < 4294967296) :
+    MR q cl eqBody m (eqFrame (.span P o n) (.span P' o' n') (.bool true) iV nV)
+      (fun _ r => outV r = some (.bool (decide (win bs o n = win bs' o' n')))) := by
+  unfold eqBody
+  mstep
+  rw [eqFrame_set_n]
+  by_cases hnn : n = n'
+  · subst hnn
+    have hc : (UInt32.ofNat n != UInt32.ofNat n) = false := by simp
+    mstep
+    mstep
+    have hb : evalIndex (m.toStore (eqFrame (.span P o n) (.span P' o' n)
+        (.bool true) iV (.u32 (UInt32.ofNat n)))) (.var "n") = .ok n := by
+      show (Except.ok (UInt32.ofNat n).toNat : Except Err Nat) = .ok n
+      rw [UInt32.toNat_ofNat_of_lt' hn]
+    refine mr_forN (n := n) hb
+      (fun i loc => ∃ iV, loc = eqFrame (.span P o n) (.span P' o' n)
+        (.bool (decide ((win bs o n).take i = (win bs' o' n).take i))) iV (.u32 (UInt32.ofNat n)))
+      ⟨iV, by simp⟩ (fun i loc hi ⟨iV, hloc⟩ => ?_) (fun loc ⟨iV, hloc⟩ => ?_)
+    · subst hloc
+      rw [eqFrame_set_i]
+      have hii : (UInt32.ofNat i).toNat = i :=
+        UInt32.toNat_ofNat_of_lt' (show i < 4294967296 by omega)
+      have hi' : (UInt32.ofNat i).toNat < n := by omega
+      have hlt : o + (UInt32.ofNat i).toNat < bs.length := by omega
+      have hlt' : o' + (UInt32.ofNat i).toNat < bs'.length := by omega
+      have hstep := take_succ_eq_iff (a := win bs o n) (b := win bs' o' n) (i := i)
+        (by rw [win_length hin]; exact hi) (by rw [win_length hin']; exact hi)
+      rw [win_getElem? hin hi, win_getElem? hin' hi] at hstep
+      by_cases hbyte : byteAt bs (o + i) = byteAt bs' (o' + i)
+      · have hbne : (byteAt bs (o + i) != byteAt bs' (o' + i)) = false := by simp [hbyte]
+        mstep
+        mstep
+        refine mr_nil ⟨rfl, .u32 (UInt32.ofNat i), ?_⟩
+        simp only [eqFrame, hstep, hbyte, and_true]
+      · have hbne : (byteAt bs (o + i) != byteAt bs' (o' + i)) = true := by simp [hbyte]
+        mstep
+        mstep
+        rw [eqFrame_set_ok]
+        refine mr_nil ⟨rfl, .u32 (UInt32.ofNat i), ?_⟩
+        simp only [eqFrame, hstep, hbyte, and_false, Option.some.injEq, decide_false]
+    · subst hloc
+      rw [eqFrame_set_i]
+      refine mr_ret (ev_var rfl) ?_
+      simp only [outV]
+      rw [List.take_of_length_le (Nat.le_of_eq (win_length hin)),
+        List.take_of_length_le (Nat.le_of_eq (win_length hin'))]
+  · have hc : (UInt32.ofNat n != UInt32.ofNat n') = true := by
+      simp only [bne_iff_ne, ne_eq]
+      intro h
+      exact hnn (by
+        have := congrArg UInt32.toNat h
+        rwa [UInt32.toNat_ofNat_of_lt' hn, UInt32.toNat_ofNat_of_lt' hn'] at this)
+    have hne : win bs o n ≠ win bs' o' n' := fun h => hnn (by
+      have := congrArg List.length h; rwa [win_length hin, win_length hin'] at this)
+    mstep
+    refine mr_ret rfl ?_
+    simp [outV, hne]
+
+/-- **`span_eq`, as a call, on one memory**: true exactly when the two
+windows are equal; memory unchanged. -/
+theorem eq_mspec {d : Nat} {m : Mem} {P P' : Path} {bs bs' : List UInt8} {o n o' n' : Nat}
+    (hlk : lookupFun q "span_eq" = .ok eqDef)
+    (hB : readMem m P = some (.arr (bs.map .u8))) (hin : o + n ≤ bs.length) (hn : n < 4294967296)
+    (hB' : readMem m P' = some (.arr (bs'.map .u8))) (hin' : o' + n' ≤ bs'.length) (hn' : n' < 4294967296) :
+    callAt q d m "span_eq" [.span P o n, .span P' o' n']
+      = .ok (m, some (.bool (decide (win bs o n = win bs' o' n')))) :=
+  mr_callR (fr := eqFrame (.span P o n) (.span P' o' n') (.bool true) (.u32 0) (.u32 0)) hlk
+    rfl rfl (eq_mbody _ _ hB hin hn hB' hin' hn')
 
 /-- **`span_find_byte`, on one memory.** -/
 theorem findByte_mbody {P : Path} {bs : List UInt8} {o n : Nat} {c : UInt8} (rV iV nV : Value)

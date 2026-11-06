@@ -266,4 +266,174 @@ theorem find_none {α : Type} {f : α → Option Nat} {k : Nat} {rs : List α} (
     rs.find? (fun a => f a == some k) = none :=
   List.find?_eq_none.mpr (fun r hr => by simpa using h r hr)
 
+/-! ## Any key (card `thash-strkey`)
+
+The proofs above the key do not care what it is: `KeyR` is what they use of
+it — its type, the row fields it is read from, the read, and the hash — and
+`G` is a `Thash` field with any key. `Th` (a scalar field) is `G` with the
+key `scalarKey` (`Th.toG`); its definitions above stay, and say the same
+(`Th.rep_iff`, `Th.ready_iff`). -/
+
+/-- How a `Thash` reads a row's key: the key's type, the fields it is read
+from, the read, the hash. The key depends only on its fields, and a key that
+reads has readable fields. -/
+structure KeyR where
+  K : Type
+  [deq : DecidableEq K]
+  flds : List Ident
+  get : Mem → Path → Option K
+  hash : K → UInt32
+  frame : ∀ {m m' : Mem} {r : Path}, (∀ f ∈ flds, rdP m' r f = rdP m r f) → get m' r = get m r
+  readable : ∀ {m : Mem} {r : Path} {k : K}, get m r = some k → ∀ f ∈ flds, (rdP m r f).isSome
+
+attribute [instance] KeyR.deq
+
+/-- A `Thash` field with any key. -/
+structure G where
+  c : FieldCtx
+  kr : KeyR
+
+namespace G
+
+variable (t : G)
+
+abbrev bE : Ident := t.c.pfN "buckets_elems"
+abbrev bN : Ident := t.c.pfN "buckets_n"
+abbrev cnt : Ident := t.c.pfN "n"
+abbrev nx : Ident := Thash.nextF t.c
+abbrev hv : Ident := Thash.hashF t.c
+abbrev inl : Ident := Thash.inF t.c
+
+/-- A row's fields the index reads: the key's and its three. -/
+def rowFields : List Ident := t.kr.flds ++ [t.nx, t.hv, t.inl]
+/-- The row fields it writes: all but the key's. -/
+def wFields : List Ident := [t.nx, t.hv, t.inl]
+/-- The owner's three. -/
+def parFields : List Ident := [t.bE, t.bN, t.cnt]
+
+/-- **A usable field**: its names are distinct. -/
+def Valid : Prop := (t.rowFields ++ t.parFields).Nodup
+
+instance : Decidable t.Valid := by unfold Valid; exact inferInstance
+
+/-- A row's key. -/
+def keyN (m : Mem) (r : Path) : Option t.kr.K := t.kr.get m r
+
+/-- Row `r` sits in bucket `i` of `nb`: its key reads, its stored hash is its
+key's, and the hash is `i` modulo `nb`. -/
+def Placed (m : Mem) (nb i : Nat) (r : Path) : Prop :=
+  ∃ k, t.kr.get m r = some k ∧ rdP m r t.hv = some (.u32 (t.kr.hash k)) ∧ (t.kr.hash k).toNat % nb = i
+
+/-- The bucket block `b` holds the heads of the chains `chs`, `nb` of them. -/
+def Bk (m : Mem) (b nb : Nat) (chs : List (List Path)) : Prop :=
+  readMem m ⟨.blk b, []⟩ = some (.arr (chs.map (fun ch => encPtr ch.head?))) ∧ chs.length = nb ∧
+    ∀ i (h : i < chs.length), Chain m t.nx chs[i].head? chs[i] ∧ ∀ r ∈ chs[i], t.Placed m nb i r
+
+/-- **Memory `m` holds the set `rs` at owner `o`**, as `Th.Rep`. -/
+def Rep (m : Mem) (o : Path) (rs : List Path) : Prop :=
+  ∃ nb chs, rdP m o t.bN = some (.u32 (UInt32.ofNat nb)) ∧
+    rdP m o t.cnt = some (.u32 (UInt32.ofNat rs.length)) ∧
+    ((nb = 0 ∧ rdP m o t.bE = some .null ∧ chs = []) ∨
+     (Th.IsPow nb ∧ ∃ b, rdP m o t.bE = some (.ptr ⟨.blk b, []⟩) ∧ t.Bk m b nb chs ∧
+        o.root ≠ .blk b ∧ ∀ r ∈ rs, r.root ≠ .blk b)) ∧
+    chs.flatten.Perm rs ∧ rs.Nodup ∧ (∀ r ∈ rs, rdP m r t.inl = some (.bool true)) ∧
+    rs.Pairwise (fun a b => t.keyN m a ≠ t.keyN m b) ∧ SepOn o rs ∧ rs.length + 2 < 2 ^ 29
+
+/-- A row ready to go in: flag clear, link and stored hash readable, key read. -/
+def Ready (m : Mem) (q : Path) : Prop :=
+  rdP m q t.inl = some (.bool false) ∧ (rdP m q t.nx).isSome ∧ (rdP m q t.hv).isSome ∧ (t.kr.get m q).isSome
+
+end G
+
+/-- With keys unique, the row of key `k` is the first (any key type). -/
+theorem find_unique_k {α β : Type} [DecidableEq β] {f : α → Option β} {k : β} :
+    ∀ {rs : List α} {r : α}, rs.Pairwise (fun a b => f a ≠ f b) → r ∈ rs → f r = some k →
+      rs.find? (fun a => decide (f a = some k)) = some r
+  | [], _, _, h, _ => by cases h
+  | a :: rs, r, hp, hr, hk => by
+    rw [List.pairwise_cons] at hp
+    rcases List.mem_cons.mp hr with rfl | hr
+    · simp [hk]
+    · have hne : f a ≠ some k := fun e => hp.1 r hr (e.trans hk.symm)
+      rw [List.find?_cons, decide_eq_false hne]
+      exact find_unique_k hp.2 hr hk
+
+theorem find_none_k {α β : Type} [DecidableEq β] {f : α → Option β} {k : β} {rs : List α}
+    (h : ∀ r ∈ rs, f r ≠ some k) : rs.find? (fun a => decide (f a = some k)) = none :=
+  List.find?_eq_none.mpr (fun r hr => by simpa using h r hr)
+
+/-! ## The scalar key -/
+
+/-- `hashV` of a key value is a function of the number it decodes to. -/
+def hashN (k : Nat) : UInt32 := mix (UInt64.ofNat k)
+
+theorem hashV_eq {kt : ScalarTy} {v : Value} {k : Nat} (h : decKey kt (some v) = some k) : hashV v = hashN k := by
+  cases kt <;> cases v <;> simp [decKey] at h <;> subst h <;> simp [hashV, hashN]
+
+/-- A scalar key: the field `key` decoded at type `kt`. -/
+def scalarKey (key : Ident) (kt : ScalarTy) : KeyR where
+  K := Nat
+  flds := [key]
+  get m r := decKey kt (rdP m r key)
+  hash := hashN
+  frame h := by rw [h _ (List.mem_singleton_self _)]
+  readable {m r k} h f hf := by
+    rw [List.mem_singleton] at hf; subst hf
+    cases e : rdP m r f with
+    | none => rw [e] at h; cases kt <;> simp [decKey] at h
+    | some _ => rfl
+
+namespace Th
+
+variable (t : Th)
+
+/-- A scalar `Thash` as one with any key. -/
+def toG : G := ⟨t.c, scalarKey t.key t.kt⟩
+
+theorem placed_iff {m : Mem} {nb i : Nat} {r : Path} : t.Placed m nb i r ↔ t.toG.Placed m nb i r := by
+  constructor
+  · rintro ⟨kv, hkv, hdk, hhv, hi⟩
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hdk
+    refine ⟨k, ?_, ?_, ?_⟩
+    · show decKey t.kt (rdP m r t.key) = some k
+      rw [hkv]; exact hk
+    · show rdP m r t.hv = some (.u32 (hashN k))
+      rw [hhv, hashV_eq hk]
+    · show (hashN k).toNat % nb = i
+      rw [← hashV_eq hk]; exact hi
+  · rintro ⟨k, hk, hhv, hi⟩
+    change decKey t.kt (rdP m r t.key) = some k at hk
+    cases e : rdP m r t.key with
+    | none => rw [e] at hk; cases t.kt <;> simp [decKey] at hk
+    | some kv =>
+      rw [e] at hk
+      refine ⟨kv, e, by rw [hk]; rfl, ?_, ?_⟩
+      · rw [hashV_eq hk]; exact hhv
+      · rw [hashV_eq hk]; exact hi
+
+theorem bk_iff {m : Mem} {b nb : Nat} {chs : List (List Path)} : t.Bk m b nb chs ↔ t.toG.Bk m b nb chs := by
+  constructor
+  · rintro ⟨h1, h2, h3⟩
+    exact ⟨h1, h2, fun i h => ⟨(h3 i h).1, fun r hr => (t.placed_iff).mp ((h3 i h).2 r hr)⟩⟩
+  · rintro ⟨h1, h2, h3⟩
+    exact ⟨h1, h2, fun i h => ⟨(h3 i h).1, fun r hr => (t.placed_iff).mpr ((h3 i h).2 r hr)⟩⟩
+
+/-- **The scalar representation is the general one.** -/
+theorem rep_iff {m : Mem} {o : Path} {rs : List Path} : t.Rep m o rs ↔ t.toG.Rep m o rs := by
+  constructor
+  · rintro ⟨nb, chs, h1, h2, h3, h4⟩
+    refine ⟨nb, chs, h1, h2, ?_, h4⟩
+    rcases h3 with h | ⟨hp, b, hb, hbk, ho, hr⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨hp, b, hb, (t.bk_iff).mp hbk, ho, hr⟩
+  · rintro ⟨nb, chs, h1, h2, h3, h4⟩
+    refine ⟨nb, chs, h1, h2, ?_, h4⟩
+    rcases h3 with h | ⟨hp, b, hb, hbk, ho, hr⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨hp, b, hb, (t.bk_iff).mpr hbk, ho, hr⟩
+
+theorem valid_iff : t.Valid ↔ t.toG.Valid := Iff.rfl
+
+end Th
+
 end Amcc.Gen.ThashC
