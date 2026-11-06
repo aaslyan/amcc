@@ -1590,8 +1590,9 @@ theorem call_insert {m : Mem} {pk : Schema.Field} {k : Interface.Key}
       (fun fd hfd σ σ' o h => execStmt_al (fun _ => hgenA) _ _ _ _ _ (fun _ => by
         simp only [Program.allocFree, List.all_eq_true] at hgenA; exact hgenA fd hfd) h)
       _ _ _ _ (fun _ => hinsA) hbody
+    have hro := execAt_ro (fun _ _ _ _ _ h => execStmt_ro _ _ _ _ _ h) _ _ _ _ hbody
     have : σ'.toMem = (m.toStore (insFrame s pk k vs)).toMem := by
-      simp only [Store.toMem, hglb, hhp, hnx, Mem.toStore_glb, hio.1, hio.2 rfl, hal.1, hal.2 rfl]
+      simp only [Store.toMem, hglb, hhp, hnx, Mem.toStore_glb, hio.1, hio.2 rfl, hal.1, hal.2 rfl, hro]
     rw [this, Mem.toStore_toMem]
 
 /-- **`insert` refines `Abs.insert`.**

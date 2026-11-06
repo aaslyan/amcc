@@ -65,7 +65,7 @@ theorem ohash_not_mem {m : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs) 
 /-- A path inside a block reads as the block's root does below it. -/
 theorem readMem_below (m : Mem) (b : Nat) (s : List PathStep) :
     readMem m ⟨.blk b, s⟩ = (readMem m ⟨.blk b, []⟩).bind (fun v => v.getPath s) := by
-  simp only [readMem, Store.readPath]
+  simp only [readMem, Root.isRo, Bool.false_eq_true, ↓reduceIte, Store.readPath]
   cases (m.toStore []).rootVal (.blk b) <;> simp [Value.getPath]
 
 /-- **An open unique hash as an index.** -/

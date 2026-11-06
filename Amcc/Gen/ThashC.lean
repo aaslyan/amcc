@@ -124,7 +124,7 @@ def Chain (m : Mem) (f : Ident) : Option Path → List Path → Prop
 
 /-- A block's value, as the read of its root. -/
 theorem readMem_root (m : Mem) (b : Nat) : readMem m ⟨.blk b, []⟩ = m.hp.get? b := by
-  simp only [readMem, Store.readPath, Store.rootVal, Mem.toStore]
+  simp only [readMem, Root.isRo, Bool.false_eq_true, ↓reduceIte, Store.readPath, Store.rootVal, Mem.toStore]
   cases Heap.get? m.hp b <;> rfl
 
 theorem readMem_wrA_ne {m : Mem} {b : Nat} {vs : List Value} {n : Nat} {w : Value} {P : Path}
@@ -132,9 +132,10 @@ theorem readMem_wrA_ne {m : Mem} {b : Nat} {vs : List Value} {n : Nat} {w : Valu
   rcases P with ⟨r, st⟩
   cases r with
   | glob g => rfl
+  | ro g => rfl
   | blk c =>
     have hc : c ≠ b := fun e => h (by rw [e])
-    simp only [readMem, Store.readPath, Mem.toStore, wrA, Store.rootVal, Heap.get?_set_ne _ hc]
+    simp only [readMem, Root.isRo, Bool.false_eq_true, ↓reduceIte, Store.readPath, Mem.toStore, wrA, Store.rootVal, Heap.get?_set_ne _ hc]
 
 theorem overlaps_root_ne {p q : Path} (h : p.root ≠ q.root) : p.overlaps q = false := by
   simp [Path.overlaps, h]

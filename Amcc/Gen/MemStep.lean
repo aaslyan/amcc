@@ -95,7 +95,7 @@ theorem me_spanAt {e ei : Expr} {P : Path} {o n : Nat} {i : UInt32} {bs : List U
     ME m loc (.spanAt e ei) (.u8 (byteAt bs (o + i.toNat))) := by
   unfold ME
   rw [evalExpr_spanAt_ok he hi]
-  refine spanAtV_ok (by rw [readMem_toStore]; exact hP) hlt ?_
+  refine spanAtV_ok (readPath_of_readMem hP) hlt ?_
   exact Amcc.View.getElem?_map_u8 (by omega)
 
 theorem me_spanSub {e eo en : Expr} {P : Path} {o n : Nat} {a b : UInt32}

@@ -257,12 +257,13 @@ exactly the reason the read cannot: the field is there. -/
 theorem exec_assign_up {callee} {σ : Store} {v w : Value} {e : Expr}
     (hloc : σ.getLocal parRow = some (.ptr q))
     (hread : σ.readPath (upPath q fld) = some v)
-    (he : evalExpr σ e = .ok w) :
+    (he : evalExpr σ e = .ok w)
+    (hro : (upPath q fld).root.isRo = false) :
     ∃ σ', execAt p callee (.assign (upFld fld) e) σ = .ok (σ', .normal)
       ∧ σ.writePath (upPath q fld) w = some σ' := by
   obtain ⟨σ', hw⟩ := Store.writePath_isSome (w := w) hread
   refine ⟨σ', ?_, hw⟩
-  simp only [execAt, resolve_up hloc hread, he, writeLoc, hw, bind, Except.bind]
+  simp only [execAt, resolve_up hloc hread, he, writeLoc, hro, Bool.false_eq_true, ↓reduceIte, hw, bind, Except.bind]
 
 /-! ### `Get` -/
 
@@ -278,7 +279,7 @@ theorem get_correct {v : Value}
   have hloc : (m.toStore [(parRow, Value.ptr q)]).getLocal parRow
       = some (.ptr q) := rfl
   have hread : (m.toStore [(parRow, Value.ptr q)]).readPath (upPath q fld)
-      = some v := by rw [readMem_toStore]; exact hrow
+      = some v := readPath_of_readMem hrow
   have hbody : execAt p (execStmt p n)
       (getDef (names child fld) child fld parent).body
       (m.toStore [(parRow, Value.ptr q)])
@@ -306,21 +307,21 @@ theorem init_correct {v : Value}
   have hloc : (m.toStore [(parRow, Value.ptr q)]).getLocal parRow
       = some (.ptr q) := rfl
   have hread : (m.toStore [(parRow, Value.ptr q)]).readPath (upPath q fld)
-      = some v := by rw [readMem_toStore]; exact hrow
+      = some v := readPath_of_readMem hrow
+  have hro : (upPath q fld).root.isRo = false := readMem_not_isRo hrow
   obtain ⟨σ', hbody, hwr⟩ :=
     exec_assign_up (p := p) (callee := execStmt p n) (w := Value.null)
-      (e := .null (.strct parent)) hloc hread rfl
+      (e := .null (.strct parent)) hloc hread rfl hro
   refine ⟨σ'.toMem, ?_, ?_, ?_⟩
   · have := callFun_normal (p := p) (m := m) (fd := initDef (names child fld) child fld parent)
       (args := [Value.ptr q]) (frame := [(parRow, Value.ptr q)]) hlook hn rfl
       (by simpa [initDef] using hbody)
     simpa [initDef] using this
   · show readMem σ'.toMem _ = _
-    rw [readMem_toMem]
+    rw [readMem_toMem _ _ hro]
     exact Store.readPath_writePath_self hwr
   · intro r hr
-    rw [readMem_toMem, ← readMem_toStore m [(parRow, Value.ptr q)]]
-    exact Store.readPath_writePath_disjoint hwr hr
+    exact readMem_toMem_of_readPath_eq (Store.readPath_writePath_disjoint hwr hr)
 
 /-- **Read-back: a `Get` after a `Set` returns exactly what was set**, and the
 `Set` is invisible at every path that does not overlap the field.
@@ -345,13 +346,14 @@ theorem get_set {v pv : Value}
   have hlocP : (m.toStore [(parRow, Value.ptr q), (parP, pv)]).getLocal parP
       = some pv := rfl
   have hread : (m.toStore [(parRow, Value.ptr q), (parP, pv)]).readPath
-      (upPath q fld) = some v := by rw [readMem_toStore]; exact hrow
+      (upPath q fld) = some v := readPath_of_readMem hrow
+  have hro : (upPath q fld).root.isRo = false := readMem_not_isRo hrow
   obtain ⟨σ', hbody, hwr⟩ :=
     exec_assign_up (p := p) (callee := execStmt p n) (w := pv)
-      hloc hread (read_local' hlocP)
+      hloc hread (read_local' hlocP) hro
   have hrow' : RowAt σ'.toMem q fld pv := by
     show readMem σ'.toMem _ = _
-    rw [readMem_toMem]
+    rw [readMem_toMem _ _ hro]
     exact Store.readPath_writePath_self hwr
   refine ⟨σ'.toMem, ?_, get_correct hlookG ⟨n, hn⟩ hrow', ?_⟩
   · have := callFun_normal (p := p) (m := m) (fd := setDef (names child fld) child fld parent)
@@ -359,8 +361,7 @@ theorem get_set {v pv : Value}
       hlookS hn rfl (by simpa [setDef] using hbody)
     simpa [setDef] using this
   · intro r hr
-    rw [readMem_toMem, ← readMem_toStore m [(parRow, Value.ptr q), (parP, pv)]]
-    exact Store.readPath_writePath_disjoint hwr hr
+    exact readMem_toMem_of_readPath_eq (Store.readPath_writePath_disjoint hwr hr)
 
 /-! ### `Q` -/
 
@@ -380,7 +381,7 @@ theorem test_null
   have hloc : (m.toStore [(parRow, Value.ptr q)]).getLocal parRow
       = some (.ptr q) := rfl
   have hread : (m.toStore [(parRow, Value.ptr q)]).readPath (upPath q fld)
-      = some .null := by rw [readMem_toStore]; exact hrow
+      = some .null := readPath_of_readMem hrow
   have hbody : execAt p (execStmt p n)
       (testDef (names child fld) child fld parent).body
       (m.toStore [(parRow, Value.ptr q)])
@@ -401,7 +402,7 @@ theorem test_ptr {r : Path}
   have hloc : (m.toStore [(parRow, Value.ptr q)]).getLocal parRow
       = some (.ptr q) := rfl
   have hread : (m.toStore [(parRow, Value.ptr q)]).readPath (upPath q fld)
-      = some (.ptr r) := by rw [readMem_toStore]; exact hrow
+      = some (.ptr r) := readPath_of_readMem hrow
   have hbody : execAt p (execStmt p n)
       (testDef (names child fld) child fld parent).body
       (m.toStore [(parRow, Value.ptr q)])

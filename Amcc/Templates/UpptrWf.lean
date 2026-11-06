@@ -159,7 +159,7 @@ theorem checkFun_defsFor {d : Db} (hchk : check d = []) {c : Ctype} {f : Field}
   intro fd hfd
   -- the one fact all four need, in the context each is checked against
   have hfield : ∀ (locals : List (CSubset.Ident × ValTy)),
-      (Wf.Ctx.mk (genStructs d) (genGlobals d) earlier locals []).field?
+      (Wf.Ctx.mk (genStructs d) (genGlobals d) earlier locals [] []).field?
         (Dmmeta.mangle c.name) (Dmmeta.mangle f.name)
           = some (.ptr (.strct (Dmmeta.mangle f.arg))) :=
     fun locals => up_field_ty hchk hc hs hf hr rfl

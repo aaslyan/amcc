@@ -61,7 +61,8 @@ theorem getPath_append : ∀ (v : Value) (s t : List PathStep),
 prefix of a readable path is readable. -/
 theorem readMem_prefix {m : Mem} {r : Root} {s t : List PathStep}
     (h : (readMem m ⟨r, s ++ t⟩).isSome) : (readMem m ⟨r, s⟩).isSome := by
-  simp only [readMem, Store.readPath] at h ⊢
+  have hro : r.isRo = false := readMem_isSome_not_isRo h
+  simp only [readMem, hro, Bool.false_eq_true, ↓reduceIte, Store.readPath] at h ⊢
   cases hv : (m.toStore []).rootVal r with
   | none => simp [hv] at h
   | some v =>
@@ -80,15 +81,15 @@ theorem lvChain_eq (x : Ident) (fs : List PathStep) : lvChain x fs = chainFrom (
 theorem resolve_step {m : Mem} {loc : Env} {l : LVal} {Q : Path} {s : PathStep}
     (hl : resolve (m.toStore loc) l = .ok (.glb Q)) (hq : (readMem m ⟨Q.root, Q.steps ++ [s]⟩).isSome) :
     resolve (m.toStore loc) (stepLV l s) = .ok (.glb ⟨Q.root, Q.steps ++ [s]⟩) := by
+  have hro : Q.root.isRo = false := readMem_isSome_not_isRo (p := ⟨Q.root, Q.steps ++ [s]⟩) hq
   cases s with
   | fld f =>
     simp only [stepLV, resolve, hl, bind, Except.bind]
-    rw [readMem_toStore]
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hq
-    rw [hw]
+    rw [readPath_of_readMem hw]
   | idx i =>
     have harr : ∃ vs, readMem m Q = some (.arr vs) ∧ i < vs.length := by
-      simp only [readMem, Store.readPath] at hq ⊢
+      simp only [readMem, hro, Bool.false_eq_true, ↓reduceIte, Store.readPath] at hq ⊢
       cases hv : (m.toStore []).rootVal Q.root with
       | none => simp [hv] at hq
       | some v =>
@@ -107,7 +108,7 @@ theorem resolve_step {m : Mem} {loc : Env} {l : LVal} {Q : Path} {s : PathStep}
           | _ => simp [Value.getPath, Value.getStep] at hq
     obtain ⟨vs, hvs, hi⟩ := harr
     simp only [stepLV, resolve, evalIndex, hl, bind, Except.bind]
-    rw [readMem_toStore, hvs]
+    rw [readMem_toStore m loc Q hro, hvs]
     simp [hi]
 
 theorem resolve_chainFrom {m : Mem} {loc : Env} : ∀ (fs : List PathStep) (l : LVal) (Q : Path),
@@ -134,10 +135,12 @@ theorem resolve_chain {m : Mem} {loc : Env} {x : Ident} {P : Path} (hx : loc.get
     have := readMem_prefix h
     cases P; exact this
   have hroot : ∃ v, (m.toStore loc).rootVal P.root = some v := by
-    simp only [readMem, Store.readPath] at h0
-    cases hv : (m.toStore []).rootVal P.root with
-    | none => simp [hv] at h0
-    | some v => exact ⟨v, by simpa [Mem.toStore, Store.rootVal] using hv⟩
+    obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp h0
+    have hr := readPath_of_readMem (loc := loc) hu
+    simp only [Store.readPath] at hr
+    cases hv : (m.toStore loc).rootVal P.root with
+    | none => simp [hv] at hr
+    | some v => exact ⟨v, rfl⟩
   obtain ⟨v, hv⟩ := hroot
   have hd : resolve (m.toStore loc) (.deref x) = .ok (.glb P) := by
     simp only [resolve, Store.getLocal, Mem.toStore] at hv ⊢
@@ -164,27 +167,30 @@ theorem readMem_wrAt_of {m : Mem} {P Q : Path} {w : Value} (h : P.overlaps Q = f
     simp only
     have := Store.readPath_writePath_disjoint hw h
     simp only [readMem] at this ⊢
-    rw [← this]
-    simp only [Mem.toStore, Store.toMem]
-    have hl := Store.writePath_loc hw
-    simp only [Mem.toStore] at hl
-    rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
-    simp only at hl
-    subst hl
-    rfl
+    split
+    · rfl
+    · rw [← this]
+      simp only [Mem.toStore, Store.toMem]
+      have hl := Store.writePath_loc hw
+      simp only [Mem.toStore] at hl
+      rcases σ with ⟨_, loc, _, _, _, _, _, _, _⟩
+      simp only at hl
+      subst hl
+      rfl
 
 theorem readMem_wrAt_self {m : Mem} {P : Path} (h : (readMem m P).isSome) (w : Value) :
     readMem (wrAt m P w) P = some w := by
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
-  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (by simp only [readMem] at hv; exact hv)
+  have hro : P.root.isRo = false := readMem_not_isRo hv
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (readPath_of_readMem hv)
   unfold wrAt
   rw [hσ]
-  simp only [readMem]
+  simp only [readMem, hro, Bool.false_eq_true, ↓reduceIte]
   have := Store.readPath_writePath_self hσ
   rw [← this]
   have hl := Store.writePath_loc hσ
   simp only [Mem.toStore] at hl
-  rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
+  rcases σ with ⟨_, loc, _, _, _, _, _, _, _⟩
   simp only at hl
   subst hl
   rfl
@@ -223,6 +229,7 @@ theorem wrAt_fresh {m : Mem} (h : m.Fresh) (P : Path) (w : Value) : (wrAt m P w)
             have := h x hx
             simp [Store.rootVal, Mem.toStore, hroot, this] at hr
           · rw [Heap.get?_set_ne _ e]; exact h x hx
+        | ro g => simp only [hroot, Store.setRoot, Store.toMem, Mem.toStore] at hx ⊢; exact h x hx
 
 theorem PWrites.wrAt {W : Path → Prop} {m m' : Mem} (h : PWrites W m m') {P : Path}
     (hq : W P) (w : Value) : PWrites W m (Amcc.Gen.wrAt m' P w) := by
@@ -236,10 +243,11 @@ theorem x_assign_path {p : Program} {c : Cl} {m : Mem} {loc : Env} {l : LVal} {e
     (he : evalExpr (m.toStore loc) e = .ok w) :
     execAt p c (.assign l e) (m.toStore loc) = .ok ((wrAt m P w).toStore loc, .normal) := by
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hr
-  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (σ := m.toStore []) (w := w) (by simp only [readMem] at hv; exact hv)
+  have hro : P.root.isRo = false := readMem_not_isRo hv
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (σ := m.toStore []) (w := w) (readPath_of_readMem hv)
   have hw := writePath_toStore (loc := loc) hσ
   rw [execAt_assign', hl, he]
-  simp only [bind, Except.bind, writeLoc]
+  simp only [bind, Except.bind, writeLoc, hro, Bool.false_eq_true, ↓reduceIte]
   rw [hw]
   simp only [wrAt, hσ]
 

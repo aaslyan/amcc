@@ -80,8 +80,8 @@ theorem x_set_fidx {c : Stmt → Store → Except Err (Store × Outcome)} {m : M
     (he : evalExpr (m.toStore loc) e = .ok w) :
     execAt p c (.assign (.idx (.fld (.deref x) f) (.var i)) e) (m.toStore loc)
       = .ok ((wrP m q f (.arr (vs.set k.toNat w))).toStore loc, .normal) := by
-  have hr : (m.toStore loc).readPath (fldPath q f) = some (.arr vs) := by
-    rw [readMem_toStore]; exact hf
+  have hro : q.root.isRo = false := readMem_not_isRo (p := fldPath q f) hf
+  have hr : (m.toStore loc).readPath (fldPath q f) = some (.arr vs) := readPath_of_readMem hf
   obtain ⟨v, hv⟩ : ∃ v, (m.toStore loc).rootVal q.root = some v := by
     simp only [Store.readPath, fldPath] at hr
     cases h : (m.toStore loc).rootVal q.root with
@@ -92,7 +92,7 @@ theorem x_set_fidx {c : Stmt → Store → Except Err (Store × Outcome)} {m : M
   have hset : (Value.arr vs).setStep (.idx k.toNat) w = some (.arr (vs.set k.toNat w)) := by
     simp [Value.setStep, hk]
   obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := .arr (vs.set k.toNat w))
-    (by simp only [rdP, readMem] at hf; exact hf)
+    (readPath_of_readMem hf)
   have hw := writePath_toStore (loc := loc) hσ
   have hwrP : wrP m q f (.arr (vs.set k.toNat w)) = σ.toMem := by unfold wrP; rw [hσ]
   have hw2 : (m.toStore loc).writePath ⟨q.root, q.steps ++ [.fld f] ++ [.idx k.toNat]⟩ w =
@@ -105,7 +105,7 @@ theorem x_set_fidx {c : Stmt → Store → Except Err (Store × Outcome)} {m : M
   rw [hv]; simp only
   rw [hr]; simp only
   rw [hr]; simp only [hk, if_true]
-  rw [he]; simp only [writeLoc]
+  rw [he]; simp only [writeLoc, hro, Bool.false_eq_true, ↓reduceIte]
   rw [hw2, hwrP]
 
 /-- The count is the length of the string, and within the capacity. -/
@@ -167,17 +167,19 @@ theorem addMem_writes (m : Mem) (o : Path) (bs : Str) (k c : UInt8) :
 theorem readMem_elemP (m : Mem) (o : Path) (f : Ident) (i : Nat) :
     readMem m (Inlary.elemP o f i) = (rdP m o f).bind (fun a => a.getStep (.idx i)) := by
   simp only [readMem, rdP, Store.readPath, Inlary.elemP, fldPath]
-  cases (m.toStore []).rootVal o.root with
-  | none => rfl
-  | some v =>
-    simp only
-    rw [show o.steps ++ [PathStep.fld f, .idx i] = (o.steps ++ [.fld f]) ++ [.idx i] by simp,
-      getPath_append]
-    cases v.getPath (o.steps ++ [.fld f]) with
+  split
+  · rfl
+  · cases (m.toStore []).rootVal o.root with
     | none => rfl
-    | some u =>
-      simp only [Option.bind_some, Value.getPath]
-      cases u.getStep (.idx i) <;> rfl
+    | some v =>
+      simp only
+      rw [show o.steps ++ [PathStep.fld f, .idx i] = (o.steps ++ [.fld f]) ++ [.idx i] by simp,
+        getPath_append]
+      cases v.getPath (o.steps ++ [.fld f]) with
+      | none => rfl
+      | some u =>
+        simp only [Option.bind_some, Value.getPath]
+        cases u.getStep (.idx i) <;> rfl
 
 theorem cnt_elem_disj (o : Path) (i : Nat) :
     (fldPath o (cntF fld)).overlaps (Inlary.elemP o fld i) = false := by

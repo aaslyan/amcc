@@ -102,6 +102,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     | inl r a i =>
       cases r with
       | blk a' => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
+      | ro _ => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
       | glob g' =>
         by_cases e : g' = V.g
         · subst e; exact absurd rfl (h4 a i)

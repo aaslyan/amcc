@@ -165,6 +165,7 @@ theorem root_ofRow : ∀ (y : Obj) (b : Nat), y.path.root = .blk b → (∃ i, y
   | .glob _, _, e => by simp [Obj.path] at e
   | .inl (.blk _) _ _, _, e => Or.inr (by simpa [Obj.path] using e)
   | .inl (.glob _) _ _, _, e => by simp [Obj.path] at e
+  | .inl (.ro _) _ _, _, e => by simp [Obj.path] at e
   | .elem b' i, _, e => Or.inl ⟨i, by simp [Obj.path] at e; rw [e]⟩
 
 theorem val_alloc_other {t : Fin V.np} {b : Nat} {y : Obj} (h : ¬ OfRow b y) (f : Ident) :
@@ -173,6 +174,7 @@ theorem val_alloc_other {t : Fin V.np} {b : Nat} {y : Obj} (h : ¬ OfRow b y) (f
   | .row b', h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
   | .inl (.blk b') a i, h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
   | .inl (.glob _) _ _, _ => rfl
+  | .inl (.ro _) _ _, _ => rfl
   | .glob _, _ => rfl
   | .elem _ _, _ => rfl
 
@@ -182,6 +184,7 @@ theorem cap_alloc_other {t : Fin V.np} {b : Nat} {o : Obj} (h : ¬ OfRow b o) (k
   | .row b', h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
   | .inl (.blk b') a i, h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
   | .inl (.glob _) _ _, _ => rfl
+  | .inl (.ro _) _ _, _ => rfl
   | .glob _, _ => rfl
   | .elem _ _, _ => rfl
 
@@ -198,6 +201,7 @@ theorem ary_alloc_other {t : Fin V.np} {b : Nat} {o : Obj} (h : ¬ OfRow b o) (c
   | .row b', h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
   | .inl (.blk b') a i, h => simp only [VSch.alloc, OfRow] at h ⊢; simp [h]
   | .inl (.glob _) _ _, _ => exact ⟨rfl, rfl, rfl⟩
+  | .inl (.ro _) _ _, _ => exact ⟨rfl, rfl, rfl⟩
   | .glob _, _ => exact ⟨rfl, rfl, rfl⟩
   | .elem _ _, _ => exact ⟨rfl, rfl, rfl⟩
 
@@ -260,6 +264,7 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
       | inl r a i =>
         cases r with
         | blk a' => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
+        | ro _ => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
         | glob g' =>
           by_cases e : g' = V.g
           · subst e; exact absurd rfl (h4 a i)

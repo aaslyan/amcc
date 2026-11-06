@@ -193,6 +193,9 @@ scalars and pointers only, with no impossible cases for Phase 1 to discharge. -/
 inductive ValTy where
   | scalar : ScalarTy → ValTy
   | ptr    : Ty → ValTy
+  /-- `const T *` — a read-only pointer value (parameter or local). Writing
+  through a `.cptr` local is rejected by `Wf.checkStmt`. -/
+  | cptr   : Ty → ValTy
   /-- A read-only window onto bytes of a `u8` array: a value only, never
   stored (card `csubset-bytespan`). -/
   | span   : ValTy
@@ -203,6 +206,7 @@ inductive ValTy where
 def ValTy.toTy : ValTy → Ty
   | .scalar s => .scalar s
   | .ptr t    => .ptr t
+  | .cptr t   => .ptr t
   | .span     => .span
 
 /-! ## Expressions
@@ -546,6 +550,9 @@ structure Program where
   funs    : List FunDef
   /-- The host functions the program calls (local change). -/
   hosts   : List HostDecl := []
+  /-- Read-only globals (`Root.ro`), filled by the kernel before the first
+  verified call and never written by verified code. -/
+  ro      : List GlobalDef := []
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Signed-word operator helpers (`cs_*`)

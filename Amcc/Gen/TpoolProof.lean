@@ -142,15 +142,16 @@ theorem readMem_add {m : Mem} {v : Value} {P : Path} (h : P.root ≠ .blk m.next
   simp only [readMem, Store.readPath, Mem.toStore]
   cases hr : P.root with
   | glob g => rfl
+  | ro g => rfl
   | blk b =>
     have : m.next ≠ b := fun e => h (by rw [hr, e])
-    simp [Store.rootVal, Heap.get?, this]
+    simp [Root.isRo, Store.rootVal, Heap.get?, this]
 
 /-- The new block at the counter reads its value. -/
 theorem readMem_new {m : Mem} {v : Value} (hp : List AllocEv) (q : List PathStep) :
     readMem ({ m with hp := (m.next, v) :: m.hp, next := m.next + 1, ah := hp } : Mem) ⟨.blk m.next, q⟩ =
       v.getPath q := by
-  simp [readMem, Store.readPath, Mem.toStore, Store.rootVal, Heap.get?]
+  simp [readMem, Root.isRo, Store.readPath, Mem.toStore, Store.rootVal, Heap.get?]
 
 theorem readMem_refuse {m : Mem} (hp : List AllocEv) (P : Path) :
     readMem ({ m with ah := hp } : Mem) P = readMem m P := by

@@ -72,7 +72,7 @@ theorem ev_addr_elem {m : Mem} {loc : Env} {o : Path} {f x : Ident} {vs : List V
     (hpar : loc.get? "parent" = some (.ptr o)) (hA : rdP m o f = some (.arr vs))
     (hx : loc.get? x = some (.u32 k)) (hk : k.toNat < vs.length) :
     evalExpr (m.toStore loc) (.addr (.idx (fx "parent" f) (.var x))) = .ok (.ptr (elemP o f k.toNat)) := by
-  have hr : (m.toStore loc).readPath (fldPath o f) = some (.arr vs) := by rw [readMem_toStore]; exact hA
+  have hr : (m.toStore loc).readPath (fldPath o f) = some (.arr vs) := readPath_of_readMem hA
   have hroot : ∃ v, (m.toStore loc).rootVal o.root = some v := by
     simp only [Store.readPath, fldPath] at hr
     cases h : (m.toStore loc).rootVal o.root with

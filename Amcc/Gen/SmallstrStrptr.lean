@@ -66,9 +66,11 @@ theorem getElem?_map_u8' {bs : Str} {k : Nat} (h : k < bs.length) :
 theorem readMem_append (m : Mem) (P : Path) (rest : List PathStep) :
     readMem m ⟨P.root, P.steps ++ rest⟩ = (readMem m P).bind (fun v => v.getPath rest) := by
   simp only [readMem, Store.readPath]
-  cases (m.toStore []).rootVal P.root with
-  | none => rfl
-  | some v => simp only; rw [getPath_append]
+  split
+  · rfl
+  · cases (m.toStore []).rootVal P.root with
+    | none => rfl
+    | some v => simp only; rw [getPath_append]
 
 theorem getPath_u8 {b : UInt8} : ∀ {rest : List PathStep} {w : Value},
     (Value.u8 b).getPath rest = some w → rest = [] ∧ w = .u8 b
@@ -212,7 +214,7 @@ theorem spanRep_spanAt {m : Mem} {P : Path} {off len : Nat} {s : Str}
     (hS : SpanRep m P off len s) (loc : Env) {i : UInt32} (hi : i.toNat < len) :
     spanAtV (m.toStore loc) (.span P off len) (.u32 i) = .ok (.u8 (s.getD i.toNat 0)) := by
   obtain ⟨src, hP, hb, -, rfl⟩ := hS
-  refine spanAtV_ok (by rw [readMem_toStore]; exact hP) hi ?_
+  refine spanAtV_ok (readPath_of_readMem hP) hi ?_
   rw [getElem?_map_u8' (by omega)]
   simp only [spanBytes, List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop]
   rw [if_pos hi]
@@ -291,7 +293,7 @@ theorem src_spanAt {m mi : Mem} {o P : Path} {bs src : Str} {k : UInt8} {j i off
     UInt32.toNat_ofNat_of_lt' (show i < 4294967296 by omega)
   obtain ⟨X, hX, hXq⟩ := src_read (q := off + i) hP hA hc hW hAi hq h1
     (by rw [spanBytes_length hb]; omega)
-  refine spanAtV_ok (by rw [readMem_toStore]; exact hX) (by rw [hi32]; exact hi) ?_
+  refine spanAtV_ok (readPath_of_readMem hX) (by rw [hi32]; exact hi) ?_
   rw [hi32, spanBytes_getD hi, List.getElem?_map, hXq, List.getElem?_eq_getElem (by omega)]
   simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show off + i < src.length by omega)]
 
@@ -581,7 +583,7 @@ theorem getary_spec
       = .ok [("row", .ptr o)] := rfl
   have hx : (m.toStore [("row", .ptr o)]).getLocal "row" = some (.ptr o) := rfl
   have hP : (m.toStore [("row", .ptr o)]).readPath (fldPath o fld)
-      = some (.arr (bs.map .u8)) := by rw [readMem_toStore]; exact hA
+      = some (.arr (bs.map .u8)) := readPath_of_readMem hA
   refine callAt_ret_read hlk hfr rfl ?_ d
   show evalExpr _ (.spanOf (.fld (.deref "row") fld) (.lit (.u32 0))
     (.cast .u32 (.rd (.fld (.deref "row") (cntF fld))))) = _

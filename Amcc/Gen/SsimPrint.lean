@@ -45,26 +45,29 @@ theorem readMem_wrM_of {m : Mem} {Q : Path} {w : Value} {p : Path} (h : Q.overla
     simp only
     have := Store.readPath_writePath_disjoint hw h
     simp only [readMem] at this ⊢
-    rw [← this]
-    simp only [Mem.toStore, Store.toMem]
-    have hl := Store.writePath_loc hw
-    simp only [Mem.toStore] at hl
-    rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
-    simp only at hl
-    subst hl
-    rfl
+    split
+    · rfl
+    · rw [← this]
+      simp only [Mem.toStore, Store.toMem]
+      have hl := Store.writePath_loc hw
+      simp only [Mem.toStore] at hl
+      rcases σ with ⟨_, loc, _, _, _, _, _, _, _⟩
+      simp only at hl
+      subst hl
+      rfl
 
 theorem readMem_wrM_self {m : Mem} {Q : Path} {v : Value} (h : readMem m Q = some v) (w : Value) :
     readMem (wrM m Q w) Q = some w := by
-  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (by simp only [readMem] at h; exact h)
+  have hro : Q.root.isRo = false := readMem_not_isRo h
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (readPath_of_readMem h)
   unfold wrM
   rw [hσ]
-  simp only [readMem]
+  simp only [readMem, hro, Bool.false_eq_true, ↓reduceIte]
   have := Store.readPath_writePath_self hσ
   rw [← this]
   have hl := Store.writePath_loc hσ
   simp only [Mem.toStore] at hl
-  rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
+  rcases σ with ⟨_, loc, _, _, _, _, _, _, _⟩
   simp only at hl
   subst hl
   rfl
@@ -83,8 +86,8 @@ theorem x_set_didx {p : Program} {c : Stmt → Store → Except Err (Store × Ou
     (he : evalExpr (m.toStore loc) e = .ok w) :
     execAt p c (.assign (.idx (.deref x) (.var i)) e) (m.toStore loc)
       = .ok ((wrM m Q (.arr (vs.set k.toNat w))).toStore loc, .normal) := by
-  have hr : (m.toStore loc).readPath Q = some (.arr vs) := by
-    rw [readMem_toStore]; exact hQ
+  have hro : Q.root.isRo = false := readMem_not_isRo hQ
+  have hr : (m.toStore loc).readPath Q = some (.arr vs) := readPath_of_readMem hQ
   obtain ⟨v, hv⟩ : ∃ v, (m.toStore loc).rootVal Q.root = some v := by
     simp only [Store.readPath] at hr
     cases h : (m.toStore loc).rootVal Q.root with
@@ -95,7 +98,7 @@ theorem x_set_didx {p : Program} {c : Stmt → Store → Except Err (Store × Ou
   have hset : (Value.arr vs).setStep (.idx k.toNat) w = some (.arr (vs.set k.toNat w)) := by
     simp [Value.setStep, hk]
   obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := .arr (vs.set k.toNat w))
-    (by simp only [readMem] at hQ; exact hQ)
+    (readPath_of_readMem hQ)
   have hw := writePath_toStore (loc := loc) hσ
   have hwrM : wrM m Q (.arr (vs.set k.toNat w)) = σ.toMem := by unfold wrM; rw [hσ]
   have hw2 : (m.toStore loc).writePath ⟨Q.root, Q.steps ++ [.idx k.toNat]⟩ w =
@@ -106,7 +109,7 @@ theorem x_set_didx {p : Program} {c : Stmt → Store → Except Err (Store × Ou
   simp only [resolve, evalIndex, Store.getLocal, Mem.toStore, hx, hi, bind, Except.bind]
   rw [hv]; simp only
   rw [hr]; simp only [hk, if_true]
-  rw [he]; simp only [writeLoc]
+  rw [he]; simp only [writeLoc, hro, Bool.false_eq_true, ↓reduceIte]
   rw [hw2, hwrM]
 
 /-! ## Bytes written into the line -/
@@ -661,9 +664,9 @@ theorem me_strSpan {m : Mem} {loc : Env} {o : Path} {owner c : Ident} {N : Nat} 
       exact UInt32.toNat_inj.mp (by simp)
     unfold ME
     rw [evalExpr_spanOf_ok (Amcc.View.resolve_fld_of_readPath (q := o) (by simpa [Store.getLocal, Mem.toStore] using hrow)
-      (by rw [readMem_toStore]; exact h1)) rfl hk, hwl]
+      (readPath_of_readMem h1)) rfl hk, hwl]
     have := spanOfLoc_ok (σ := m.toStore loc) (o := UInt32.ofNat 0) (n := UInt32.ofNat k.toNat)
-      (by rw [readMem_toStore]; exact h1) (by
+      (readPath_of_readMem h1) (by
         rw [UInt32.toNat_ofNat_of_lt' (show k.toNat < 4294967296 by have := UInt8.toNat_lt k; omega)]
         simp; have := h3.count; have := h3.size; omega)
     rw [this, UInt32.toNat_ofNat_of_lt' (show k.toNat < 4294967296 by have := UInt8.toNat_lt k; omega)]

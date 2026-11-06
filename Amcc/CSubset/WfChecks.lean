@@ -154,5 +154,106 @@ accepts a literal or a `u32` local, and nothing else.
 checked by: `lake build` -/
 example : Wf.check Examples.varLoop = [] := rfl
 
+/-- Mutable (`globals`) and read-only (`ro`) global names must be disjoint. -/
+def pRoNameClash : Program where
+  structs := []
+  globals := [{ name := "g", ty := .scalar .u32 }]
+  ro := [{ name := "g", ty := .scalar .u32 }]
+  funs := []
+
+/-- checked by: `lake build` -/
+example : Wf.check pRoNameClash = ["duplicate global: g"] := rfl
+
+/-- Assigning to a read-only global (`Program.ro`) is rejected statically. -/
+def pRoWriteGlobal : Program where
+  structs := []
+  globals := []
+  ro := [{ name := "g_params", ty := .scalar .u32 }]
+  funs := [{ name := "f", params := [], ret := none, locals := [],
+             body := .assign (.glob "g_params") (.lit (.u32 1)) }]
+
+/-- checked by: `lake build` -/
+example : Wf.check pRoWriteGlobal = ["assignment to read-only location"] := rfl
+
+/-- Assigning through a `const T *` (`ValTy.cptr`) parameter is rejected statically. -/
+def pRoWriteCptr : Program where
+  structs := [{ name := "Params", fields := [("tick", .scalar .u64)] }]
+  globals := []
+  funs := [{ name := "f", params := [("p", .cptr (.strct "Params"))], ret := none, locals := [],
+             body := .assign (.fld (.deref "p") "tick") (.lit (.u64 1)) }]
+
+/-- checked by: `lake build` -/
+example : Wf.check pRoWriteCptr = ["assignment to read-only location"] := rfl
+
+/-- Reading from a read-only global or through a `ValTy.cptr` parameter is accepted. -/
+def pRoReadOk : Program where
+  structs := [{ name := "Params", fields := [("tick", .scalar .u64)] }]
+  globals := []
+  ro := [{ name := "g_params", ty := .strct "Params" }]
+  funs := [{ name := "f", params := [("p", .cptr (.strct "Params"))],
+             ret := some (.scalar .u64), locals := [],
+             body := .ret (some (.bin .add (.rd (.fld (.deref "p") "tick"))
+                                   (.rd (.fld (.glob "g_params") "tick")))) }]
+
+/-- checked by: `lake build` -/
+example : Wf.check pRoReadOk = [] := rfl
+
+/-- `T *` converts to `const T *` in local initialisers, assignments, calls and
+returns; `&` of a read-only global or through a `const` pointer produces
+`const T *`. -/
+def pPtrToCptrOk : Program where
+  structs := [{ name := "Params", fields := [("tick", .scalar .u64)] }]
+  globals := [{ name := "g_mut", ty := .strct "Params" }]
+  ro := [{ name := "g_ro", ty := .strct "Params" }]
+  funs := [
+    { name := "callee", params := [("p", .cptr (.strct "Params"))],
+      ret := some (.ptr (.strct "Params")), locals := [],
+      body := .ret (some (.addr (.glob "g_mut"))) },
+    { name := "caller", params := [("mp", .ptr (.strct "Params")), ("cp", .cptr (.strct "Params"))],
+      ret := some (.cptr (.strct "Params")),
+      locals := [
+        { name := "q1", ty := .cptr (.strct "Params"), init := .rd (.var "mp") },
+        { name := "q2", ty := .cptr (.strct "Params"), init := .addr (.glob "g_ro") },
+        { name := "t",  ty := .cptr (.scalar .u64),    init := .addr (.fld (.deref "cp") "tick") }
+      ],
+      body := .seq (.assign (.var "q1") (.rd (.var "mp")))
+                (.seq (.call (some "q2") "callee" [.rd (.var "mp")])
+                  (.seq (.call (some "q1") "callee" [.addr (.glob "g_ro")])
+                    (.ret (some (.rd (.var "mp")))))) }
+  ]
+
+/-- checked by: `lake build` -/
+example : Wf.check pPtrToCptrOk = [] := rfl
+
+/-- Converting `const T *` to `T *` in a local initialiser, assignment, call
+argument, call destination or return is refused. -/
+def pCptrToPtrBad : Program where
+  structs := [{ name := "Params", fields := [("tick", .scalar .u64)] }]
+  globals := []
+  ro := [{ name := "g_ro", ty := .strct "Params" }]
+  funs := [
+    { name := "take_mut", params := [("p", .ptr (.strct "Params"))],
+      ret := some (.cptr (.strct "Params")), locals := [],
+      body := .ret (some (.addr (.glob "g_ro"))) },
+    { name := "bad", params := [("cp", .cptr (.strct "Params"))],
+      ret := some (.ptr (.strct "Params")),
+      locals := [
+        { name := "m1", ty := .ptr (.strct "Params"), init := .addr (.glob "g_ro") },
+        { name := "m2", ty := .ptr (.scalar .u64),    init := .addr (.fld (.deref "cp") "tick") }
+      ],
+      body := .seq (.assign (.var "m1") (.rd (.var "cp")))
+                (.seq (.call (some "m1") "take_mut" [.rd (.var "cp")])
+                  (.ret (some (.addr (.glob "g_ro"))))) }
+  ]
+
+/-- checked by: `lake build` -/
+example : Wf.check pCptrToPtrBad =
+  [ "bad: initialiser of m1 has the wrong type"
+  , "bad: initialiser of m2 has the wrong type"
+  , "assignment type mismatch"
+  , "call to take_mut: argument type mismatch"
+  , "call to take_mut: destination m1 has the wrong type"
+  , "return type mismatch" ] := rfl
+
 end WfChecks
 end CSubset

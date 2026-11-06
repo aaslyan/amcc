@@ -76,6 +76,10 @@ inductive Err where
   undefined in C, a proof obligation on generated code, like `oob`. Card
   `csubset-bytespan`. -/
   | span
+  /-- An assignment targeted a read-only root (`Root.ro`). Rejected statically
+  on direct global lvalues and `const T *` locals by `Wf.checkStmt`, and
+  refused dynamically by `writeLoc`. -/
+  | roWrite
   deriving DecidableEq, Repr, Inhabited
 
 /-- Where an lvalue lands.
@@ -119,7 +123,10 @@ def resolve (σ : Store) : LVal → Except Err Loc
   | .glob g =>
     match σ.glb.get? g with
     | some _ => .ok (.glb ⟨.glob g, []⟩)
-    | none   => .error .unbound
+    | none   =>
+      match σ.ro.get? g with
+      | some _ => .ok (.glb ⟨.ro g, []⟩)
+      | none   => .error .unbound
   | .deref p =>
     match σ.getLocal p with
     | some (.ptr path) =>
@@ -166,9 +173,11 @@ def writeLoc (σ : Store) : Loc → Value → Except Err Store
     | some _ => .ok (σ.setLocal x v)
     | none   => .error .unbound
   | .glb p, v =>
-    match σ.writePath p v with
-    | some σ' => .ok σ'
-    | none    => .error .typeErr
+    if p.root.isRo then .error .roWrite
+    else
+      match σ.writePath p v with
+      | some σ' => .ok σ'
+      | none    => .error .typeErr
 
 /-! ## Operators
 
@@ -587,9 +596,9 @@ def callFun (p : Program) (m : Mem) (f : Ident) (args : List Value) :
 /-- Zero-initialise the globals and call `f`. -/
 def runProgram (p : Program) (f : Ident) (args : List Value) :
     Except Err (Mem × Option Value) :=
-  match initGlobals p with
-  | none     => .error .typeErr
-  | some glb => callFun p { glb := glb, hp := [], next := 0 } f args
+  match initGlobals p, initRo p with
+  | some glb, some ro => callFun p { glb := glb, hp := [], next := 0, ro := ro } f args
+  | _, _              => .error .typeErr
 
 /-- Thread a sequence of calls through the globals, starting zero-initialised,
 collecting each call's result.
@@ -598,14 +607,14 @@ This is the shape Phase 4's differential harness drives: the same call
 sequence goes to the compiled binary, and the two answers are compared. -/
 def runCalls (p : Program) (calls : List (Ident × List Value)) :
     Except Err (Mem × List (Option Value)) :=
-  match initGlobals p with
-  | none => .error .typeErr
-  | some glb =>
+  match initGlobals p, initRo p with
+  | some glb, some ro =>
     calls.foldlM
       (fun (acc : Mem × List (Option Value)) (c : Ident × List Value) => do
         let (g, r) ← callFun p acc.1 c.1 c.2
         .ok (g, acc.2 ++ [r]))
-      ({ glb := glb, hp := [], next := 0 }, [])
+      ({ glb := glb, hp := [], next := 0, ro := ro }, [])
+  | _, _ => .error .typeErr
 
 /-! ## The trace and the host (local change)
 
@@ -668,9 +677,11 @@ theorem writeLoc_io {σ σ' : Store} {loc : Loc} {v : Value} (h : writeLoc σ lo
     | some _ => rw [hx] at h; cases h; exact ⟨rfl, rfl⟩
   | glb p =>
     simp only [writeLoc] at h
-    cases hw : σ.writePath p v with
-    | none => rw [hw] at h; cases h
-    | some σ'' => rw [hw] at h; cases h; exact writePath_io hw
+    split at h
+    · cases h
+    · cases hw : σ.writePath p v with
+      | none => rw [hw] at h; cases h
+      | some σ'' => rw [hw] at h; cases h; exact writePath_io hw
 
 theorem setLocal_io (σ : Store) (x : Ident) (v : Value) (hf : Bool) :
     KeepsIO hf σ (σ.setLocal x v) := ⟨rfl, fun _ => rfl⟩
@@ -945,9 +956,11 @@ theorem writeLoc_al {σ σ' : Store} {loc : Loc} {v : Value} (h : writeLoc σ lo
     | some _ => rw [hx] at h; cases h; exact ⟨rfl, rfl⟩
   | glb p =>
     simp only [writeLoc] at h
-    cases hw : σ.writePath p v with
-    | none => rw [hw] at h; cases h
-    | some σ'' => rw [hw] at h; cases h; exact writePath_al hw
+    split at h
+    · cases h
+    · cases hw : σ.writePath p v with
+      | none => rw [hw] at h; cases h
+      | some σ'' => rw [hw] at h; cases h; exact writePath_al hw
 
 theorem setLocal_al (σ : Store) (x : Ident) (v : Value) (ha : Bool) :
     KeepsAl ha σ (σ.setLocal x v) := ⟨rfl, fun _ => rfl⟩
@@ -1160,6 +1173,222 @@ theorem callFun_al {p : Program} (hp : p.allocFree = true) {m m' : Mem} {f : Ide
   cases o with
   | normal => cases h; exact ⟨k.1, k.2 rfl⟩
   | ret w => cases h; exact ⟨k.1, k.2 rfl⟩
+
+/-! ## Read-only globals (`ro`) frame
+
+Nothing in the semantics writes `Store.ro` (`writeLoc` refuses `Root.ro` with
+`Err.roWrite`), so every statement and function call preserves `ro`. -/
+
+theorem writeLoc_ro {σ σ' : Store} {loc : Loc} {v : Value} (h : writeLoc σ loc v = .ok σ') :
+    σ'.ro = σ.ro := by
+  cases loc with
+  | lcl x =>
+    simp only [writeLoc] at h
+    cases hx : σ.getLocal x with
+    | none => rw [hx] at h; cases h
+    | some _ => rw [hx] at h; cases h; rfl
+  | glb p =>
+    simp only [writeLoc] at h
+    cases hro : p.root.isRo with
+    | true => rw [hro] at h; cases h
+    | false =>
+      rw [hro, if_neg Bool.false_ne_true] at h
+      cases hw : σ.writePath p v with
+      | none => rw [hw] at h; cases h
+      | some σ'' =>
+        rw [hw] at h; cases h
+        simp only [Store.writePath] at hw
+        cases hr : σ.rootVal p.root with
+        | none => rw [hr] at hw; cases hw
+        | some rv =>
+          rw [hr] at hw; simp only at hw
+          cases hs : rv.setPath p.steps v with
+          | none => rw [hs] at hw; cases hw
+          | some rv' =>
+            rw [hs] at hw; cases hw
+            cases hroot : p.root with
+            | glob _ => rfl
+            | blk _  => rfl
+            | ro g   => rw [hroot] at hro; cases hro
+
+theorem forLoop_ro {bodyExec : Store → Except Err (Store × Outcome)} {x : Ident}
+    (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → σ'.ro = σ.ro) :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome), forLoop bodyExec x i n σ = .ok (σ', o) →
+      σ'.ro = σ.ro := by
+  intro n
+  induction n with
+  | zero => intro i σ σ' o h; simp only [forLoop] at h; cases h; rfl
+  | succ n ih =>
+    intro i σ σ' o h
+    simp only [forLoop] at h
+    obtain ⟨r, hr, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 : σ₁.ro = σ.ro := (hb _ _ _ hr).trans rfl
+    cases o₁ with
+    | normal => exact (ih _ _ _ _ h).trans k1
+    | ret v => cases h; exact k1
+
+theorem forLoopW_ro {bodyExec : Store → Except Err (Store × Outcome)} {g : Expr}
+    {x : Ident} (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → σ'.ro = σ.ro) :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome), forLoopW bodyExec g x i n σ = .ok (σ', o) →
+      σ'.ro = σ.ro := by
+  intro n
+  induction n with
+  | zero => intro i σ σ' o h; simp only [forLoopW] at h; cases h; rfl
+  | succ n ih =>
+    intro i σ σ' o h
+    simp only [forLoopW] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    cases v with
+    | bool bb =>
+      cases bb with
+      | false => cases h; rfl
+      | true =>
+        simp only at h
+        obtain ⟨r, hr, h⟩ := bindOk h
+        obtain ⟨σ₁, o₁⟩ := r
+        have k1 : σ₁.ro = σ.ro := (hb _ _ _ hr).trans rfl
+        cases o₁ with
+        | normal => exact (ih _ _ _ _ h).trans k1
+        | ret v => cases h; exact k1
+    | _ => cases h
+
+theorem execAt_ro {p : Program} {callee : Stmt → Store → Except Err (Store × Outcome)}
+    (hc : ∀ fd ∈ p.funs, ∀ σ σ' o, callee fd.body σ = .ok (σ', o) → σ'.ro = σ.ro) :
+    ∀ (s : Stmt) (σ σ' : Store) (o : Outcome),
+      execAt p callee s σ = .ok (σ', o) → σ'.ro = σ.ro := by
+  intro s
+  induction s with
+  | skip => intro σ σ' o h; simp only [execAt] at h; cases h; rfl
+  | assign l e =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨loc, _, h⟩ := bindOk h
+    obtain ⟨v, _, h⟩ := bindOk h
+    obtain ⟨σ'', hw, h⟩ := bindOk h
+    cases h
+    exact writeLoc_ro hw
+  | seq a b iha ihb =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨r, h₁, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 := iha σ σ₁ o₁ h₁
+    cases o₁ with
+    | normal => exact (ihb σ₁ σ' o h).trans k1
+    | ret v => cases h; exact k1
+  | cond c a b iha ihb =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    cases v with
+    | bool bb =>
+      cases bb
+      · exact ihb σ σ' o h
+      · exact iha σ σ' o h
+    | _ => cases h
+  | forN x b body ih =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoop_ro (fun σ σ' o hb => ih σ σ' o hb) n 0 σ σ' o h
+  | forW x b g body ih =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoopW_ro (fun σ σ' o hb => ih σ σ' o hb) n 0 σ σ' o h
+  | ret oe =>
+    intro σ σ' o h
+    cases oe with
+    | none => simp only [execAt] at h; cases h; rfl
+    | some e =>
+      simp only [execAt] at h
+      obtain ⟨v, _, h⟩ := bindOk h
+      cases h; rfl
+  | trap k => intro σ σ' o h; cases h
+  | alloc x t n =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨⟨r, v⟩, _, h⟩ := bindOk h
+    split at h
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact (writeLoc_ro hw).trans rfl
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact (writeLoc_ro hw).trans rfl
+  | free x =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    split at h <;> try cases h
+    split at h <;> cases h
+    rfl
+  | host dst f args =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    cases hr : σ.host.reply f vs σ.tr with
+    | ret r =>
+      rw [hr] at h
+      cases dst with
+      | none => cases h; rfl
+      | some x =>
+        cases r with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₂, hw, h⟩ := bindOk h
+          cases h
+          exact (writeLoc_ro hw).trans rfl
+    | trap _ => rw [hr] at h; cases dst <;> cases h
+    | stuck => rw [hr] at h; cases dst <;> cases h
+  | call dst f args =>
+    intro σ σ' o h
+    simp only [execAt] at h
+    obtain ⟨fd, had, h⟩ := bindOk h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    obtain ⟨frame, _, h⟩ := bindOk h
+    obtain ⟨r, hr, h⟩ := bindOk h
+    obtain ⟨σ₁, o₁⟩ := r
+    have k1 : σ₁.ro = σ.ro := (hc fd (lookupFun_mem had) _ _ _ hr).trans rfl
+    cases dst with
+    | none => cases h; exact k1
+    | some x =>
+      cases o₁ with
+      | normal => cases h
+      | ret ov =>
+        cases ov with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₃, hw, h⟩ := bindOk h
+          cases h
+          exact (writeLoc_ro hw).trans k1
+
+/-- **Frame theorem for read-only globals at statement level:** executing any
+statement preserves `Store.ro`. -/
+theorem execStmt_ro {p : Program} :
+    ∀ (d : Nat) (s : Stmt) (σ σ' : Store) (o : Outcome),
+      execStmt p d s σ = .ok (σ', o) → σ'.ro = σ.ro := by
+  intro d
+  induction d with
+  | zero => exact execAt_ro (fun _ _ _ _ _ h => by cases h)
+  | succ d ih => exact execAt_ro (fun fd _ σ σ' o h => ih fd.body σ σ' o h)
+
+/-- **Frame theorem for read-only globals at function-call level:** calling any
+function preserves `Mem.ro`. -/
+theorem callFun_ro {p : Program} {m m' : Mem} {f : Ident}
+    {args : List Value} {v : Option Value} (h : callFun p m f args = .ok (m', v)) :
+    m'.ro = m.ro := by
+  simp only [callFun] at h
+  obtain ⟨fd, _, h⟩ := bindOk h
+  obtain ⟨frame, _, h⟩ := bindOk h
+  obtain ⟨r, hr, h⟩ := bindOk h
+  obtain ⟨σ, o⟩ := r
+  have k := execStmt_ro _ _ _ _ _ hr
+  cases o with
+  | normal => cases h; exact k
+  | ret w => cases h; exact k
 
 
 /-! ## Soundness of the signed-word helper functions (`cs_*`)

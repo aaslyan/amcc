@@ -62,6 +62,7 @@ theorem setRoot_fresh (σ : Store) (r : Root) (v : Value) : FreshStep σ (σ.set
     by_cases e : x = b
     · subst e; rw [Heap.get?_set_self, hx]; rfl
     · rw [Heap.get?_set_ne _ e]; exact hx
+  | ro g => exact FreshStep.refl _
 
 theorem writePath_fresh {σ σ' : Store} {p : Path} {w : Value} (h : σ.writePath p w = some σ') :
     FreshStep σ σ' := by
@@ -85,9 +86,11 @@ theorem writeLoc_fresh {σ σ' : Store} {loc : Loc} {v : Value} (h : writeLoc σ
     | some _ => rw [hx] at h; cases h; exact FreshStep.refl _
   | glb p =>
     simp only [writeLoc] at h
-    cases hw : σ.writePath p v with
-    | none => rw [hw] at h; cases h
-    | some σ'' => rw [hw] at h; cases h; exact writePath_fresh hw
+    split at h
+    · cases h
+    · cases hw : σ.writePath p v with
+      | none => rw [hw] at h; cases h
+      | some σ'' => rw [hw] at h; cases h; exact writePath_fresh hw
 
 theorem heap_free_none : ∀ (h : Heap) (b y : Nat), h.get? y = none →
     Heap.get? (h.filter (fun kv => !(kv.1 == b))) y = none

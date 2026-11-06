@@ -177,6 +177,31 @@ theorem rdG_wrG_self {m : Mem} {g f : Ident} {w0 : Value} (h : rdG m g f = some 
 @[simp] theorem wrG_next (m : Mem) (g f : Ident) (w : Value) : (wrG m g f w).next = m.next := rfl
 @[simp] theorem wrB_glb (m : Mem) (b : Nat) (f : Ident) (w : Value) : (wrB m b f w).glb = m.glb := rfl
 @[simp] theorem wrG_hp (m : Mem) (g f : Ident) (w : Value) : (wrG m g f w).hp = m.hp := rfl
+@[simp] theorem wrB_ro (m : Mem) (b : Nat) (f : Ident) (w : Value) : (wrB m b f w).ro = m.ro := rfl
+@[simp] theorem wrG_ro (m : Mem) (g f : Ident) (w : Value) : (wrG m g f w).ro = m.ro := rfl
+
+/-- Field `f` of read-only global `g`. -/
+def rdRo (m : Mem) (g f : Ident) : Option Value := (Env.get? m.ro g).bind (getF · f)
+
+theorem rdRo_eq {m : Mem} {g f : Ident} {w : Value} (h : rdRo m g f = some w) :
+    ∃ fs, Env.get? m.ro g = some (.strct fs) ∧ Env.get? fs f = some w := by
+  unfold rdRo at h
+  cases hb : Env.get? m.ro g with
+  | none => simp [hb] at h
+  | some v =>
+    rw [hb] at h
+    obtain ⟨fs, rfl, hf⟩ := getF_eq h
+    exact ⟨fs, rfl, hf⟩
+
+@[simp] theorem rdRo_wrB (m : Mem) (b : Nat) (g f f' : Ident) (w : Value) :
+    rdRo (wrB m b f w) g f' = rdRo m g f' := rfl
+
+@[simp] theorem rdRo_wrG (m : Mem) (g g' f f' : Ident) (w : Value) :
+    rdRo (wrG m g f w) g' f' = rdRo m g' f' := rfl
+
+theorem rdRo_of_ro_eq {m m' : Mem} (h : m'.ro = m.ro) (g f : Ident) :
+    rdRo m' g f = rdRo m g f := by
+  unfold rdRo; rw [h]
 
 /-! ## Expressions -/
 
@@ -203,6 +228,12 @@ theorem ev_glob {g f : Ident} {w : Value} (hf : rdG m g f = some w) :
     evalExpr (m.toStore loc) (.rd (.fld (.glob g) f)) = .ok w := by
   obtain ⟨fs, hb, hfs⟩ := rdG_eq hf
   simp only [evalExpr, resolve, Mem.toStore, hb, Store.rootVal, readLoc,
+    Store.readPath, List.nil_append, Value.getPath, Value.getStep, hfs, bind, Except.bind]
+
+theorem ev_ro {g f : Ident} {w : Value} (hng : Env.get? m.glb g = none) (hf : rdRo m g f = some w) :
+    evalExpr (m.toStore loc) (.rd (.fld (.glob g) f)) = .ok w := by
+  obtain ⟨fs, hb, hfs⟩ := rdRo_eq hf
+  simp only [evalExpr, resolve, Mem.toStore, hng, hb, Store.rootVal, readLoc,
     Store.readPath, List.nil_append, Value.getPath, Value.getStep, hfs, bind, Except.bind]
 
 /-- `db->f`, the database parameter's field: `ev_pf` with the frame fact last,
@@ -301,6 +332,7 @@ theorem x_set_pf {x f : Ident} {b : Nat} {e : Expr} {w0 w : Value}
   simp only [Mem.toStore] at he
   simp only [execAt, resolve, Store.getLocal, Mem.toStore, hx, Store.rootVal, hb,
     Store.readPath, List.nil_append, Value.getPath, Value.getStep, hfs, he, writeLoc,
+    Root.isRo, Bool.false_eq_true, if_false,
     Store.writePath, Value.setPath, Value.setStep, Option.isSome_some, if_true, Store.setRoot, wrB,
     Option.getD_some, setF, bind, Except.bind]
 
@@ -320,6 +352,7 @@ theorem x_set_glob {g f : Ident} {e : Expr} {w0 w : Value} (hf : rdG m g f = som
   simp only [Mem.toStore] at he
   simp only [execAt, resolve, Mem.toStore, hb, Store.rootVal,
     Store.readPath, List.nil_append, Value.getPath, Value.getStep, hfs, he, writeLoc,
+    Root.isRo, Bool.false_eq_true, if_false,
     Store.writePath, Value.setPath, Value.setStep, Option.isSome_some, if_true, Store.setRoot, wrG,
     Option.getD_some, setF, bind, Except.bind]
 
@@ -806,6 +839,14 @@ theorem callAt_inv {p : Program} {d : Nat} {m m' : Mem} {f : Ident} {args : List
           simp only [Except.ok.injEq, Prod.mk.injEq] at h
           exact ⟨fd, fr, σ, .ret v, by first | rfl | assumption, by first | rfl | assumption, h3, h.1, h.2.symm⟩
 
+/-- **Frame theorem for read-only globals at `callAt` level:** calling any
+function at any depth budget preserves `Mem.ro`. -/
+theorem callAt_ro {p : Program} {d : Nat} {m m' : Mem} {f : Ident} {args : List Value}
+    {r : Option Value} (h : callAt p d m f args = .ok (m', r)) :
+    m'.ro = m.ro := by
+  obtain ⟨fd, fr, σ, out, _, _, h3, rfl, _⟩ := callAt_inv h
+  exact execStmt_ro d fd.body (m.toStore fr) σ out h3
+
 /-- **The call rule, no destination.** A caller whose body runs at budget
 `d + 1` calls its callees at `d`; a callee specification at `d` gives the
 memory after the call, and the caller's frame is restored. -/
@@ -913,7 +954,8 @@ theorem x_set_idx {t i : Ident} {b : Nat} {k : UInt32} {vs : List Value} {e : Ex
       = .ok ((wrA m b vs k.toNat w).toStore loc, .normal) := by
   simp only [Mem.toStore] at he
   simp only [execAt, resolve, evalIndex, Store.getLocal, Mem.toStore, ht, hi, Store.rootVal, hb,
-    Store.readPath, Value.getPath, hl, if_true, List.nil_append, he, writeLoc, Store.writePath,
+    Store.readPath, Value.getPath, hl, if_true, List.nil_append, he, writeLoc,
+    Root.isRo, Bool.false_eq_true, if_false, Store.writePath,
     Value.setPath, Value.getStep, Value.setStep, Store.setRoot, wrA, bind, Except.bind,
     List.getElem?_eq_getElem hl]
 
@@ -921,6 +963,8 @@ theorem x_set_idx {t i : Ident} {b : Nat} {k : UInt32} {vs : List Value} {e : Ex
     (wrA m b vs n w).glb = m.glb := rfl
 @[simp] theorem wrA_next (m : Mem) (b : Nat) (vs : List Value) (n : Nat) (w : Value) :
     (wrA m b vs n w).next = m.next := rfl
+@[simp] theorem wrA_ro (m : Mem) (b : Nat) (vs : List Value) (n : Nat) (w : Value) :
+    (wrA m b vs n w).ro = m.ro := rfl
 
 theorem rdB_wrA_ne (m : Mem) {b c : Nat} (h : c ≠ b) (vs : List Value) (n : Nat) (w : Value)
     (f : Ident) : rdB (wrA m b vs n w) c f = rdB m c f := by
@@ -928,6 +972,9 @@ theorem rdB_wrA_ne (m : Mem) {b c : Nat} (h : c ≠ b) (vs : List Value) (n : Na
 
 @[simp] theorem rdG_wrA (m : Mem) (b : Nat) (vs : List Value) (n : Nat) (w : Value) (g f : Ident) :
     rdG (wrA m b vs n w) g f = rdG m g f := rfl
+
+@[simp] theorem rdRo_wrA (m : Mem) (b : Nat) (vs : List Value) (n : Nat) (w : Value) (g f : Ident) :
+    rdRo (wrA m b vs n w) g f = rdRo m g f := rfl
 
 @[simp] theorem bin_band_u32 (a b : UInt32) : evalBin .band (.u32 a) (.u32 b) = .ok (.u32 (a &&& b)) := rfl
 @[simp] theorem bin_le_u32 (a b : UInt32) : evalBin .le (.u32 a) (.u32 b) = .ok (.bool (decide (a ≤ b))) := rfl

@@ -799,7 +799,7 @@ theorem write_slotField {i : Nat} {row : Value} {fs : List (Ident × Value)}
   refine ⟨σ.setRoot (.glob (Schema.names s).storage)
             (.arr ((rowsOf s σ.glb).set i (.strct (Env.set fs f w)))),
           ?_, hrows, ?_, rfl, rfl, rfl⟩
-  · simp only [writeLoc, Store.writePath, Store.rootVal, hglb, hset]
+  · simp only [writeLoc, Root.isRo, Bool.false_eq_true, ↓reduceIte, Store.writePath, Store.rootVal, hglb, hset]
   · show (σ.glb.set (Schema.names s).storage
         (Value.arr ((rowsOf s σ.glb).set i (.strct (Env.set fs f w))))).get?
         (Schema.names s).storage

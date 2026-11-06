@@ -79,27 +79,30 @@ theorem readMem_wrP_of {m : Mem} {q : Path} {f : Ident} {w : Value} {p : Path}
     simp only
     have := Store.readPath_writePath_disjoint hw h
     simp only [readMem] at this ⊢
-    rw [← this]
-    simp only [Mem.toStore, Store.toMem]
-    have hl := Store.writePath_loc hw
-    simp only [Mem.toStore] at hl
-    rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
-    simp only at hl
-    subst hl
-    rfl
+    split
+    · rfl
+    · rw [← this]
+      simp only [Mem.toStore, Store.toMem]
+      have hl := Store.writePath_loc hw
+      simp only [Mem.toStore] at hl
+      rcases σ with ⟨_, loc, _, _, _, _, _, _, _⟩
+      simp only at hl
+      subst hl
+      rfl
 
 theorem rdP_wrP_self {m : Mem} {q : Path} {f : Ident} (h : (rdP m q f).isSome) (w : Value) :
     rdP (wrP m q f w) q f = some w := by
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
-  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (by simp only [rdP, readMem] at hv; exact hv)
+  have hro : (fldPath q f).root.isRo = false := readMem_not_isRo hv
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (readPath_of_readMem hv)
   unfold rdP wrP
   rw [hσ]
-  simp only [readMem]
+  simp only [readMem, hro, Bool.false_eq_true, ↓reduceIte]
   have := Store.readPath_writePath_self hσ
   rw [← this]
   have hl := Store.writePath_loc hσ
   simp only [Mem.toStore] at hl
-  rcases σ with ⟨_, loc, _, _, _, _, _, _⟩
+  rcases σ with ⟨_, loc, _, _, _, _, _, _, _⟩
   simp only at hl
   subst hl
   rfl
@@ -122,21 +125,24 @@ theorem rdP_wrP {m : Mem} {q r : Path} (hs : Sep q r) (f g : Ident) (w : Value) 
       by_cases hsm : (rdP m q g).isSome
       · rw [if_pos ⟨rfl, rfl, hsm⟩]; exact rdP_wrP_self hsm w
       · rw [if_neg (fun h => hsm h.2.2)]
-        have : (m.toStore []).writePath (fldPath q g) w = none := by
-          cases hw : (m.toStore []).writePath (fldPath q g) w with
-          | none => rfl
-          | some σ =>
-            exfalso; apply hsm
-            simp only [Store.writePath] at hw
-            simp only [rdP, readMem, Store.readPath]
-            cases hr : (m.toStore []).rootVal (fldPath q g).root with
-            | none => simp [hr] at hw
-            | some v =>
-              simp only [hr] at hw ⊢
-              cases hs : v.setPath (fldPath q g).steps w with
-              | none => simp [hs] at hw
-              | some v' => exact getPath_isSome_of_setPath hs
-        unfold wrP; rw [this]
+        by_cases hro : (fldPath q g).root.isRo = true
+        · simp only [rdP, readMem, hro, ↓reduceIte]
+        · have hro' : (fldPath q g).root.isRo = false := Bool.eq_false_iff.mpr hro
+          have : (m.toStore []).writePath (fldPath q g) w = none := by
+            cases hw : (m.toStore []).writePath (fldPath q g) w with
+            | none => rfl
+            | some σ =>
+              exfalso; apply hsm
+              simp only [Store.writePath] at hw
+              simp only [rdP, readMem, hro', Bool.false_eq_true, ↓reduceIte, Store.readPath]
+              cases hr : (m.toStore []).rootVal (fldPath q g).root with
+              | none => simp [hr] at hw
+              | some v =>
+                simp only [hr] at hw ⊢
+                cases hs : v.setPath (fldPath q g).steps w with
+                | none => simp [hs] at hw
+                | some v' => exact getPath_isSome_of_setPath hs
+          unfold wrP; rw [this]
     · rw [if_neg (fun h => hg h.2.1)]; exact rdP_wrP_fld m q hg w
   · have hne : q ≠ r := fun e => by
       subst e
@@ -176,8 +182,7 @@ theorem writePath_toStore {q : Path} {w : Value} {σ : Store}
 
 theorem ev_pq {x f : Ident} {q : Path} {w : Value} (hx : loc.get? x = some (.ptr q))
     (hf : rdP m q f = some w) : evalExpr (m.toStore loc) (.rd (.fld (.deref x) f)) = .ok w := by
-  have hr : (m.toStore loc).readPath (fldPath q f) = some w := by
-    rw [readMem_toStore]; exact hf
+  have hr : (m.toStore loc).readPath (fldPath q f) = some w := readPath_of_readMem hf
   have hroot : ∃ v, (m.toStore loc).rootVal q.root = some v := by
     simp only [Store.readPath, fldPath] at hr
     cases h : (m.toStore loc).rootVal q.root with
@@ -196,15 +201,15 @@ theorem x_set_pq {x f : Ident} {q : Path} {e : Expr} {w0 w : Value}
     (he : evalExpr (m.toStore loc) e = .ok w) :
     execAt p c (.assign (.fld (.deref x) f) e) (m.toStore loc)
       = .ok ((wrP m q f w).toStore loc, .normal) := by
-  have hr : (m.toStore loc).readPath (fldPath q f) = some w0 := by
-    rw [readMem_toStore]; exact hf
+  have hro : q.root.isRo = false := readMem_not_isRo (p := fldPath q f) hf
+  have hr : (m.toStore loc).readPath (fldPath q f) = some w0 := readPath_of_readMem hf
   have hroot : ∃ v, (m.toStore loc).rootVal q.root = some v := by
     simp only [Store.readPath, fldPath] at hr
     cases h : (m.toStore loc).rootVal q.root with
     | none => simp [h] at hr
     | some v => exact ⟨v, rfl⟩
   obtain ⟨v, hv⟩ := hroot
-  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (by simp only [rdP, readMem] at hf; exact hf)
+  obtain ⟨σ, hσ⟩ := Store.writePath_isSome (w := w) (readPath_of_readMem hf)
   have hw := writePath_toStore (loc := loc) hσ
   have hwrP : wrP m q f w = σ.toMem := by unfold wrP; rw [hσ]
   rw [execAt_assign']
@@ -213,7 +218,7 @@ theorem x_set_pq {x f : Ident} {q : Path} {e : Expr} {w0 w : Value}
   simp only [Mem.toStore] at hv hr he hw
   rw [hv]; simp only
   rw [hr]; simp only
-  rw [he]; simp only [writeLoc]
+  rw [he]; simp only [writeLoc, hro, Bool.false_eq_true, ↓reduceIte]
   rw [hw, hwrP]
 
 end rules
@@ -453,7 +458,8 @@ theorem setPath_self : ∀ (ss : List PathStep) (v w : Value), v.getPath ss = so
 
 /-- **Writing a field the value it holds** leaves memory as it was. -/
 theorem wrP_self {m : Mem} {q : Path} {f : Ident} {v : Value} (h : rdP m q f = some v) : wrP m q f v = m := by
-  simp only [rdP, readMem, Store.readPath] at h
+  have hro : (fldPath q f).root.isRo = false := readMem_not_isRo h
+  simp only [rdP, readMem, hro, Bool.false_eq_true, ↓reduceIte, Store.readPath] at h
   unfold wrP Store.writePath
   split at h
   · cases h
@@ -467,5 +473,8 @@ theorem wrP_self {m : Mem} {q : Path} {f : Ident} {v : Value} (h : rdP m q f = s
     | blk b =>
       have : Heap.get? (m.toStore []).hp b = some rv := by simpa [Store.rootVal, hroot] using hr
       simp only [Store.setRoot, Store.toMem, heap_set_self _ _ _ this]; rfl
+    | ro g =>
+      have : (m.toStore []).ro.get? g = some rv := by simpa [Store.rootVal, hroot] using hr
+      simp only [Store.setRoot, Store.toMem, env_set_self _ _ _ this]; rfl
 
 end Amcc.Logic
