@@ -1315,7 +1315,9 @@ theorem {t}_Remove_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
   ix_remove_callAt view_names hA (k := i_{t}) {ownProof} hb d
 
 "
-      else if ix.field.reftype == .Thash then
+      else if ix.field.reftype == .Thash && (hashKey d ix).2 == .u64 && (strKeyOf d ix).isNone then
+        -- the view's hash lemmas (`thash_find_u64_callAt`, `thash_fit_u64`) are for
+        -- `u64` keys; other keys get no model section yet
         let (kf, _) := hashKey d ix
         let hDef := if ix.openHash then s!"oh_{t}" else s!"th_{t}"
         let findU64Lem := if ix.openHash then "ohash_find_u64_callAt" else "thash_find_u64_callAt"
