@@ -129,9 +129,9 @@ theorem readMem_alloc_root (m : Mem) (v : Value) (r : AllocReq) : readMem (alloc
 
 /-! ## The rehash -/
 
-namespace Th
+namespace G
 
-variable (t : Th)
+variable (t : G)
 
 /-- The statements that move one row to its new chain. -/
 def moveSS : List Stmt :=
@@ -240,11 +240,12 @@ theorem move_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs :
     simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero] at this
     rw [this, List.getElem?_append_right (by omega)]
     simp only [Nat.add_sub_cancel_left, List.getElem?_cons_succ]; cases suf <;> rfl
-  obtain ⟨kv, hkv, hdk, hhv, -⟩ := ho.placed i hi r hrc
+  obtain ⟨kv, hkv, hhv, -⟩ := ho.placed i hi r hrc
   have hMnx : rdP M r t.nx = some (encPtr suf.head?) := by rw [hkeepr _ (by rw [hrnx]; rfl)]; exact hrnx
-  have hMhv : rdP M r t.hv = some (.u32 (hashV kv)) := by rw [hkeepr _ (by rw [hhv]; rfl)]; exact hhv
-  have hMkey : rdP M r t.key = some kv := by rw [hkeepr _ (by rw [hkv]; rfl)]; exact hkv
-  let kk := (hashV kv).toNat % 2 ^ k
+  have hMhv : rdP M r t.hv = some (.u32 (t.kr.hash kv)) := by rw [hkeepr _ (by rw [hhv]; rfl)]; exact hhv
+  have hMkey : t.kr.get M r = some kv := by
+    rw [t.kr.frame (fun f hf => hkeepr f (t.kr.readable hkv f hf))]; exact hkv
+  let kk := (t.kr.hash kv).toNat % 2 ^ k
   have hkk : kk < nchs.length := by rw [hlen]; exact Nat.mod_lt _ (Nat.two_pow_pos k)
   have hrN : r.root ≠ .blk m.next := ho.root t hrf
   have hnotin : r ∉ nchs.flatten := fun h' => hrnm (hperm.mem_iff.mp h')
@@ -263,7 +264,7 @@ theorem move_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs :
   have h1 : ∀ y, y ≠ "_nx" → loc1.get? y = loc.get? y := fun y hy => by rw [← hl1, Env.get?_set_ne _ hy]
   have h1nx : loc1.get? "_nx" = some (encPtr suf.head?) := by
     rw [← hl1, Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hnx; rw [hw]; rfl
-  let idx : UInt32 := hashV kv &&& (UInt32.ofNat (2 ^ k) - 1)
+  let idx : UInt32 := t.kr.hash kv &&& (UInt32.ofNat (2 ^ k) - 1)
   have hidxN : idx.toNat = kk := band_mask _ hk
   refine s_var (w := .u32 idx) (by rw [h1 _ (by decide)]; exact hidx)
     (ev_bin_ok (by decide) (by decide) (ev_pq (by rw [h1 _ (by decide)]; exact he) hMhv)
@@ -301,23 +302,23 @@ theorem move_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs :
       split at hr'
       · rename_i e
         rcases List.mem_cons.mp hr' with rfl | hr'
-        · refine ⟨kv, ?_, hdk, ?_, by rw [← e]⟩
-          · rw [hkeepP r' t.key hrN (fun _ => hd.key_nx.symm) (Sep.refl _)]; exact hMkey
+        · refine ⟨kv, ?_, ?_, by rw [← e]⟩
+          · rw [t.kr.frame (fun f hf => hkeepP r' f hrN (fun _ e => hd.key_nx (e ▸ hf)) (Sep.refl _))]; exact hMkey
           · rw [hkeepP r' t.hv hrN (fun _ => hd.nx_hv) (Sep.refl _)]; exact hMhv
         · subst e
-          obtain ⟨kv', h1', h2', h3', h4'⟩ := hpl kk hkk r' hr'
+          obtain ⟨kv', h1', h3', h4'⟩ := hpl kk hkk r' hr'
           have hr'f : r' ∈ nchs.flatten := List.mem_flatten.mpr ⟨_, List.getElem_mem hkk, hr'⟩
           have hs : Sep r r' := ho.sep r r' (Or.inr hrs) (Or.inr (ho.mem t (hmf r' hr'f)))
           have hne : r' ≠ r := fun e => hnotin (e ▸ hr'f)
-          refine ⟨kv', ?_, h2', ?_, h4'⟩
-          · rw [hkeepP r' t.key (ho.root t (hmf r' hr'f)) (fun e => absurd e hne) hs]; exact h1'
+          refine ⟨kv', ?_, ?_, h4'⟩
+          · rw [t.kr.frame (fun f _ => hkeepP r' f (ho.root t (hmf r' hr'f)) (fun e => absurd e hne) hs)]; exact h1'
           · rw [hkeepP r' t.hv (ho.root t (hmf r' hr'f)) (fun e => absurd e hne) hs]; exact h3'
-      · obtain ⟨kv', h1', h2', h3', h4'⟩ := hpl kk' hkk' r' hr'
+      · obtain ⟨kv', h1', h3', h4'⟩ := hpl kk' hkk' r' hr'
         have hr'f : r' ∈ nchs.flatten := List.mem_flatten.mpr ⟨_, List.getElem_mem hkk', hr'⟩
         have hs : Sep r r' := ho.sep r r' (Or.inr hrs) (Or.inr (ho.mem t (hmf r' hr'f)))
         have hne : r' ≠ r := fun e => hnotin (e ▸ hr'f)
-        refine ⟨kv', ?_, h2', ?_, h4'⟩
-        · rw [hkeepP r' t.key (ho.root t (hmf r' hr'f)) (fun e => absurd e hne) hs]; exact h1'
+        refine ⟨kv', ?_, ?_, h4'⟩
+        · rw [t.kr.frame (fun f _ => hkeepP r' f (ho.root t (hmf r' hr'f)) (fun e => absurd e hne) hs)]; exact h1'
         · rw [hkeepP r' t.hv (ho.root t (hmf r' hr'f)) (fun e => absurd e hne) hs]; exact h3'
     · have := perm_flatten_set_cons (a := r) hkk
       rw [getElem!_pos nchs kk hkk] at this
@@ -388,7 +389,7 @@ theorem bucket_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs
     rw [← hl1, Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp he; rw [hw]; rfl
   have hlen1 : (UInt32.ofNat rs.length + 1).toNat = rs.length + 1 := by
     rw [UInt32.toNat_add, UInt32.toNat_ofNat']; simp; omega
-  have hchlen : chs[i].length ≤ rs.length := chain_length ho.perm hi
+  have hchlen : chs[i].length ≤ rs.length := Th.chain_length ho.perm hi
   let J : Nat → CSubset.Store → Prop := fun j σ => ∃ done suf M1 nchs1 loc2, chs[i] = done ++ suf ∧ done.length = j ∧
     t.RH m chs k m.next i done M1 nchs1 ∧ σ = M1.toStore loc2 ∧ loc2.get? "_e" = some (encPtr suf.head?) ∧
     (∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → y ≠ "_j" → loc2.get? y = loc.get? y) ∧
@@ -456,7 +457,7 @@ def absLs : List LocalDef :=
    Thash.bucketsL t.c "_ob", Thash.bucketsL t.c "_nbk", ptrL "_e" t.c.elem, ptrL "_nx" t.c.elem]
 
 /-- The doubling loop: from 4, doubled while under `n`. -/
-theorem double_loop {p : Program} {c : Cl} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt} {M : Mem}
+theorem _root_.Amcc.Gen.ThashC.Th.double_loop {p : Program} {c : Cl} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt} {M : Mem}
     {loc : Env} {n : UInt32} (hn : n.toNat ≤ 2 ^ 30) (hnb : loc.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ 2))))
     (hnl : loc.get? "n" = some (.u32 n)) (hit : (loc.get? "_it").isSome)
     (k : ∀ (kk : Nat) loc', 2 ≤ kk → kk ≤ 30 → n.toNat ≤ 2 ^ kk → loc'.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ kk))) →
@@ -583,19 +584,21 @@ theorem grow_final (hd : t.Distinct) {m : Mem} {o : Path} {rs : List Path} {nb :
       readMem_wrP_of (fld_nov (hsox x (Or.inr hx)) (fun _ e => hfE e.symm)), hkeepF _ (Or.inr ⟨x, f, Or.inr hx, rfl⟩)]
   have hmemrs : ∀ i (h : i < nchs.length), ∀ x ∈ nchs[i], x ∈ rs := fun i h x hx =>
     ho.mem t (hperm.mem_iff.mp (List.mem_flatten.mpr ⟨_, List.getElem_mem h, hx⟩))
-  have hkeyr : ∀ x ∈ rs, (rdP m x t.key).isSome := fun x hx => by
-    obtain ⟨i, hi, hxi⟩ := mem_chain ho.perm hx
+  have hkeyr : ∀ x ∈ rs, ∀ f ∈ t.kr.flds, (rdP m x f).isSome := fun x hx f hf => by
+    obtain ⟨i, hi, hxi⟩ := Th.mem_chain ho.perm hx
     obtain ⟨kv, hk, -⟩ := ho.placed i hi x hxi
-    rw [hk]; rfl
+    exact t.kr.readable hk f hf
   refine ⟨⟨2 ^ kk, nchs, hbNfin, ?_, Or.inr ⟨⟨kk, hk2, hk30, rfl⟩, m.next, hbEfin, ⟨by rw [hblk]; exact hca.1, hlenN, ?_⟩,
       hoN, hrowN⟩, hperm.trans ho.perm, ho.nodup, ?_, ?_, ho.sep, hlen⟩, hbNfin, ?_⟩
   · rw [hfinal o t.cnt (Or.inl rfl) (fun _ => ⟨hd.cnt_bE, hd.cnt_bN⟩) (by rw [hcnt]; rfl) (fun _ => hd.cnt_nx)]
     exact hcnt
   · intro i h
     refine ⟨(hca.2 i h).keep (fun x hx => hrowM x (hmemrs i h x hx) t.nx hd.bE_nx.symm hd.bN_nx.symm), fun r hr => ?_⟩
-    obtain ⟨kv, h1, h2, h3, h4⟩ := hpl i h r hr
+    obtain ⟨kv, h1, h3, h4⟩ := hpl i h r hr
     have hrr := hmemrs i h r hr
-    exact ⟨kv, by rw [hrowM r hrr t.key hd.bE_key.symm hd.bN_key.symm]; exact h1, h2,
+    exact ⟨kv, by
+        rw [t.kr.frame (fun f hf => hrowM r hrr f (fun e => hd.bE_key (e ▸ hf)) (fun e => hd.bN_key (e ▸ hf)))]
+        exact h1,
       by rw [hrowM r hrr t.hv hd.bE_hv.symm hd.bN_hv.symm]; exact h3, h4⟩
   · intro r hr
     rw [hfinal r t.inl (Or.inr hr) (fun _ => ⟨hd.bE_in.symm, hd.bN_in.symm⟩) (by rw [hfl r hr]; rfl)
@@ -605,11 +608,13 @@ theorem grow_final (hd : t.Distinct) {m : Mem} {o : Path} {rs : List Path} {nb :
     have e1 : t.keyN (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))) a =
         t.keyN m a := by
       unfold keyN
-      rw [hfinal a t.key (Or.inr ha) (fun _ => ⟨hd.bE_key.symm, hd.bN_key.symm⟩) (hkeyr a ha) (fun _ => hd.key_nx)]
+      exact t.kr.frame (fun f hf => hfinal a f (Or.inr ha) (fun _ => ⟨fun e => hd.bE_key (e ▸ hf),
+        fun e => hd.bN_key (e ▸ hf)⟩) (hkeyr a ha f hf) (fun _ e => hd.key_nx (e ▸ hf)))
     have e2 : t.keyN (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))) b' =
         t.keyN m b' := by
       unfold keyN
-      rw [hfinal b' t.key (Or.inr hb') (fun _ => ⟨hd.bE_key.symm, hd.bN_key.symm⟩) (hkeyr b' hb') (fun _ => hd.key_nx)]
+      exact t.kr.frame (fun f hf => hfinal b' f (Or.inr hb') (fun _ => ⟨fun e => hd.bE_key (e ▸ hf),
+        fun e => hd.bN_key (e ▸ hf)⟩) (hkeyr b' hb' f hf) (fun _ e => hd.key_nx (e ▸ hf)))
     rw [e1, e2]; exact hne
   · have h0 : PWrites (t.opW m o (· ∈ rs)) m M :=
       hpw.mono (fun w ⟨x, hx, ew⟩ => Or.inr (Or.inl ⟨x, t.nx, ho.mem t hx, by simp [wFields], ew⟩))
@@ -619,7 +624,7 @@ theorem grow_final (hd : t.Distinct) {m : Mem} {o : Path} {rs : List Path} {nb :
       · exact ThashC.PWrites.free h0 (Or.inr (Or.inr ⟨b, hb, rfl⟩))
     exact (h1.wrP (Or.inl ⟨t.bE, by simp [parFields], rfl⟩) _).wrP (Or.inl ⟨t.bN, by simp [parFields], rfl⟩) _
 
-theorem ex_single {p : Program} {c : Cl} {a : Stmt} {σ : CSubset.Store} {Q : CSubset.Store → Outcome → Prop}
+theorem _root_.Amcc.Gen.ThashC.Th.ex_single {p : Program} {c : Cl} {a : Stmt} {σ : CSubset.Store} {Q : CSubset.Store → Outcome → Prop}
     (h : Ex p c [a] σ Q) : ∃ σ' o, execAt p c a σ = .ok (σ', o) ∧ Q σ' o := h
 
 /-- **`AbsReserve(o, n)`**, `n ≤ 2^30`: it traps when it must grow and the
@@ -717,14 +722,14 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
   have h2nb : loc2.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ 2))) := by
     rw [← hl2, Env.get?_set_self]
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome1 "_nb" (by simp)); rw [hw]; rfl
-  have hdl := double_loop (p := p) (c := cl p d) (M := m) (loc := loc2) (as := [])
+  have hdl := Th.double_loop (p := p) (c := cl p d) (M := m) (loc := loc2) (as := [])
     (Q := fun σ o' => o' = .normal ∧ ∃ kk loc', σ = m.toStore loc' ∧ 2 ≤ kk ∧ kk ≤ 30 ∧ n.toNat ≤ 2 ^ kk ∧
       loc'.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ kk))) ∧
       (∀ y, y ≠ "_nb" → y ≠ "_it" → loc'.get? y = loc2.get? y) ∧ (loc'.get? "_it").isSome)
     hn h2nb (by rw [h2 _ (by decide), h1 _ (by decide)]; exact hnl)
     (by rw [h2 _ (by decide)]; exact hsome1 "_it" (by simp))
     (fun kk loc' a b c' e f g => ex_nil ⟨rfl, kk, loc', rfl, a, b, c', e, f, g⟩)
-  obtain ⟨σ3, o3, hx3, ho3, kk, loc3, rfl, hk2, hk30, hnk, h3nb, h3fr, h3it⟩ := ex_single hdl
+  obtain ⟨σ3, o3, hx3, ho3, kk, loc3, rfl, hk2, hk30, hnk, h3nb, h3fr, h3it⟩ := Th.ex_single hdl
   subst ho3
   have h3 : ∀ y, y ≠ "_nb" → y ≠ "_it" → y ≠ "_old" → loc3.get? y = loc0.get? y := fun y a b c' => by
     rw [h3fr y a b, h2 y a, h1 y c']
@@ -936,6 +941,33 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
             (by rw [hkF]; exact hbNM))
 
     exact ⟨m', hc, hP.1, hP.2.1, hP.2.2.1, hP.2.2.2, fun nb0 h0 hle => absurd hgrow (by rw [← hnb0 nb0 h0]; omega)⟩
+
+end G
+
+/-! ## The scalar key -/
+
+namespace Th
+
+variable (t : Th)
+
+/-- **`AbsReserve(o, n)`**, `n ≤ 2^30`: it traps when it must grow and the
+allocator refuses the bucket array; otherwise the memory holds the same set
+with at least `n` buckets, and only the owner's fields, the rows' links and
+the old block are written (the new block is fresh). -/
+theorem absReserve_spec (hv : t.Valid) {p : Program}
+    (hlk : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh) (n : UInt32)
+    (hn : n.toNat ≤ 2 ^ 30) (d : Nat) :
+    (∃ kt nb', callAt p d m (t.c.fn "AbsReserve") (argsV t.c o ++ [.u32 n]) = .error (.trap kt) ∧
+      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat < n.toNat) ∨
+    ∃ m', callAt p d m (t.c.fn "AbsReserve") (argsV t.c o ++ [.u32 n]) = .ok (m', none) ∧ t.Rep m' o rs ∧
+      (∃ nb, rdP m' o t.bN = some (.u32 (UInt32.ofNat nb)) ∧ n.toNat ≤ nb ∧ nb ≤ 2 ^ 30) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧
+      (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → n.toNat ≤ nb0.toNat → m' = m := by
+  rcases t.toG.absReserve_spec hv hlk hown ((t.rep_iff).mp hr) hfresh n hn d with h | ⟨m', h1, h2, h3⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨m', h1, (t.rep_iff).mpr h2, h3⟩
 
 end Th
 

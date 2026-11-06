@@ -27,9 +27,9 @@ theorem bin_ne_encPtr (a b : RbtreeC.Ptr) : evalBin .ne (encPtr a) (encPtr b) = 
   · subst h; simp [encPtr, evalBin]
   · simp [encPtr, evalBin, h]
 
-namespace Th
+namespace G
 
-variable (t : Th)
+variable (t : G)
 
 /-- `Remove`'s statements. -/
 def removeSS : List Stmt :=
@@ -66,28 +66,32 @@ structure Distinct : Prop where
   nx_in : t.nx ≠ t.inl
   nx_hv : t.nx ≠ t.hv
   hv_in : t.hv ≠ t.inl
-  key_nx : t.key ≠ t.nx
-  key_hv : t.key ≠ t.hv
-  key_in : t.key ≠ t.inl
+  key_nx : t.nx ∉ t.kr.flds
+  key_hv : t.hv ∉ t.kr.flds
+  key_in : t.inl ∉ t.kr.flds
   cnt_nx : t.cnt ≠ t.nx
   cnt_in : t.cnt ≠ t.inl
   cnt_hv : t.cnt ≠ t.hv
-  cnt_key : t.cnt ≠ t.key
+  cnt_key : t.cnt ∉ t.kr.flds
   cnt_bN : t.cnt ≠ t.bN
   cnt_bE : t.cnt ≠ t.bE
   bN_nx : t.bN ≠ t.nx
   bN_in : t.bN ≠ t.inl
   bN_hv : t.bN ≠ t.hv
-  bN_key : t.bN ≠ t.key
+  bN_key : t.bN ∉ t.kr.flds
   bE_nx : t.bE ≠ t.nx
   bE_in : t.bE ≠ t.inl
   bE_hv : t.bE ≠ t.hv
-  bE_key : t.bE ≠ t.key
+  bE_key : t.bE ∉ t.kr.flds
   bE_bN : t.bE ≠ t.bN
 
-theorem Valid.distinct {t : Th} (hv : t.Valid) : t.Distinct := by
+theorem Valid.distinct {t : G} (hv : t.Valid) : t.Distinct := by
+  simp only [Valid, rowFields, parFields, List.append_assoc, List.nodup_append, List.cons_append,
+    List.nil_append, List.nodup_cons, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hv
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    intro e <;> simp [Valid, rowFields, parFields, e] at hv
+    first
+    | (intro e; have h := hv.2.2 _ e; simp_all)
+    | (intro e; simp_all)
 
 /-- The `n+1`-th row of `pre ++ q :: post`, past the `n`-th row of `pre`. -/
 theorem getElem?_succ_split {pre post : List Path} {q : Path} {n : Nat} (hn : n < pre.length) :
@@ -304,7 +308,7 @@ theorem remove_exec (hd : t.Distinct) {p : Program} (hlk : lookupFun p (t.c.fn "
       exact hrest loc hr hp)
   exact hc
 
-end Th
+end G
 
 /-! ## Facts the representation proofs use -/
 
@@ -356,9 +360,9 @@ theorem keep_fld {W : Path → Prop} {m m' : Mem} (hw : PWrites W m m') {x : Pat
     (hs : (rdP m x f).isSome) (hd : ∀ w, W w → w.overlaps (fldPath x f) = false) : rdP m' x f = rdP m x f :=
   hw.2 _ hd hs
 
-namespace Th
+namespace G
 
-variable (t : Th)
+variable (t : G)
 
 /-- The block the owner's `buckets_elems` points at, as a footprint (its root
 path covers every slot). -/
@@ -379,21 +383,21 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     (d : Nat) :
     ∃ m', callAt p d m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧ t.Rep m' o (rs.erase q) ∧
       rdP m' q t.inl = some (.bool false) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.bE = rdP m o t.bE ∧
-      rdP m' q t.nx = some .null ∧ rdP m' q t.hv = rdP m q t.hv ∧ rdP m' q t.key = rdP m q t.key ∧
+      rdP m' q t.nx = some .null ∧ rdP m' q t.hv = rdP m q t.hv ∧ (∀ f ∈ t.kr.flds, rdP m' q f = rdP m q f) ∧
       rdP m' o t.bN = rdP m o t.bN := by
   have hd := hv.distinct
   have hg := t.rep_glob hr hown
   obtain ⟨nb, chs, hbN, hcnt, hcase, hperm, hnd, hfl, hkeys, hsep, hlen⟩ := hr
   rcases hcase with ⟨rfl, -, rfl⟩ | ⟨⟨j, hj2, hj30, rfl⟩, b, hbE, ⟨hblk, hchl, hchs⟩, hob, hrb⟩
   · exact absurd (hperm.mem_iff.mpr hq) (by simp)
-  obtain ⟨i, hi, hqi⟩ := mem_chain hperm hq
+  obtain ⟨i, hi, hqi⟩ := Th.mem_chain hperm hq
   obtain ⟨pre, post, hch⟩ := List.append_of_mem hqi
-  have hcm : ∀ x ∈ chs[i], x ∈ rs := fun x hx => chain_mem hperm hi hx
+  have hcm : ∀ x ∈ chs[i], x ∈ rs := fun x hx => Th.chain_mem hperm hi hx
   have hndf : chs.flatten.Nodup := hperm.nodup_iff.mpr hnd
   have hndc : chs[i].Nodup := nodup_of_mem_flatten hndf (List.getElem_mem hi)
   rw [hch] at hcm hndc
-  obtain ⟨kvq, hkq, hdq, hhq, hiq⟩ := (hchs i hi).2 q hqi
-  have hlenc := chain_length hperm hi
+  obtain ⟨kq, hkq, hhq, hiq⟩ := (hchs i hi).2 q hqi
+  have hlenc := Th.chain_length hperm hi
   rw [hch] at hlenc
   have hexec := t.remove_exec hd hlk hown hg hj30 hbN hbE hcnt hblk hi hch (hch ▸ (hchs i hi).1) hndc
     (sepOn_mono hsep hcm) hob (fun r hr' => hrb r (hcm r hr')) (hfl q hq) hhq hiq
@@ -434,22 +438,25 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
   have hppm : ∀ pp, pre.getLast? = some pp → pp ∈ rs := fun pp h' =>
     hcm pp (List.mem_append_left _ (List.mem_of_getLast? h'))
   -- a row's key and stored hash are not written
-  have hrowk : ∀ x ∈ rs, ∀ f, f = t.key ∨ f = t.hv → (rdP m x f).isSome → rdP M x f = rdP m x f := by
+  have hrowk : ∀ x ∈ rs, ∀ f, f ∈ t.kr.flds ∨ f = t.hv → (rdP m x f).isSome → rdP M x f = rdP m x f := by
     intro x hx f hf hs'
     refine keep_fld hW0 hs' (nov x f (hrb x hx) (fun pp h' => ⟨hS _ _ (hppm pp h') hx, fun _ => ?_⟩)
       (hS _ _ hq hx) (fun _ => ⟨?_, ?_⟩) (hSo x hx) (fun _ => ?_))
-    · rcases hf with rfl | rfl
-      · exact hd.key_nx.symm
+    · rcases hf with hf | rfl
+      · rintro rfl; exact hd.key_nx hf
       · exact hd.nx_hv
-    · rcases hf with rfl | rfl
-      · exact hd.key_nx.symm
+    · rcases hf with hf | rfl
+      · rintro rfl; exact hd.key_nx hf
       · exact hd.nx_hv
-    · rcases hf with rfl | rfl
-      · exact hd.key_in.symm
+    · rcases hf with hf | rfl
+      · rintro rfl; exact hd.key_in hf
       · exact hd.hv_in.symm
-    · rcases hf with rfl | rfl
-      · exact hd.cnt_key
+    · rcases hf with hf | rfl
+      · rintro rfl; exact hd.cnt_key hf
       · exact hd.cnt_hv
+  -- a row whose key reads keeps it
+  have hkeyR : ∀ x ∈ rs, ∀ k, t.kr.get m x = some k → t.kr.get M x = some k := fun x hx k hk => by
+    rw [t.kr.frame (fun f hf => hrowk x hx f (Or.inl hf) (t.kr.readable hk f hf))]; exact hk
   -- the owner's fields but the count
   have hown' : ∀ f, f = t.bN ∨ f = t.bE → (rdP m o f).isSome → rdP M o f = rdP m o f := by
     intro f hf hs'
@@ -505,11 +512,11 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     · rw [rdP_wrP_sep _ hs]; exact h2
   -- every row is placed, so its key and stored hash are readable
   have hplace : ∀ x ∈ rs, ∃ i', ∃ h' : i' < chs.length, x ∈ chs[i'] ∧ t.Placed m (2 ^ j) i' x := fun x hx => by
-    obtain ⟨i', h', hx'⟩ := mem_chain hperm hx
+    obtain ⟨i', h', hx'⟩ := Th.mem_chain hperm hx
     exact ⟨i', h', hx', (hchs i' h').2 x hx'⟩
   have hkeyM : ∀ x ∈ rs, t.keyN M x = t.keyN m x := fun x hx => by
-    obtain ⟨_, _, _, kv, hk, -⟩ := hplace x hx
-    unfold keyN; rw [hrowk x hx t.key (Or.inl rfl) (by rw [hk]; rfl)]
+    obtain ⟨_, _, _, k, hk, -⟩ := hplace x hx
+    unfold keyN; rw [hk]; exact hkeyR x hx k hk
   -- the new chains
   have hpe : pre ++ post = chs[i].erase q := by
     rw [hch, List.erase_append_right _ hqpre]; simp
@@ -595,14 +602,14 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
             exact hnxM x (hcm x (by rcases List.mem_append.mp hx with h | h <;> simp [h])) hxq hxpp
               (hchn.readable x (by rcases List.mem_append.mp hx with h | h <;> simp [h]))
       · rename_i hne
-        refine ((hchs i' h'').1).keep (fun x hx => hnxM x (chain_mem hperm h'' hx) ?_ ?_
+        refine ((hchs i' h'').1).keep (fun x hx => hnxM x (Th.chain_mem hperm h'' hx) ?_ ?_
           ((hchs i' h'').1.readable x hx))
         · intro e; subst e; exact hne (chains_disj hi h'' hndf hqi hx)
         · intro pp h' e; subst e
           exact hne (chains_disj hi h'' hndf (by rw [hch]; simp [List.mem_of_getLast? h']) hx)
-    · obtain ⟨kv, hk, hdk, hh, hm'⟩ := (hchs i' h'').2 r (hsub r hr)
-      have hrm := chain_mem hperm h'' (hsub r hr)
-      exact ⟨kv, by rw [hrowk r hrm t.key (Or.inl rfl) (by rw [hk]; rfl)]; exact hk, hdk,
+    · obtain ⟨kv, hk, hh, hm'⟩ := (hchs i' h'').2 r (hsub r hr)
+      have hrm := Th.chain_mem hperm h'' (hsub r hr)
+      exact ⟨kv, hkeyR r hrm kv hk,
         by rw [hrowk r hrm t.hv (Or.inr rfl) (by rw [hh]; rfl)]; exact hh, hm'⟩
   have hlenE : (rs.erase q).length = rs.length - 1 := List.length_erase_of_mem hq
   have hpos : 1 ≤ rs.length := List.length_pos_of_mem hq
@@ -640,17 +647,17 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     · subst e; rw [rdP_wrP_fld _ _ hd.cnt_nx.symm]; exact h2
     · rw [rdP_wrP_sep _ hs]; exact h2
   · exact hrowk q hq t.hv (Or.inr rfl) (by rw [hhq]; rfl)
-  · exact hrowk q hq t.key (Or.inl rfl) (by rw [hkq]; rfl)
+  · exact fun f hf => hrowk q hq f (Or.inl hf) (t.kr.readable hkq f hf)
 
-end Th
+end G
 
 /-! ## What the representation reads -/
 
 theorem isPtrV_encPtr (p : RbtreeC.Ptr) : IsPtrV (encPtr p) := by cases p <;> trivial
 
-namespace Th
+namespace G
 
-variable (t : Th)
+variable (t : G)
 
 /-- **What the representation reads**: the owner's three fields, the rows'
 four, and the bucket block the owner points at (its root covers its slots). -/
@@ -664,9 +671,9 @@ theorem rep_frame {m m' : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs)
   have hO : ∀ f, f ∈ t.parFields → rdP m' o f = rdP m o f := fun f hf => hag _ (Or.inl ⟨f, hf, rfl⟩)
   have hR : ∀ x ∈ rs, ∀ f, f ∈ t.rowFields → rdP m' x f = rdP m x f :=
     fun x hx f hf => hag _ (Or.inr (Or.inl ⟨x, f, hx, hf, rfl⟩))
-  have hmem : ∀ i (h : i < chs.length), ∀ x ∈ chs[i], x ∈ rs := fun i h x hx => chain_mem hperm h hx
+  have hmem : ∀ i (h : i < chs.length), ∀ x ∈ chs[i], x ∈ rs := fun i h x hx => Th.chain_mem hperm h hx
   have hkey : ∀ x ∈ rs, t.keyN m' x = t.keyN m x := fun x hx => by
-    unfold keyN; rw [hR x hx t.key (by simp [rowFields])]
+    unfold keyN; exact t.kr.frame (fun f hf => hR x hx f (by simp [rowFields, hf]))
   refine ⟨nb, chs, by rw [hO _ (by simp [parFields])]; exact hbN, by rw [hO _ (by simp [parFields])]; exact hcnt, ?_,
     hperm, hnd, fun r hr' => by rw [hR r hr' _ (by simp [rowFields])]; exact hfl r hr',
     hkeys.imp_of_mem (fun {a b} ha hb hne => by rw [hkey a ha, hkey b hb]; exact hne), hsep, hlen⟩
@@ -676,9 +683,47 @@ theorem rep_frame {m m' : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs)
       hob, hrb⟩
     · rw [hag _ (Or.inr (Or.inr ⟨b, hbE, rfl⟩))]; exact hblk
     · exact (hchs i h).1.keep (fun x hx => hR x (hmem i h x hx) _ (by simp [rowFields]))
-    · obtain ⟨kv, h1, h2, h3, h4⟩ := (hchs i h).2 r hr'
-      exact ⟨kv, by rw [hR r (hmem i h r hr') _ (by simp [rowFields])]; exact h1, h2,
+    · obtain ⟨kv, h1, h3, h4⟩ := (hchs i h).2 r hr'
+      exact ⟨kv, by rw [t.kr.frame (fun f hf => hR r (hmem i h r hr') f (by simp [rowFields, hf]))]; exact h1,
         by rw [hR r (hmem i h r hr') _ (by simp [rowFields])]; exact h3, h4⟩
+
+end G
+
+/-! ## The scalar key
+
+`Th`'s names for the results above, as before: a scalar `Thash` is `G` with
+`scalarKey` (`Th.toG`). -/
+
+namespace Th
+
+variable (t : Th)
+
+abbrev Distinct : Prop := t.toG.Distinct
+theorem Valid.distinct {t : Th} (hv : t.Valid) : t.Distinct := G.Valid.distinct hv
+abbrev removed (m : Mem) (o q : Path) (b : Nat) (vs : List Value) (i : Nat) (pre post : List Path) (len : Nat) : Mem :=
+  t.toG.removed m o q b vs i pre post len
+abbrev blkW (m : Mem) (o : Path) : Path → Prop := t.toG.blkW m o
+abbrev opW (m : Mem) (o : Path) (S : Path → Prop) : Path → Prop := t.toG.opW m o S
+abbrev repFp (m : Mem) (o : Path) (rs : List Path) : Path → Prop := t.toG.repFp m o rs
+
+/-- **`Remove(o, q)`, `q` in the set**: the memory holds `rs.erase q`, `q`'s
+flag is clear, and only the owner's count, the links and flags of `q` and its
+predecessor, and the bucket block are written; the bucket array and its
+length are as they were. -/
+theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) {q : Path} (hq : q ∈ rs)
+    (d : Nat) :
+    ∃ m', callAt p d m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = .ok (m', none) ∧ t.Rep m' o (rs.erase q) ∧
+      rdP m' q t.inl = some (.bool false) ∧ PWrites (t.opW m o (· ∈ rs)) m m' ∧ rdP m' o t.bE = rdP m o t.bE ∧
+      rdP m' q t.nx = some .null ∧ rdP m' q t.hv = rdP m q t.hv ∧ rdP m' q t.key = rdP m q t.key ∧
+      rdP m' o t.bN = rdP m o t.bN := by
+  obtain ⟨m', h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := t.toG.remove_spec hv hlk hown ((t.rep_iff).mp hr) hq d
+  exact ⟨m', h1, (t.rep_iff).mpr h2, h3, h4, h5, h6, h7, h8 t.key (List.mem_cons_self ..), h9⟩
+
+/-- **`Rep` is kept by anything that keeps what it reads.** -/
+theorem rep_frame {m m' : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs)
+    (hag : ∀ r, t.repFp m o rs r → readMem m' r = readMem m r) : t.Rep m' o rs :=
+  (t.rep_iff).mpr (t.toG.rep_frame ((t.rep_iff).mp hr) hag)
 
 end Th
 
