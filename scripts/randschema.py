@@ -109,6 +109,11 @@ def main():
             fields.append((r, "name", "char", "Smallstr"))
             attrs.append(f"dmmeta.smallstr  field:{r}.name  length:{srnd.randint(1, 40)}"
                          "  strtype:rpascal  pad:\"'0'\"  strict:N")
+            # card `thash-strkey`: a chained hash on the root keyed by the string
+            # (no xref: an xref over a string key is not generated yet)
+            if srnd.random() < 0.5:
+                fields.append(("Root", f"ind_{r.lower()}_name", r, "Thash"))
+                attrs.append(f"dmmeta.thash  field:Root.ind_{r.lower()}_name  hashfld:{r}.name  unique:Y")
         if srnd.random() < 0.3:
             fields.append((r, "code", "char", "Smallstr"))
             attrs.append(f"dmmeta.smallstr  field:{r}.code  length:{srnd.randint(1, 12)}"

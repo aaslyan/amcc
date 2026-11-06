@@ -253,6 +253,29 @@ frame (fact 5): `rep_frame` — `Rep` reads only `repFp` (the owner's three,
 the rows' four, the block); with `PWrites` this is the frame law. A refused
 allocation traps, as `amc`'s `FatalErrorExit` stops the process.
 
+### `Thash` with a string key (`Amcc.Gen.ThashStr`, card `thash-strkey`)
+
+The proofs above are stated once for any key (`t : ThashC.G`: a `FieldCtx`
+and a key reader `KeyR` — the key's type, the fields it is read from, the
+read and the hash); `ThashC.Th` is `G` at `scalarKey` (`Th.toG`), and its
+statements above are unchanged. `ThashStr.strG c k` is `G` at the string key
+`strKey k`: the bytes `k[0 .. n_k)` of an `rpascal` `Smallstr` field
+(`strGet`), hashed by FNV-1a (`fnv`). A schema's Lean file states, for each
+string-keyed field, `G.remove_spec`, `G.reserve_spec`, `G.absReserve_spec`,
+`G.insertMaybe_spec` and `G.insertMaybe_reserved` (with
+`ThashStr.insertCode`: the row's key span hashed, the duplicate search by
+`span_eq`), `G.n_spec`, `G.inHashQ_spec`, and:
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `ThashStr.hash_spec` | `Hash(s)`, `s` a span of an array holding bytes | `fnv` of the span's bytes | unchanged | nothing |
+| `ThashStr.find_spec` | `Find(o, s)`, `s` a span holding the bytes `k` (`KA`) — any span: a fresh array or a row's own key field | the row of `rs` whose key bytes are `k`, or `NULL` | unchanged | nothing |
+
+Requirement properties: `find_some`, `find_none` (on `Find`'s result),
+`keys_distinct` (the indexed rows' key bytes are pairwise different). Not
+yet: the view rule (`vcall_*`, card `smallstr-view`) and an `IxSpec`, so an
+xref over a string-keyed hash is listed as not covered.
+
 ## `Thash open:Y` (`Amcc.Gen.OhashC`, `Amcc/Gen/OhashC.lean` … `OhashProof.lean`)
 
 AMCC's open-addressing variant (`docs/DIVERGENCE.md` §4.13): the same

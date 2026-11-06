@@ -658,7 +658,13 @@ exceeds them, rehash by stored hash. Different: **the hash function** is
 table or an instruction the subset does not have; **the zero state is the
 empty index** (no buckets until the first insert; `amc`'s `Init` allocates 4);
 the chain unlink branches on "bucket head or predecessor" instead of using a
-pointer to a pointer; only `unique:Y` is accepted.
+pointer to a pointer; only `unique:Y` is accepted. A key that is an `rpascal`
+`Smallstr` field (card `thash-strkey`) is hashed by **FNV-1a 32** over its
+bytes (`h = 2166136261; h = (h ^ b) * 16777619`), where `amc`'s
+`algo::strptr_Hash` is CRC32C, for the same reason; `Find` takes the key as an
+`amcc_span` (`amc`'s `const algo::strptr&`) and keys are equal when `span_eq`
+says so (same length, same bytes), as `algo::strptr ==`. A string key with
+`open:Y`, and a padded `Smallstr` as a key, are refused.
 
 ### 4.6 Growth is allocate, copy, free
 `Tary`, `Bheap` and `Thash` grow as `amc`'s do (`max(2·max, n, 4)`, doubling,

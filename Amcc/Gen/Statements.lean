@@ -1445,6 +1445,7 @@ def libConst : String → String
 
 /-- A library function's memory-level call specification, if it has one. -/
 def libSpec : String → String
+  | "span_eq" => "Amcc.Gen.SpanLibMem.eq_mspec"
   | "span_find_byte" => "Amcc.Gen.SpanLibMem.findByte_mspec"
   | "span_parse_u64_ok" => "Amcc.Gen.SpanLibMem.parseU64Ok_mspec"
   | "span_parse_u64" => "Amcc.Gen.SpanLibMem.parseU64_mspec"

@@ -12,7 +12,7 @@
 | reference template | the chained `Thash` (`Gen/Thash.lean`, `Gen/ThashC.lean`, `ThashFind/Insert/Remove/Grow`): this card parameterizes its key |
 | shared files touched | `Gen/Schema.lean` (`keyOf` accepts a `Smallstr` key), `Gen/Statements.lean` (`hasIxSpec`, per-field rows), `Gen/Thash*.lean`, `docs/API.md`, `docs/DIVERGENCE.md` |
 | budget | S1–S2 2 h, S3 1 h, S4 8 h, S5 1 h |
-| status | `S2`: emitted and fuzz-tested (merged 2026-11-01); proofs (S3–S6) todo. S4 work in progress kept in `git stash` on `port/thash-strkey` (ThashC/ThashFind key generalization) |
+| status | `S6` (proved, 2026-11-05; report `docs/port/reports/thash-strkey.md`) |
 
 ## 1. Scope
 
@@ -134,12 +134,12 @@ string-keyed `Thash`, so `schema-proofs.sh` covers every emitted function.
 
 ## 7. Acceptance checklist
 
-- [ ] every catalog row in §0 is `proved` or `excluded` with a reason
-- [ ] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] scalar `Thash` statements unchanged (`statements.sh --update` adds lines only)
-- [ ] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`)
-- [ ] `docs/API.md` section added; `docs/DIVERGENCE.md` entry for the string hash
-- [ ] report written (`docs/port/reports/thash-strkey.md`)
+- [x] every catalog row in §0 is `proved` or `excluded` with a reason
+- [x] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] scalar `Thash` statements unchanged (`statements.sh --update` adds lines only)
+- [x] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`)
+- [x] `docs/API.md` section added; `docs/DIVERGENCE.md` entry for the string hash
+- [x] report written (`docs/port/reports/thash-strkey.md`)
 
 ## 8. Files to read
 
