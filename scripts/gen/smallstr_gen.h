@@ -12,6 +12,20 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+typedef struct { const uint8_t *p; uint32_t n; } amcc_span;
+static inline __attribute__((unused)) amcc_span amcc_span_of(const uint8_t *a, uint32_t off, uint32_t len)
+  { amcc_span s = { a + off, len }; return s; }
+static inline __attribute__((unused)) amcc_span amcc_span_sub(amcc_span s, uint32_t off, uint32_t len)
+  { amcc_span r = { s.p + off, len }; return r; }
+#ifdef AMCC_SPAN_CHECK
+#include <assert.h>
+static inline __attribute__((unused)) amcc_span amcc_span_sub_chk(amcc_span s, uint32_t off, uint32_t len)
+  { assert((uint64_t)off + len <= s.n); return amcc_span_sub(s, off, len); }
+#define amcc_span_of(a, off, len) \
+  (assert((uint64_t)(off) + (len) <= sizeof(a)), amcc_span_of((a), (off), (len)))
+#define amcc_span_sub amcc_span_sub_chk
+#endif
+
 typedef struct name_row {
   uint64_t id;
   uint8_t ch[17];
@@ -29,3 +43,12 @@ uint32_t name_row_ch_Max(void);
 
 // func:name_row_ch_Add
 void name_row_ch_Add(struct name_row *row, uint8_t c);
+
+// func:name_row_ch_Getary
+amcc_span name_row_ch_Getary(struct name_row *row);
+
+// func:name_row_ch_SetStrptr
+void name_row_ch_SetStrptr(struct name_row *row, amcc_span s);
+
+// func:name_row_ch_AddStrptr
+void name_row_ch_AddStrptr(struct name_row *row, amcc_span s);

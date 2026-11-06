@@ -181,8 +181,7 @@ theorem ev_keySpan {m : Mem} {loc : Env} {x key : Ident} {r : Path} {s : List UI
       readMem m (fldPath r key) = some (.arr (bs.map .u8)) ∧ kk.toNat ≤ bs.length ∧ win bs 0 kk.toNat = s := by
   obtain ⟨bs, kk, ha, hc, hk, rfl⟩ := strGet_eq.mp hs
   refine ⟨bs, kk, ?_, ha, hk, rfl⟩
-  have hP : (m.toStore loc).readPath (fldPath r key) = some (.arr (bs.map .u8)) := by
-    rw [readMem_toStore]; exact ha
+  have hP : (m.toStore loc).readPath (fldPath r key) = some (.arr (bs.map .u8)) := readPath_of_readMem ha
   have hxl : (m.toStore loc).getLocal x = some (.ptr r) := hx
   show evalExpr _ (.spanOf (.fld (.deref x) key) (u32l 0) (.cast .u32 (rf x ("n_" ++ key)))) = _
   rw [evalExpr_spanOf_ok (Amcc.Gen.Smallstr.resolve_rowFld hxl hP) rfl

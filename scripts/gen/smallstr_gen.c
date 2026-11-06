@@ -33,3 +33,36 @@ void name_row_ch_Add(struct name_row *row, uint8_t c) {
     row->n_ch = ((uint8_t)(_i + 1u));
   }
 }
+
+// --- name_row_ch_Getary
+amcc_span name_row_ch_Getary(struct name_row *row) {
+  return amcc_span_of(row->ch, 0u, ((uint32_t)row->n_ch));
+}
+
+// --- name_row_ch_SetStrptr
+void name_row_ch_SetStrptr(struct name_row *row, amcc_span s) {
+  uint32_t _n = 0u;
+  uint32_t _i = 0u;
+  _n = (s).n;
+  _n = ((_n < 16u) ? _n : 16u);
+  for (_i = 0u; _i < _n; ++_i) {
+    row->ch[_i] = (s).p[_i];
+  }
+  row->n_ch = ((uint8_t)_n);
+}
+
+// --- name_row_ch_AddStrptr
+void name_row_ch_AddStrptr(struct name_row *row, amcc_span s) {
+  uint32_t _k = 0u;
+  uint32_t _n = 0u;
+  uint32_t _i = 0u;
+  uint32_t _j = 0u;
+  _k = ((uint32_t)row->n_ch);
+  _n = (s).n;
+  _n = ((_n < (16u - _k)) ? _n : (16u - _k));
+  for (_i = 0u; _i < _n; ++_i) {
+    _j = (_k + _i);
+    row->ch[_j] = (s).p[_i];
+  }
+  row->n_ch = ((uint8_t)(_k + _n));
+}

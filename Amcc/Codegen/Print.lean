@@ -470,13 +470,13 @@ pointer arithmetic in printed C. Under `-DAMCC_SPAN_CHECK` the two
 constructors assert their bounds (`spanAt` is not checked). -/
 def spanHeaderText : String :=
   "typedef struct { const uint8_t *p; uint32_t n; } amcc_span;\n"
-    ++ "static inline amcc_span amcc_span_of(const uint8_t *a, uint32_t off, uint32_t len)\n"
+    ++ "static inline __attribute__((unused)) amcc_span amcc_span_of(const uint8_t *a, uint32_t off, uint32_t len)\n"
     ++ "  { amcc_span s = { a + off, len }; return s; }\n"
-    ++ "static inline amcc_span amcc_span_sub(amcc_span s, uint32_t off, uint32_t len)\n"
+    ++ "static inline __attribute__((unused)) amcc_span amcc_span_sub(amcc_span s, uint32_t off, uint32_t len)\n"
     ++ "  { amcc_span r = { s.p + off, len }; return r; }\n"
     ++ "#ifdef AMCC_SPAN_CHECK\n"
     ++ "#include <assert.h>\n"
-    ++ "static inline amcc_span amcc_span_sub_chk(amcc_span s, uint32_t off, uint32_t len)\n"
+    ++ "static inline __attribute__((unused)) amcc_span amcc_span_sub_chk(amcc_span s, uint32_t off, uint32_t len)\n"
     ++ "  { assert((uint64_t)off + len <= s.n); return amcc_span_sub(s, off, len); }\n"
     ++ "#define amcc_span_of(a, off, len) \\\n"
     ++ "  (assert((uint64_t)(off) + (len) <= sizeof(a)), amcc_span_of((a), (off), (len)))\n"
