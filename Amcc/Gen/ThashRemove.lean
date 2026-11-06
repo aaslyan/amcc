@@ -627,7 +627,8 @@ theorem remove_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Rem
     exact (keep_fld hW0 (by rw [hfl r hrm]; rfl) (nov r t.inl (hrb r hrm)
       (fun pp h' => ⟨hS _ _ (hppm pp h') hrm, fun _ => hd.nx_in⟩) (hS _ _ hq hrm) (fun e => absurd e.symm hrq)
       (hSo r hrm) (fun _ => hd.cnt_in))).trans (hfl r hrm)
-  · refine (hkeys.sublist (List.erase_sublist ..)).imp_of_mem (fun {a b'} ha hb' hne => ?_)
+  · intro hu
+    refine ((hkeys hu).sublist (List.erase_sublist ..)).imp_of_mem (fun {a b'} ha hb' hne => ?_)
     rw [hkeyM a (List.mem_of_mem_erase ha), hkeyM b' (List.mem_of_mem_erase hb')]; exact hne
   · exact hMq
   · refine hW0.mono (fun w hw => ?_)
@@ -676,7 +677,7 @@ theorem rep_frame {m m' : Mem} {o : Path} {rs : List Path} (hr : t.Rep m o rs)
     unfold keyN; exact t.kr.frame (fun f hf => hR x hx f (by simp [rowFields, hf]))
   refine ⟨nb, chs, by rw [hO _ (by simp [parFields])]; exact hbN, by rw [hO _ (by simp [parFields])]; exact hcnt, ?_,
     hperm, hnd, fun r hr' => by rw [hR r hr' _ (by simp [rowFields])]; exact hfl r hr',
-    hkeys.imp_of_mem (fun {a b} ha hb hne => by rw [hkey a ha, hkey b hb]; exact hne), hsep, hlen⟩
+    fun hu => (hkeys hu).imp_of_mem (fun {a b} ha hb hne => by rw [hkey a ha, hkey b hb]; exact hne), hsep, hlen⟩
   rcases hcase with ⟨h1, h2, h3⟩ | ⟨hpow, b, hbE, ⟨hblk, hchl, hchs⟩, hob, hrb⟩
   · exact Or.inl ⟨h1, by rw [hO _ (by simp [parFields])]; exact h2, h3⟩
   · refine Or.inr ⟨hpow, b, by rw [hO _ (by simp [parFields])]; exact hbE, ⟨?_, hchl, fun i h => ⟨?_, fun r hr' => ?_⟩⟩,

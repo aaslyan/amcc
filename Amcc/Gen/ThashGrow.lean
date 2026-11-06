@@ -518,7 +518,7 @@ theorem grow_final (hd : t.Distinct) {m : Mem} {o : Path} {rs : List Path} {nb :
     (hoN : o.root ≠ .blk m.next) {M : Mem} {nchs : List (List Path)} (hrh : t.RH m chs kk m.next nb [] M nchs)
     (hbN : rdP m o t.bN = some (.u32 (UInt32.ofNat nb))) (hcnt : rdP m o t.cnt = some (.u32 (UInt32.ofNat rs.length)))
     (hbE : (rdP m o t.bE).isSome)
-    (hfl : ∀ r ∈ rs, rdP m r t.inl = some (.bool true)) (hkeys : rs.Pairwise (fun a b => t.keyN m a ≠ t.keyN m b))
+    (hfl : ∀ r ∈ rs, rdP m r t.inl = some (.bool true)) (hkeys : t.uniq = true → rs.Pairwise (fun a b => t.keyN m a ≠ t.keyN m b))
     (hlen : rs.length + 2 < 2 ^ 29) {MF : Mem}
     (hMF : MF = M ∨ ∃ b, rdP m o t.bE = some (.ptr ⟨.blk b, []⟩) ∧ o.root ≠ .blk b ∧
       (∀ x ∈ rs, x.root ≠ .blk b) ∧ b ≠ m.next ∧ MF = freeM M b) :
@@ -605,7 +605,8 @@ theorem grow_final (hd : t.Distinct) {m : Mem} {o : Path} {rs : List Path} {nb :
     rw [hfinal r t.inl (Or.inr hr) (fun _ => ⟨hd.bE_in.symm, hd.bN_in.symm⟩) (by rw [hfl r hr]; rfl)
       (fun _ => hd.nx_in.symm)]
     exact hfl r hr
-  · refine hkeys.imp_of_mem (fun {a b'} ha hb' hne => ?_)
+  · intro hu
+    refine (hkeys hu).imp_of_mem (fun {a b'} ha hb' hne => ?_)
     have e1 : t.keyN (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))) a =
         t.keyN m a := by
       unfold keyN

@@ -289,10 +289,12 @@ structure KeyR where
 
 attribute [instance] KeyR.deq
 
-/-- A `Thash` field with any key. -/
+/-- A `Thash` field with any key; `uniq`: `unique:Y` (card `thash-nonunique`:
+`unique:N` drops the distinct-keys conjunct of `Rep`). -/
 structure G where
   c : FieldCtx
   kr : KeyR
+  uniq : Bool := true
 
 namespace G
 
@@ -338,7 +340,7 @@ def Rep (m : Mem) (o : Path) (rs : List Path) : Prop :=
      (Th.IsPow nb ∧ ∃ b, rdP m o t.bE = some (.ptr ⟨.blk b, []⟩) ∧ t.Bk m b nb chs ∧
         o.root ≠ .blk b ∧ ∀ r ∈ rs, r.root ≠ .blk b)) ∧
     chs.flatten.Perm rs ∧ rs.Nodup ∧ (∀ r ∈ rs, rdP m r t.inl = some (.bool true)) ∧
-    rs.Pairwise (fun a b => t.keyN m a ≠ t.keyN m b) ∧ SepOn o rs ∧ rs.length + 2 < 2 ^ 29
+    (t.uniq = true → rs.Pairwise (fun a b => t.keyN m a ≠ t.keyN m b)) ∧ SepOn o rs ∧ rs.length + 2 < 2 ^ 29
 
 /-- A row ready to go in: flag clear, link and stored hash readable, key read. -/
 def Ready (m : Mem) (q : Path) : Prop :=
@@ -389,7 +391,7 @@ namespace Th
 variable (t : Th)
 
 /-- A scalar `Thash` as one with any key. -/
-def toG : G := ⟨t.c, scalarKey t.key t.kt⟩
+def toG : G := ⟨t.c, scalarKey t.key t.kt, true⟩
 
 theorem placed_iff {m : Mem} {nb i : Nat} {r : Path} : t.Placed m nb i r ↔ t.toG.Placed m nb i r := by
   constructor
@@ -422,13 +424,13 @@ theorem bk_iff {m : Mem} {b nb : Nat} {chs : List (List Path)} : t.Bk m b nb chs
 /-- **The scalar representation is the general one.** -/
 theorem rep_iff {m : Mem} {o : Path} {rs : List Path} : t.Rep m o rs ↔ t.toG.Rep m o rs := by
   constructor
-  · rintro ⟨nb, chs, h1, h2, h3, h4⟩
-    refine ⟨nb, chs, h1, h2, ?_, h4⟩
+  · rintro ⟨nb, chs, h1, h2, h3, hpm, hnd, hfl, hk, hsep, hlen⟩
+    refine ⟨nb, chs, h1, h2, ?_, hpm, hnd, hfl, fun _ => hk, hsep, hlen⟩
     rcases h3 with h | ⟨hp, b, hb, hbk, ho, hr⟩
     · exact Or.inl h
     · exact Or.inr ⟨hp, b, hb, (t.bk_iff).mp hbk, ho, hr⟩
-  · rintro ⟨nb, chs, h1, h2, h3, h4⟩
-    refine ⟨nb, chs, h1, h2, ?_, h4⟩
+  · rintro ⟨nb, chs, h1, h2, h3, hpm, hnd, hfl, hk, hsep, hlen⟩
+    refine ⟨nb, chs, h1, h2, ?_, hpm, hnd, hfl, hk rfl, hsep, hlen⟩
     rcases h3 with h | ⟨hp, b, hb, hbk, ho, hr⟩
     · exact Or.inl h
     · exact Or.inr ⟨hp, b, hb, (t.bk_iff).mpr hbk, ho, hr⟩

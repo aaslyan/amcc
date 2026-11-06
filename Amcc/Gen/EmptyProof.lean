@@ -105,6 +105,16 @@ theorem Th.rep_zero {t : ThashC.Th} {m : Mem} {o : Path} (h : ZeroOn m o (thashZ
     Or.inl ⟨rfl, h.rd (z := .null) (by simp [thashZ]), rfl⟩, List.Perm.nil, List.nodup_nil,
     fun r hr => absurd hr List.not_mem_nil, List.Pairwise.nil, fun x y hx hy => sep_nil x y hx hy, by decide⟩
 
+/-- A `Thash` over any key (`ThashC.G`: a string key, or `unique:N`): the
+owner fields and their zeros. -/
+def thashGZ (t : ThashC.G) : List (Ident × Z) := [(t.bE, .null), (t.bN, .zero), (t.cnt, .zero)]
+
+/-- **`Thash` over any key: zero is the empty set.** -/
+theorem G.rep_zero {t : ThashC.G} {m : Mem} {o : Path} (h : ZeroOn m o (thashGZ t)) : t.Rep m o [] :=
+  ⟨0, [], h.rd (z := .zero) (by simp [thashGZ]), h.rd (z := .zero) (by simp [thashGZ]),
+    Or.inl ⟨rfl, h.rd (z := .null) (by simp [thashGZ]), rfl⟩, List.Perm.nil, List.nodup_nil,
+    fun r hr => absurd hr List.not_mem_nil, fun _ => List.Pairwise.nil, fun x y hx hy => sep_nil x y hx hy, by decide⟩
+
 /-- The open-addressed `Thash`'s owner fields and their zeros. -/
 def ohashZ (t : OhashC.Oh) : List (Ident × Z) := [(t.sE, .null), (t.sN, .zero), (t.cnt, .zero)]
 

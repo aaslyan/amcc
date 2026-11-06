@@ -292,12 +292,12 @@ theorem find_scan {p : Program} (key : Ident) (c : FieldCtx) (hlkE : lookupFun p
     · simp [hkr]
 
 /-- A string-keyed `Thash` field. -/
-def strG (c : FieldCtx) (key : Ident) : G := ⟨c, strKey key⟩
+def strG (c : FieldCtx) (key : Ident) (uniq : Bool := true) : G := ⟨c, strKey key, uniq⟩
 
 /-- The string key's `Find` parts. -/
-theorem findCode {p : Program} {c : FieldCtx} {key : Ident}
+theorem findCode {p : Program} {c : FieldCtx} {key : Ident} {u : Bool}
     (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c)) (hlkE : lookupFun p "span_eq" = .ok eqDef) :
-    (strG c key).FindCode p (Thash.scanStr c key) [boolL "_eq"] KA where
+    (strG c key u).FindCode p (Thash.scanStr c key) [boolL "_eq"] KA where
   consts ld h := by
     simp only [List.mem_singleton] at h; subst h; exact Or.inl ⟨_, rfl⟩
   hash := @fun m kv k d hk => by
@@ -438,6 +438,27 @@ theorem insertCode {p : Program} {c : FieldCtx} {key : Ident}
       (fun loc' w hw hret' hfr => k loc' w hw hret' (fun y a b c' e => hfr y a b c' (by
         simpa [boolL, LocalDef.zeroed] using e)))
 
+/-- The string key's hashed argument, either uniqueness (card `thash-nonunique`). -/
+theorem hashCode {p : Program} {c : FieldCtx} {key : Ident} {u : Bool}
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c)) :
+    (strG c key u).HashCode p (Thash.keySpan key "row") where
+  hash := @fun m loc q k d hrow hk => by
+    obtain ⟨bs, kk, hev, hB, hkb, hw⟩ := ev_keySpan hrow hk
+    refine ⟨_, hev, ?_⟩
+    rw [← hw]
+    exact hash_spec hlkH hB (by omega) (Nat.lt_of_lt_of_le kk.toNat_lt (by decide))
+
+/-- **`Find(o, key)`, string key, `unique:N`**: `NULL` exactly when no row of
+`rs` has the key bytes `k`, else a row of `rs` with them; nothing is written. -/
+theorem find_spec_nu {p : Program} {c : FieldCtx} {key : Ident} {u : Bool}
+    (hlk : lookupFun p (c.fn "Find") = .ok (Thash.findStrDef c key))
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c)) (hlkE : lookupFun p "span_eq" = .ok eqDef)
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt c o) (hr : (strG c key u).Rep m o rs)
+    {kv : Value} {k : List UInt8} (hk : KA m kv k) (d : Nat) :
+    ∃ x, callAt p (d + 1) m (c.fn "Find") (argsV c o ++ [kv]) = .ok (m, some (encPtr x)) ∧
+      (strG c key u).FindRel m rs k x :=
+  (strG c key u).find_spec_nu (kty := .span) hlk (findCode hlkH hlkE) hown hr hk d
+
 /-! ## Requirement properties (on lists) -/
 
 /-- `Find` returns `r` only if `r` is in and its key bytes are `k`. -/
@@ -454,6 +475,6 @@ theorem find_none {rs : List Path} {get : Path → Option (List UInt8)} {k : Lis
 theorem keys_distinct {c : FieldCtx} {key : Ident} {m : Mem} {o : Path} {rs : List Path}
     (hr : (strG c key).Rep m o rs) : rs.Pairwise (fun a b => strGet key m a ≠ strGet key m b) := by
   obtain ⟨_, _, _, _, _, _, _, _, hkeys, -⟩ := hr
-  exact hkeys
+  exact hkeys rfl
 
 end Amcc.Gen.ThashStr

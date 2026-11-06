@@ -177,15 +177,26 @@ structure FindCode (p : Program) (scan : List Stmt) (xs : List LocalDef) (KA : M
       Ex p (cl p (d + 1)) as (m.toStore loc') Q) →
     Ex p (cl p (d + 1)) (scan ++ as) (m.toStore loc) Q
 
-/-- **`Find(o, kv)`, any key**: for an argument standing for key `k`, the row
-of `rs` whose key is `k`, or `NULL` if none; nothing is written. -/
-theorem find_spec {p : Program} {kty : ValTy} {scan : List Stmt} {xs : List LocalDef}
+/-- What `Find` may answer for key `k` over the set `rs` (card
+`thash-nonunique`): `NULL` exactly when no row has the key, else a row of the
+set with it. -/
+def FindRel (m : Mem) (rs : List Path) (k : t.kr.K) (x : Option Path) : Prop :=
+  (x = none ↔ ∀ r ∈ rs, t.kr.get m r ≠ some k) ∧ ∀ r, x = some r → r ∈ rs ∧ t.kr.get m r = some k
+
+/-- **`Find(o, kv)`, any key, any uniqueness**: for an argument standing for
+key `k`, `NULL` exactly when no row of `rs` has key `k`, else a row of `rs`
+with it; nothing is written. -/
+theorem find_spec_nu {p : Program} {kty : ValTy} {scan : List Stmt} {xs : List LocalDef}
     {KA : Mem → Value → t.kr.K → Prop}
     (hlk : lookupFun p (t.c.fn "Find") = .ok (Thash.findG t.c kty scan xs)) (hcode : t.FindCode p scan xs KA)
     {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs)
     {kv : Value} {k : t.kr.K} (hk : KA m kv k) (d : Nat) :
-    callAt p (d + 1) m (t.c.fn "Find") (argsV t.c o ++ [kv]) =
-      .ok (m, some (encPtr (rs.find? (fun r => decide (t.kr.get m r = some k))))) := by
+    ∃ x, callAt p (d + 1) m (t.c.fn "Find") (argsV t.c o ++ [kv]) = .ok (m, some (encPtr x)) ∧
+      t.FindRel m rs k x := by
+  suffices h : ∃ m' v, callAt p (d + 1) m (t.c.fn "Find") (argsV t.c o ++ [kv]) = .ok (m', some v) ∧
+      (m' = m ∧ ∃ x, v = encPtr x ∧ t.FindRel m rs k x) by
+    obtain ⟨m', v, hc, rfl, x, rfl, hx⟩ := h
+    exact ⟨x, hc, hx⟩
   have hg := t.rep_glob hr hown
   obtain ⟨nb, chs, hbN, hcnt, hcase, hperm, hnd, hfl, hkeys, hsep, hlen⟩ := hr
   have hfr := frame_fnPV (c := t.c) (m := m) hown hg (op := "Find") (ps := [("key", kty)])
@@ -210,7 +221,7 @@ theorem find_spec {p : Program} {kty : ValTy} {scan : List Stmt} {xs : List Loca
   have hbd := hsome "_bd" (by simp)
   have hb0 := hsome "_b" (by simp)
   have he0 := hsome "_e" (by simp)
-  refine callAt_val hlk hfr rfl ?_
+  refine callAt_some hlk hfr rfl ?_
   simp only [findPre, List.cons_append]
   have hz : evalExpr (m.toStore loc0) (eq (t.c.rpf "buckets_n") (u32l 0)) = .ok (.bool (UInt32.ofNat nb == 0)) :=
     ev_bin_ok (by decide) (by decide) (ev_pq hpar hbN) rfl rfl
@@ -219,7 +230,7 @@ theorem find_spec {p : Program} {kty : ValTy} {scan : List Stmt} {xs : List Loca
     have hrs : rs = [] := (List.Perm.nil_eq hperm).symm
     subst hrs
     refine ex_when hz ?_
-    exact ex_ret (x_ret_some rfl) ⟨rfl, rfl⟩
+    exact ex_ret (x_ret_some rfl) ⟨_, rfl, rfl, none, rfl, ⟨by simp, fun _ h => by cases h⟩⟩
   have hpj : 2 ^ j ≤ 2 ^ 30 := Nat.pow_le_pow_right (by decide) hj30
   have hpos : 0 < 2 ^ j := Nat.two_pow_pos j
   have hofn : (UInt32.ofNat (2 ^ j)).toNat = 2 ^ j := by
@@ -280,19 +291,31 @@ theorem find_spec {p : Program} {kty : ValTy} {scan : List Stmt} {xs : List Loca
     (by rw [h5 _ (by decide)]; exact h4e)
     (by rw [h5 _ (by decide), h4 _ (by decide), h3 _ (by decide), h2 _ (by decide)]; exact hkey) h5bd
     (h5some _ hit) (fun y hy => h5some _ (hsome y (by simp [hy]))) (fun loc' he => ?_)
-  refine ex_ret (x_ret_some (ev_var he)) ⟨rfl, ?_⟩
-  show some (encPtr (ch.find? _)) = some (encPtr (rs.find? (fun r => decide (t.kr.get m r = some k))))
-  cases hf : ch.find? (fun r => decide (t.kr.get m r = some k)) with
-  | some r =>
-    have hrc : r ∈ ch := List.mem_of_find?_eq_some hf
-    have hkr : t.kr.get m r = some k := by simpa using List.find?_some hf
-    exact (congrArg (fun x => some (encPtr x)) (find_unique_k (f := t.keyN m) hkeys (Th.chain_mem hperm hi hrc) hkr)).symm
-  | none =>
-    refine (congrArg (fun x => some (encPtr x)) (find_none_k (f := t.keyN m) (fun r hr hkr => ?_))).symm
-    have hrc := t.key_chain hperm (fun i h => (hchs i h).2) hr hkr hi
+  refine ex_ret (x_ret_some (ev_var he)) ⟨_, rfl, rfl, _, rfl, ⟨⟨fun hf r hr hkr => ?_, fun h => ?_⟩, fun r hf => ?_⟩⟩
+  · have hrc := t.key_chain hperm (fun i h => (hchs i h).2) hr hkr hi
     have := List.find?_eq_none.mp hf r hrc
-    simp only [keyN] at hkr
     simp [hkr] at this
+  · exact List.find?_eq_none.mpr (fun r hrc => by
+      simpa using h r (Th.chain_mem hperm hi hrc))
+  · exact ⟨Th.chain_mem hperm hi (List.mem_of_find?_eq_some hf), by simpa using List.find?_some hf⟩
+
+/-- **`Find(o, kv)`, any key, unique**: for an argument standing for key `k`,
+the row of `rs` whose key is `k`, or `NULL` if none; nothing is written. -/
+theorem find_spec {p : Program} {kty : ValTy} {scan : List Stmt} {xs : List LocalDef}
+    {KA : Mem → Value → t.kr.K → Prop}
+    (hlk : lookupFun p (t.c.fn "Find") = .ok (Thash.findG t.c kty scan xs)) (hcode : t.FindCode p scan xs KA)
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs)
+    {kv : Value} {k : t.kr.K} (hk : KA m kv k) (d : Nat) (hu : t.uniq = true := by rfl) :
+    callAt p (d + 1) m (t.c.fn "Find") (argsV t.c o ++ [kv]) =
+      .ok (m, some (encPtr (rs.find? (fun r => decide (t.kr.get m r = some k))))) := by
+  obtain ⟨x, hc, hnone, hsome⟩ := t.find_spec_nu hlk hcode hown hr hk d
+  obtain ⟨-, -, -, -, -, -, -, -, hkeys, -⟩ := hr
+  rw [hc]
+  cases x with
+  | none => rw [find_none_k (f := t.kr.get m) (hnone.mp rfl)]
+  | some r =>
+    obtain ⟨hr', hkr⟩ := hsome r rfl
+    rw [find_unique_k (f := t.kr.get m) (hkeys hu) hr' hkr]
 
 end G
 

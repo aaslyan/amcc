@@ -130,6 +130,15 @@ def thashStrOps : List (String × String) :=
 def strKeyOf (d : Dmmeta.Db) (ix : Indexed) : Option CSubset.Ident :=
   if ix.openHash then none else (Dmmeta.thashStrKey? d ix.ownerName ix.field.name).map (Dmmeta.mangle ·.1)
 
+/-- A chained `Thash` stated through `ThashC.G` (its field's `th` is a `G`):
+a string key, or `unique:N` (card `thash-nonunique`). -/
+def isGHash (d : Dmmeta.Db) (ix : Indexed) : Bool :=
+  ix.field.reftype == .Thash && !ix.openHash &&
+    ((strKeyOf d ix).isSome || !d.thashUnique ix.ownerName ix.field.name)
+
+def isNuHash (d : Dmmeta.Db) (ix : Indexed) : Bool :=
+  ix.field.reftype == .Thash && !ix.openHash && !d.thashUnique ix.ownerName ix.field.name
+
 /-- `Thash`'s call specifications: the operation, the theorem (in
 `ThashC.Th`), and its arguments after the field (`!V`: `Valid`, else a
 lookup). -/
@@ -220,10 +229,17 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Rbtree => some ⟨ix, .Rbtree, rbtreeOps.map (fun (op, tm, i) => (op, tm.replace "T." s!"tr_{t}.", i))⟩
     | .Thash =>
       if ix.openHash then some ⟨ix, .Thash, ohashOps.map (fun (op, tm) => (op, tm.replace "T." s!"oh_{t}.", false))⟩
-      else match strKeyOf d ix with
-        | some k => some ⟨ix, .Thash, thashStrOps.map (fun (op, tm) =>
+      else
+        let nu := isNuHash d ix
+        let fixIns (ops : List (String × String)) (tm : String) : List (String × String) :=
+          if nu then ops.map (fun (op, x) => if op == "InsertMaybe" then (op, tm) else (op, x)) else ops
+        match strKeyOf d ix with
+        | some k => some ⟨ix, .Thash, (fixIns thashStrOps "Thash.insertMaybeNuStrDef T.c @K").map (fun (op, tm) =>
             (op, (tm.replace "T." s!"th_{t}.").replace "@K" k.quote, false))⟩
-        | none => some ⟨ix, .Thash, thashOps.map (fun (op, tm) => (op, tm.replace "T." s!"th_{t}.", false))⟩
+        | none =>
+          let T := if nu then s!"thg_{t}." else s!"th_{t}."
+          some ⟨ix, .Thash, (fixIns thashOps "Thash.insertMaybeNuDef T.c T.key").map (fun (op, tm) =>
+            (op, tm.replace "T." T, false))⟩
     | .Tpool =>
       let xrefs := (xrefsByElem d ixs).toOption.getD []
       let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
@@ -346,11 +362,54 @@ theorem {t}_{op} : type_of% ({term}) :=
 "
   return out
 
+/-- One `unique:N` `Thash` field's section (card `thash-nonunique`): the
+general table's theorems (`ThashC.G`) without uniqueness, at the scalar key
+(`thg`, `Th.toGU false`) or the string key (`ThashStr`). -/
+def thashNuSection (pf : Proved) (sk : Option CSubset.Ident) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let th := s!"th_{t}"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`, unique:N{match sk with | some k => s!", string key `{k}`" | none => ""}) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {th}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{th}.c"
+  let (hashT, findCode, hashCode) := match sk with
+    | some _ =>
+      (s!"@ThashStr.hash_spec program {th}.c {t}_lk_Hash",
+       s!"(ThashStr.findCode (u := false) {t}_lk_Hash {t}_lk_span_eq)", s!"(ThashStr.hashCode (u := false) {t}_lk_Hash)")
+    | none =>
+      (s!"@ThashC.hash_call program thg_{t}.c thg_{t}.kt {t}_lk_Hash",
+       s!"(ThashC.Th.findCodeU thg_{t} false {t}_lk_Hash)", s!"(ThashC.Th.hashCodeU thg_{t} false {t}_lk_Hash)")
+  if sk.isSome then
+    out := out ++ s!"theorem {t}_lk_span_eq : lookupFun program \"span_eq\" = .ok SpanLib.eqDef := by rfl\n"
+  out := out ++ "\n"
+  let terms : List (String × String × String) :=
+    [ ("Hash", if sk.isSome then "ThashStr.hash_spec" else "ThashC.hash_call", hashT)
+    , ("Find", "ThashC.G.find_spec_nu", s!"@ThashC.G.find_spec_nu {th} program _ _ _ _ {t}_lk_Find {findCode}")
+    , ("Remove", "ThashC.G.remove_spec", s!"@ThashC.G.remove_spec {th} {t}_valid program {t}_lk_Remove")
+    , ("AbsReserve", "ThashC.G.absReserve_spec", s!"@ThashC.G.absReserve_spec {th} {t}_valid program {t}_lk_AbsReserve")
+    , ("Reserve", "ThashC.G.reserve_spec",
+        s!"@ThashC.G.reserve_spec {th} {t}_valid program {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("InsertMaybe", "ThashC.G.insertMaybeNu_spec",
+        s!"@ThashC.G.insertMaybeNu_spec {th} {t}_valid program _ rfl {t}_lk_InsertMaybe {hashCode} {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("InsertMaybeReserved", "ThashC.G.insertMaybeNu_reserved",
+        s!"@ThashC.G.insertMaybeNu_reserved {th} {t}_valid program _ rfl {t}_lk_InsertMaybe {hashCode} {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("N", "ThashC.G.n_spec", s!"@ThashC.G.n_spec {th} program {t}_lk_N")
+    , ("InHashQ", "ThashC.G.inHashQ_spec", s!"@ThashC.G.inHashQ_spec {th} program {t}_lk_InHashQ") ]
+  for (op, thm, term) in terms do
+    out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- One `Thash` field's section: the chained table's theorems (`ThashC.Th`),
 or the open one's (`OhashC.Oh`). -/
 def thashSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
   let ix := pf.ix
   let t := tag ix
+  if isNuHash d ix then
+    return thashNuSection pf (strKeyOf d ix)
   if let some k := strKeyOf d ix then
     return thashStrSection pf k
   let th := if ix.openHash then s!"oh_{t}" else s!"th_{t}"
@@ -386,24 +445,26 @@ theorem {t}_reads : type_of% (@OhashC.Oh.rep_frame {th}) :=
 
 /-- An index's empty representation at owner path `P` (a Lean term), and
 the theorem giving it from the owner's zeros (`Amcc/Gen/EmptyProof.lean`). -/
-def emptyRep (j : Indexed) (P : String) : Option (String × String) :=
+def emptyRep (d : Dmmeta.Db) (j : Indexed) (P : String) : Option (String × String) :=
   let t := tag j
   match j.field.reftype with
   | .Llist => some (s!"Llist.Rep ctx_{t} m ({P}) []", s!"Empty.Llist.rep_zero (c := ctx_{t})")
   | .Rbtree => some (s!"tr_{t}.Rep m ({P}) []", s!"Empty.Tr.rep_zero (t := tr_{t})")
   | .Thash =>
     if j.openHash then some (s!"oh_{t}.Rep m ({P}) []", s!"Empty.Oh.rep_zero (t := oh_{t})")
+    else if isGHash d j then some (s!"th_{t}.Rep m ({P}) []", s!"Empty.G.rep_zero (t := th_{t})")
     else some (s!"th_{t}.Rep m ({P}) []", s!"Empty.Th.rep_zero (t := th_{t})")
   | .Bheap => some (s!"bh_{t}.Rep m ({P}) []", s!"Empty.Bh.rep_zero (t := bh_{t})")
   | .Tary => some (s!"Tary.RepB ctx_{t} structs m ({P}) none 0 []", s!"Empty.Tary.rep_zero (c := ctx_{t})")
   | _ => none
 
 /-- The owner fields an index's emptiness reads, with their zeros. -/
-def emptyZs (j : Indexed) : String :=
+def emptyZs (d : Dmmeta.Db) (j : Indexed) : String :=
   let t := tag j
   match j.field.reftype with
   | .Llist => s!"Empty.llistZ ctx_{t}" | .Rbtree => s!"Empty.rbtreeZ tr_{t}"
-  | .Thash => if j.openHash then s!"Empty.ohashZ oh_{t}" else s!"Empty.thashZ th_{t}"
+  | .Thash => if j.openHash then s!"Empty.ohashZ oh_{t}" else if isGHash d j then s!"Empty.thashGZ th_{t}"
+      else s!"Empty.thashZ th_{t}"
   | .Bheap => s!"Empty.bheapZ bh_{t}"
   | _ => s!"Empty.taryZ ctx_{t}"
 
@@ -414,7 +475,7 @@ def newRowEmpty (d : Dmmeta.Db) (ixs : List Indexed) (ix : Indexed) : String := 
   let E := ix.ctx.elem
   let mut out := ""
   for j in ixs.filter (fun j => j.ctx.owner == E && j.ctx.glob.isNone) do
-    match emptyRep j "pathApp (Tpool.rowP b) []" with
+    match emptyRep d j "pathApp (Tpool.rowP b) []" with
     | some (rep, thm) =>
       out := out ++ s!"/-- A new `{E}` row holds `{j.ownerName}.{j.field.name}` empty. -/
 theorem {t}_new_{tag j} \{m : Mem} \{b : Nat} (hcl : Tpool.Cleared ctx_{t} structs m b) :
@@ -426,13 +487,13 @@ theorem {t}_new_{tag j} \{m : Mem} \{b : Nat} (hcl : Tpool.Cleared ctx_{t} struc
   for k in ixs.filter (fun k => k.ctx.owner == E && k.field.reftype == .Inlary && k.ctx.glob.isNone) do
     let n := (inlaryBound d k).getD 0
     for j in ixs.filter (fun j => j.ctx.owner == k.ctx.elem) do
-      match emptyRep j s!"Inlary.elemP (Tpool.rowP b) ctx_{tag k}.fld i" with
+      match emptyRep d j s!"Inlary.elemP (Tpool.rowP b) ctx_{tag k}.fld i" with
       | some (rep, thm) =>
         out := out ++ s!"/-- A new `{E}` row holds `{j.ownerName}.{j.field.name}` empty in every element of `{k.ownerName}.{k.field.name}`. -/
 theorem {t}_new_{tag k}_{tag j} \{m : Mem} \{b : Nat} (hcl : Tpool.Cleared ctx_{t} structs m b) (i : Nat) (hi : i < {n}) :
     {rep} :=
   {thm} (Empty.cleared_zeroOn hcl ((show ∀ i, i < {n} →
-    Empty.ZeroLeaves structs ctx_{t}.elem [.fld ctx_{tag k}.fld, .idx i] ({emptyZs j}) by decide) i hi))
+    Empty.ZeroLeaves structs ctx_{t}.elem [.fld ctx_{tag k}.fld, .idx i] ({emptyZs d j}) by decide) i hi))
 
 "
       | none => pure ()
@@ -588,7 +649,7 @@ def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   match ix.field.reftype with
   | .Llist | .Rbtree | .Bheap => true
   | .Thash => match d.attr? .thash ix.ownerName ix.field.name with
-    | some (.thash _ _ u _) => u && (strKeyOf d ix).isNone   -- a string key's IxSpec: not yet
+    | some (.thash _ _ u _) => u && (strKeyOf d ix).isNone   -- a `ThashC.G` hash's IxSpec: not yet
     | _ => false
   | _ => false
 
@@ -762,9 +823,13 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Bheap => some s!"(Bheap.emit bh_{t}.c bh_{t}.key).funs"
   | .Thash =>
     if ix.openHash then some s!"(Ohash.emit oh_{t}.c oh_{t}.key oh_{t}.kt).funs"
-    else match strKeyOf d ix with
-      | some k => some s!"(Thash.emitStr th_{t}.c {k.quote}).funs"
-      | none => some s!"(Thash.emit th_{t}.c th_{t}.key th_{t}.kt).funs"
+    else
+      let u := if isNuHash d ix then " false" else ""
+      match strKeyOf d ix with
+      | some k => some s!"(Thash.emitStr th_{t}.c {k.quote}{u}).funs"
+      | none =>
+        let T := if isNuHash d ix then s!"thg_{t}" else s!"th_{t}"
+        some s!"(Thash.emit {T}.c {T}.key {T}.kt{u}).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
@@ -1315,7 +1380,7 @@ theorem {t}_Remove_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
   ix_remove_callAt view_names hA (k := i_{t}) {ownProof} hb d
 
 "
-      else if ix.field.reftype == .Thash && (hashKey d ix).2 == .u64 && (strKeyOf d ix).isNone then
+      else if ix.field.reftype == .Thash && (hashKey d ix).2 == .u64 && !isGHash d ix then
         -- the view's hash lemmas (`thash_find_u64_callAt`, `thash_fit_u64`) are for
         -- `u64` keys; other keys get no model section yet
         let (kf, _) := hashKey d ix
@@ -1588,9 +1653,13 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     else if ix.field.reftype == .Thash then
       let (k, kt) := hashKey d ix
       if ix.openHash then s!"def oh_{tag ix} : OhashC.Oh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
-      else match strKeyOf d ix with
-        | some sk => s!"def th_{tag ix} : ThashC.G := ThashStr.strG ctx_{tag ix} {sk.quote}\n\n"
-        | none => s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+      else match strKeyOf d ix, isNuHash d ix with
+        | some sk, nu => s!"def th_{tag ix} : ThashC.G := ThashStr.strG ctx_{tag ix} {sk.quote}{if nu then " false" else ""}\n\n"
+        | none, false => s!"def th_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+        | none, true =>
+          s!"def thg_{tag ix} : ThashC.Th := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n" ++
+          s!"/-- `unique:N`: `thg_{tag ix}` as a `ThashC.G` without the distinct-keys conjunct. -/\n" ++
+          s!"def th_{tag ix} : ThashC.G := thg_{tag ix}.toGU false\n\n"
     else if ix.field.reftype == .Bheap then
       let (k, kt) := sortKey d ix
       s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
