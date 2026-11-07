@@ -24,11 +24,11 @@ under the root, where it takes none (as every root function).
 * **`Llist`**: the struct holds the current row; `Reset` is `First()`,
   `Next` is the row's `Next`. `delcurs` also holds the next row, read before
   the body runs, so the body may take the current row out.
-* **`Thash`** (chained): the struct holds the owner, the next bucket to scan
-  and the current row; an internal `Skip` scans the buckets from `bucket`
-  while the row is `NULL` (`amc`'s `while (!*curs.prow)` loop). `amc` keeps
+* **`Thash`** (chained): the struct holds the owner, the current bucket and
+  the current row; an internal `Scan(i)` finds the first bucket from `i`
+  whose chain is not empty (`amc`'s `while (!*curs.prow)` loop). `amc` keeps
   a pointer to the link (`T **prow`); CSubset has no pointer to a pointer
-  field, so the row itself is kept and the scan's position is a count.
+  field, so the row itself is kept.
 -/
 
 namespace Amcc.Gen.Curs
@@ -113,35 +113,44 @@ def lNextDef (del : Bool) : FunDef :=
 
 def llistFuns (del : Bool) : List FunDef := [lResetDef c k del, lValidQDef c k, lAccessDef c k, lNextDef c k del]
 
-/-! ## `Thash`: the owner, the next bucket to scan, the current row -/
+/-! ## `Thash`: the owner, the current bucket, the current row -/
 
 def tStruct : StructDef :=
   { name := sN c k, fields := [("parent", .ptr (.strct c.owner)), ("bucket", .scalar .u32), ("row", .ptr (.strct c.elem))] }
 
-/-- `Skip(curs)` (internal): while the row is `NULL`, the next bucket's head;
-`bucket` is the bucket after the one the row came from, or `buckets_n`. -/
-def tSkipDef : FunDef :=
-  fnC c k "Skip" none
-    [ptrL "_r" c.elem, u32L "_nb", Thash.bucketsL c "_b", u32L "_i", u32L "_k", u32L "_j", u32L "_x"]
-    [ set (lv "_r") (rc "row")
-    , when (isNull "_r" c.elem)
-      [ set (lv "_nb") (c.rpf "buckets_n"), set (lv "_b") (c.rpf "buckets_elems")
-      , set (lv "_i") (rc "bucket"), set (lv "_k") (sub (rv "_nb") (rv "_i"))
-      , loopW "_j" (.var "_k") (isNull "_r" c.elem)
-          [set (lv "_x") (add (rv "_i") (rv "_j")), set (lv "_r") (.rd (Thash.slot "_b" "_x"))]
-      , set (cf "bucket") (add (rv "_i") (rv "_j")), set (cf "row") (rv "_r") ] ]
+/-- `Scan(i)` (internal): the first bucket from `i` whose chain is not empty,
+or `buckets_n` (`amc`'s `while (!*curs.prow)` loop). -/
+def tScanDef : FunDef :=
+  c.fnP s!"{k}_Scan" [("i", .scalar .u32)] (some (.scalar .u32))
+    [ptrL "_r" c.elem, u32L "_nb", Thash.bucketsL c "_b", u32L "_k", u32L "_j", u32L "_x"]
+    [ set (lv "_nb") (c.rpf "buckets_n"), set (lv "_b") (c.rpf "buckets_elems")
+    , set (lv "_k") (sub (rv "_nb") (rv "i"))
+    , loopW "_j" (.var "_k") (isNull "_r" c.elem)
+        [set (lv "_x") (add (rv "i") (rv "_j")), set (lv "_r") (.rd (Thash.slot "_b" "_x"))]
+    , when (isNull "_r" c.elem) [ret (rv "_nb")]
+    , ret (rv "_x") ]
 
+/-- The head of bucket `_i` into `_n`, when `_i` is a bucket. -/
+def tHead (x : Ident) : Stmt :=
+  when (lt (rv "_i") (c.rpf "buckets_n")) [set (lv "_b") (c.rpf "buckets_elems"), set (lv x) (.rd (Thash.slot "_b" "_i"))]
+
+/-- `Reset(curs, parent)`: the first row of the first bucket that has one.
+Every cursor function reads the hash before it writes the cursor. -/
 def tResetDef : FunDef :=
-  resetDef c k []
-    [ set (cf "parent") (rv "parent"), set (cf "bucket") (u32l 0), set (cf "row") c.enul
-    , call (fnN c k "Skip") [rv "curs"] ]
+  resetDef c k [u32L "_i", ptrL "_r" c.elem, Thash.bucketsL c "_b"]
+    [ callTo "_i" (fnN c k "Scan") (c.args ++ [u32l 0]), tHead c "_r"
+    , set (cf "parent") (rv "parent"), set (cf "bucket") (rv "_i"), set (cf "row") (rv "_r") ]
 
+/-- `Next(curs)`: the row after the current on its chain, else the first row
+of the next bucket that has one. -/
 def tNextDef : FunDef :=
-  fnC c k "Next" none [ptrL "_r" c.elem, ptrL "_n" c.elem]
-    [ set (lv "_r") (rc "row"), set (lv "_n") (rf "_r" (Thash.nextF c)), set (cf "row") (rv "_n")
-    , call (fnN c k "Skip") [rv "curs"] ]
+  fnC c k "Next" none [ptrL "_r" c.elem, ptrL "_n" c.elem, u32L "_i", u32L "_j", Thash.bucketsL c "_b"]
+    [ set (lv "_r") (rc "row"), set (lv "_n") (rf "_r" (Thash.nextF c)), set (lv "_i") (rc "bucket")
+    , when (isNull "_n" c.elem)
+        [ set (lv "_j") (add (rv "_i") (u32l 1)), callTo "_i" (fnN c k "Scan") (c.args ++ [rv "_j"]), tHead c "_n" ]
+    , set (cf "bucket") (rv "_i"), set (cf "row") (rv "_n") ]
 
-def thashFuns : List FunDef := [tSkipDef c k, tResetDef c k, lValidQDef c k, lAccessDef c k, tNextDef c k]
+def thashFuns : List FunDef := [tScanDef c k, tResetDef c k, lValidQDef c k, lAccessDef c k, tNextDef c k]
 
 /-! ## Per field -/
 

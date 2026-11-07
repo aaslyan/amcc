@@ -27,6 +27,7 @@ import Amcc.Gen.PtraryHIns
 -- card `cursors`
 import Amcc.Gen.CursAI
 import Amcc.Gen.CursL
+import Amcc.Gen.CursT
 
 /-!
 # AMCC — a verified schema-to-C generator

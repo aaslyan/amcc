@@ -520,6 +520,8 @@ def cursorsOf (p : Program) : List (Ident × List ValTy × Ident) :=
 
 /-- card `cursors`: a function of a cursor (it takes the cursor first). -/
 def cursFun (cs : List (Ident × List ValTy × Ident)) (fd : FunDef) : Bool :=
+  -- a `Thash` cursor's internal `Scan` too
+  cs.any (fun c => fd.name == c.1 ++ "_Scan") ||
   match fd.params with
   | (_, .ptr (.strct s)) :: _ => cs.any (·.1 == s)
   | _ => false
