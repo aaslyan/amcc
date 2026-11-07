@@ -301,6 +301,8 @@ inductive AttrTag where
   /-- `dmmeta.xref` — when a row enters an index, and through which
   up-pointer its parent is reached. -/
   | xref
+  /-- `dmmeta.fbuf` — a byte buffer's capacity and kind (card `fbuf`). -/
+  | fbuf
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -318,6 +320,7 @@ def AttrTag.name : AttrTag → String
   | llist    => "llist"
   | tary     => "tary"
   | xref     => "xref"
+  | fbuf     => "fbuf"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -363,6 +366,8 @@ inductive AttrData where
   /-- `inscond:` as written (a condition on `row`), and `via:` — empty, or a
   qualified `<ctype>.<field>` naming the element's `Upptr` to the parent. -/
   | xref     (inscond : String) (via : String)
+  /-- `max:`, `fbuftype:`, `iotype:`, `insready:`, `inseof:` as written (card `fbuf`). -/
+  | fbuf     (max : Nat) (fbuftype iotype insready inseof : String)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -373,6 +378,7 @@ def AttrData.tag : AttrData → AttrTag
   | .llist ..    => .llist
   | .tary ..     => .tary
   | .xref ..     => .xref
+  | .fbuf ..     => .fbuf
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -392,6 +398,8 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Rbtree   => some .sortfld
   | .Bheap    => some .sortfld
   | .Thash    => some .thash
+  -- card `fbuf`
+  | .Fbuf     => some .fbuf
   | _         => none
 
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
@@ -460,6 +468,12 @@ def thashUnique (d : Db) (owner f : Ident) : Bool :=
   match d.attr? .thash owner f with
   | some (.thash _ _ u _) => u
   | _ => true
+
+/-- A `Fbuf` field's capacity and kind (card `fbuf`). -/
+def fbuf? (d : Db) (owner f : Ident) : Option (Nat × String) :=
+  match d.attr? .fbuf owner f with
+  | some (.fbuf n ty _ _ _) => some (n, ty)
+  | _ => none
 
 /-- A joined record belongs to the table it was asked for. Needed wherever a
 view has to rule out the wrong payload. -/
@@ -731,6 +745,12 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   -- The records that name other fields are checked against the schema by
   -- `checkRecords`, which has the whole `Db`.
   | .sortfld .. | .thash .. | .llist .. | .tary .. | .xref .. => []
+  -- card `fbuf`: the buffer is `max` bytes inline, and `end + n` must not wrap
+  | .fbuf n ty _ _ _ =>
+      (if 0 < n && n < CSubset.Wf.u32Bound then []
+       else [s!"{owner}.{fname}: Fbuf max {n} is not a legal buffer size"])
+      ++ (if ty == "Bytebuf" || ty == "Linebuf" then []
+          else [s!"{owner}.{fname}: fbuftype {ty} is not generated (Bytebuf, Linebuf)"])
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1016,6 +1036,7 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .llist, r => r == .Llist
   | .tary, r => r == .Tary
   | .xref, r => r.isxref
+  | .fbuf, r => r == .Fbuf
 
 /-- A scalar field of `ctype`, read by a sort, a hash or a condition. -/
 def scalarField (d : Db) (ctype f : Ident) : Option CSubset.ScalarTy := do
@@ -1072,6 +1093,7 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         -- card `thash-nonunique`: `unique:N` for the chained hash
         ++ (if u || !o then [] else [s!"{loc}: open:Y requires unique:Y"])
       | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
+      | .fbuf .. => []
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       | .xref ic via =>
         (match thashStrKey? d a.ctype a.field with

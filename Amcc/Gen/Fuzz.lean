@@ -240,6 +240,49 @@ def varlenOracle (fd : FunDef) (m m' : Mem) (vs : List Value) (r : Option Value)
       | _, _, _ => false
     | _, _ => true
 
+/-! ## The requirement oracle for a byte buffer (card `fbuf`)
+
+`WriteAll(row, s)` returns whether the valid bytes and `s` fit in the
+capacity, and then the valid bytes are the old ones and `s`; else they are
+unchanged (a source in the buffer's own array is not specified, and not
+checked). `GetMsg(row)` returns whether there was a message, or the bytes
+hold one now: any byte for a `Bytebuf`, a `'\n'` for a `Linebuf`. -/
+
+/-- A buffer `f` of the row at `P`: its valid bytes, capacity, `msgvalid`. -/
+def fbufAt (m : Mem) (P : Path) (f : Ident) : Option (List UInt8 × Nat × Bool) := do
+  let at_ (x : String) : Path := { P with steps := P.steps ++ [.fld (f ++ x)] }
+  let a ← bytesAt m (at_ "_elems")
+  match readMem m (at_ "_start"), readMem m (at_ "_end"), readMem m (at_ "_msgvalid") with
+  | some (.u32 s), some (.u32 e), some (.bool mv) =>
+    some (((a.drop s.toNat).take (e.toNat - s.toNat)), a.length, mv)
+  | _, _, _ => none
+
+def fbufOracle (p : Program) (fd : FunDef) (m m' : Mem) (vs : List Value) (r : Option Value) : Bool :=
+  if fd.name.endsWith "_WriteAll" then
+    match fd.params, vs with
+    | [(_, .ptr (.strct owner)), (_, .span)], [.ptr P, .span Q o n] =>
+      let f := fieldOf owner fd.name "WriteAll"
+      match fbufAt m P f, fbufAt m' P f, bytesAt m Q with
+      | some (w, cap, _), some (w', _, _), some src =>
+        if Q == { P with steps := P.steps ++ [.fld (f ++ "_elems")] } then true
+        else
+          let sb := (src.drop o).take n
+          let ok := decide (w.length + sb.length ≤ cap)
+          r == some (.bool ok) && w' == (if ok then w ++ sb else w)
+      | _, _, _ => false
+    | _, _ => true
+  else if fd.name.endsWith "_GetMsg" then
+    match fd.params, vs with
+    | [(_, .ptr (.strct owner))], [.ptr P] =>
+      let f := fieldOf owner fd.name "GetMsg"
+      let line := (p.funs.find? (fun g => g.name == s!"{owner}_{f}_ScanMsg")).any
+        (fun g => g.locals.length == 2)
+      match fbufAt m P f with
+      | some (w, _, mv) => r == some (.bool (mv || (if line then w.contains 10 else !w.isEmpty)))
+      | none => false
+    | _, _ => true
+  else true
+
 /-! ## The requirement oracle for a string-keyed `Thash` (card `thash-strkey`)
 
 For a hash under the root keyed by an `rpascal` field: `Find(s)` returns
@@ -329,7 +372,7 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
         | some v => st.freed.filter (· != v)
         | none => if fd.name.endsWith "_Delete" then vs.take 1 ++ st.freed else st.freed
       if !strptrOracle fd st.m m' vs || !strHashOracle sh st fd m' vs r
-          || !varlenOracle fd st.m m' vs r then
+          || !varlenOracle fd st.m m' vs r || !fbufOracle p fd st.m m' vs r then
         some ({ st with m := m', freed }, "requirement")
       else ({ st with m := m', freed } : St).result fd.ret r
     | .error (.trap k) => some (st, s!"trap {k}")
@@ -392,6 +435,10 @@ structure Info where
   /-- A string hash's `Find`, its element and key field: half its spans are
   a row's key. -/
   skeys : List (Ident × Ident × Ident) := []
+  /-- The root struct, when some drawn function takes a pointer to it (a
+  per-row function of a root-owned `Varlen` or `Fbuf`): handle 0 is then the
+  root global, on both sides (cards `varlen`, `fbuf`). -/
+  root : Option Ident := none
 
 def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   let d := d0.layoutSorted.withBuiltins
@@ -416,6 +463,9 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   , vias := viaIx.filterMap (fun x => x.via.map (fun v => (x.ix.ctx.elem, v, [memberFlag x.ix])))
   , often := (strHashes d0).flatMap (fun h => [h.ins, h.find, h.find.dropRight 4 ++ "Remove"])
   , skeys := (strHashes d0).map (fun h => (h.find, h.elem, h.key))
+  , root := d.root.bind (fun r =>
+      let R := Dmmeta.mangle r
+      if p.funs.any (fun fd => fd.params.any (·.2 == .ptr (.strct R))) then some R else none)
   , bytes := p.structs.flatMap (fun sd => sd.fields.filterMap (fun (f, t) =>
       match t with
       | .arr (.scalar .u8) k => some (sd.name, f, k)
@@ -432,6 +482,8 @@ def weight (faults : Bool) (f : String) : Nat :=
   else if endsWithOp f "SetStrptr" || endsWithOp f "AddStrptr" || endsWithOp f "Getary" then 8
   -- card `varlen`: the tail's setter
   else if endsWithOp f "ReadStrptrMaybe" then 8
+  -- card `fbuf`: writes and messages, often
+  else if endsWithOp f "WriteAll" || endsWithOp f "GetMsg" || endsWithOp f "SkipMsg" then 8
   else 1
 
 /-- Live handles of struct `s`. -/
@@ -573,6 +625,8 @@ def fuzzWith (d : Dmmeta.Db) (p : Program) (seed n : Nat) (faults : Bool) (exec 
   let inf := info d p
   let pools := inf.funs.filter (fun fd => endsWithOp fd.name "AllocMaybe")
   let mut st : St := { m := { glb, hp := [], next := 0 } }
+  if let some R := inf.root then
+    st := { st with hs := #[⟨.ptr ⟨.glob ("g_" ++ R), []⟩, R⟩], live := #[true] }
   let mut r : Rng := { x := seed.toUInt64 * 2654435761 + 1 }
   let mut ops : Array Op := #[]
   let mut outs : Array String := #[]
@@ -800,7 +854,9 @@ static void put_ptr(const void *p, const char *t) \{
 {spanHelpers inf}
 int main(int argc, char **argv) \{
   (void)arg_ptr; (void)put_ptr;  /* a schema may hand no pointer in or out */
-  if (argc > 1) FAULT_EVERY = strtoul(argv[1], NULL, 10);
+{match inf.root with
+  | some R => s!"  H[0] = (void *)&g_{R}; T[0] = \"{R}\"; L[0] = 1; HN = 1;  /* the root is handle 0 */\n"
+  | none => ""}  if (argc > 1) FAULT_EVERY = strtoul(argv[1], NULL, 10);
   if (argc > 2) FAULT_SALT = strtoul(argv[2], NULL, 10);
   static char line[4096];
   char *tok[64];

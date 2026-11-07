@@ -7,6 +7,7 @@ import Amcc.Gen.Seq
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
+import Amcc.Templates.Fbuf
 import Amcc.Templates.Ssim
 
 /-!
@@ -153,6 +154,8 @@ def generated : Reftype → Bool
   | .Smallstr => true
   -- card `varlen`
   | .Varlen => true
+  -- card `fbuf`
+  | .Fbuf => true
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -222,6 +225,12 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
       let nm := Templates.Varlen.names c.owner c.fld
       .ok { ownerFields := Templates.Varlen.ownerFields nm c.fld n
             funs := Templates.Varlen.defsFor nm c.owner c.fld n }
+  | .Fbuf => do
+    -- card `fbuf`: the buffer inline, its state on the owner (`Templates/Fbuf.lean`)
+    let (k, n, input) ← Templates.Fbuf.resolve d ix.ownerName ix.field
+    let nm := Templates.Fbuf.names c.owner c.fld
+    .ok { ownerFields := Templates.Fbuf.ownerFields nm n
+          funs := Templates.Fbuf.defsFor nm c.owner k n input }
   | r => .error s!"{ix.ownerName}.{ix.field.name}: reftype {r.name} is not generated this round"
 
 /-- The xrefs over each element ctype, in file order of their records. -/
