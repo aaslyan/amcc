@@ -5,6 +5,7 @@ import Amcc.Gen.Thash
 import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Gen.Ptrary
+import Amcc.Gen.PtraryHeap
 import Amcc.Gen.Lary
 import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
@@ -73,6 +74,8 @@ def insertOp : Reftype → Option (String × Bool)
   | .Rbtree => some ("Insert", false)
   | .Bheap => some ("Insert", false)
   | .Thash => some ("InsertMaybe", true)
+  -- card `ptrary-rest`: `amc`'s `XrefMaybe` calls a `Ptrary`'s `Insert`
+  | .Ptrary => some ("Insert", false)
   | _ => none
 
 /-- An `inscond` as an expression on `row`. -/
@@ -219,7 +222,10 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
       if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t u)
   | .Tary => .ok (Tary.emit c structs)
   -- card `ptrary`: an array of row pointers; `unique:N` keeps no flag
-  | .Ptrary => .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
+  | .Ptrary =>
+    -- card `ptrary-rest`: heap-like (`Gen/PtraryHeap.lean`)
+    if d.ptraryHeap ix.ownerName ix.field.name then .ok (PtraryHeap.emit c)
+    else .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`

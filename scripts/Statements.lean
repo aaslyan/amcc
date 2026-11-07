@@ -68,6 +68,12 @@ def ptrarySpecs : List String :=
    "scanInsertMaybe_spec", "scanInsertMaybe_in", "remove_spec", "remove_erase", "remove_out", "removeAll_spec",
    "find_spec", "qFind_spec", "qLast_spec", "n_spec", "emptyQ_spec", "inAryQ_spec", "rep_zero", "rep_frame"]
 
+/-- A heap-like `Ptrary`'s, in `PtraryC.Ph` (card `ptrary-rest`). -/
+def ptraryHSpecs : List String :=
+  ["reserve_spec", "insert_spec", "insert_in", "insertMaybe_spec", "insertMaybe_in", "remove_spec", "remove_out",
+   "removeAll_spec", "first_spec", "last_spec", "removeEnd_spec", "removeFirst_spec", "removeLast_spec", "rep_zero",
+   "rep_frame"]
+
 /-- `Smallstr`'s (`rpascal`): the calls, the laws and the requirement properties. -/
 def smallstrSpecs : List String :=
   ["init_spec", "init_rep", "init_writes", "n_spec", "max_spec", "add_room", "add_full", "add_spec",
@@ -183,6 +189,7 @@ def isSpec (n : Name) : Bool :=
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "BheapC") "Bh") s => bheapSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "OhashC") "Oh") s => ohashSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "PtraryC") "Pa") s => ptrarySpecs.contains s
+  | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "PtraryC") "Ph") s => ptraryHSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "Empty") _) s => s == "rep_zero"
   | _ => false
 

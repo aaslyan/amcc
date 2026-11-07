@@ -1008,3 +1008,24 @@ three unverified links in a chain whose middle is machine-checked.
   reference and `vrfy` throws; only for a root hash with a scalar key (a
   row-owned hash would need the new row's up-pointer; a string key a copy).
 - No `Uninit` for `Thash`: AMCC runs no destructors.
+
+### 4.21 `Ptrary` under an xref, and heap-like (card `ptrary-rest`)
+
+- The `unique:Y` flag is `<xf>_in`, where `amc`'s is `<xf>_in_ary`: one
+  name for every AMCC index's membership flag, which `Unxref` tests and
+  `IxSpec` reads.
+- `dmmeta.reftype` says `isxref:N` for `Ptrary`, but `amc` reads xrefs over
+  one; AMCC accepts them. `XrefMaybe` calls its `Insert`, `Unxref` its
+  `Remove` behind the flag test (as for the other indexes; `amc`'s `Uninit`
+  calls `Remove` unconditionally, a no-op for a row not in). An xref over a
+  `unique:N` array is rejected: the row has no flag (no corpus field has
+  one).
+- Heap-like: the row keeps the flag `<xf>_in : bool` and `<xf>_idx : u32`;
+  `amc` keeps one `i32 <xf>_idx`, `-1` for out. CSubset has no signed type,
+  and a new row is zero, which must read as out. `InAryQ` reads the flag; a
+  removed row's `idx` is left as it was (`amc`: `-1`).
+- `RemoveFirst` and `RemoveLast` are `First`/`Last` then `Remove` of the
+  row (as AMCC's `Bheap.RemoveFirst`); the array left is `amc`'s. `amc`
+  emits them, and `First`/`Last`, only for `heaplike:Y`, and so does AMCC.
+- Not generated: `Getary` (an `aryptr<E*>`; CSubset's span is of bytes),
+  `Uninit` (AMCC runs no destructors).

@@ -472,6 +472,8 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
     (["Insert", "Remove", "RemoveFirst", "InsertMaybe"]
       -- card `bheap-rest`: what inserts into a heap
       ++ ["Reheap", "Set", "SetIfBetter"]).map x.ix.ctx.fn)
+  -- card `ptrary-rest`: a heap-like `Ptrary`'s `RemoveLast` too
+  let guarded := guarded ++ viaIx.map (fun x => x.ix.ctx.fn "RemoveLast")
   -- card `inlary-rest`: a counted `Inlary` (the one with a `rowid_Get`) fills
   -- in a few operations, and its trapping `Alloc` would then end the run;
   -- `AllocMaybe`'s `NULL` is the path drawn

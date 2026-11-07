@@ -488,6 +488,12 @@ def ptraryUnique (d : Db) (owner f : Ident) : Bool :=
   match d.attr? .ptrary owner f with
   | some (.ptrary u _) => u
   | _ => true
+
+/-- Whether a `Ptrary` is heap-like (card `ptrary-rest`). -/
+def ptraryHeap (d : Db) (owner f : Ident) : Bool :=
+  match d.attr? .ptrary owner f with
+  | some (.ptrary _ h) => h
+  | _ => false
 /-- A `Fbuf` field's capacity and kind (card `fbuf`). -/
 def fbuf? (d : Db) (owner f : Ident) : Option (Nat × String) :=
   match d.attr? .fbuf owner f with
@@ -1075,6 +1081,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .thash, r => r == .Thash
   | .llist, r => r == .Llist
   | .tary, r => r == .Tary
+  -- card `ptrary-rest`: `amc` puts xrefs over a `Ptrary` (`isxref:N` there notwithstanding)
+  | .xref, .Ptrary => true
   | .xref, r => r.isxref
   | .ptrary, r => r == .Ptrary
   | .fbuf, r => r == .Fbuf
@@ -1148,9 +1156,9 @@ def checkRecord (d : Db) (a : Attr) : List String :=
           [s!"{loc}: {a.ctype}.{a.field} has no dmmeta.xref that Unxref reaches, so Delete would not take the row out"])
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       -- card `ptrary`: `amc` requires heaplike:Y to be unique:Y (`amc.heaplike`)
+      -- card `ptrary-rest`: heaplike:Y is generated
       | .ptrary u h =>
-        if h && !u then [s!"{loc}: heaplike:Y requires unique:Y"]
-        else if h then [s!"{loc}: heaplike:Y is not generated this round"] else []
+        if h && !u then [s!"{loc}: heaplike:Y requires unique:Y"] else []
       | .xref ic via =>
         -- card `thash-g-ixspec`: an xref over a string-keyed hash is accepted
         (match Cond.parse ic with
@@ -1170,6 +1178,10 @@ def checkRecord (d : Db) (a : Attr) : List String :=
                   (if vc == f.arg then [] else [s!"{loc}: via {via} is not a field of {f.arg}"])
                   ++ (if u.reftype == .Upptr && u.arg == a.ctype then []
                       else [s!"{loc}: via {via} is not an Upptr to {a.ctype}"]))
+        -- card `ptrary-rest`: a `unique:N` array keeps no flag on the row for `Unxref` to test
+        ++ (if f.reftype == .Ptrary && !d.ptraryUnique a.ctype a.field then
+              [s!"{loc}: an xref over a unique:N Ptrary is not generated (the row has no membership flag)"]
+            else [])
 
 /-- Every record against the schema, and no field described twice by one
 table. -/
@@ -1655,7 +1667,7 @@ def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
              , attrs := [{ ctype := "R", field := "t", data := .tary true }] }
   == ["tary R.t: aliased:Y (copying from an aryptr) is not generated this round"]
 -- card `ptrary`: a ptrary record is required; unique:Y and unique:N are read,
--- heaplike:Y is not generated, and needs unique:Y
+-- heaplike:Y needs unique:Y (card `ptrary-rest`: and is generated)
 #guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
                          , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ] }
   == ["R.p: Ptrary needs a dmmeta.ptrary record"]
@@ -1664,12 +1676,21 @@ def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
              , attrs := [{ ctype := "R", field := "p", data := .ptrary false false }] } == []
 #guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
                          , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
-             , attrs := [{ ctype := "R", field := "p", data := .ptrary true true }] }
-  == ["ptrary R.p: heaplike:Y is not generated this round"]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary true true }] } == []
 #guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
                          , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
              , attrs := [{ ctype := "R", field := "p", data := .ptrary false true }] }
   == ["ptrary R.p: heaplike:Y requires unique:Y"]
+-- card `ptrary-rest`: an xref over a unique:Y Ptrary is accepted, over a unique:N one not
+#guard check { ctypes := [ { name := "E", fields := [{ name := "p_r", arg := "R", reftype := .Upptr }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary true false },
+                         { ctype := "R", field := "p", data := .xref "true" "E.p_r" }] } == []
+#guard check { ctypes := [ { name := "E", fields := [{ name := "p_r", arg := "R", reftype := .Upptr }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary false false },
+                         { ctype := "R", field := "p", data := .xref "true" "E.p_r" }] }
+  == ["xref R.p: an xref over a unique:N Ptrary is not generated (the row has no membership flag)"]
 -- an inline array whose minimum exceeds its maximum
 #guard check { ctypes := [{ name := "R", fields := [{ name := "a", arg := "u32", reftype := .Inlary }] }]
              , attrs := [{ ctype := "R", field := "a", data := .inlary 3 2 }] }
