@@ -1048,6 +1048,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .thash, r => r == .Thash
   | .llist, r => r == .Llist
   | .tary, r => r == .Tary
+  -- card `ptrary-rest`: `amc` puts xrefs over a `Ptrary` (`isxref:N` there notwithstanding)
+  | .xref, .Ptrary => true
   | .xref, r => r.isxref
   | .ptrary, r => r == .Ptrary
   | .fbuf, r => r == .Fbuf
@@ -1132,6 +1134,10 @@ def checkRecord (d : Db) (a : Attr) : List String :=
                   (if vc == f.arg then [] else [s!"{loc}: via {via} is not a field of {f.arg}"])
                   ++ (if u.reftype == .Upptr && u.arg == a.ctype then []
                       else [s!"{loc}: via {via} is not an Upptr to {a.ctype}"]))
+        -- card `ptrary-rest`: a `unique:N` array keeps no flag on the row for `Unxref` to test
+        ++ (if f.reftype == .Ptrary && !d.ptraryUnique a.ctype a.field then
+              [s!"{loc}: an xref over a unique:N Ptrary is not generated (the row has no membership flag)"]
+            else [])
 
 /-- Every record against the schema, and no field described twice by one
 table. -/
@@ -1632,6 +1638,16 @@ def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
                          , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
              , attrs := [{ ctype := "R", field := "p", data := .ptrary false true }] }
   == ["ptrary R.p: heaplike:Y requires unique:Y"]
+-- card `ptrary-rest`: an xref over a unique:Y Ptrary is accepted, over a unique:N one not
+#guard check { ctypes := [ { name := "E", fields := [{ name := "p_r", arg := "R", reftype := .Upptr }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary true false },
+                         { ctype := "R", field := "p", data := .xref "true" "E.p_r" }] } == []
+#guard check { ctypes := [ { name := "E", fields := [{ name := "p_r", arg := "R", reftype := .Upptr }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary false false },
+                         { ctype := "R", field := "p", data := .xref "true" "E.p_r" }] }
+  == ["xref R.p: an xref over a unique:N Ptrary is not generated (the row has no membership flag)"]
 -- an inline array whose minimum exceeds its maximum
 #guard check { ctypes := [{ name := "R", fields := [{ name := "a", arg := "u32", reftype := .Inlary }] }]
              , attrs := [{ ctype := "R", field := "a", data := .inlary 3 2 }] }

@@ -6,7 +6,7 @@ import Amcc.Gen.Seq
 `amc`'s `Ptrary` (`cpp/amc/ptrary.cpp`): on the owner a heap block of
 element pointers `<f>_elems`, with `<f>_n` used and `<f>_max` allocated;
 the pointers are kept in insertion order. A `unique:Y` array keeps a flag
-`<xf>_in_ary` on the element, so that a row is in it at most once; a
+`<xf>_in` on the element, so that a row is in it at most once; a
 `unique:N` one keeps nothing on the element, and a row may be in it more
 than once.
 
@@ -35,8 +35,10 @@ namespace Ptrary
 
 variable (c : FieldCtx) (uniq : Bool)
 
-/-- The membership flag a `unique:Y` array keeps on the element. -/
-def inF := c.xfN "in_ary"
+/-- The membership flag a `unique:Y` array keeps on the element: `<xf>_in`,
+the name every AMCC index's flag has, so that `Unxref` tests it as it tests
+the others (card `ptrary-rest`; `amc`: `<xf>_in_ary`). -/
+def inF := c.xfN "in"
 def arrTy : Ty := .arr (.ptr (.strct c.elem)) heapBound
 def arrL (x : Ident) : LocalDef := { name := x, ty := .ptr (arrTy c), init := .null (arrTy c) }
 def at_ (a i : Ident) : LVal := .idx (.deref a) (.var i)

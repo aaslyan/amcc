@@ -18,4 +18,7 @@ dmmeta.ptrary  field:Shop.c_open        unique:Y  heaplike:N
 dmmeta.ptrary  field:Shop.c_pick        unique:N  heaplike:N
 dmmeta.ptrary  field:Customer.c_watch   unique:Y  heaplike:N
 
+dmmeta.xref  field:Shop.c_open        inscond:"row.qty != 0"  via:""
+dmmeta.xref  field:Customer.c_watch   inscond:true            via:Order.p_customer
+
 amcc.root  ctype:Shop  comment:""

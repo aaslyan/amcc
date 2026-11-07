@@ -7,7 +7,7 @@ Drawn from the in-scope reftypes and records: a root holding a pool per row
 ctype; row ctypes with a key, scalar fields, up-pointers to earlier row
 ctypes, plain pointers (Ptr) and struct-valued fields; an inline array of
 two elements (Inlary of a ctype) whose elements own indexes; index fields
-(Llist, Rbtree, Thash, Bheap, Tary, Lary) on the root or on a ctype an element
+(Llist, Rbtree, Thash, Bheap, Tary, Lary, Ptrary) on the root or on a ctype an element
 points up to; an xref for every index field,
 with a random insertion condition and the up-pointer as its via; inline
 strings (Smallstr, rpascal or rightpad) on row ctypes, drawn from a second
@@ -115,6 +115,21 @@ def main():
         fields.append(("Root", "lrec", "Rec", "Lary"))
     if lrnd.random() < 0.4:
         fields.append((lrnd.choice(rows), "lrec", "Rec", "Lary"))
+    # card `ptrary-rest`: arrays of row pointers on the root or an owner a row
+    # points up to, unique:Y or N, a unique:Y one under an xref half the time
+    # (a stream of their own, so the other draws of a seed are unchanged)
+    prnd = random.Random(seed * 104729 + 11)
+    for r in rows:
+        if prnd.random() < 0.5:
+            o = prnd.choice(["Root"] + [t for _, t in ups[r]])
+            name = f"c_{r.lower()}"
+            uq = prnd.random() < 0.75
+            hp = prnd.random()
+            attrs.append(f"dmmeta.ptrary  field:{o}.{name}  unique:{'Y' if uq else 'N'}  heaplike:N")
+            fields.append((o, name, r, "Ptrary"))
+            if uq and prnd.random() < 0.5:
+                via = '""' if o == "Root" else f"{r}.{next(f for f, t in ups[r] if t == o)}"
+                xrefs.append(f"dmmeta.xref  field:{o}.{name}  inscond:true  via:{via}")
     srnd = random.Random(seed * 7919 + 1)
     xrnd = random.Random(seed * 15485863 + 5)
     for r in rows:

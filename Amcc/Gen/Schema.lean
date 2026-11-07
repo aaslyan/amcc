@@ -71,6 +71,8 @@ def insertOp : Reftype → Option (String × Bool)
   | .Rbtree => some ("Insert", false)
   | .Bheap => some ("Insert", false)
   | .Thash => some ("InsertMaybe", true)
+  -- card `ptrary-rest`: `amc`'s `XrefMaybe` calls a `Ptrary`'s `Insert`
+  | .Ptrary => some ("Insert", false)
   | _ => none
 
 /-- An `inscond` as an expression on `row`. -/

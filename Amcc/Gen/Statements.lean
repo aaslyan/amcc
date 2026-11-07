@@ -845,6 +845,7 @@ def ixDepth : Dmmeta.Reftype → Option Nat
   | .Rbtree => some 4
   | .Thash => some 2
   | .Bheap => some 1
+  | .Ptrary => some 1   -- card `ptrary-rest`: `Insert` calls `Reserve`
   | _ => none
 
 /-- An index has an `IxSpec`: a list, a tree, a hash (an open one is unique;
@@ -881,6 +882,9 @@ def ixSpecTerm (d : Dmmeta.Db) (ix : Indexed) (key : String) : String :=
     s!"Xref.ohashIx oh_{t} program {t}_valid {t}_slotApart {t}_slotZero {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else if ix.field.reftype == .Thash then
     s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+  -- card `ptrary-rest`: a `unique:Y` array (an xref over a `unique:N` one is rejected)
+  else if ix.field.reftype == .Ptrary then
+    s!"Xref.ptraryIx pa_{t} program {t}_valid rfl {t}_lk_Insert {t}_lk_Reserve {t}_lk_Remove"
   else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
 
 /-- The field context term of an index's `IxSpec`. -/
@@ -889,6 +893,7 @@ def ixCtxTerm (ix : Indexed) : String :=
   if ix.field.reftype == .Rbtree then s!"tr_{t}.c"
   else if ix.field.reftype == .Bheap then s!"bh_{t}.c"
   else if ix.field.reftype == .Thash then (if ix.openHash then s!"oh_{t}.c" else s!"th_{t}.c")
+  else if ix.field.reftype == .Ptrary then s!"pa_{t}.c"   -- card `ptrary-rest`
   else s!"ctx_{t}"
 
 /-- An index with an `IxSpec`, outside an xref: a list, a tree, a unique hash. -/
