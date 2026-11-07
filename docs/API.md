@@ -420,7 +420,7 @@ owner's three are distinct), `rfl` lookups, and `rfl` for `t.uniq`.
 `t.Rep m o A` — memory `m` holds the rows `A`, **in order**, at owner `o`:
 `<f>_n = |A|`, `<f>_max = mx ≤ 2^30`, `<f>_elems` `NULL` (`mx = 0`) or a block
 of `mx` pointers whose first `|A|` are `A` (`Arr`); with `unique:Y`, `A` has
-no duplicates, every row's `$xfname_in_ary` is `true`, and the owner and the
+no duplicates, every row's `<xf>_in` is `true`, and the owner and the
 rows are separate (`SepOn o A`). A `unique:N` array reads nothing of its
 rows, and a row may be in it more than once. `opW m o S`: the owner's three
 fields, the flags of the rows `S`, and the block.
@@ -450,9 +450,46 @@ fields, the flags of the rows `S`, and the block.
 Hypotheses: `t.Valid`, the lookups, `OwnerAt t.c o`, `t.Rep m o A`; for
 `Insert`, `InsertMaybe`, `ScanInsertMaybe` and `Reserve`, `m.Fresh` and room
 below `2^29`. `Reserve` is `Bheap`'s code: one doubling, to `max(2·max, 4)`.
-A `Ptrary` is not an xref index this round (`dmmeta.xref` on one is
-rejected; card `ptrary-xref`), nor a view index: clients call it directly.
-`heaplike:Y` is rejected (card `ptrary-heaplike`).
+A `Ptrary` is not a view index: clients call it directly. Under an xref,
+and heap-like: the next section (card `ptrary-rest`).
+
+### `Ptrary` under an xref, and heap-like (card `ptrary-rest`)
+
+**xref.** `Xref.ptraryIx t p hv (hu : t.uniq = true) hlkI hlkR hlkD :
+IxSpec p t.c` (`Amcc/Gen/XrefIx.lean`): a `unique:Y` array as an xref
+index. The view is the rows in order; `XrefMaybe` calls `Insert` (as
+`amc`'s does), `ins v q = v ++ [q]`; `Unxref` calls `Remove`, `del v q =
+v.erase q`; a ready row has its flag (`<xf>_in`) clear; every row fits;
+`Ok o v q`: `SepOn o (q :: v)` and `|v| + 1 ≤ 2^29`. So `xrefMaybe_spec`,
+`unxref_spec` and the pool's `Delete` cover an element with `Ptrary`
+indexes. An xref over a `unique:N` array is rejected (no flag on the row).
+
+**Heap-like** (`heaplike:Y`, `t : PtraryC.Ph`, `Amcc/Gen/PtraryHeap.lean`,
+`PtraryH.lean`, `PtraryHRem.lean`, `PtraryHIns.lean`). The row keeps the
+flag `<xf>_in` and its position `<xf>_idx : u32`. `t.Rep m o A`: `t.pa.Rep m
+o A` (`unique:Y`'s, `t.pa = ⟨t.c, true⟩`) and every `A[i]`'s `idx` is `i`.
+`t.opW m o S`: `Pa.opW` and the `idx` of the rows `S`. `hdel A q =
+(A.set (A.idxOf q) A.getLast).dropLast`: the last row into `q`'s slot.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `insert_spec` | `Insert(o, q)`, `q`'s flag `false`, its `idx` readable, `SepOn o (q :: A)` | — | `Rep … (A ++ [q])` | `opW m o (· = q)`; or a trap, only when `max < |A| + 1` |
+| `insert_in` | `Insert(o, q)`, flag `true` | — | unchanged | nothing |
+| `insertMaybe_spec`, `insertMaybe_in` | `InsertMaybe(o, q)` | `true` / `false` | as `Insert` / unchanged | as `Insert` |
+| `remove_spec` | `Remove(o, q)`, `q ∈ A` | — | `Rep … (hdel A q)`; `q`'s flag `false`, `idx` readable | `opW m o (· ∈ A)` (the count, the block, `q`'s flag, the moved row's `idx`) |
+| `remove_out` | `Remove(o, q)`, flag `false` | — | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)` | — | `Rep … []`, every row's flag `false` | `opW m o (· ∈ A)` |
+| `first_spec`, `last_spec` | `First(o)`, `Last(o)` | `encPtr A.head?`, `encPtr A.getLast?` | unchanged | nothing |
+| `removeFirst_spec`, `removeLast_spec` | `RemoveFirst(o)`, `RemoveLast(o)` | `NULL` for `[]`; else `A.head?` / `A.getLast?`'s row | that row removed as `remove_spec` (`hdel_last`: the last is `A.dropLast`) | as `Remove` |
+| `reserve_spec` | `Reserve(o, r)` | — | as `Pa.reserve_spec`, on `Ph.Rep` | `opW m o (fun _ => False)` |
+| `rep_zero`, `rep_frame` | — | — | zeros are `Rep … []`; `Rep` reads `repFp` (`Pa.repFp` and the rows' `idx`) | — |
+
+`Find`, `qFind`, `qLast`, `N`, `EmptyQ`, `InAryQ` are `unique:Y`'s, stated
+at `t.pa` through `rep_pa`. `Xref.ptraryHIx`: the heap-like array as an xref
+index (`del := hdel`, a ready row: flag clear, `idx` readable). Not
+generated: `Getary` (an `aryptr` of pointers; CSubset's span is of bytes),
+`Uninit` (no destructors); the cursors are card `cursors`'s, `Cascdel` card
+`cascdel`'s.
 
 ## `Tary` (`Amcc.Gen.Tary`, `Amcc/Gen/TaryC.lean`, `TaryGrow.lean`, `TaryWrite.lean`)
 

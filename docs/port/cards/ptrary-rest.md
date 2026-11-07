@@ -12,7 +12,7 @@
 | reference template | `Xref.llistIx` / `Xref.thashGIx` (`Gen/XrefIx.lean`) for the `IxSpec`; `Bheap` (`Gen/Seq.lean`, `BheapC`, `BheapRem`) for the `idx` field, the swap with the last, `RemoveFirst` by `First` and `Remove` |
 | shared files touched | `Dmmeta.lean` (the `xref` fit, the `unique:N` refusal, `heaplike:Y` accepted), `Gen/Schema.lean` (`insertOp`), `Gen/XrefIx.lean` (a `Ptrary` section), `Gen/Statements.lean` (`ixDepth`, `ixSpecTerm`, `ixCtxTerm`, the heap-like specs), `scripts/randschema.py` (a stream of its own), `docs/API.md`, `docs/DIVERGENCE.md` |
 | budget | S1–S2 1 h, S3 0.5 h, S4 5 h, S5 1 h |
-| status | `S0` |
+| status | `proved` (2026-11-07; report `docs/port/reports/ptrary-rest.md`) |
 
 ## 1. Scope
 
@@ -97,7 +97,7 @@ E *O_f_RemoveFirst(O *parent) { _r = O_f_First(parent); if (_r) O_f_Remove(paren
 ### 5.1 Call specifications
 
 `Amcc/Gen/PtraryH*.lean`, namespace `PtraryC.Ph` (heap-like): `rep_pa`,
-`reserve_spec`, `insert_spec`, `insert_in`, `insertMaybe_spec`,
+`reserve_spec`, `removeEnd_spec` (the two below, by the row `First`/`Last` names), `insert_spec`, `insert_in`, `insertMaybe_spec`,
 `remove_spec`, `remove_out`, `removeAll_spec`, `first_spec`, `last_spec`,
 `removeFirst_spec`, `removeLast_spec`, `rep_zero`, `rep_frame`; the readers
 (`Find`, `qFind`, `qLast`, `N`, `EmptyQ`, `InAryQ`) through `Pa`'s specs on
@@ -128,11 +128,11 @@ t.parFields`, `wn = rn := [t.inl]`, `aux := t.blkW`, `Ready := flag clear`,
 
 ## 7. Acceptance checklist
 
-- [ ] rows `proved` / `excluded` as §0
-- [ ] every theorem in §5, no `sorry`/new `axiom`
-- [ ] gates
-- [ ] `docs/API.md`, `docs/DIVERGENCE.md`
-- [ ] report
+- [x] rows `proved` / `excluded` as §0
+- [x] every theorem in §5, no `sorry`/new `axiom`
+- [x] gates
+- [x] `docs/API.md`, `docs/DIVERGENCE.md`
+- [x] report
 
 ## 8. Files to read
 
