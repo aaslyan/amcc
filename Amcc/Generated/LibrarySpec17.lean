@@ -1,4 +1,6 @@
 import Amcc.Generated.Library
+import Amcc.Gen.TaryShift
+import Amcc.Gen.TaryCopy
 
 
 /-!
@@ -24,6 +26,16 @@ theorem Lib_event_lk_N : lookupFun program (ctx_Lib_event.fn "N") = .ok (Tary.nD
 theorem Lib_event_lk_qFind : lookupFun program (ctx_Lib_event.fn "qFind") = .ok (Tary.qFindDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_Find : lookupFun program (ctx_Lib_event.fn "Find") = .ok (Tary.findDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_RemoveAll : lookupFun program (ctx_Lib_event.fn "RemoveAll") = .ok (Tary.removeAllDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_EmptyQ : lookupFun program (ctx_Lib_event.fn "EmptyQ") = .ok (Tary.emptyQDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_Max : lookupFun program (ctx_Lib_event.fn "Max") = .ok (Tary.maxDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_Last : lookupFun program (ctx_Lib_event.fn "Last") = .ok (Tary.lastDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_qLast : lookupFun program (ctx_Lib_event.fn "qLast") = .ok (Tary.qLastDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_RemoveLast : lookupFun program (ctx_Lib_event.fn "RemoveLast") = .ok (Tary.removeLastDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_Remove : lookupFun program (ctx_Lib_event.fn "Remove") = .ok (Tary.removeDef ctx_Lib_event structs) := by rfl
+theorem Lib_event_lk_AllocN : lookupFun program (ctx_Lib_event.fn "AllocN") = .ok (Tary.allocNDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_AllocNVal : lookupFun program (ctx_Lib_event.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Lib_event structs) := by rfl
+theorem Lib_event_lk_AllocNAt : lookupFun program (ctx_Lib_event.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Lib_event structs) := by rfl
+theorem Lib_event_lk_AllocAt : lookupFun program (ctx_Lib_event.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Lib_event) := by rfl
 
 /-- `Lib_event_N`: `Tary.n_spec` for this field. -/
 theorem Lib_event_N : type_of% (@Tary.n_spec ctx_Lib_event structs program Lib_event_lk_N) :=
@@ -56,6 +68,46 @@ theorem Lib_event_Alloc : type_of% (@Tary.alloc_spec ctx_Lib_event structs progr
 /-- `Lib_event_Alloc`: `Tary.alloc_room` for this field. -/
 theorem Lib_event_AllocRoom : type_of% (@Tary.alloc_room ctx_Lib_event structs program Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_zok) :=
   @Tary.alloc_room ctx_Lib_event structs program Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_zok
+
+/-- `Lib_event_EmptyQ`: `Tary.emptyQ_spec` for this field. -/
+theorem Lib_event_EmptyQ : type_of% (@Tary.emptyQ_spec ctx_Lib_event structs program Lib_event_lk_EmptyQ) :=
+  @Tary.emptyQ_spec ctx_Lib_event structs program Lib_event_lk_EmptyQ
+
+/-- `Lib_event_Max`: `Tary.max_spec` for this field. -/
+theorem Lib_event_Max : type_of% (@Tary.max_spec ctx_Lib_event structs program Lib_event_lk_Max) :=
+  @Tary.max_spec ctx_Lib_event structs program Lib_event_lk_Max
+
+/-- `Lib_event_Last`: `Tary.last_spec` for this field. -/
+theorem Lib_event_Last : type_of% (@Tary.last_spec ctx_Lib_event structs program Lib_event_lk_Last Lib_event_lk_Find) :=
+  @Tary.last_spec ctx_Lib_event structs program Lib_event_lk_Last Lib_event_lk_Find
+
+/-- `Lib_event_qLast`: `Tary.qLast_spec` for this field. -/
+theorem Lib_event_qLast : type_of% (@Tary.qLast_spec ctx_Lib_event structs program Lib_event_lk_qLast Lib_event_lk_qFind) :=
+  @Tary.qLast_spec ctx_Lib_event structs program Lib_event_lk_qLast Lib_event_lk_qFind
+
+/-- `Lib_event_RemoveLast`: `Tary.removeLast_spec` for this field. -/
+theorem Lib_event_RemoveLast : type_of% (@Tary.removeLast_spec ctx_Lib_event structs program Lib_event_lk_RemoveLast) :=
+  @Tary.removeLast_spec ctx_Lib_event structs program Lib_event_lk_RemoveLast
+
+/-- `Lib_event_Remove`: `Tary.remove_spec` for this field. -/
+theorem Lib_event_Remove : type_of% (@Tary.remove_spec ctx_Lib_event structs program Lib_event_lk_Remove Lib_event_zok) :=
+  @Tary.remove_spec ctx_Lib_event structs program Lib_event_lk_Remove Lib_event_zok
+
+/-- `Lib_event_AllocN`: `Tary.allocN_spec` for this field. -/
+theorem Lib_event_AllocN : type_of% (@Tary.allocN_spec ctx_Lib_event structs program Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok) :=
+  @Tary.allocN_spec ctx_Lib_event structs program Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok
+
+/-- `Lib_event_AllocNVal`: `Tary.allocNVal_spec` for this field. -/
+theorem Lib_event_AllocNVal : type_of% (@Tary.allocNVal_spec ctx_Lib_event structs program Lib_event_lk_AllocNVal Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok) :=
+  @Tary.allocNVal_spec ctx_Lib_event structs program Lib_event_lk_AllocNVal Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok
+
+/-- `Lib_event_AllocNAt`: `Tary.allocNAt_spec` for this field. -/
+theorem Lib_event_AllocNAt : type_of% (@Tary.allocNAt_spec ctx_Lib_event structs program Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok) :=
+  @Tary.allocNAt_spec ctx_Lib_event structs program Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok
+
+/-- `Lib_event_AllocAt`: `Tary.allocAt_spec` for this field. -/
+theorem Lib_event_AllocAt : type_of% (@Tary.allocAt_spec ctx_Lib_event structs program Lib_event_lk_AllocAt Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok) :=
+  @Tary.allocAt_spec ctx_Lib_event structs program Lib_event_lk_AllocAt Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok
 
 /-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
 theorem Lib_event_reads : type_of% (@Tary.rep_reads ctx_Lib_event structs) :=
