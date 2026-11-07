@@ -80,6 +80,7 @@ import Amcc.Gen.TaryC
 import Amcc.Gen.TaryGrow
 import Amcc.Gen.TaryWrite
 import Amcc.Gen.LaryAlloc
+import Amcc.Gen.CascdelProof
 import Amcc.Gen.EmptyProof
 import Amcc.Gen.OhashProof
 import Amcc.Gen.XrefOhash
