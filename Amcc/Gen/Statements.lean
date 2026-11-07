@@ -214,6 +214,18 @@ def smallstrOps (t : String) (n : Nat) : List (String × String) :=
   , ("SetStrptr", s!"Templates.Smallstr.setStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}")
   , ("AddStrptr", s!"Templates.Smallstr.addStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
 
+/-! ### `Ptrary`'s functions (card `ptrary`) -/
+
+/-- `Ptrary`'s functions for a field of uniqueness `u`: the operation and the
+term that builds it from the field's `pa` (written `P`). -/
+def ptraryOps (u : Bool) : List (String × String) :=
+  [ ("Reserve", "Ptrary.reserveDef P.c"), ("Insert", "Ptrary.insertDef P.c P.uniq") ]
+  ++ (if u then [("InsertMaybe", "Ptrary.insertMaybeDef P.c")] else [("ScanInsertMaybe", "Ptrary.scanInsertMaybeDef P.c")])
+  ++ [ ("Remove", "Ptrary.removeDef P.c P.uniq"), ("RemoveAll", "Ptrary.removeAllDef P.c P.uniq")
+     , ("Find", "Ptrary.findDef P.c"), ("qFind", "Ptrary.qFindDef P.c"), ("qLast", "Ptrary.qLastDef P.c")
+     , ("N", "Ptrary.nDef P.c"), ("EmptyQ", "Ptrary.emptyQDef P.c") ]
+  ++ (if u then [("InAryQ", "Ptrary.inAryQDef P.c")] else [])
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -258,6 +270,10 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Smallstr =>
       (smallstrLen d ix).map fun n =>
         ⟨ix, .Smallstr, (smallstrOps t n).map (fun (op, tm) => (op, tm, false))⟩
+    -- card `ptrary`
+    | .Ptrary =>
+      let u := d.ptraryUnique ix.ownerName ix.field.name
+      some ⟨ix, .Ptrary, (ptraryOps u).map (fun (op, tm) => (op, tm.replace "P." s!"pa_{t}.", false))⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -456,6 +472,8 @@ def emptyRep (d : Dmmeta.Db) (j : Indexed) (P : String) : Option (String × Stri
     else some (s!"th_{t}.Rep m ({P}) []", s!"Empty.Th.rep_zero (t := th_{t})")
   | .Bheap => some (s!"bh_{t}.Rep m ({P}) []", s!"Empty.Bh.rep_zero (t := bh_{t})")
   | .Tary => some (s!"Tary.RepB ctx_{t} structs m ({P}) none 0 []", s!"Empty.Tary.rep_zero (c := ctx_{t})")
+  -- card `ptrary`: the owner fields are `Tary`'s
+  | .Ptrary => some (s!"pa_{t}.Rep m ({P}) []", s!"PtraryC.Pa.rep_zero (t := pa_{t})")
   | _ => none
 
 /-- The owner fields an index's emptiness reads, with their zeros. -/
@@ -602,6 +620,61 @@ theorem {t}_reads : type_of% (@Tary.rep_reads ctx_{t} structs) :=
 /-- A leaf of row `i` written through `{ix.ctx.fn "Find"}`'s pointer: `Tary.wrP_row` for this field. -/
 theorem {t}_WriteRow : type_of% (@Tary.wrP_row ctx_{t} structs program {t}_zok) :=
   @Tary.wrP_row ctx_{t} structs program {t}_zok
+
+"
+  return out
+
+/-! ### `Ptrary` (card `ptrary`) -/
+
+/-- `Ptrary`'s call specifications for uniqueness `u`: the name, the theorem
+(in `PtraryC.Pa`), and its arguments after the field (`!V`: `Valid`, `!U`:
+the uniqueness, by `rfl`; else a lookup). -/
+def ptrarySpecs (u : Bool) : List (String × String × List String) :=
+  [ ("Reserve", "reserve_spec", ["!V", "Reserve"]), ("Insert", "insert_spec", ["!V", "Insert", "Reserve"])
+  , ("InsertReserved", "insert_reserved", ["!V", "Insert", "Reserve"])
+  , ("Remove", "remove_spec", ["!V", "Remove"]), ("RemoveAll", "removeAll_spec", ["!V", "RemoveAll"])
+  , ("Find", "find_spec", ["Find"]), ("qFind", "qFind_spec", ["qFind"]), ("qLast", "qLast_spec", ["qLast"])
+  , ("N", "n_spec", ["N"]), ("EmptyQ", "emptyQ_spec", ["EmptyQ"]) ]
+  ++ (if u then
+    [ ("InsertIn", "insert_in", ["Insert", "!U"]), ("RemoveErase", "remove_erase", ["!V", "Remove", "!U"])
+    , ("RemoveOut", "remove_out", ["Remove", "!U"])
+    , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Insert", "Reserve", "!U"])
+    , ("InsertMaybeIn", "insertMaybe_in", ["InsertMaybe", "Insert", "!U"]), ("InAryQ", "inAryQ_spec", ["InAryQ"]) ]
+  else
+    [ ("ScanInsertMaybe", "scanInsertMaybe_spec", ["!V", "ScanInsertMaybe", "Insert", "Reserve", "!U"])
+    , ("ScanInsertMaybeIn", "scanInsertMaybe_in", ["ScanInsertMaybe"]) ])
+
+/-- The function a `Ptrary` specification is about. -/
+def ptraryFun : String → String
+  | "InsertReserved" | "InsertIn" => "Insert"
+  | "RemoveErase" | "RemoveOut" => "Remove"
+  | "InsertMaybeIn" => "InsertMaybe"
+  | "ScanInsertMaybeIn" => "ScanInsertMaybe"
+  | op => op
+
+/-- One `Ptrary` field's section. -/
+def ptrarySection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let pa := s!"pa_{t}"
+  let u := d.ptraryUnique ix.ownerName ix.field.name
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Ptrary`, unique:{if u then "Y" else "N"}) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {pa}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{pa}.c" ++ "\n"
+  for (op, thm, as) in ptrarySpecs u do
+    let args := " ".intercalate (as.map (fun a =>
+      if a == "!V" then s!"{t}_valid" else if a == "!U" then "rfl" else s!"{t}_lk_{a}"))
+    let term := if as.head? == some "!V" then
+        s!"@PtraryC.Pa.{thm} {pa} {t}_valid program {" ".intercalate ((args.splitOn " ").drop 1)}"
+      else s!"@PtraryC.Pa.{thm} {pa} program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn (ptraryFun op)}`: `PtraryC.Pa.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- What the array at `o` depends on: `PtraryC.Pa.rep_frame` for this field. -/
+theorem {t}_reads : type_of% (@PtraryC.Pa.rep_frame {pa}) :=
+  @PtraryC.Pa.rep_frame {pa}
 
 "
   return out
@@ -806,6 +879,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Tary => tarySection pf
   | .Bheap => bheapSection pf
   | .Smallstr => smallstrSection d pf
+  | .Ptrary => ptrarySection d pf   -- card `ptrary`
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -1665,6 +1739,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     else if ix.field.reftype == .Bheap then
       let (k, kt) := sortKey d ix
       s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+    -- card `ptrary`
+    else if ix.field.reftype == .Ptrary then
+      s!"def pa_{tag ix} : PtraryC.Pa := \{ c := ctx_{tag ix}, uniq := {d.ptraryUnique ix.ownerName ix.field.name} }\n\n"
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -1763,6 +1840,9 @@ end Generated.{stem}
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
     else if pf.rt == .Smallstr then
       "import Amcc.Gen.SmallstrProof\nimport Amcc.Gen.SmallstrStrptr\n"
+    -- card `ptrary`: its proofs, and a pool's new row holding one empty
+    else if pf.rt == .Ptrary || (pf.rt == .Tpool && ixs.any (·.field.reftype == .Ptrary)) then
+      "import Amcc.Gen.PtraryProof\n"
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

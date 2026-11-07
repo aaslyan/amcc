@@ -12,7 +12,7 @@
 | reference template | `Bheap` (the same owner fields and the same `Reserve`), `Tary` (`Find`, `qFind`, `RemoveAll`) |
 | shared files touched | `Dmmeta.lean` (the `ptrary` record: tag, payload, check, `ptraryUnique`), `Ssim/Schema.lean` (its reader), `Ssim/Checks.lean` (the tag list), `Schema.lean` (`generated`, `emitField`), `Statements.lean` (a `Ptrary` section), `docs/API.md`, `docs/DIVERGENCE.md` |
 | budget | S1–S2 1 h, S3 0.5 h, S4 5 h, S5 1 h |
-| status | S0 |
+| status | `S6` (call specifications proved, 2026-11-07; report `docs/port/reports/ptrary.md`) |
 
 ## 1. Scope
 
@@ -147,11 +147,11 @@ the rows in `R`, the block `elems` points at.
 
 ## 7. Acceptance checklist
 
-- [ ] the twelve catalog rows `proved`, `Init` `excluded`
-- [ ] every theorem in §5.1, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] S5 gates
-- [ ] `docs/API.md` `Ptrary` section; `docs/DIVERGENCE.md` lines
-- [ ] report `docs/port/reports/ptrary.md`
+- [x] the twelve catalog rows `proved`, `Init` `excluded`
+- [x] every theorem in §5.1, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] S5 gates
+- [x] `docs/API.md` `Ptrary` section; `docs/DIVERGENCE.md` lines
+- [x] report `docs/port/reports/ptrary.md`
 
 ## 8. Files to read
 

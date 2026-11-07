@@ -26,12 +26,6 @@ open Amcc.Gen.RbtreeC (encPtr)
 open Amcc.Gen.Rbtree (SepOn)
 open Amcc.Gen.BheapC.Bh (toNat_ofNat ofNat_inj)
 
-/-- One `Ptrary` field: its context and its uniqueness. -/
-structure Pa where
-  c : FieldCtx
-  uniq : Bool
-  deriving Repr
-
 /-- The frame of a `Ptrary` function, looked up. -/
 macro "pa_get" hown:term : tactic => `(tactic| (
   revert $hown; unfold OwnerAt; (try unfold frameOf); (try unfold frameOfV);

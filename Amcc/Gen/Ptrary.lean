@@ -137,4 +137,11 @@ def emit : Emit where
 
 end Ptrary
 
+/-- One `Ptrary` field: its context and its uniqueness (the proofs'
+handle, `Amcc/Gen/PtraryC.lean`). -/
+structure PtraryC.Pa where
+  c : FieldCtx
+  uniq : Bool
+  deriving Repr
+
 end Amcc.Gen

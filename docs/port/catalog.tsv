@@ -65,27 +65,27 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Thash	Uninit	236	todo		
 2	Thash	curs	236	todo		
 2	Ptrary	Cascdel	135	todo		Delete all elements pointed to by the index.
-2	Ptrary	EmptyQ	135	todo		Return true if index is empty
-2	Ptrary	Find	135	todo		Look up row by row id. Return NULL if out of range
-2	Ptrary	First	135	todo		
+2	Ptrary	EmptyQ	135	proved	ptrary	Return true if index is empty
+2	Ptrary	Find	135	proved	ptrary	Look up row by row id. Return NULL if out of range
+2	Ptrary	First	135	todo	ptrary-heaplike	
 2	Ptrary	Getary	135	todo		Return array of pointers
-2	Ptrary	InAryQ	135	todo		True if row is in any ptrary instance
-2	Ptrary	Init	135	todo		
-2	Ptrary	Insert	135	todo		
-2	Ptrary	InsertMaybe	135	todo		
-2	Ptrary	Last	135	todo		
-2	Ptrary	N	135	todo		Return number of items in the pointer array
-2	Ptrary	Remove	135	todo		Find element using linear scan. If element is in array, remove, otherwise do nothing
-2	Ptrary	RemoveAll	135	todo		Empty the index. (The rows are not deleted)
-2	Ptrary	RemoveFirst	135	todo		Heap-like Ptrary: remove first element
-2	Ptrary	RemoveLast	135	todo		Ptrary: remove last element
-2	Ptrary	Reserve	135	todo		Reserve space in index for N more elements;
-2	Ptrary	ScanInsertMaybe	135	todo		
+2	Ptrary	InAryQ	135	proved	ptrary	True if row is in any ptrary instance
+2	Ptrary	Init	135	excluded	ptrary	
+2	Ptrary	Insert	135	proved	ptrary	
+2	Ptrary	InsertMaybe	135	proved	ptrary	
+2	Ptrary	Last	135	todo	ptrary-heaplike	
+2	Ptrary	N	135	proved	ptrary	Return number of items in the pointer array
+2	Ptrary	Remove	135	proved	ptrary	Find element using linear scan. If element is in array, remove, otherwise do nothing
+2	Ptrary	RemoveAll	135	proved	ptrary	Empty the index. (The rows are not deleted)
+2	Ptrary	RemoveFirst	135	todo	ptrary-heaplike	Heap-like Ptrary: remove first element
+2	Ptrary	RemoveLast	135	todo	ptrary-heaplike	Ptrary: remove last element
+2	Ptrary	Reserve	135	proved	ptrary	Reserve space in index for N more elements;
+2	Ptrary	ScanInsertMaybe	135	proved	ptrary	
 2	Ptrary	Uninit	135	todo		
 2	Ptrary	curs	135	todo		
 2	Ptrary	oncecurs	135	todo		
-2	Ptrary	qFind	135	todo		Return reference without bounds checking
-2	Ptrary	qLast	135	todo		Reference to last element without bounds checking
+2	Ptrary	qFind	135	proved	ptrary	Return reference without bounds checking
+2	Ptrary	qLast	135	proved	ptrary	Reference to last element without bounds checking
 2	Llist	Cascdel	117	todo		Delete all elements in the linked list.
 2	Llist	DestructiveFirst	117	excluded	llist-rest	If index empty, return NULL. Otherwise return pointer to first element in index
 2	Llist	EmptyQ	117	proved		Return true if index is empty

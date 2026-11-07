@@ -1,4 +1,5 @@
 import Amcc.Gen.PtraryRem
+import Amcc.Gen.EmptyProof
 
 /-!
 # `Ptrary`: `ScanInsertMaybe`, and the whole list (card `ptrary`)
@@ -11,7 +12,8 @@ nothing written. `scanInsertMaybe_spec`: `q` not in it: `Insert`'s trap, or
 With `PtraryC` (`N`, `EmptyQ`, `InAryQ`, `Find`, `qFind`, `qLast`),
 `PtraryGrow` (`Reserve`), `PtraryIns` (`Insert`, `InsertMaybe`) and
 `PtraryRem` (`Remove`, `RemoveAll`) these are the call specifications of
-every `Ptrary` function.
+every `Ptrary` function. `rep_zero`: the owner's zeros are the empty
+array (a new row's `Ptrary`). `rep_frame`: what `Rep` reads.
 -/
 
 set_option linter.unusedSectionVars false
@@ -189,6 +191,33 @@ theorem scanInsertMaybe_spec (hv : t.Valid) {p : Program}
       refine ex_call hargs hc ?_
       exact ex_ret (x_ret_some (ev_lnot (ev_var hf'))) ⟨_, rfl, rfl, rfl⟩)
     exact ⟨m'', hc', hP⟩
+
+/-- **Zero is the empty array**: `elems` `NULL`, `n` and `max` `0` (the same
+owner fields as `Tary`'s). -/
+theorem rep_zero {m : Mem} {o : Path} (h : Empty.ZeroOn m o (Empty.taryZ t.c)) : t.Rep m o [] :=
+  ⟨0, h.rd (z := .zero) (by simp [Empty.taryZ, Tary.nF]), h.rd (z := .zero) (by simp [Empty.taryZ, Tary.mF]),
+    Or.inl ⟨rfl, h.rd (z := .null) (by simp [Empty.taryZ, Tary.eF])⟩, Nat.le_refl _, by decide,
+    fun _ => ⟨List.nodup_nil, (fun r h => by cases h), fun a c ha hc => by
+      rcases ha with rfl | h
+      · rcases hc with rfl | h
+        · exact Sep.refl _
+        · cases h
+      · cases h⟩⟩
+
+/-- What `Rep` reads: the owner's fields, the rows' flags, the block. -/
+def repFp (m : Mem) (o : Path) (A : List Path) (r : Path) : Prop :=
+  (∃ f ∈ t.parFields, r = fldPath o f) ∨ (∃ x ∈ A, r = fldPath x t.inl) ∨ t.blkW m o r
+
+/-- **`Rep` reads only `repFp`.** -/
+theorem rep_frame {m m' : Mem} {o : Path} {A : List Path} (hr : t.Rep m o A)
+    (hag : ∀ r, t.repFp m o A r → readMem m' r = readMem m r) : t.Rep m' o A := by
+  obtain ⟨hb, huq⟩ := (t.rep_base).mp hr
+  refine (t.rep_base).mpr ⟨t.base_frame hb (fun f hf => hag _ (Or.inl ⟨f, hf, rfl⟩))
+    (fun b hE => hag _ (Or.inr (Or.inr ⟨b, hE, rfl⟩))), fun hu => ?_⟩
+  obtain ⟨hnd, hfl, hsep⟩ := huq hu
+  exact ⟨hnd, fun x hx => by
+    show readMem m' (fldPath x t.inl) = _
+    rw [hag _ (Or.inr (Or.inl ⟨x, hx, rfl⟩))]; exact hfl x hx, hsep⟩
 
 end Pa
 
