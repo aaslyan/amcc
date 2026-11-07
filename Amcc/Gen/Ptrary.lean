@@ -81,7 +81,7 @@ def scanInsertMaybeDef : FunDef :=
   c.fnP "ScanInsertMaybe" [("row", c.eT)] (some (.scalar .bool)) [u32L "_n", u32L "_i", arrL c "_a", boolL "_f"]
     [ set (lv "_n") (c.rpf "n")
     , set (lv "_a") (c.rpf "elems")
-    , .forN "_i" (.var "_n") (when (eq (.rd (at_ "_a" "_i")) (rv "row")) [set (lv "_f") (bl true)])
+    , .forN "_i" (.var "_n") (blk [when (eq (.rd (at_ "_a" "_i")) (rv "row")) [set (lv "_f") (bl true)]])
     , when (lnot (rv "_f")) [call (c.fn "Insert") (c.args ++ [rv "row"])]
     , ret (lnot (rv "_f")) ]
 
