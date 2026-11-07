@@ -220,6 +220,16 @@ def attrHeads : List AttrHead :=
     , read := fun t => do .ok (.ptrary (← readBool (← need t "unique")) (← readBool (← need t "heaplike")))
     , write := fun a => match a with
         | .ptrary u h => [⟨"unique", if u then "Y" else "N"⟩, ⟨"heaplike", if h then "Y" else "N"⟩]
+        | _ => [] }
+  -- card `fbuf`
+  , { head := "dmmeta.fbuf", tag := .fbuf
+    , read := fun t => do
+        let opt (k : String) : String := (t.get? k).getD ""
+        .ok (.fbuf (← readNat (← need t "max")) (← need t "fbuftype") (opt "iotype")
+          (opt "insready") (opt "inseof"))
+    , write := fun a => match a with
+        | .fbuf n ty io rd eof => [⟨"max", toString n⟩, ⟨"fbuftype", ty⟩, ⟨"insready", rd⟩,
+            ⟨"inseof", eof⟩, ⟨"iotype", io⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the

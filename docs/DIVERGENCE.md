@@ -609,6 +609,55 @@ and `algo_lib`:
 - **`i64` is a builtin** stored as its two's complement `u64`; an `i64` sort
   key is rejected (the ordered indexes compare unsigned).
 
+### 3.11 `Varlen`: the tail is inline (card `varlen`)
+
+In `amc` a `Varlen` field is the bytes after a message struct:
+`$name_Addr` is `(u8*)&parent + sizeof(parent)` and the element count comes
+from the message's length field (`dmmeta.lenfld`) or a `$name_end` offset.
+AMCC's memory is a tree of typed values with nothing past the end of a
+struct, so (`Templates/Varlen.lean`):
+
+- **The tail is stored inline**: `uint8_t f[K]` and a count `uint32_t n_f`
+  added to the owner. `K` is the field's `dmmeta.inlary` `max`, else 1024.
+  No `sizeof` arithmetic and no length field; the count is AMCC's.
+- **`ReadStrptrMaybe(row, s)` refuses `|s| > K`** (returns `false`, row
+  unchanged) and otherwise sets the tail to `s`; `amc` appends to the
+  growing message buffer and always returns `true`.
+- **`Getary` returns a read-only `amcc_span`**, not a writable `aryptr`.
+- **`Addr` returns `&row->f[0]`**, of no further use without pointer
+  arithmetic, which CSubset lacks.
+- **`Init` resets the count for every tail**, the last one included (`amc`
+  resets only a non-last field's `$name_end`).
+- **Elements are bytes** (`arg:u8` or `char`); other element types are
+  rejected. **`curs` is not emitted**: a loop over `Getary`'s span does the
+  same walk. `Print` is card `varlen-ssim`.
+
+### 3.12 `Fbuf`: an inline buffer without file descriptors (card `fbuf`)
+
+`amc`'s `Fbuf` is a heap array between a file descriptor and its reader or
+writer. AMCC generates the part that only moves bytes and the window
+(`Templates/Fbuf.lean`):
+
+- **The buffer is inline, `max` bytes**: `f_elems[max]`, `f_start`, `f_end`,
+  `f_msglen` (`u32`), `f_eof`, `f_msgvalid` on the owner. No `Realloc`,
+  `Uninit` or `WriteReserve` (growth); `Init` allocates nothing; `Max` is the
+  constant, `u32`. No `err` field: `E2BIG` is only `eof = true`.
+- **No file descriptors**: `BeginRead`, `BeginWrite`, `EndRead`, `EndWrite`,
+  `Refill`, `Outflow`, the `Iohook` and the `insready`/`inseof` lists are not
+  emitted; `iotype`, `insready` and `inseof` are read and ignored. `GetMsg`
+  never refills.
+- **`GetMsg` returns `bool`** and **`Msg` returns the message as an
+  `amcc_span`** (empty when there is none): CSubset has no null span for
+  `amc`'s `ret.elems == NULL`.
+- **`WriteAll` takes an `amcc_span`**; a source inside the buffer's own
+  array is not specified. Its fit test subtracts from `max`.
+- **A `Linebuf`'s `ScanMsg` scans from the start of the valid bytes** with
+  `span_find_byte`, not from the saved `msglen` (same result). The
+  delimiter is `'\n'` (AMCC does not read `dflt`; every corpus `Linebuf`
+  uses `'\n'`).
+- `Bytebuf` and `Linebuf` only; `Msgbuf` (length-framed) and
+  `BytebufExtern` (a user's `ScanMsg`) are rejected, and so is `WriteMsg`.
+
 ---
 
 ## 4. The schema generator of round 1 (`Amcc/Gen/`)

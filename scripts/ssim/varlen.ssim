@@ -1,0 +1,16 @@
+dmmeta.ctype  ctype:Log        comment:"Root: a log of messages"
+dmmeta.ctype  ctype:Msg        comment:"A message with a variable-length tail"
+
+dmmeta.field  field:Msg.id        arg:u64   reftype:Pkey    comment:"Message id"
+dmmeta.field  field:Msg.type      arg:u32   reftype:Val     comment:"Message type"
+dmmeta.field  field:Msg.text      arg:char  reftype:Varlen  comment:"Text (capacity 32)"
+dmmeta.field  field:Msg.data      arg:u8    reftype:Varlen  comment:"Payload (capacity 8)"
+
+dmmeta.field  field:Log.msg_pool  arg:Msg   reftype:Tpool   comment:"Message pool"
+dmmeta.field  field:Log.zd_msg    arg:Msg   reftype:Llist   comment:"Messages in arrival order"
+dmmeta.field  field:Log.scratch   arg:char  reftype:Varlen  comment:"Scratch tail (default capacity)"
+
+dmmeta.inlary  field:Msg.text  min:0  max:32  comment:""
+dmmeta.inlary  field:Msg.data  min:0  max:8   comment:""
+dmmeta.llist   field:Log.zd_msg  havetail:Y  havecount:Y
+amcc.root  ctype:Log  comment:""

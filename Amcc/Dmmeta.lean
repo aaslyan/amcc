@@ -304,6 +304,8 @@ inductive AttrTag where
   /-- `dmmeta.ptrary` — whether a `Ptrary` holds a row at most once, and
   whether it is heap-like (card `ptrary`). -/
   | ptrary
+  /-- `dmmeta.fbuf` — a byte buffer's capacity and kind (card `fbuf`). -/
+  | fbuf
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -322,6 +324,7 @@ def AttrTag.name : AttrTag → String
   | tary     => "tary"
   | xref     => "xref"
   | ptrary   => "ptrary"
+  | fbuf     => "fbuf"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -369,6 +372,8 @@ inductive AttrData where
   | xref     (inscond : String) (via : String)
   /-- `unique:` and `heaplike:` (card `ptrary`). -/
   | ptrary   (unique heaplike : Bool)
+  /-- `max:`, `fbuftype:`, `iotype:`, `insready:`, `inseof:` as written (card `fbuf`). -/
+  | fbuf     (max : Nat) (fbuftype iotype insready inseof : String)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -380,6 +385,7 @@ def AttrData.tag : AttrData → AttrTag
   | .tary ..     => .tary
   | .xref ..     => .xref
   | .ptrary ..   => .ptrary
+  | .fbuf ..     => .fbuf
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -400,6 +406,8 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Bheap    => some .sortfld
   | .Thash    => some .thash
   | .Ptrary   => some .ptrary
+  -- card `fbuf`
+  | .Fbuf     => some .fbuf
   | _         => none
 
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
@@ -474,6 +482,11 @@ def ptraryUnique (d : Db) (owner f : Ident) : Bool :=
   match d.attr? .ptrary owner f with
   | some (.ptrary u _) => u
   | _ => true
+/-- A `Fbuf` field's capacity and kind (card `fbuf`). -/
+def fbuf? (d : Db) (owner f : Ident) : Option (Nat × String) :=
+  match d.attr? .fbuf owner f with
+  | some (.fbuf n ty _ _ _) => some (n, ty)
+  | _ => none
 
 /-- A joined record belongs to the table it was asked for. Needed wherever a
 view has to rule out the wrong payload. -/
@@ -745,6 +758,12 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   -- The records that name other fields are checked against the schema by
   -- `checkRecords`, which has the whole `Db`.
   | .sortfld .. | .thash .. | .llist .. | .tary .. | .xref .. | .ptrary .. => []
+  -- card `fbuf`: the buffer is `max` bytes inline, and `end + n` must not wrap
+  | .fbuf n ty _ _ _ =>
+      (if 0 < n && n < CSubset.Wf.u32Bound then []
+       else [s!"{owner}.{fname}: Fbuf max {n} is not a legal buffer size"])
+      ++ (if ty == "Bytebuf" || ty == "Linebuf" then []
+          else [s!"{owner}.{fname}: fbuftype {ty} is not generated (Bytebuf, Linebuf)"])
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1021,6 +1040,8 @@ def splitQual? (s : String) : Option (Ident × Ident) :=
 def AttrTag.fits : AttrTag → Reftype → Bool
   -- `Thash` too: the fixed-bucket template of earlier rounds reads its bucket
   -- count from an `inlary` record. It goes when that template is retired.
+  -- card `varlen`: a `Varlen` field's capacity (`Templates/Varlen.lean`)
+  | .inlary, .Varlen => true
   | .inlary, r => r == .Inlary || r == .Thash
   | .smallstr, r => r == .Smallstr
   | .sortfld, r => r == .Atree || r == .Rbtree || r == .Bheap
@@ -1029,6 +1050,7 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .tary, r => r == .Tary
   | .xref, r => r.isxref
   | .ptrary, r => r == .Ptrary
+  | .fbuf, r => r == .Fbuf
 
 /-- A scalar field of `ctype`, read by a sort, a hash or a condition. -/
 def scalarField (d : Db) (ctype f : Ident) : Option CSubset.ScalarTy := do
@@ -1085,6 +1107,7 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         -- card `thash-nonunique`: `unique:N` for the chained hash
         ++ (if u || !o then [] else [s!"{loc}: open:Y requires unique:Y"])
       | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
+      | .fbuf .. => []
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       -- card `ptrary`: `amc` requires heaplike:Y to be unique:Y (`amc.heaplike`)
       | .ptrary u h =>

@@ -110,6 +110,10 @@ import Amcc.Gen.SsimProof
 import Amcc.Gen.SsimPrint
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
+-- card `varlen`
+import Amcc.Gen.VarlenProof
+-- card `fbuf`
+import Amcc.Gen.FbufProof
 import Amcc.Gen.Statements
 
 /-!

@@ -10,33 +10,34 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 1	Smallstr	Print	140	proved	ssim-read	as a field of C_Print (ssim_put_str)
 1	Smallstr	ReadStrptrMaybe	140	proved	ssim-read	length <= N and quote-safe bytes, then SetStrptr
 1	Smallstr	SetStrptr	140	proved	smallstr-strptr	Copy from strptr, clipping length
-1	Varlen	Addr	39	todo		
-1	Varlen	Getary	39	todo		Access var-length portion as an aryptr. Length is determined from one of the fields.
-1	Varlen	Init	39	todo		
-1	Varlen	N	39	todo		Return number of elements in varlen field
-1	Varlen	Print	39	todo		
-1	Varlen	ReadStrptrMaybe	39	todo		
-1	Varlen	curs	39	todo		
-1	Fbuf	BeginRead	13	todo		Attach fbuf to Iohook for reading
-1	Fbuf	BeginWrite	13	todo		Attach fbuf to Iohook for writing
-1	Fbuf	EndRead	13	todo		Set EOF flag
-1	Fbuf	EndWrite	13	todo		Send zero-byte write
-1	Fbuf	GetMsg	13	todo		Detect incoming message in buffer and return it
-1	Fbuf	Init	13	todo		
-1	Fbuf	Max	13	todo		Return max. number of bytes in the buffer.
-1	Fbuf	N	13	todo		Return number of bytes in the buffer.
-1	Fbuf	Outflow	13	todo		Transfer bytes from buffer to fd using write()
-1	Fbuf	Realloc	13	todo		Set buffer size.
-1	Fbuf	Refill	13	todo		Refill buffer. Return false if no further refill possible (input buffer exhausted)
-1	Fbuf	RemoveAll	13	todo		Empty bfufer
-1	Fbuf	ScanMsg	13	todo		Internal function to scan for a message
-1	Fbuf	Shift	13	todo		Internal function to shift data left
-1	Fbuf	SkipBytes	13	todo		Skip N bytes when reading
-1	Fbuf	SkipMsg	13	todo		Skip current message, if any
-1	Fbuf	Uninit	13	todo		Free memory
-1	Fbuf	WriteAll	13	todo		Attempt to write buffer contents to fbuf, return success
-1	Fbuf	WriteMsg	13	todo		Write message to buffer. If the entire message is written, return true, otherwise false.
-1	Fbuf	WriteReserve	13	todo		Write buffer contents to fbuf, reallocate as needed
+1	Varlen	Addr	39	proved	varlen	
+1	Varlen	Getary	39	proved	varlen	Access var-length portion as an aryptr. Length is determined from one of the fields.
+1	Varlen	Init	39	proved	varlen	
+1	Varlen	N	39	proved	varlen	Return number of elements in varlen field
+1	Varlen	Print	39	todo	varlen-ssim	
+1	Varlen	ReadStrptrMaybe	39	proved	varlen	
+1	Varlen	curs	39	excluded	varlen	replaced by Getary and a loop over the span; no reference results in CSubset
+1	Fbuf	BeginRead	13	excluded	fbuf	file-descriptor I/O (epoll, Iohook): out of CSubset
+1	Fbuf	BeginWrite	13	excluded	fbuf	file-descriptor I/O (epoll, Iohook): out of CSubset
+1	Fbuf	EndRead	13	excluded	fbuf	file-descriptor I/O: out of CSubset
+1	Fbuf	EndWrite	13	excluded	fbuf	file-descriptor I/O (zero-byte write): out of CSubset
+1	Fbuf	GetMsg	13	proved	fbuf	Detect incoming message in buffer and return it
+1	Fbuf	Init	13	proved	fbuf	
+1	Fbuf	Max	13	proved	fbuf	Return max. number of bytes in the buffer.
+1	Fbuf	N	13	proved	fbuf	Return number of bytes in the buffer.
+1	Fbuf	Outflow	13	excluded	fbuf	file-descriptor I/O (write): out of CSubset
+1	Fbuf	Realloc	13	excluded	fbuf	the buffer is inline, of fixed capacity max
+1	Fbuf	Refill	13	excluded	fbuf	file-descriptor I/O (read): out of CSubset
+1	Fbuf	RemoveAll	13	proved	fbuf	Empty bfufer
+1	Fbuf	ScanMsg	13	proved	fbuf	Internal function to scan for a message
+1	Fbuf	Shift	13	proved	fbuf	Internal function to shift data left
+1	Fbuf	SkipBytes	13	proved	fbuf	Skip N bytes when reading
+1	Fbuf	SkipMsg	13	proved	fbuf	Skip current message, if any
+1	Fbuf	Uninit	13	excluded	fbuf	the buffer is inline: nothing to free
+1	Fbuf	WriteAll	13	proved	fbuf	Attempt to write buffer contents to fbuf, return success
+1	Fbuf	WriteMsg	13	excluded	fbuf	Msgbuf only (length-framed messages are not generated)
+1	Fbuf	WriteReserve	13	excluded	fbuf	growth: the buffer is of fixed capacity; WriteAll returns false when full
+1	Fbuf	Msg	13	proved	fbuf	AMCC's: the current message as a span (GetMsg returns bool)
 2	Lary	AllocMem	388	todo		Allocate space for one element. If no memory available, return NULL.
 2	Lary	EmptyQ	388	todo		Return true if index is empty
 2	Lary	Find	388	todo		Look up row by row id. Return NULL if out of range

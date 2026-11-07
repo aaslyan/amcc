@@ -117,7 +117,27 @@ def ssimSpecs : List Name :=
    ``Amcc.Gen.SsimModel.attrOf_none, ``Amcc.Gen.SsimModel.readAttrs_fail, ``Amcc.Gen.SsimModel.readAttrs_true,
    ``Amcc.Gen.SsimModel.read_perm, ``Amcc.Gen.SsimModel.read_missing, ``Amcc.Gen.SsimModel.print_none_iff]
 
+/-- `Varlen`'s theorems (card `varlen`, `Gen/VarlenProof.lean`); its `rep_*`
+are caught by the prefix. -/
+def varlenSpecs : List Name :=
+  [``Amcc.Gen.Varlen.init_spec, ``Amcc.Gen.Varlen.init_rep, ``Amcc.Gen.Varlen.init_writes, ``Amcc.Gen.Varlen.n_spec,
+   ``Amcc.Gen.Varlen.addr_spec, ``Amcc.Gen.Varlen.getary_spec, ``Amcc.Gen.Varlen.getary_rep,
+   ``Amcc.Gen.Varlen.readStrptr_spec, ``Amcc.Gen.Varlen.n_init, ``Amcc.Gen.Varlen.readStrptr_getary,
+   ``Amcc.Gen.Varlen.readStrptr_ok, ``Amcc.Gen.Varlen.readStrptr_long,
+   ``Amcc.Gen.Varlen.readStrptr_src, ``Amcc.Gen.Varlen.readStrptr_self]
+
+/-- `Fbuf`'s theorems (card `fbuf`, `Gen/FbufProof.lean`). -/
+def fbufSpecs : List Name :=
+  [``Amcc.Gen.Fbuf.init_spec, ``Amcc.Gen.Fbuf.max_spec, ``Amcc.Gen.Fbuf.n_spec,
+   ``Amcc.Gen.Fbuf.removeAll_spec, ``Amcc.Gen.Fbuf.shift_spec, ``Amcc.Gen.Fbuf.skipBytes_spec,
+   ``Amcc.Gen.Fbuf.skipMsg_spec, ``Amcc.Gen.Fbuf.msg_spec, ``Amcc.Gen.Fbuf.writeAll_spec,
+   ``Amcc.Gen.Fbuf.scanMsg_spec, ``Amcc.Gen.Fbuf.getMsg_spec, ``Amcc.Gen.Fbuf.n_le_max, ``Amcc.Gen.Fbuf.rep_msgOk,
+   ``Amcc.Gen.Fbuf.writeAll_n, ``Amcc.Gen.Fbuf.getMsg_msg, ``Amcc.Gen.Fbuf.writeAll_fits,
+   ``Amcc.Gen.Fbuf.getMsg_line, ``Amcc.Gen.Fbuf.getMsg_none_line, ``Amcc.Gen.Fbuf.skipMsg_line]
+
 def isSpec (n : Name) : Bool :=
+  fbufSpecs.contains n ||
+  varlenSpecs.contains n ||
   spanSpecs.contains n ||
   spanLibSpecs.contains n ||
   ssimSpecs.contains n ||
