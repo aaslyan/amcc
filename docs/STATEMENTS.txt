@@ -480,6 +480,231 @@ Amcc.Gen.Inlary.remove_keeps :
                             S.Rep m' (Amcc.Gen.Inlary.elemP O f i) (S.del vi q) ∧
                               S.Rep m' (Amcc.Gen.Inlary.elemP O f j) vj
 
+Amcc.Gen.Lary.allocMaybe_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "AllocMaybe") = Except.ok (Amcc.Gen.Lary.allocMaybeDef c structs) →
+      CSubset.lookupFun p (c.fn "AllocMem") = Except.ok (Amcc.Gen.Lary.allocMemDef c) →
+        Amcc.Gen.Tpool.ZOk c structs p →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Lary.RepL c structs m o Ls es →
+                m.Fresh →
+                  ∀ (d : Nat),
+                    ∃ m' v,
+                      Amcc.Logic.callAt p (d + 1) m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                          Except.ok (m', some v) ∧
+                        Amcc.Gen.Lary.AllocMaybePost c structs m o Ls es m' v
+
+Amcc.Gen.Lary.allocMem_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "AllocMem") = Except.ok (Amcc.Gen.Lary.allocMemDef c) →
+      Amcc.Gen.Tpool.ZOk c structs p →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Lary.RepL c structs m o Ls es →
+              m.Fresh →
+                ∀ (d : Nat),
+                  ∃ m' v,
+                    Amcc.Logic.callAt p d m (c.fn "AllocMem") (Amcc.Gen.argsV c o) =
+                        Except.ok (m', some v) ∧
+                      Amcc.Gen.Lary.AllocPost c structs m o Ls es m' v
+
+Amcc.Gen.Lary.alloc_ok :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tpool.allocDef c) →
+      ∀ {m m' : CSubset.Mem} {o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          (∀ (g : CSubset.Ident), c.glob = some g → ∃ v, m.glb.get? g = some v) →
+            ∀ {q : CSubset.Path} {d : Nat},
+              Amcc.Logic.callAt p d m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                  Except.ok (m', some (CSubset.Value.ptr q)) →
+                Amcc.Logic.callAt p (d + 1) m (c.fn "Alloc") (Amcc.Gen.argsV c o) =
+                  Except.ok (m', some (CSubset.Value.ptr q))
+
+Amcc.Gen.Lary.alloc_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tpool.allocDef c) →
+      CSubset.lookupFun p (c.fn "AllocMaybe") = Except.ok (Amcc.Gen.Lary.allocMaybeDef c structs) →
+        CSubset.lookupFun p (c.fn "AllocMem") = Except.ok (Amcc.Gen.Lary.allocMemDef c) →
+          Amcc.Gen.Tpool.ZOk c structs p →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+              Amcc.Gen.OwnerAt c o →
+                Amcc.Gen.Lary.RepL c structs m o Ls es →
+                  m.Fresh →
+                    ∀ (d : Nat),
+                      Amcc.Logic.callAt p (d + 2) m (c.fn "Alloc") (Amcc.Gen.argsV c o) =
+                            Except.error (CSubset.Err.trap Amcc.Gen.trapNoMem) ∧
+                          (es.length < Amcc.Gen.Lary.maxRows →
+                            Ls.length ≤ Amcc.Gen.Lary.lev es.length ∧
+                              ∃ r, m.al.grant m.ah r = false) ∨
+                        ∃ m' q,
+                          Amcc.Logic.callAt p (d + 2) m (c.fn "Alloc") (Amcc.Gen.argsV c o) =
+                              Except.ok (m', some (CSubset.Value.ptr q)) ∧
+                            Amcc.Gen.Lary.AllocMaybePost c structs m o Ls es m'
+                              (CSubset.Value.ptr q)
+
+Amcc.Gen.Lary.emptyQ_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "EmptyQ") = Except.ok (Amcc.Gen.Lary.emptyQDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Lary.RepL c structs m o Ls es →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "EmptyQ") (Amcc.Gen.argsV c o) =
+                Except.ok (m, some (CSubset.Value.bool (decide (es.length = 0))))
+
+Amcc.Gen.Lary.find_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Lary.findDef c) →
+      CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Lary.qFindDef c) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Lary.RepL c structs m o Ls es →
+              ∀ (i : UInt32) (d : Nat),
+                Amcc.Logic.callAt p (d + 1) m (c.fn "Find")
+                    (Amcc.Gen.argsV c o ++ [CSubset.Value.u32 i]) =
+                  Except.ok
+                    (m,
+                      some
+                        (if i.toNat < es.length then Amcc.Gen.Lary.atL Ls i.toNat
+                        else CSubset.Value.null))
+
+Amcc.Gen.Lary.last_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Last") = Except.ok (Amcc.Gen.Lary.lastDef c) →
+      CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Lary.findDef c) →
+        CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Lary.qFindDef c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Lary.RepL c structs m o Ls es →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 2) m (c.fn "Last") (Amcc.Gen.argsV c o) =
+                    Except.ok
+                      (m,
+                        some
+                          (if es.length = 0 then CSubset.Value.null
+                          else Amcc.Gen.Lary.atL Ls (es.length - 1)))
+
+Amcc.Gen.Lary.n_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Lary.nDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Lary.RepL c structs m o Ls es →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "N") (Amcc.Gen.argsV c o) =
+                Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat es.length)))
+
+Amcc.Gen.Lary.qFind_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Lary.qFindDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Lary.RepL c structs m o Ls es →
+            ∀ (i : UInt32),
+              i.toNat < es.length →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p d m (c.fn "qFind")
+                      (Amcc.Gen.argsV c o ++ [CSubset.Value.u32 i]) =
+                    Except.ok (m, some (Amcc.Gen.Lary.atL Ls i.toNat))
+
+Amcc.Gen.Lary.removeAll_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program}
+    {u : CSubset.Ident},
+    CSubset.lookupFun p (c.fn "RemoveAll") = Except.ok (Amcc.Gen.Lary.removeAllDef c (some u)) →
+      CSubset.lookupFun p (c.fn "RemoveLast") = Except.ok (Amcc.Gen.Lary.removeLastDef c (some u)) →
+        CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Lary.qFindDef c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Lary.RepL c structs m o Ls es →
+                ∀ {d : Nat},
+                  (∀ (m : CSubset.Mem) (es : List Amcc.Gen.Tary.Row),
+                      Amcc.Gen.Lary.RepL c structs m o Ls es →
+                        0 < es.length →
+                          ∃ m1 es1,
+                            Amcc.Logic.callAt p d m u [Amcc.Gen.Lary.atL Ls (es.length - 1)] =
+                                Except.ok (m1, none) ∧
+                              Amcc.Gen.Lary.RepL c structs m1 o Ls es1 ∧ es1.length = es.length) →
+                    ∃ m',
+                      Amcc.Logic.callAt p (d + 2) m (c.fn "RemoveAll") (Amcc.Gen.argsV c o) =
+                          Except.ok (m', none) ∧
+                        Amcc.Gen.Lary.RepL c structs m' o Ls []
+
+Amcc.Gen.Lary.removeAll_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "RemoveAll") = Except.ok (Amcc.Gen.Lary.removeAllDef c none) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Lary.RepL c structs m o Ls es →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (c.fn "RemoveAll") (Amcc.Gen.argsV c o) =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Lary.RepL c structs m' o Ls [] ∧
+                    Amcc.Logic.PWrites (fun x => x = CSubset.fldPath o (Amcc.Gen.Lary.nF c)) m m'
+
+Amcc.Gen.Lary.removeLast_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program}
+    {u : CSubset.Ident},
+    CSubset.lookupFun p (c.fn "RemoveLast") = Except.ok (Amcc.Gen.Lary.removeLastDef c (some u)) →
+      CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Lary.qFindDef c) →
+        ∀ {m m1 : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es es1 : List Amcc.Gen.Tary.Row},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Lary.RepL c structs m o Ls es →
+              0 < es.length →
+                ∀ {d : Nat},
+                  Amcc.Logic.callAt p d m u [Amcc.Gen.Lary.atL Ls (es.length - 1)] =
+                      Except.ok (m1, none) →
+                    Amcc.Gen.Lary.RepL c structs m1 o Ls es1 →
+                      es1.length = es.length →
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 1) m (c.fn "RemoveLast") (Amcc.Gen.argsV c o) =
+                              Except.ok (m', none) ∧
+                            Amcc.Gen.Lary.RepL c structs m' o Ls es1.dropLast ∧
+                              Amcc.Logic.PWrites
+                                (fun x => x = CSubset.fldPath o (Amcc.Gen.Lary.nF c)) m1 m'
+
+Amcc.Gen.Lary.removeLast_empty :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program}
+    {u : CSubset.Ident},
+    CSubset.lookupFun p (c.fn "RemoveLast") = Except.ok (Amcc.Gen.Lary.removeLastDef c (some u)) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Lary.RepL c structs m o Ls es →
+            es.length = 0 →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p d m (c.fn "RemoveLast") (Amcc.Gen.argsV c o) =
+                  Except.ok (m, none)
+
+Amcc.Gen.Lary.removeLast_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "RemoveLast") = Except.ok (Amcc.Gen.Lary.removeLastDef c none) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {Ls : List Nat} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Lary.RepL c structs m o Ls es →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (c.fn "RemoveLast") (Amcc.Gen.argsV c o) =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Lary.RepL c structs m' o Ls es.dropLast ∧
+                    Amcc.Logic.PWrites (fun x => x = CSubset.fldPath o (Amcc.Gen.Lary.nF c)) m m'
+
+Amcc.Gen.Lary.rep_reads :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {m m' : CSubset.Mem} {o : CSubset.Path}
+    {Ls : List Nat} {es es' : List Amcc.Gen.Tary.Row},
+    Amcc.Gen.Lary.RepL c structs m o Ls es →
+      Amcc.Logic.rdP m' o (Amcc.Gen.Lary.nF c) =
+          some (CSubset.Value.u32 (UInt32.ofNat es'.length)) →
+        es' <+: es →
+          (∀ (k : Nat),
+              k < Amcc.Gen.Lary.nLevels →
+                CSubset.readMem m' (Amcc.Gen.Lary.lvP c o k) =
+                  CSubset.readMem m (Amcc.Gen.Lary.lvP c o k)) →
+            (∀ (k : Nat) (h : k < Ls.length) (s : List CSubset.PathStep),
+                CSubset.readMem m' { root := CSubset.Root.blk Ls[k], steps := s } =
+                  CSubset.readMem m { root := CSubset.Root.blk Ls[k], steps := s }) →
+              Amcc.Gen.Lary.RepL c structs m' o Ls es'
+
 Amcc.Gen.Llist.rep_emptyQ :
   ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path} {qs : List CSubset.Path}
     {p : CSubset.Program},

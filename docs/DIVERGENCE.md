@@ -789,6 +789,29 @@ owner's (`IxSpec.auxF`). The algorithm's proofs are ported from the exchange's
 proved order index (`Amcc/Gen/OhashModel.lean`); `Find` and `InsertMaybe` share
 one probe, which stops at the key or at the first empty slot.
 
+### 4.14 `Lary` (card `lary`)
+
+* **No preallocation; one block per level.** `amc`'s `Init` carves levels
+  0–3 out of one block by pointer arithmetic, which CSubset does not have.
+  AMCC's zero state is empty (every level pointer `NULL`) and `AllocMem`
+  allocates level `k` (`2^k` elements) as its own block when it first needs
+  it. Addresses are stable either way.
+* **The level is found by a loop**, `_s` doubling while `_s ≤ _j` (at most
+  31 rounds), not `bsr`: CSubset has no shifts or bit scans. Same level and
+  index.
+* **At most `2^31 - 1` rows** (levels 0–30): `AllocMem` returns `NULL` at that
+  count; `amc`'s `i32` count would overflow there.
+* **Types**: `AllocMem` returns `E *` (not `void *`), `qFind` a pointer (not a
+  reference); indexes are `u32`. Out of range, `qFind` is an error of the
+  semantics (`amc`: undefined).
+* **The destructor is `Unxref`.** When the element has xrefs, `RemoveLast`
+  calls `<E>_Unxref` on the last row (`amc` runs the row's destructor, which
+  takes it out of its indexes) and `RemoveAll` runs `RemoveLast` `n` times;
+  without xrefs `RemoveAll` sets `n = 0`, as `amc` does without a destructor.
+* Not generated: `Init` (zero is empty), `Uninit` (AMCC runs no destructors;
+  `amc` skips it under the root), `RowidFind` (C++ reflection), `qLast`
+  (`amc`'s generator is empty), `curs` (card `cursors`).
+
 ---
 
 ## The honest summary

@@ -214,6 +214,15 @@ def smallstrOps (t : String) (n : Nat) : List (String × String) :=
   , ("SetStrptr", s!"Templates.Smallstr.setStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}")
   , ("AddStrptr", s!"Templates.Smallstr.addStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
 
+/-- `Lary`'s functions for the field tagged `t` (card `lary`), with its
+element's `Unxref` if it has xrefs: the operation and the term. -/
+def laryOps (t : String) (unx : Option String) : List (String × String × Bool) :=
+  [ ("N", s!"Lary.nDef ctx_{t}"), ("EmptyQ", s!"Lary.emptyQDef ctx_{t}"), ("qFind", s!"Lary.qFindDef ctx_{t}")
+  , ("Find", s!"Lary.findDef ctx_{t}"), ("Last", s!"Lary.lastDef ctx_{t}"), ("AllocMem", s!"Lary.allocMemDef ctx_{t}")
+  , ("AllocMaybe", s!"Lary.allocMaybeDef ctx_{t} structs"), ("Alloc", s!"Tpool.allocDef ctx_{t}")
+  , ("RemoveLast", s!"Lary.removeLastDef ctx_{t} ({pr unx})"), ("RemoveAll", s!"Lary.removeAllDef ctx_{t} ({pr unx})") ].map
+    (fun (op, tm) => (op, tm, false))
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -252,6 +261,11 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
         ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]⟩
+    -- card `lary`
+    | .Lary =>
+      let xrefs := (xrefsByElem d ixs).toOption.getD []
+      let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
+      some ⟨ix, .Lary, laryOps t unx⟩
     | .Inlary =>
       (inlaryBound d ix).map fun n => ⟨ix, .Inlary, [("Find", s!"Inlary.findDef ctx_{t} {n}", false),
         ("qFind", s!"Inlary.qFindDef ctx_{t}", false), ("N", s!"Inlary.nDef ctx_{t} {n}", false)]⟩
@@ -606,6 +620,50 @@ theorem {t}_WriteRow : type_of% (@Tary.wrP_row ctx_{t} structs program {t}_zok) 
 "
   return out
 
+/-- `Lary`'s call specifications (card `lary`): the name, the function, the
+theorem, and its arguments after the field (`!Z`: `ZOk`, `!U`: the
+element's `Unxref`, else a lookup); the removals by whether the element has
+xrefs. -/
+def larySpecs (xr : Bool) : List (String × String × String × List String) :=
+  [ ("N", "N", "n_spec", ["N"]), ("EmptyQ", "EmptyQ", "emptyQ_spec", ["EmptyQ"])
+  , ("qFind", "qFind", "qFind_spec", ["qFind"]), ("Find", "Find", "find_spec", ["Find", "qFind"])
+  , ("Last", "Last", "last_spec", ["Last", "Find", "qFind"])
+  , ("AllocMem", "AllocMem", "allocMem_spec", ["AllocMem", "!Z"])
+  , ("AllocMaybe", "AllocMaybe", "allocMaybe_spec", ["AllocMaybe", "AllocMem", "!Z"])
+  , ("Alloc", "Alloc", "alloc_spec", ["Alloc", "AllocMaybe", "AllocMem", "!Z"]) ] ++
+  (if xr then
+    [ ("RemoveLast", "RemoveLast", "removeLast_after", ["!U", "RemoveLast", "qFind"])
+    , ("RemoveLastEmpty", "RemoveLast", "removeLast_empty", ["!U", "RemoveLast"])
+    , ("RemoveAll", "RemoveAll", "removeAll_after", ["!U", "RemoveAll", "RemoveLast", "qFind"]) ]
+  else
+    [ ("RemoveLast", "RemoveLast", "removeLast_spec", ["RemoveLast"])
+    , ("RemoveAll", "RemoveAll", "removeAll_spec", ["RemoveAll"]) ])
+
+/-- One `Lary` field's section (card `lary`). -/
+def larySection (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let xrefs := (xrefsByElem d ixs).toOption.getD []
+  let xr := xrefs.any (fun q => q.1 == ix.ctx.elem)
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Lary`) -/\n\n"
+  out := out ++ s!"theorem {t}_zok : Tpool.ZOk ctx_{t} structs program := by decide\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  for (nm, f, thm, as) in larySpecs xr do
+    let args := " ".intercalate (as.map (fun a =>
+      if a == "!Z" then s!"{t}_zok" else if a == "!U" then s!"{ix.ctx.elem}_Unxref".quote else s!"{t}_lk_{a}"))
+    let term := s!"@Lary.{thm} ctx_{t} structs program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn f}`: `Lary.{thm}` for this field. -/
+theorem {t}_{nm} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- What the level array at `o` depends on: `Lary.rep_reads` for this field. -/
+theorem {t}_reads : type_of% (@Lary.rep_reads ctx_{t} structs) :=
+  @Lary.rep_reads ctx_{t} structs
+
+"
+  return out
+
 /-- The reftypes whose `IxSpec` exists (`Amcc/Gen/XrefIx.lean`), with the
 call depth their insert and remove need. -/
 def ixDepth : Dmmeta.Reftype → Option Nat
@@ -804,6 +862,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Ptr => ptrSection pf
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
+  | .Lary => larySection d ixs pf   -- card `lary`
   | .Bheap => bheapSection pf
   | .Smallstr => smallstrSection d pf
   | _ => llistSection pf
@@ -831,6 +890,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
         let T := if isNuHash d ix then s!"thg_{t}" else s!"th_{t}"
         some s!"(Thash.emit {T}.c {T}.key {T}.kt{u}).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
+  | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
@@ -1636,8 +1696,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let unxrefOf : CSubset.Ident → Option CSubset.Ident := fun e =>
     if xrefs.any (fun q => q.1 == e) then some s!"{e}_Unxref" else none
   let withFuns := ixs.filter (fun ix => (emitTerm d unxrefOf ix).isSome)
-  let rest := withFuns.filter (fun ix => ix.field.reftype != .Tpool)
-  let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool)
+  -- card `lary`: a `Lary` is emitted with the pools, after the xrefs
+  let rest := withFuns.filter (fun ix => ix.field.reftype != .Tpool && ix.field.reftype != .Lary)
+  let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool || ix.field.reftype == .Lary)
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
   let ssimCs := cfmtCtypes d
   let libNames := (p.funs.map (·.name)).filter isLibFun
@@ -1761,6 +1822,7 @@ end Generated.{stem}
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
     else if pf.rt == .Smallstr then
       "import Amcc.Gen.SmallstrProof\nimport Amcc.Gen.SmallstrStrptr\n"
+    else if pf.rt == .Lary then "import Amcc.Gen.LaryAlloc\n"   -- card `lary`
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

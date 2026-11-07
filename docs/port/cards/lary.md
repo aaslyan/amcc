@@ -12,7 +12,7 @@
 | reference template | `Tary` (`Amcc/Gen/Seq.lean`, `TaryC.lean`, `TaryGrow.lean`): the rows as leaf lists, the zeroing; `Tpool` for `Alloc`/`AllocMaybe` and the `Unxref` call |
 | shared files touched | `Dmmeta.lean` (layout order: a `Lary` orders like a `Tary`), `Schema.lean` (`generated`, `emitField`, emitted after the xrefs like a pool), `Statements.lean` (a `Lary` section), `docs/API.md` |
 | budget | S1–S2 1.5 h, S3 0.5 h, S4 5 h, S5 1 h |
-| status | `S0` |
+| status | `proved` (2026-11-07; report `docs/port/reports/lary.md`) |
 
 ## 1. Scope
 
@@ -124,7 +124,7 @@ the refusal. Trap: `Alloc`'s, code 5 (`trapNoMem`).
 
 ## 5. Theorems
 
-### 5.1 Call specifications (`Amcc/Gen/LaryC.lean`, `LaryAlloc.lean`; namespace `Amcc.Gen.Lary`)
+### 5.1 Call specifications (`Amcc/Gen/LaryC.lean`, `LaryRemove.lean`, `LaryAlloc.lean`; namespace `Amcc.Gen.Lary`)
 
 - `n_spec`: `RepL` → `N` returns `|es|`, memory unchanged.
 - `emptyQ_spec`: `RepL` → `EmptyQ` returns `|es| = 0`.
@@ -169,11 +169,11 @@ the refusal. Trap: `Alloc`'s, code 5 (`trapNoMem`).
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] gates passed (`lake build`, `statements.sh`, `schema-proofs.sh --random 1 2 3 4 5`, `smoke.sh`, `fuzz.sh` with and without `FAULT=7`)
-- [ ] `docs/API.md` `Lary` section; `docs/DIVERGENCE.md` §4.14
-- [ ] report `docs/port/reports/lary.md`
+- [x] catalog rows set
+- [x] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] gates passed (`lake build`, `statements.sh`, `schema-proofs.sh --random 1 2 3 4 5`, `smoke.sh`, `fuzz.sh` with and without `FAULT=7`)
+- [x] `docs/API.md` `Lary` section; `docs/DIVERGENCE.md` §4.14
+- [x] report `docs/port/reports/lary.md`
 
 ## 8. Files to read
 

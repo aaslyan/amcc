@@ -416,6 +416,41 @@ Hypotheses: `OwnerAt c o`, `RepB`, the lookups; for growth `m.Fresh` and
 `Alloc` that grows), as `amc`'s does; `AbsReserve` grows to `max(2·max, n,
 4)` by allocate, copy, free.
 
+## `Lary` (`Amcc.Gen.Lary`, `Amcc/Gen/LaryC.lean`, `LaryRemove.lean`, `LaryAlloc.lean`; card `lary`)
+
+`amc`'s pool with permanent pointers: level `k` is a block of `2^k`
+elements, row `i` is element `off i = i + 1 - 2^(lev i)` of level
+`lev i = log2 (i+1)`, and a level never moves. Proved once, for every field
+(`c`, `structs`); a schema's Lean file states each for each of its `Lary`
+fields (`decide` for `Tpool.ZOk`, `rfl` lookups).
+
+A row is its leaves (`Tary.Row`, `Tary.leaves`), as for `Tary`.
+`RepL c structs m o Ls es`: `Ls[k]` is level `k`'s block (`|Ls| ≤ 31`),
+`<f>_lary[k]` reads it and `NULL` past `|Ls|`; each level holds `2^k`
+elements with readable leaves, apart from the owner and from each other;
+`<f>_n = |es| ≤ 2^31 - 1`; row `i` is `es[i]`. `atL Ls i`: row `i`'s address
+(`RepL.atL_row`). `opW c o`: the owner's `n` and level pointers.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `n_spec` | `N(o)` | `|es|` | unchanged | nothing |
+| `emptyQ_spec` | `EmptyQ(o)` | `|es| = 0` | unchanged | nothing |
+| `qFind_spec` | `qFind(o, i)`, `i < |es|` | `atL Ls i` | unchanged | nothing |
+| `find_spec` | `Find(o, i)` | `atL Ls i` when `i < |es|`, else `NULL` | unchanged | nothing |
+| `last_spec` | `Last(o)` | `NULL` when empty, else `atL Ls (|es| - 1)` | unchanged | nothing |
+| `allocMem_spec` | `AllocMem(o)`, `m.Fresh` | `AllocPost`: `NULL` only at `2^31 - 1` rows or when the new row's level had to be allocated and was refused; else `atL Ls' |es|` | `RepL … Ls' (es ++ [r])`, `r` what the slot held; `Ls' = Ls` or `Ls ++ [m.next]` (earlier rows keep their addresses) | `opW c o` |
+| `allocMaybe_spec` | `AllocMaybe(o)` | as `AllocMem` (`AllocMaybePost`) | the new row is `zrow` | `opW c o` and the new row's leaves |
+| `alloc_spec` | `Alloc(o)` | a trap exactly where `AllocMaybe` returns `NULL`; else as `AllocMaybe` | | |
+| `removeLast_spec` | `RemoveLast(o)`, no xrefs | — | `RepL … Ls es.dropLast` | `<f>_n` only |
+| `removeLast_after` | `RemoveLast(o)`, xrefs, `es` not empty | from whatever `<E>_Unxref(atL Ls (|es|-1))` left (`RepL m1 … es1`, `|es1| = |es|`) | `RepL … Ls es1.dropLast` | `<f>_n`, after the `Unxref` |
+| `removeLast_empty` | `RemoveLast(o)`, xrefs, empty | — | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)`, no xrefs | — | `RepL … Ls []` (levels stay for reuse) | `<f>_n` only |
+| `removeAll_after` | `RemoveAll(o)`, xrefs | given that `Unxref` on the last row of any non-empty array returns with as many rows | `RepL … Ls []` | — |
+| `rep_reads` | — | — | `RepL` depends only on `<f>_n`, the level pointers and the level blocks | — |
+
+Hypotheses: `OwnerAt c o`, `RepL`, the lookups; for `AllocMem` and the
+others that allocate `m.Fresh` and `ZOk`. No view yet (card `lary-view`).
+
 ## `Inlary` of a ctype (`Amcc.Gen.Inlary`, `Amcc/Gen/InlaryProof.lean`)
 
 Proved once, for every field (`min = max = N`). `elemP o f i`: element `i` of
