@@ -831,6 +831,8 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
         let T := if isNuHash d ix then s!"thg_{t}" else s!"th_{t}"
         some s!"(Thash.emit {T}.c {T}.key {T}.kt{u}).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
+  -- card `ptrary`
+  | .Ptrary => some s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs"
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>

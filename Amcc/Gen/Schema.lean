@@ -4,6 +4,7 @@ import Amcc.Gen.Rbtree
 import Amcc.Gen.Thash
 import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
+import Amcc.Gen.Ptrary
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Ssim
@@ -150,6 +151,7 @@ def rootGlobal (r : CSubset.Ident) : CSubset.Ident := "g_" ++ mangle r
 def generated : Reftype → Bool
   | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Rbtree | .Thash | .Bheap | .Tary | .Inlary | .Tpool
   | .Smallstr => true
+  | .Ptrary => true   -- card `ptrary`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -190,6 +192,8 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
       let (k, t) ← keyOf .thash
       if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t u)
   | .Tary => .ok (Tary.emit c structs)
+  -- card `ptrary`: an array of row pointers; `unique:N` keeps no flag
+  | .Ptrary => .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   | .Inlary =>
