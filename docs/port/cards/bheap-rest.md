@@ -157,11 +157,11 @@ a refusal traps (code 5), as `Insert`'s.
 
 ## 6. Tests
 
-- Schema `scripts/ssim/bheap.ssim`: a root `Bheap` of `Job` by a `u32`
+- Schema `scripts/ssim/sched.ssim`: a root `Bheap` of `Job` by a `u32`
   priority (`Job` also in a `Thash` by id, so it has xrefs), and a `Tpool`
   of `Queue` rows each owning a `Bheap` of `Task` by a `u64` key
   (row-owned).
-- Differential: `scripts/fuzz.sh scripts/ssim/bheap.ssim 4000 1 2 3`, and
+- Differential: `scripts/fuzz.sh scripts/ssim/sched.ssim 4000 1 2 3`, and
   with `FAULT=7` (`Reheap`/`Set` may grow the array). The fuzzer's field
   writes change keys of rows in the heap, which `Reheap` then repairs.
 - Acceptance: `scripts/schema-proofs.sh --random 1 2 3 4 5`; the checked-in

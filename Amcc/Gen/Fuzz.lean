@@ -447,7 +447,9 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   let xrefs := (xrefsByElem d ixs).toOption.getD []
   let viaIx : List XrefIx := xrefs.flatMap (·.2) |>.filter (fun x => x.via.isSome)
   let guarded : List String := viaIx.flatMap (fun x =>
-    ["Insert", "Remove", "RemoveFirst", "InsertMaybe"].map x.ix.ctx.fn)
+    (["Insert", "Remove", "RemoveFirst", "InsertMaybe"]
+      -- card `bheap-rest`: what inserts into a heap
+      ++ ["Reheap", "Set", "SetIfBetter"]).map x.ix.ctx.fn)
   { funs := p.funs.filter (fun fd => !helperOps.any (endsWithOp fd.name) && !guarded.contains fd.name)
   , fields := d.ctypes.filterMap (fun c =>
       if c.scalar.isSome then none

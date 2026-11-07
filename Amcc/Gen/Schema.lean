@@ -6,6 +6,7 @@ import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Gen.Ptrary
 import Amcc.Gen.Lary
+import Amcc.Gen.BheapRest
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -180,6 +181,14 @@ def indexedFields (d : Db) : List Indexed :=
       , ownerName := o.name, field := f
       , openHash := f.reftype == .Thash && d.thashOpen o.name f.name }))
 
+/-- card `bheap-rest`: a `Bheap`'s `inscond` on `row` (`true` without an xref). -/
+def bheapCond (d : Db) (ix : Indexed) : Expr :=
+  match d.attr? .xref ix.ownerName ix.field.name with
+  | some (.xref ic _) => match Cond.parse ic with
+    | .ok c => condExpr d ix.field.arg c
+    | .error _ => bl true
+  | _ => bl true
+
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
     Except String Emit :=
@@ -195,7 +204,8 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Llist => .ok (Llist.emit c)
   | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Atree.emit c k t)
   | .Rbtree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
-  | .Bheap => do let (k, _) ← keyOf .sortfld; .ok (Bheap.emit c k)
+  -- card `bheap-rest`: the rest of `amc`'s functions; `Set` reads the `inscond`
+  | .Bheap => do let (k, t) ← keyOf .sortfld; .ok (Bheap.emitAll c k t (bheapCond d ix))
   | .Thash =>
     -- card `thash-strkey`: a key that is an `rpascal` `Smallstr` field
     -- card `thash-nonunique`: `unique:N` (chained only) has no duplicate search
