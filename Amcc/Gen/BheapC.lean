@@ -40,6 +40,8 @@ structure Bh where
   c : FieldCtx
   key : Ident
   kt : ScalarTy
+  /-- The field's `inscond` on `row` (card `bheap-rest`: `Set` reads it). -/
+  cond : Expr := .lit (.bool true)
   deriving Repr
 
 /-- The array's rows away from the hole are among `R`. -/

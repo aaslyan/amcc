@@ -13,7 +13,8 @@ import Amcc.Gen.Seq
   move it, then its `idx` and slot. Returns its position.
 * `ReheapFirst()`: `Reheap` of the first row; `0` on an empty heap.
 * `Set(row, k)`: the key written, then `Reheap` if the field's `inscond`
-  holds of the row, `Remove` otherwise. `SetIfBetter(row, k)`: `Set` unless
+  holds of the row, `Remove` otherwise (around which the old key is put
+  back: `Remove` does not read it). `SetIfBetter(row, k)`: `Set` unless
   the row is in the heap with a key below `k`.
 * `Dealloc()`: `RemoveAll`, the block freed, no block.
 
@@ -65,11 +66,15 @@ def reheapFirstDef : FunDef :=
     , callTo "_ni" (c.fn "Reheap") (c.args ++ [rv "_r"])
     , ret (rv "_ni") ]
 
-/-- `void Set(row, new_key)`, `cond` the field's `inscond` on `row`. -/
+/-- `void Set(row, new_key)`, `cond` the field's `inscond` on `row`. When
+the condition fails, the old key is put back around `Remove` (which does not
+read it), so that `Remove` runs on the heap as it was. -/
 def setDef (kt : ScalarTy) (cond : Expr) : FunDef :=
-  c.fnP "Set" [("row", c.eT), ("new_key", .scalar kt)] none []
-    [ set (fx "row" key) (rv "new_key")
-    , ifte cond [call (c.fn "Reheap") (c.args ++ [rv "row"])] [call (c.fn "Remove") (c.args ++ [rv "row"])] ]
+  c.fnP "Set" [("row", c.eT), ("new_key", .scalar kt)] none [LocalDef.zeroed "_k" kt]
+    [ set (lv "_k") (rf "row" key)
+    , set (fx "row" key) (rv "new_key")
+    , ifte cond [call (c.fn "Reheap") (c.args ++ [rv "row"])]
+        [set (fx "row" key) (rv "_k"), call (c.fn "Remove") (c.args ++ [rv "row"]), set (fx "row" key) (rv "new_key")] ]
 
 def setIfBetterDef (kt : ScalarTy) : FunDef :=
   c.fnP "SetIfBetter" [("row", c.eT), ("new_key", .scalar kt)] none [boolL "_b"]
