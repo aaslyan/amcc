@@ -412,6 +412,26 @@ theorem printVal_read {k : Kind} {v : Val} (h : ValidV k v) :
         ⟨fun e => absurd (h.2 c hc) (by rw [e]; decide), fun e => absurd (h.2 c hc) (by rw [e]; decide)⟩),
         readVal_str, if_pos h]
       exact ⟨rfl, hw, fun c hc => isSafe_not_ws (h.2 c hc)⟩
+  · next n w =>
+    -- card `ssim-arrays`: a fixed array of exactly its size reads back unpadded
+    have hpad : ∀ u : List UInt8, u.length ≤ n → (∀ c ∈ u, isSafe c = true) →
+        readVal (.fixed n) u = some (.str (u ++ List.replicate (n - u.length) 0)) := by
+      intro u hu hs
+      simp only [readVal]
+      rw [if_pos ⟨hu, findP_eq_length.mpr (by simpa using hs)⟩]
+    simp only [printVal, strOut]
+    by_cases hw : w = []
+    · subst hw
+      rw [if_pos rfl]
+      refine ⟨?_, by simp, by simp; decide⟩
+      simp only [unquote, true_or, if_true]
+      rw [hpad [] (by simp) (by simp)]
+      simp only [List.length_nil] at h
+      rw [← h.1]; rfl
+    · rw [if_neg hw, unquote_of (fun c hc =>
+        ⟨fun e => absurd (h.2 c hc) (by rw [e]; decide), fun e => absurd (h.2 c hc) (by rw [e]; decide)⟩),
+        hpad w (Nat.le_of_eq h.1) h.2, h.1, Nat.sub_self, List.replicate_zero, List.append_nil]
+      exact ⟨rfl, hw, fun c hc => isSafe_not_ws (h.2 c hc)⟩
 
 /-! ## The printed line -/
 
@@ -884,5 +904,17 @@ quote-safe**: what a string field of that capacity reads. -/
 theorem readVal_tail (n : Nat) (w : List UInt8) :
     readVal (.tail n) w = if w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true then some (.str w) else none :=
   readVal_str n w
+
+/-- **A fixed byte array reads at most its size of quote-safe bytes**, the
+rest of the array zero. -/
+theorem readVal_fixed (n : Nat) (w : List UInt8) :
+    readVal (.fixed n) w = if w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true
+      then some (.str (w ++ List.replicate (n - w.length) 0)) else none := by
+  simp only [readVal]
+  have : findP (fun c => !isSafe c) w = w.length ↔ ∀ c ∈ w, isSafe c = true := by
+    rw [findP_eq_length]; simp
+  by_cases h : w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true
+  · rw [if_pos ⟨h.1, this.mpr h.2⟩, if_pos h]
+  · rw [if_neg (fun h' => h ⟨h'.1, this.mp h'.2⟩), if_neg h]
 
 end Amcc.Gen.SsimModel

@@ -39,7 +39,7 @@ def fs : List Fld :=
    ⟨bs "lot", "lot", .u32⟩, ⟨bs "tick", "tick", .u64⟩, ⟨bs "prec", "prec", .u8⟩,
    ⟨bs "offset", "offset", .i64⟩, ⟨bs "active", "active", .bool⟩, ⟨bs "cls", "cls", .str 1⟩,
    -- card `ssim-arrays`: a `Varlen` tail
-   ⟨bs "note", "note", .tail 24⟩]
+   ⟨bs "note", "note", .tail 24⟩, ⟨bs "code", "code", .fixed 4⟩]
 
 def tag : List UInt8 := bs "Sym"
 
@@ -51,6 +51,7 @@ def structOf (owner : Ident) : StructDef :=
   { name := owner, fields := fs.flatMap fun f => match f.kind with
       | .str n => [(f.c, .arr (.scalar .u8) (n + 1)), ("n_" ++ f.c, .scalar .u8)]
       | .tail n => [(f.c, .arr (.scalar .u8) n), ("n_" ++ f.c, .scalar .u32)]
+      | .fixed n => [(f.c, .arr (.scalar .u8) n)]
       | k => [(f.c, .scalar (scalarOf k))] }
 
 def strDefs (owner : Ident) : List FunDef :=
@@ -114,6 +115,7 @@ def decode (m : Mem) (g : Ident) : Row :=
     | .str _, some a => match rd m g ("n_" ++ f.c) with
       | some (.u8 n) => .str ((bytesOf a).take n.toNat)
       | _ => .str []
+    | .fixed _, some a => .str (bytesOf a)
     | .tail _, some a => match rd m g ("n_" ++ f.c) with
       | some (.u32 n) => .str ((bytesOf a).take n.toNat)
       | _ => .str []
@@ -168,6 +170,9 @@ def drawVal (st : UInt64) (k : Kind) : UInt64 × Val :=
   | .bool => let (st, b) := draw st 2; (st, .bool (b == 1))
   | .str n => let (st, w) := drawStr st n safeAlpha; (st, .str w)
   | .tail n => let (st, w) := drawStr st n safeAlpha; (st, .str w)
+  | .fixed n =>
+    let (st, w) := drawStr st n safeAlpha
+    (st, .str (if z == 0 then w else w ++ List.replicate (n - w.length) 65))
   | .i64 =>
     let (st, e) := pick st ([-(2 ^ 63), 2 ^ 63 - 1, 0, -1, 1, -10] : List Int)
     let (st, x) := draw st 2000000
@@ -191,7 +196,7 @@ def badNums : Kind → List String
   | .i64 => ["-9223372036854775808", "-9223372036854775809", "9223372036854775807",
              "9223372036854775808", "-0", "-", "--1", "+3", "-00012"]
   | .bool => ["Y", "N", "1", "0", "y", "true", "YY", ""]
-  | .str _ | .tail _ => ["\"\"", "''", "\"a\"", "'", "a(b", "a#", "x=y"]
+  | .str _ | .tail _ | .fixed _ => ["\"\"", "''", "\"a\"", "'", "a(b", "a#", "x=y"]
 
 def join (seps : List (List UInt8)) (ts : List (List UInt8)) : List UInt8 :=
   (ts.zipIdx.map fun (t, i) => seps.getD i [32, 32] ++ t).flatten
@@ -228,7 +233,7 @@ def drawLine (st : UInt64) (r : Row) : UInt64 × List UInt8 :=
       let (st, k) := draw st (attrs.length + 1)
       (st, attrs.take k ++ [bs s] ++ attrs.drop k, tag)
     | 8 => -- a string at, past its capacity, or unsafe
-      let (st, sf) := pick st [(bs "sym", 16), (bs "desc", 40), (bs "cls", 1), (bs "note", 24)]
+      let (st, sf) := pick st [(bs "sym", 16), (bs "desc", 40), (bs "cls", 1), (bs "note", 24), (bs "code", 4)]
       let (st, d) := draw st 3
       let (st, w) := drawStr st (sf.2 + 1) safeAlpha
       let (st, u) := pick st ([34, 40, 35, 61, 128, 255, 39] : List UInt8)
@@ -348,6 +353,7 @@ def argNat : Value → Nat
 def dumpRow (g : Ident) : String :=
   let parts := fs.map fun f => match f.kind with
     | .str _ | .tail _ => s!"dump_str({g}.n_{f.c}, {g}.{f.c});"
+    | .fixed n => s!"dump_str({n}, {g}.{f.c});"
     | .i64 => s!"printf(\"%lld\", (long long){g}.{f.c});"
     | .bool => s!"printf(\"%d\", {g}.{f.c} ? 1 : 0);"
     | _ => s!"printf(\"%llu\", (unsigned long long){g}.{f.c});"

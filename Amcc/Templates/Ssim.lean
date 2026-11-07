@@ -33,6 +33,9 @@ inductive Kind where
   /-- card `ssim-arrays`: a `Varlen` tail of bytes of capacity `n` (the
   array and its `u32` count `n_f`), read and printed as a string. -/
   | tail (n : Nat)
+  /-- card `ssim-arrays`: a fixed `Inlary` of `n` bytes (`uint8_t a[n]`, no
+  count), read and printed as a string of all `n` bytes. -/
+  | fixed (n : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-- A readable field: its name in the line, its C name, its kind. -/
@@ -146,6 +149,22 @@ def tailBody (f : Fld) (n : Nat) : List Stmt :=
       .skip,
     .ret (some (rv "_ok")) ]
 
+/-- A fixed byte array: at most `n` bytes, every one quote-safe, then the
+array is the bytes and zeros after them (one forward loop over the array). -/
+def fixedBody (f : Fld) (n : Nat) : List Stmt :=
+  [ setv "_ok" (.bin .le (.spanLen (rv "s")) (u32l (tailLim n))),
+    .cond (rv "_ok") (Stmt.block [
+      .call (some "_u") "ssim_find_unsafe" [rv "s"],
+      setv "_ok" (.bin .eq (rv "_u") (.spanLen (rv "s"))),
+      .cond (rv "_ok") (Stmt.block [
+        setv "_n" (.spanLen (rv "s")),
+        .forN "_i" (.lit n) (Stmt.block [
+          .cond (.bin .lt (rv "_i") (rv "_n"))
+            (.assign (.idx (rowFld f.c) (.var "_i")) (.spanAt (rv "s") (rv "_i")))
+            (.assign (.idx (rowFld f.c) (.var "_i")) (u8l 0))])]) .skip])
+      .skip,
+    .ret (some (rv "_ok")) ]
+
 /-- `bool C_f_ReadStrptrMaybe(C *row, amcc_span s)`: the value `s` into the
 field; `false`, and nothing written, when `s` is not a value of its kind. -/
 def fieldReadDef (owner : Ident) (f : Fld) : FunDef :=
@@ -163,6 +182,8 @@ def fieldReadDef (owner : Ident) (f : Fld) : FunDef :=
     | .str n => (base ++ [LocalDef.zeroed "_u" .u32], strBody owner f n)
     | .tail n => (base ++ [LocalDef.zeroed "_u" .u32, LocalDef.zeroed "_n" .u32,
                            LocalDef.zeroed "_i" .u32], tailBody f n)
+    | .fixed n => (base ++ [LocalDef.zeroed "_u" .u32, LocalDef.zeroed "_n" .u32,
+                            LocalDef.zeroed "_i" .u32], fixedBody f n)
   { name := fieldReadName owner f, params := [("row", .ptr (.strct owner)), ("s", .span)],
     ret := some (.scalar .bool), locals, body := Stmt.block body }
 
@@ -193,6 +214,8 @@ def resetStmt (owner : Ident) (f : Fld) : Stmt :=
   | .bool => .assign (rowFld f.c) (.lit (.bool false))
   | .str _ => .call none (Templates.Smallstr.names owner f.c).init [rv "row"]
   | .tail _ => .assign (tailCnt f.c) (.lit (.u32 0))
+  -- card `ssim-arrays`: the array's own reader on an empty span zeroes it
+  | .fixed _ => .call none (fieldReadName owner f) [rv "row", .spanOf (rowFld f.c) (u32l 0) (u32l 0)]
 
 /-- `_t = amcc_span_sub(_t, _i, _t.n - _i);`: drop the first `_i` bytes. -/
 def dropT (i : Ident) : Stmt :=
@@ -257,6 +280,9 @@ def strSpan (owner c : Ident) : Expr :=
 /-- The tail `c` as a span (card `ssim-arrays`). -/
 def tailSpan (c : Ident) : Expr := .spanOf (rowFld c) (u32l 0) (.rd (tailCnt c))
 
+/-- The fixed byte array `c` of `n` bytes as a span (card `ssim-arrays`). -/
+def fixedSpan (c : Ident) (n : Nat) : Expr := .spanOf (rowFld c) (u32l 0) (u32l n)
+
 /-- A string with a byte `amc` would quote: the row is not printed. -/
 def unsafeCheck (owner : Ident) (f : Fld) : List Stmt :=
   match f.kind with
@@ -268,6 +294,9 @@ def unsafeCheck (owner : Ident) (f : Fld) : List Stmt :=
   | .tail _ =>
     [ .call (some "_u") "ssim_find_unsafe" [tailSpan f.c],
       .cond (.bin .ne (rv "_u") (.rd (tailCnt f.c))) (.ret (some (u32l 0))) .skip ]
+  | .fixed n =>
+    [ .call (some "_u") "ssim_find_unsafe" [fixedSpan f.c n],
+      .cond (.bin .ne (rv "_u") (u32l n)) (.ret (some (u32l 0))) .skip ]
   | _ => []
 
 /-- `  name:value` -/
@@ -281,6 +310,7 @@ def printField (owner : Ident) (f : Fld) : List Stmt :=
               setv "_p" (.bin .add (rv "_p") (u32l 1))]
   | .str _ => [.call (some "_p") "ssim_put_str" [rv "out", rv "_p", strSpan owner f.c]]
   | .tail _ => [.call (some "_p") "ssim_put_str" [rv "out", rv "_p", tailSpan f.c]]
+  | .fixed n => [.call (some "_p") "ssim_put_str" [rv "out", rv "_p", fixedSpan f.c n]]
 
 /-- `uint32_t C_Print(C *row, uint8_t (*out)[1024])`: the row as one line
 from `(*out)[0]`, its length returned; `0`, when a string holds a byte `amc`
@@ -296,6 +326,7 @@ def maxWidth : Kind → Nat
   | .u8 => 3 | .u32 => 10 | .u64 => 20 | .i64 => 20 | .bool => 1
   | .str n => max n 2
   | .tail n => max n 2
+  | .fixed n => max n 2
 
 /-- The longest line. -/
 def maxLine (tag : List UInt8) (fs : List Fld) : Nat :=
@@ -326,6 +357,11 @@ def kindOf (d : Db) (owner : Dmmeta.Ident) (f : Field) : Option (Option Kind) :=
   | .Varlen =>
     some (if f.arg == "u8" || f.arg == "char"
       then some (.tail (Templates.Varlen.capOf d owner f.name)) else none)
+  -- card `ssim-arrays`: a fixed byte array too (`arrayReject?` takes the rest)
+  | .Inlary =>
+    match d.attr? .inlary owner f.name with
+    | some (.inlary _ n) => some (some (.fixed n))
+    | _ => some none
   | _ => none
 
 /-- card `ssim-arrays`: why an array field of a `cfmt` ctype cannot be
@@ -336,7 +372,11 @@ def arrayReject? (d : Db) (owner : Dmmeta.Ident) (f : Field) : Option String :=
   match f.reftype with
   | .Inlary =>
     if f.arg == "u8" || f.arg == "char" then
-      some s!"cfmt {owner}: Inlary {f.name} of bytes is not read or printed this round"
+      match d.attr? .inlary owner f.name with
+      | some (.inlary mn mx) =>
+        if mn < mx then some s!"cfmt {owner}: Inlary {f.name} of bytes with min < max has no count in AMCC"
+        else none
+      | _ => none
     else some s!"cfmt {owner}: Inlary {f.name} of {f.arg} cannot be printed without a separator (amc.inlary_not_printed)"
   | .Tary =>
     if d.cfmts.contains f.arg then

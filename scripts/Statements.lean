@@ -171,7 +171,7 @@ def cascdelSpecs : List Name :=
 
 /-- card `ssim-arrays`: the tail and byte-array fields of the ssim line. -/
 def ssimArraysSpecs : List Name :=
-  [``Amcc.Gen.SsimModel.readVal_tail]
+  [``Amcc.Gen.SsimModel.readVal_tail, ``Amcc.Gen.SsimModel.readVal_fixed]
 
 def isSpec (n : Name) : Bool :=
   ssimArraysSpecs.contains n ||   -- card `ssim-arrays`

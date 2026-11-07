@@ -701,6 +701,7 @@ theorem FldRep_keepQ {m m' : Mem} {Q o : Path} (h : PWrites (· = Q) m m') (hap 
   · obtain ⟨w, hv, hR⟩ := hF; exact ⟨w, hv, Rep_keepQ h hap hR⟩
   · obtain ⟨w, hv, bs, k, h1, h2, h3, h4⟩ := hF
     exact ⟨w, hv, bs, k, rdP_keepQ h hap h1, rdP_keepQ h hap h2, h3, h4⟩
+  · obtain ⟨w, hv, h1, h2, h3⟩ := hF; exact ⟨w, hv, h1, h2, rdP_keepQ h hap h3⟩
   · obtain ⟨hv, x, hx, hr⟩ := hF; exact ⟨hv, x, hx, rdP_keepQ h hap hr⟩
 
 theorem me_condE {m : Mem} {loc : Env} {c a b : Expr} {β : Bool} {va vb : Value}
@@ -873,6 +874,24 @@ theorem printField_ex (hP : Printers q) {d : Nat} {owner : Ident} {f : Fld} {v :
     rw [hwin, show H.length = 0 + H.length
       by omega, wr_wr (by simp [printVal] at hlen1 ⊢; omega)] at hQ'
     exact kk m' _ hQ' hW (AgreeP.set loc1 _) (by rw [Env.get?_set_self, hp1, hwin]; simp [printVal])
+  | fixed N =>
+    -- card `ssim-arrays`: `ssim_put_str` on the whole array
+    simp only [FldRep, hk] at hF1
+    obtain ⟨w, rfl, rfl, hN, h1⟩ := hF1
+    have hsp := me_spanOfFld (loc := loc1) hrow1 h1 (Nat.le_refl _) hN
+    have hwin : Amcc.Gen.SpanLib.win w 0 w.length = w := by simp [Amcc.Gen.SpanLib.win]
+    have hl1 : (wr bs 0 H).length = bs.length :=
+      wr_length (by simp [printVal] at hlen1 ⊢; omega)
+    obtain ⟨m', hc, hQ', hW⟩ := putStr_spec (q := q) (d := d + 1) hP.str hQ1 (P := fldPath o f.c)
+      (src := w) (a := 0) (n := w.length) h1 (by omega) hN
+      (by rw [CSubset.overlaps_symm]; exact fldPath_apart hap _)
+      (pos := H.length)
+      (by rw [hwin, hl1]; exact hlen1) (by rw [hl1]; exact hbl)
+    refine ex_cons (x_call_some (x := "_p") hp1 (mapM_evalExpr_cons (ev_var hout1)
+      (mapM_evalExpr_cons (ev_var hp1) (mapM_evalExpr_cons hsp mapM_evalExpr_nil))) hc) ?_
+    rw [hwin, show H.length = 0 + H.length
+      by omega, wr_wr (by simp [printVal] at hlen1 ⊢; omega)] at hQ'
+    exact kk m' _ hQ' hW (AgreeP.set loc1 _) (by rw [Env.get?_set_self, hp1, hwin]; simp [printVal])
 
 /-- **The fields printed in turn.** -/
 theorem fields_ex (hP : Printers q) {d : Nat} {owner : Ident} {o Q : Path} {bs : List UInt8}
@@ -1033,6 +1052,49 @@ theorem unsafe_ex (hP : Printers q) {d : Nat} {owner : Ident} {o : Path} {m : Me
         refine ex_cond (β := true) hcond ?_
         simp only [if_true]
         exact ex_ret (by simp only [execAt, bind, Except.bind]; rfl) (kr ⟨_, List.mem_cons_self, hux⟩ _)
+    | fixed N =>
+      -- card `ssim-arrays`
+      simp only [FldRep, hk] at hF
+      obtain ⟨w, rfl, rfl, hN, h1⟩ := hF
+      have hsp := me_spanOfFld (loc := loc) hrow h1 (Nat.le_refl _) hN
+      have hwin : Amcc.Gen.SpanLib.win w 0 w.length = w := by simp [Amcc.Gen.SpanLib.win]
+      obtain ⟨u0, hu0⟩ := Option.isSome_iff_exists.mp hu
+      have hF32 := findP_le (fun c => !isSafe c) w
+      refine ex_cons (x_call_some (x := "_u") hu0 (mapM_evalExpr_cons hsp mapM_evalExpr_nil)
+        (Amcc.Gen.SsimLibProof.findUnsafe_mspec (d := d + 1) hP.unsafeF h1 (by omega) hN)) ?_
+      rw [hwin]
+      have hcnt : ME m (loc.set "_u" (.u32 (UInt32.ofNat (findP (fun c => !isSafe c) w))))
+          (.lit (.u32 (UInt32.ofNat w.length))) (.u32 (UInt32.ofNat w.length)) := rfl
+      have hne : (UInt32.ofNat (findP (fun c => !isSafe c) w) != UInt32.ofNat w.length)
+          = unsafeVal (.str w) := by
+        have hiff : findP (fun c => !isSafe c) w = w.length ↔ unsafeVal (.str w) = false := by
+          rw [Amcc.Gen.SsimModel.findP_eq_length]; simp [unsafeVal]
+        cases hu' : unsafeVal (.str w)
+        · rw [hiff.mpr hu']; simp
+        · have : findP (fun c => !isSafe c) w ≠ w.length := fun h => by rw [hiff.mp h] at hu'; cases hu'
+          simp only [bne_iff_ne, ne_eq]
+          intro e
+          have := congrArg UInt32.toNat e
+          rw [UInt32.toNat_ofNat_of_lt' (show findP (fun c => !isSafe c) w < 4294967296 by omega),
+            UInt32.toNat_ofNat_of_lt' (show w.length < 4294967296 by omega)] at this
+          exact (by assumption : findP (fun c => !isSafe c) w ≠ w.length) this
+      have hcond := me_bin (o := .ne) (m := m) (by decide) (by decide) (ev_var (Env.get?_set_self' loc "_u" _ hu0)) hcnt
+        (show evalBin .ne _ _ = .ok (.bool (unsafeVal (.str w))) by simp only [evalBin, hne])
+      cases hux : unsafeVal (.str w)
+      · rw [hux] at hcond
+        refine ex_cond (β := false) hcond ?_
+        simp only [Bool.false_eq_true, if_false]
+        refine ex_cons rfl ?_
+        exact ih _ (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+          (by rw [Env.get?_set_ne _ (by decide)]; exact hrow) (by rw [Env.get?_set_self, hu0]; rfl) kr'
+          (fun hs loc' hA hu' => kc (fun x hx => by
+            rcases List.mem_cons.mp hx with rfl | hx
+            · exact hux
+            · exact hs x hx) loc' (fun y hy => (hA y hy).trans (Env.get?_set_ne _ hy _)) hu')
+      · rw [hux] at hcond
+        refine ex_cond (β := true) hcond ?_
+        simp only [if_true]
+        exact ex_ret (by simp only [execAt, bind, Except.bind]; rfl) (kr ⟨_, List.mem_cons_self, hux⟩ _)
     | _ =>
       simp only [List.nil_append]
       have hsafe : unsafeVal v = false := by
@@ -1160,7 +1222,11 @@ theorem printVal_len {m : Mem} {o : Path} {f : Fld} {v : Val} (hF : FldRep m o f
     have := Amcc.Gen.Varlen.rep_length_le hR
     rw [hk]; simp only [printVal, strOut, maxWidth]
     split <;> simp_all <;> omega
-  · next k hk hk' =>
+  · next N hk =>
+    obtain ⟨w, rfl, hl, -, -⟩ := hF
+    rw [hk]; simp only [printVal, strOut, maxWidth]
+    split <;> simp_all <;> omega
+  · next k hk hk' hk'' =>
     obtain ⟨hv, -⟩ := hF
     cases hkk : f.kind <;> rw [hkk] at hv <;> simp only [maxWidth]
     · cases v <;> simp only [ValidV] at hv; exact decStr_len_lt (by omega) (by decide)
@@ -1177,6 +1243,7 @@ theorem printVal_len {m : Mem} {o : Path} {f : Fld} {v : Val} (hF : FldRep m o f
     · cases v <;> simp only [ValidV] at hv; next b => cases b <;> simp [printVal]
     · exact absurd hkk (hk _)
     · exact absurd hkk (hk' _)
+    · exact absurd hkk (hk'' _)
 
 theorem pieces_len : ∀ (fs : List Fld) (r : Row), (∀ p ∈ fs.zip r, (printVal p.2).length ≤ maxWidth p.1.kind) →
     ((fs.zip r).flatMap (fun p => piece p.1 p.2)).length ≤
