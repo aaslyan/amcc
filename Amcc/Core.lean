@@ -120,3 +120,5 @@ schemas' Lean files (`Amcc/Generated/`) are what `amcc` writes, so the tool
 must build while they are stale. `Amcc.lean`, the build closure, imports
 this and them; a new module goes here.
 -/
+-- card `varlen`
+import Amcc.Gen.VarlenProof
