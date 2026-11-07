@@ -1,0 +1,26 @@
+dmmeta.ctype  ctype:Hist    comment:"Root: an array of ticks, a pool of series"
+dmmeta.ctype  ctype:Tick    comment:"A tick, with an inline struct"
+dmmeta.ctype  ctype:Stamp   comment:"A struct held by value"
+dmmeta.ctype  ctype:Series  comment:"A pooled row owning an array of points"
+dmmeta.ctype  ctype:Point   comment:"A point"
+
+dmmeta.field  field:Stamp.sec      arg:u64    reftype:Val    comment:"Seconds"
+dmmeta.field  field:Stamp.seq      arg:u32    reftype:Val    comment:"Sequence"
+
+dmmeta.field  field:Tick.px        arg:u64    reftype:Val    comment:"Price"
+dmmeta.field  field:Tick.live      arg:bool   reftype:Val    comment:"Flag"
+dmmeta.field  field:Tick.at        arg:Stamp  reftype:Val    comment:"A struct-valued field"
+
+dmmeta.field  field:Point.x        arg:u32    reftype:Val    comment:"Abscissa"
+dmmeta.field  field:Point.y        arg:u64    reftype:Val    comment:"Ordinate"
+
+dmmeta.field  field:Series.id      arg:u64    reftype:Pkey   comment:"Series id"
+dmmeta.field  field:Series.point   arg:Point  reftype:Tary   comment:"The series' points (row-owned)"
+
+dmmeta.field  field:Hist.tick         arg:Tick    reftype:Tary   comment:"Ticks (root-owned)"
+dmmeta.field  field:Hist.series_pool  arg:Series  reftype:Tpool  comment:"Series rows"
+
+dmmeta.tary   field:Hist.tick      aliased:N
+dmmeta.tary   field:Series.point   aliased:N
+
+amcc.root  ctype:Hist  comment:""

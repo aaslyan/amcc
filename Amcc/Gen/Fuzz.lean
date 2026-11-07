@@ -376,7 +376,11 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
           || !varlenOracle fd st.m m' vs r || !fbufOracle p fd st.m m' vs r then
         some ({ st with m := m', freed }, "requirement")
       else ({ st with m := m', freed } : St).result fd.ret r
-    | .error (.trap k) => some (st, s!"trap {k}")
+    -- card `tary-rest`: a position past the end is a precondition (`amc`
+    -- exits), not drawn
+    | .error (.trap k) =>
+      if k == Tary.trapBadIndex && (fd.name.endsWith "_AllocNAt" || fd.name.endsWith "_AllocAt") then none
+      else some (st, s!"trap {k}")
     | .error _ => none
   | .set s h f a => do
     let ty ← fieldTy? p s f
