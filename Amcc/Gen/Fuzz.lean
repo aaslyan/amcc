@@ -46,6 +46,10 @@ inductive Op where
   | set (s : Ident) (h : Nat) (f : Ident) (a : Arg)
   | get (s : Ident) (h : Nat) (f : Ident)
   | kill (h : Nat)
+  /-- card `cursors`: a whole walk of the cursor `<pre>` (`Reset`, then
+  `ValidQ`, `Access`, `Next` until `ValidQ` is false) on a fresh zero cursor,
+  answered by the rows visited. -/
+  | walk (pre : Ident) (args : List Arg)
   deriving Repr, Inhabited
 
 def Arg.render : Arg → String
@@ -59,6 +63,7 @@ def Op.render : Op → String
   | .set s h f a => s!"set {s} h{h} {f} {a.render}"
   | .get s h f => s!"get {s} h{h} {f}"
   | .kill h => s!"kill h{h}"
+  | .walk pre as => " ".intercalate (["walk", pre] ++ as.map Arg.render)
 
 structure Handle where
   v : Value
@@ -369,6 +374,27 @@ def cascFreed (p : Program) (st : St) (fd : FunDef) : List Value :=
     | _ => []
   | none => []
 
+/-- card `cursors`: the walk of cursor `pre` at `cp`, at most `k` steps (a
+walk that does not end is undefined here, and dropped): the rows `Access`
+hands back, as handles. -/
+def walkLoop (p : Program) (pre : Ident) (cp : Value) (ety : Option ValTy) :
+    Nat → Mem → St → List String → Option (St × List String)
+  | 0, _, _, _ => none
+  | k + 1, m, st, acc =>
+    match callFun p m (pre ++ "_ValidQ") [cp] with
+    | .ok (_, some (.bool false)) => some ({ st with m := m }, acc)
+    | .ok (_, some (.bool true)) =>
+      match callFun p m (pre ++ "_Access") [cp] with
+      | .ok (_, r) =>
+        match ({ st with m := m } : St).result ety r with
+        | some (st', h) =>
+          match callFun p m (pre ++ "_Next") [cp] with
+          | .ok (m', _) => walkLoop p pre cp ety k m' st' (acc ++ [h])
+          | .error _ => none
+        | none => none
+      | .error _ => none
+    | _ => none
+
 /-- Run one operation. `none` when the semantics rejects it. A trap is not a
 rejection — it is the program stopping, which C does too — so it comes back
 as the answer `trap k`, and the caller ends the sequence there. -/
@@ -420,6 +446,19 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
     | .ptr (.strct t) => st.handle v t
     | _ => some (st, renderScalar v)
   | .kill _ => some (st, "")
+  -- card `cursors`
+  | .walk pre as => do
+    let rs ← p.funs.find? (fun d => d.name == pre ++ "_Reset")
+    if rs.params.length != as.length + 1 then none
+    let vs ← (rs.params.drop 1 |>.zip as).mapM (fun (pt, a) => st.argVal pt.2 a)
+    let z ← Env.get? (zeroTable p.structs) pre
+    let b := st.m.next
+    let cp : Value := .ptr ⟨.blk b, []⟩
+    let m0 : Mem := { st.m with hp := (b, z) :: st.m.hp, next := b + 1 }
+    let (m1, _) ← (callFun p m0 (pre ++ "_Reset") (cp :: vs)).toOption
+    let ety : Option ValTy := ((p.funs.find? (fun d => d.name == pre ++ "_Access")).bind (·.ret))
+    let (st', hs) ← walkLoop p pre cp ety 100000 m1 st []
+    some (st', " ".intercalate ("walk" :: hs))
 
 /-! ## Drawing operations -/
 
@@ -462,6 +501,28 @@ structure Info where
   per-row function of a root-owned `Varlen` or `Fbuf`): handle 0 is then the
   root global, on both sides (cards `varlen`, `fbuf`). -/
   root : Option Ident := none
+  /-- card `cursors`: each cursor's prefix `<Owner>_<f>_<k>` and the types of
+  `Reset`'s arguments after the cursor (the owner, or none under the root). -/
+  curs : List (Ident × List ValTy × Ident) := []
+
+/-- card `cursors`: the cursors of a program: a `<pre>_Reset` whose first
+parameter points at the struct `<pre>`. -/
+def cursorsOf (p : Program) : List (Ident × List ValTy × Ident) :=
+  p.funs.filterMap (fun fd =>
+    if !fd.name.endsWith "_Reset" then none else
+    let pre := fd.name.dropRight 6
+    let et := match (p.funs.find? (fun g => g.name == pre ++ "_Access")).bind (·.ret) with
+      | some (.ptr (.strct u)) => u
+      | _ => ""
+    match fd.params with
+    | (_, .ptr (.strct s)) :: ps => if s == pre then some (pre, ps.map (·.2), et) else none
+    | _ => none)
+
+/-- card `cursors`: a function of a cursor (it takes the cursor first). -/
+def cursFun (cs : List (Ident × List ValTy × Ident)) (fd : FunDef) : Bool :=
+  match fd.params with
+  | (_, .ptr (.strct s)) :: _ => cs.any (·.1 == s)
+  | _ => false
 
 def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   let d := d0.layoutSorted.withBuiltins
@@ -480,7 +541,7 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   let fullTraps : List String := p.funs.filterMap (fun fd =>
     if endsWithOp fd.name "rowid_Get" then some (fd.name.dropRight 9 ++ "Alloc") else none)
   { funs := p.funs.filter (fun fd => !helperOps.any (endsWithOp fd.name) && !guarded.contains fd.name &&
-      !fullTraps.contains fd.name)
+      !fullTraps.contains fd.name && !cursFun (cursorsOf p) fd)
   , fields := d.ctypes.filterMap (fun c =>
       if c.scalar.isSome then none
       else
@@ -502,7 +563,8 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   , bytes := p.structs.flatMap (fun sd => sd.fields.filterMap (fun (f, t) =>
       match t with
       | .arr (.scalar .u8) k => some (sd.name, f, k)
-      | _ => none)) }
+      | _ => none))
+  , curs := cursorsOf p }
 
 def weight (faults : Bool) (f : String) : Nat :=
   -- with faults injected, a pool's trapping `Alloc` ends the run at its first
@@ -583,7 +645,13 @@ def viaFree (inf : Info) (st : St) (s : Ident) (h : Nat) (f : Ident) : Bool :=
 
 def drawOp (faults : Bool) (inf : Info) (st : St) (r : Rng) : Rng × Option Op :=
   let (r, kind) := r.next 100
-  if kind < 75 then
+  -- card `cursors`: one draw in twenty walks a cursor
+  if kind < 5 && !inf.curs.isEmpty then
+    let (r, k) := r.next inf.curs.length
+    let (pre, ts, _) := inf.curs[k]!
+    let (r, as) := ts.foldl (fun (r, as) t => let (r, a) := drawArg st r t; (r, as ++ [a])) (r, [])
+    (r, some (.walk pre as))
+  else if kind < 75 then
     let (r, fd?) := pickWeighted faults r inf.funs inf.often
     match fd? with
     | none => (r, none)
@@ -849,6 +917,12 @@ def driver (stem : String) (inf : Info) : String :=
     let args := ", ".intercalate (fd.params.zipIdx.map (fun ((_, t), i) => parseArg (i + 2) t))
     s!"    if (!strcmp(tok[1], \"{fd.name}\")) \{ {printRes s!"{fd.name}({args})" fd.ret} continue; }\n"))
   let fields := String.join (inf.fields.flatMap (fun (s, fs) => fs.map (fun (f, t) => fieldCase s f t)))
+  -- card `cursors`: a walk on a zero cursor, the rows on one line
+  let walks := String.join (inf.curs.map (fun (pre, ts, et) =>
+    let args := String.join (ts.zipIdx.map (fun (t, i) => ", " ++ parseArg (i + 2) t))
+    s!"    if (!strcmp(tok[1], \"{pre}\")) \{ struct {pre} c; memset(&c, 0, sizeof c); {pre}_Reset(&c{args}); " ++
+      s!"printf(\"walk\"); while ({pre}_ValidQ(&c)) \{ printf(\" h%d\", ptr_h({pre}_Access(&c), \"{et}\")); {pre}_Next(&c); } " ++
+      "printf(\"\\n\"); continue; }\n"))
   s!"// Replays amcc --fuzz operations against {stem}_gen.c. Generated by AMCC.
 #include \"{stem}_gen.h\"
 #include <stdio.h>
@@ -879,14 +953,18 @@ static int HN;
 static void *arg_ptr(const char *t) \{ return t[0] == 'h' ? H[atoi(t + 1)] : NULL; }
 /* A handle is an address and the struct it points at: a row and its first
    field (an inline array's element, say) share an address. */
+static int ptr_h(const void *p, const char *t) \{
+  for (int i = HN - 1; i >= 0; i--) if (L[i] && H[i] == p && !strcmp(T[i], t)) return i;
+  H[HN] = (void *)p; T[HN] = t; L[HN] = 1; return HN++;
+}
 static void put_ptr(const void *p, const char *t) \{
   if (!p) \{ puts(\"null\"); return; }
-  for (int i = HN - 1; i >= 0; i--) if (L[i] && H[i] == p && !strcmp(T[i], t)) \{ printf(\"h%d\\n\", i); return; }
-  H[HN] = (void *)p; T[HN] = t; L[HN] = 1; printf(\"h%d\\n\", HN); HN++;
+  printf(\"h%d\\n\", ptr_h(p, t));
 }
 {spanHelpers inf}
 int main(int argc, char **argv) \{
   (void)arg_ptr; (void)put_ptr;  /* a schema may hand no pointer in or out */
+  (void)ptr_h;
 {match inf.root with
   | some R => s!"  H[0] = (void *)&g_{R}; T[0] = \"{R}\"; L[0] = 1; HN = 1;  /* the root is handle 0 */\n"
   | none => ""}  if (argc > 1) FAULT_EVERY = strtoul(argv[1], NULL, 10);
@@ -899,6 +977,9 @@ int main(int argc, char **argv) \{
     for (char *t = strtok(line, \" \\n\"); t && n < 64; t = strtok(NULL, \" \\n\")) tok[n++] = t;
     if (n == 0) continue;
     if (!strcmp(tok[0], \"kill\")) \{ L[atoi(tok[1] + 1)] = 0; continue; }
+    if (!strcmp(tok[0], \"walk\")) \{
+{walks}      printf(\"unknown %s\\n\", tok[1]); continue;
+    }
     if (!strcmp(tok[0], \"call\")) \{
 {calls}      printf(\"unknown %s\\n\", tok[1]); continue;
     }

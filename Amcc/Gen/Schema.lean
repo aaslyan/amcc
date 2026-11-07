@@ -10,6 +10,7 @@ import Amcc.Gen.Lary
 import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
 import Amcc.Gen.Cascdel
+import Amcc.Gen.Curs
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -346,6 +347,27 @@ def getOrCreates (d : Db) (ixs : List Indexed) : List FunDef :=
   ixs.filterMap fun ix => (getOrCreateOf d ixs ix).map fun (del, al, xm, k, kt) =>
     Cascdel.getOrCreateDef ix.ctx del al xm k kt
 
+/-! ### card `cursors` -/
+
+/-- A field's cursors (card `cursors`), by its reftype: every list, chained
+hash, array and heap gets them. `none`: the field has none (an open hash,
+an inline array of scalars, a value). -/
+def cursEmit (d : Db) (ix : Indexed) : Option Curs.CEmit :=
+  let c := ix.ctx
+  match ix.field.reftype with
+  | .Llist => some (Curs.llistEmit c)
+  | .Thash => if ix.openHash then none else some (Curs.thashEmit c)
+  | .Ptrary | .Lary | .Tary => some (Curs.arrEmit c c.args)
+  | .Inlary =>
+    match (d.find? ix.field.arg).bind Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
+    | none, some _ =>
+      -- a fixed `Inlary`'s `N` takes no parent
+      if (Inlary.counted? d ix.ownerName ix.field.name).isSome then some (Curs.arrEmit c c.args)
+      else some (Curs.arrEmit c [])
+    | _, _ => none
+  | .Bheap => some (Curs.bheapEmit c)
+  | _ => none
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
   let d := d0.layoutSorted
@@ -388,12 +410,14 @@ def genSchema (d0 : Db) : Except String Program := do
   -- card `ssim-read`: each `cfmt` ctype's reader and printer, then the
   -- library functions they call
   let ssim ← Templates.Ssim.gen full
+  let curs := ixs.filterMap (cursEmit full)   -- card `cursors`
   let p : Program :=
-    { structs
+    { structs := structs ++ curs.flatMap (·.structs)
     , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
     , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs)
         ++ (cascdels full ixs).filterMap (fun (ix, del) => cascdelDef ix del)   -- card `cascdel`
         ++ getOrCreates full ixs
+        ++ curs.flatMap (·.funs)   -- card `cursors`
         ++ ssim }
   -- `span_eq`, for a string-keyed `Thash` (card `thash-strkey`)
   return if ssim.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p

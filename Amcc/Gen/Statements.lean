@@ -1370,6 +1370,19 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
         s!"ctx_{t}.owner {fbufKindTerm k} {n} {i}"
   | _ => none
 
+/-! ### card `cursors` -/
+
+/-- A field's cursor functions (`Schema.cursEmit`), as text. -/
+def cursTerm (d : Dmmeta.Db) (ix : Indexed) : Option String :=
+  let t := tag ix
+  (cursEmit d ix).map fun _ =>
+    match ix.field.reftype with
+    | .Llist => s!"(Curs.llistEmit ctx_{t}).funs"
+    | .Thash => s!"(Curs.thashEmit ctx_{t}).funs"
+    | .Bheap => s!"(Curs.bheapEmit ctx_{t}).funs"
+    | .Inlary => if inlaryCounted d ix then s!"(Curs.arrEmit ctx_{t} ctx_{t}.args).funs" else s!"(Curs.arrEmit ctx_{t} []).funs"
+    | _ => s!"(Curs.arrEmit ctx_{t} ctx_{t}.args).funs"
+
 /-- The check file: the generator re-run on the spec, its output compared with
 `program`. Kept out of the client's file because the re-run is the slow part
 (it interprets the whole generator); the smoke test builds it. It imports the
@@ -2243,6 +2256,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
         if cs.isEmpty then [] else [s!"[{", ".intercalate (cs.map (fun (ix, del) => cascdelTerm ix del))}]"])
     ++ (let gs := getOrCreateIxs d ixs
         if gs.isEmpty then [] else [s!"[{", ".intercalate (gs.map (fun (ix, a) => getOrCreateTerm ix a))}]"])
+    ++ ixs.filterMap (cursTerm d)   -- card `cursors`
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
