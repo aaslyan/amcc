@@ -609,6 +609,29 @@ and `algo_lib`:
 - **`i64` is a builtin** stored as its two's complement `u64`; an `i64` sort
   key is rejected (the ordered indexes compare unsigned).
 
+### 3.11 `Varlen`: the tail is inline (card `varlen`)
+
+In `amc` a `Varlen` field is the bytes after a message struct:
+`$name_Addr` is `(u8*)&parent + sizeof(parent)` and the element count comes
+from the message's length field (`dmmeta.lenfld`) or a `$name_end` offset.
+AMCC's memory is a tree of typed values with nothing past the end of a
+struct, so (`Templates/Varlen.lean`):
+
+- **The tail is stored inline**: `uint8_t f[K]` and a count `uint32_t n_f`
+  added to the owner. `K` is the field's `dmmeta.inlary` `max`, else 1024.
+  No `sizeof` arithmetic and no length field; the count is AMCC's.
+- **`ReadStrptrMaybe(row, s)` refuses `|s| > K`** (returns `false`, row
+  unchanged) and otherwise sets the tail to `s`; `amc` appends to the
+  growing message buffer and always returns `true`.
+- **`Getary` returns a read-only `amcc_span`**, not a writable `aryptr`.
+- **`Addr` returns `&row->f[0]`**, of no further use without pointer
+  arithmetic, which CSubset lacks.
+- **`Init` resets the count for every tail**, the last one included (`amc`
+  resets only a non-last field's `$name_end`).
+- **Elements are bytes** (`arg:u8` or `char`); other element types are
+  rejected. **`curs` is not emitted**: a loop over `Getary`'s span does the
+  same walk. `Print` is card `varlen-ssim`.
+
 ---
 
 ## 4. The schema generator of round 1 (`Amcc/Gen/`)

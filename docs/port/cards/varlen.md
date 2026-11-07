@@ -12,7 +12,7 @@
 | reference template | `Templates/Smallstr.lean` + `Gen/SmallstrStrptr.lean` (a per-field template adding fields to its owner; memory-level call specifications; the copy loop by `ex_forN_inv`) |
 | shared files touched | `Dmmeta.lean` (one `AttrTag.fits` arm: an `inlary` record may describe a `Varlen`), `Gen/Schema.lean` (`generated`, an `emitField` arm), `Gen/Statements.lean` (a `Varlen` section), `scripts/Statements.lean`, `Core.lean`, `docs/API.md`, `docs/DIVERGENCE.md` (§3.11), `docs/port/catalog.tsv` |
 | budget | S1–S2 1 h, S3 1 h, S4 4 h, S5 1 h |
-| status | S0 |
+| status | S6 (proved; report `docs/port/reports/varlen.md`) |
 
 ## 1. Scope
 
@@ -147,11 +147,11 @@ traps (subscripts `< K`, span reads `< s.n`).
 
 ## 7. Acceptance checklist
 
-- [ ] every catalog row in §0 is `proved` or `excluded` with a reason (`Print`: card `varlen-ssim`)
-- [ ] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`, `smoke.sh`)
-- [ ] `docs/API.md` section added; `docs/DIVERGENCE.md` §3.11 added
-- [ ] report written (`docs/port/reports/varlen.md`)
+- [x] every catalog row in §0 is `proved` or `excluded` with a reason (`Print`: card `varlen-ssim`)
+- [x] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`, `smoke.sh`)
+- [x] `docs/API.md` section added; `docs/DIVERGENCE.md` §3.11 added
+- [x] report written (`docs/port/reports/varlen.md`)
 
 ## 8. Files to read
 

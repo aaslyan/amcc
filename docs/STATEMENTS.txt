@@ -2724,6 +2724,208 @@ Amcc.Gen.Tpool.reserve_spec :
                           (k < n.toNat → ∃ r rest, m'.ah = CSubset.AllocEv.refuse r :: rest) ∧
                             Amcc.Logic.PWrites (Amcc.Gen.Tpool.ReserveW c o m) m m'
 
+Amcc.Gen.Varlen.addr_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).addr =
+        Except.ok (Templates.Varlen.addrDef (Templates.Varlen.names owner fld) owner fld) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+        Amcc.Gen.Varlen.Rep fld K m o v →
+          0 < K →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).addr
+                  [CSubset.Value.ptr o] =
+                Except.ok (m, some (CSubset.Value.ptr (Amcc.Gen.Inlary.elemP o fld 0)))
+
+Amcc.Gen.Varlen.getary_rep :
+  ∀ {fld : CSubset.Ident} {K : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+    Amcc.Gen.Varlen.Rep fld K m o v →
+      Amcc.Gen.Smallstr.SpanRep m (CSubset.fldPath o fld) 0 (List.length v) v
+
+Amcc.Gen.Varlen.getary_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).getary =
+        Except.ok (Templates.Varlen.getaryDef (Templates.Varlen.names owner fld) owner fld) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+        Amcc.Gen.Varlen.Rep fld K m o v →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).getary
+                [CSubset.Value.ptr o] =
+              Except.ok (m, some (CSubset.Value.span (CSubset.fldPath o fld) 0 (List.length v)))
+
+Amcc.Gen.Varlen.init_rep :
+  ∀ {fld : CSubset.Ident} {K : Nat} {m : CSubset.Mem} {o : CSubset.Path} {bs : Amcc.Gen.Varlen.Str},
+    Amcc.Logic.rdP m o fld = some (CSubset.Value.arr (List.map CSubset.Value.u8 bs)) →
+      List.length bs = K →
+        ∀ {w0 : CSubset.Value},
+          Amcc.Logic.rdP m o (Amcc.Gen.Smallstr.cntF fld) = some w0 →
+            Amcc.Gen.Varlen.Rep fld K
+              (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u32 0)) o []
+
+Amcc.Gen.Varlen.init_spec :
+  ∀ {owner fld : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).init =
+        Except.ok (Templates.Varlen.initDef (Templates.Varlen.names owner fld) owner) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {w0 : CSubset.Value},
+        Amcc.Logic.rdP m o (Amcc.Gen.Smallstr.cntF fld) = some w0 →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).init [CSubset.Value.ptr o] =
+              Except.ok
+                (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u32 0), none)
+
+Amcc.Gen.Varlen.init_writes :
+  ∀ {fld : CSubset.Ident} (m : CSubset.Mem) (o : CSubset.Path) (w : CSubset.Value),
+    Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m
+      (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) w)
+
+Amcc.Gen.Varlen.n_init :
+  ∀ {owner fld : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).size =
+        Except.ok (Templates.Varlen.sizeDef (Templates.Varlen.names owner fld) owner) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {w0 : CSubset.Value},
+        Amcc.Logic.rdP m o (Amcc.Gen.Smallstr.cntF fld) = some w0 →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d
+                (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u32 0))
+                (Templates.Varlen.names owner fld).size [CSubset.Value.ptr o] =
+              Except.ok
+                (Amcc.Logic.wrP m o (Amcc.Gen.Smallstr.cntF fld) (CSubset.Value.u32 0),
+                  some (CSubset.Value.u32 0))
+
+Amcc.Gen.Varlen.n_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).size =
+        Except.ok (Templates.Varlen.sizeDef (Templates.Varlen.names owner fld) owner) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+        Amcc.Gen.Varlen.Rep fld K m o v →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).size [CSubset.Value.ptr o] =
+              Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat (List.length v))))
+
+Amcc.Gen.Varlen.readStrptr_getary :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).readStrptr =
+        Except.ok (Templates.Varlen.readStrptrDef (Templates.Varlen.names owner fld) owner fld K) →
+      CSubset.lookupFun p (Templates.Varlen.names owner fld).getary =
+          Except.ok (Templates.Varlen.getaryDef (Templates.Varlen.names owner fld) owner fld) →
+        K < 2 ^ 32 →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+            Amcc.Gen.Varlen.Rep fld K m o v →
+              ∀ {P : CSubset.Path} {off len : Nat} {s : Amcc.Gen.Varlen.Str},
+                Amcc.Gen.Smallstr.SpanRep m P off len s →
+                  List.length s ≤ K →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).readStrptr
+                              [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                            Except.ok (m', some (CSubset.Value.bool true)) ∧
+                          Amcc.Logic.callAt p d m' (Templates.Varlen.names owner fld).getary
+                                [CSubset.Value.ptr o] =
+                              Except.ok
+                                (m',
+                                  some
+                                    (CSubset.Value.span (CSubset.fldPath o fld) 0
+                                      (List.length s))) ∧
+                            Amcc.Gen.Smallstr.SpanRep m' (CSubset.fldPath o fld) 0 (List.length s) s
+
+Amcc.Gen.Varlen.readStrptr_long :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).readStrptr =
+        Except.ok (Templates.Varlen.readStrptrDef (Templates.Varlen.names owner fld) owner fld K) →
+      K < 2 ^ 32 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+          Amcc.Gen.Varlen.Rep fld K m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Amcc.Gen.Varlen.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                K < List.length s →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).readStrptr
+                        [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                      Except.ok (m, some (CSubset.Value.bool false))
+
+Amcc.Gen.Varlen.readStrptr_ok :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).readStrptr =
+        Except.ok (Templates.Varlen.readStrptrDef (Templates.Varlen.names owner fld) owner fld K) →
+      K < 2 ^ 32 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+          Amcc.Gen.Varlen.Rep fld K m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Amcc.Gen.Varlen.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                List.length s ≤ K →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).readStrptr
+                            [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                          Except.ok (m', some (CSubset.Value.bool true)) ∧
+                        Amcc.Gen.Varlen.Rep fld K m' o s ∧
+                          Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Varlen.readStrptr_self :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).readStrptr =
+        Except.ok (Templates.Varlen.readStrptrDef (Templates.Varlen.names owner fld) owner fld K) →
+      K < 2 ^ 32 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+          Amcc.Gen.Varlen.Rep fld K m o v →
+            ∀ {a b : Nat},
+              a + b ≤ List.length v →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).readStrptr
+                          [CSubset.Value.ptr o, CSubset.Value.span (CSubset.fldPath o fld) a b] =
+                        Except.ok (m', some (CSubset.Value.bool true)) ∧
+                      Amcc.Gen.Varlen.Rep fld K m' o (List.take b (List.drop a v)) ∧
+                        Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Varlen.readStrptr_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).readStrptr =
+        Except.ok (Templates.Varlen.readStrptrDef (Templates.Varlen.names owner fld) owner fld K) →
+      K < 2 ^ 32 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+          Amcc.Gen.Varlen.Rep fld K m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Amcc.Gen.Varlen.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).readStrptr
+                          [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                        Except.ok (m', some (CSubset.Value.bool (decide (List.length s ≤ K)))) ∧
+                      Amcc.Gen.Varlen.Rep fld K m' o (Amcc.Gen.Varlen.readM K v s) ∧
+                        Amcc.Logic.PWrites (Amcc.Gen.Smallstr.Foot o fld) m m'
+
+Amcc.Gen.Varlen.readStrptr_src :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Varlen.names owner fld).readStrptr =
+        Except.ok (Templates.Varlen.readStrptrDef (Templates.Varlen.names owner fld) owner fld K) →
+      K < 2 ^ 32 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+          Amcc.Gen.Varlen.Rep fld K m o v →
+            ∀ {P : CSubset.Path} {off len : Nat} {s : Amcc.Gen.Varlen.Str},
+              Amcc.Gen.Smallstr.SpanRep m P off len s →
+                P ≠ CSubset.fldPath o fld →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (Templates.Varlen.names owner fld).readStrptr
+                            [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                          Except.ok (m', some (CSubset.Value.bool (decide (List.length s ≤ K)))) ∧
+                        Amcc.Gen.Smallstr.SpanRep m' P off len s
+
+Amcc.Gen.Varlen.rep_bound :
+  ∀ {fld : CSubset.Ident} {K : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+    Amcc.Gen.Varlen.Rep fld K m o v → List.length v < 2 ^ 32
+
+Amcc.Gen.Varlen.rep_length_le :
+  ∀ {fld : CSubset.Ident} {K : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+    Amcc.Gen.Varlen.Rep fld K m o v → List.length v ≤ K
+
+Amcc.Gen.Varlen.rep_spanRep :
+  ∀ {fld : CSubset.Ident} {K : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Varlen.Str},
+    Amcc.Gen.Varlen.Rep fld K m o v →
+      ∀ {a b : Nat},
+        a + b ≤ List.length v →
+          Amcc.Gen.Smallstr.SpanRep m (CSubset.fldPath o fld) a b (List.take b (List.drop a v))
+
 Amcc.Gen.Xref.unxref_spec :
   ∀ {p : CSubset.Program} {elem : CSubset.Ident} {is : List (Amcc.Gen.Xref.Ix p)} {q : CSubset.Path}
     {D : Nat} {m : CSubset.Mem},

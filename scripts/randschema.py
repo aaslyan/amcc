@@ -11,7 +11,8 @@ two elements (Inlary of a ctype) whose elements own indexes; index fields
 points up to; an xref for every index field,
 with a random insertion condition and the up-pointer as its via; inline
 strings (Smallstr, rpascal or rightpad) on row ctypes, drawn from a second
-stream so that the rest of a seed's schema is as before. Field names
+stream so that the rest of a seed's schema is as before; byte tails (Varlen)
+last on row ctypes, from a third. Field names
 repeat across owners on purpose (amc names owner fields by field name).
 """
 import random
@@ -123,6 +124,12 @@ def main():
             fields.append((r, "code", "char", "Smallstr"))
             attrs.append(f"dmmeta.smallstr  field:{r}.code  length:{srnd.randint(1, 12)}"
                          "  strtype:rightpad  pad:\"' '\"  strict:N")
+    # card `varlen`: a byte tail, last on its row, from a third stream
+    vrnd = random.Random(seed * 104729 + 3)
+    for r in rows:
+        if vrnd.random() < 0.4:
+            fields.append((r, "tail", vrnd.choice(["char", "u8"]), "Varlen"))
+            attrs.append(f"dmmeta.inlary  field:{r}.tail  min:0  max:{vrnd.randint(1, 24)}  comment:\"\"")
 
     out.append("")
     for (o, n, a, rt) in fields:

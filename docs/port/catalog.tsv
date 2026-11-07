@@ -10,13 +10,13 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 1	Smallstr	Print	140	proved	ssim-read	as a field of C_Print (ssim_put_str)
 1	Smallstr	ReadStrptrMaybe	140	proved	ssim-read	length <= N and quote-safe bytes, then SetStrptr
 1	Smallstr	SetStrptr	140	proved	smallstr-strptr	Copy from strptr, clipping length
-1	Varlen	Addr	39	todo		
-1	Varlen	Getary	39	todo		Access var-length portion as an aryptr. Length is determined from one of the fields.
-1	Varlen	Init	39	todo		
-1	Varlen	N	39	todo		Return number of elements in varlen field
-1	Varlen	Print	39	todo		
-1	Varlen	ReadStrptrMaybe	39	todo		
-1	Varlen	curs	39	todo		
+1	Varlen	Addr	39	proved	varlen	
+1	Varlen	Getary	39	proved	varlen	Access var-length portion as an aryptr. Length is determined from one of the fields.
+1	Varlen	Init	39	proved	varlen	
+1	Varlen	N	39	proved	varlen	Return number of elements in varlen field
+1	Varlen	Print	39	todo	varlen-ssim	
+1	Varlen	ReadStrptrMaybe	39	proved	varlen	
+1	Varlen	curs	39	excluded	varlen	replaced by Getary and a loop over the span; no reference results in CSubset
 1	Fbuf	BeginRead	13	todo		Attach fbuf to Iohook for reading
 1	Fbuf	BeginWrite	13	todo		Attach fbuf to Iohook for writing
 1	Fbuf	EndRead	13	todo		Set EOF flag

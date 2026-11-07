@@ -111,7 +111,17 @@ def ssimSpecs : List Name :=
    ``Amcc.Gen.SsimModel.attrOf_none, ``Amcc.Gen.SsimModel.readAttrs_fail, ``Amcc.Gen.SsimModel.readAttrs_true,
    ``Amcc.Gen.SsimModel.read_perm, ``Amcc.Gen.SsimModel.read_missing, ``Amcc.Gen.SsimModel.print_none_iff]
 
+/-- `Varlen`'s theorems (card `varlen`, `Gen/VarlenProof.lean`); its `rep_*`
+are caught by the prefix. -/
+def varlenSpecs : List Name :=
+  [``Amcc.Gen.Varlen.init_spec, ``Amcc.Gen.Varlen.init_rep, ``Amcc.Gen.Varlen.init_writes, ``Amcc.Gen.Varlen.n_spec,
+   ``Amcc.Gen.Varlen.addr_spec, ``Amcc.Gen.Varlen.getary_spec, ``Amcc.Gen.Varlen.getary_rep,
+   ``Amcc.Gen.Varlen.readStrptr_spec, ``Amcc.Gen.Varlen.n_init, ``Amcc.Gen.Varlen.readStrptr_getary,
+   ``Amcc.Gen.Varlen.readStrptr_ok, ``Amcc.Gen.Varlen.readStrptr_long,
+   ``Amcc.Gen.Varlen.readStrptr_src, ``Amcc.Gen.Varlen.readStrptr_self]
+
 def isSpec (n : Name) : Bool :=
+  varlenSpecs.contains n ||
   spanSpecs.contains n ||
   spanLibSpecs.contains n ||
   ssimSpecs.contains n ||

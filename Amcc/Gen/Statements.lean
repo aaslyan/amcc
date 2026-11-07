@@ -214,6 +214,21 @@ def smallstrOps (t : String) (n : Nat) : List (String × String) :=
   , ("SetStrptr", s!"Templates.Smallstr.setStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}")
   , ("AddStrptr", s!"Templates.Smallstr.addStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
 
+/-! ### card `varlen`: a `Varlen` tail's five functions -/
+
+/-- The capacity of a `Varlen` field. -/
+def varlenCap (d : Dmmeta.Db) (ix : Indexed) : Nat :=
+  Templates.Varlen.capOf d ix.ownerName ix.field.name
+
+/-- `Varlen`'s functions for the field tagged `t` of capacity `n`. -/
+def varlenOps (t : String) (n : Nat) : List (String × String) :=
+  let nm := s!"(Templates.Varlen.names ctx_{t}.owner ctx_{t}.fld)"
+  [ ("Init", s!"Templates.Varlen.initDef {nm} ctx_{t}.owner")
+  , ("N", s!"Templates.Varlen.sizeDef {nm} ctx_{t}.owner")
+  , ("Addr", s!"Templates.Varlen.addrDef {nm} ctx_{t}.owner ctx_{t}.fld")
+  , ("Getary", s!"Templates.Varlen.getaryDef {nm} ctx_{t}.owner ctx_{t}.fld")
+  , ("ReadStrptrMaybe", s!"Templates.Varlen.readStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -258,6 +273,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Smallstr =>
       (smallstrLen d ix).map fun n =>
         ⟨ix, .Smallstr, (smallstrOps t n).map (fun (op, tm) => (op, tm, false))⟩
+    -- card `varlen`
+    | .Varlen => some ⟨ix, .Varlen, (varlenOps t (varlenCap d ix)).map (fun (op, tm) => (op, tm, false))⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -795,6 +812,45 @@ theorem {t}_{nm'} : type_of% ({term}) :=
 "
   return out
 
+/-- One `Varlen` field's section (card `varlen`): the lookups by `amc`'s
+names, and each theorem of `Amcc.Gen.Varlen` for the field. -/
+def varlenSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let n := varlenCap d ix
+  let nm := s!"(Templates.Varlen.names ctx_{t}.owner ctx_{t}.fld)"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Varlen`, {n} bytes) -/\n\n"
+  for (op, tm, _) in pf.ops do
+    let acc := match op with
+      | "Init" => "init" | "N" => "size" | "Addr" => "addr" | "Getary" => "getary"
+      | _ => "readStrptr"
+    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program {nm}.{acc} = .ok ({tm}) := by rfl\n"
+  out := out ++ "\n"
+  let base := s!"ctx_{t}.owner ctx_{t}.fld"
+  let lkR := s!"{t}_lk_ReadStrptrMaybe"
+  for (nm', thm, args) in [("Init", "init_spec", s!"{base} program {t}_lk_Init"),
+      ("InitRep", "init_rep", s!"ctx_{t}.fld {n}"), ("InitWrites", "init_writes", s!"ctx_{t}.fld"),
+      ("N", "n_spec", s!"{base} {n} program {t}_lk_N"),
+      ("Addr", "addr_spec", s!"{base} {n} program {t}_lk_Addr"),
+      ("Getary", "getary_spec", s!"{base} {n} program {t}_lk_Getary"),
+      ("GetaryRep", "getary_rep", s!"ctx_{t}.fld {n}"),
+      ("ReadStrptrMaybe", "readStrptr_spec", s!"{base} {n} program {lkR} (by decide)"),
+      ("NInit", "n_init", s!"{base} program {t}_lk_N"),
+      ("ReadStrptrGetary", "readStrptr_getary",
+        s!"{base} {n} program {lkR} {t}_lk_Getary (by decide)"),
+      ("RepLengthLe", "rep_length_le", s!"ctx_{t}.fld {n}"),
+      ("ReadStrptrOk", "readStrptr_ok", s!"{base} {n} program {lkR} (by decide)"),
+      ("ReadStrptrLong", "readStrptr_long", s!"{base} {n} program {lkR} (by decide)"),
+      ("ReadStrptrSrc", "readStrptr_src", s!"{base} {n} program {lkR} (by decide)"),
+      ("ReadStrptrSelf", "readStrptr_self", s!"{base} {n} program {lkR} (by decide)")] do
+    let term := s!"@Varlen.{thm} {args}"
+    out := out ++ s!"/-- `{ix.ownerName}.{ix.field.name}`: `Varlen.{thm}` for this field. -/
+theorem {t}_{nm'} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- A proved field's section, by its reftype. -/
 def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   match pf.rt with
@@ -806,6 +862,8 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Tary => tarySection pf
   | .Bheap => bheapSection pf
   | .Smallstr => smallstrSection d pf
+  -- card `varlen`
+  | .Varlen => varlenSection d pf
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -841,6 +899,10 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
     (smallstrLen d ix).map fun n =>
       s!"Templates.Smallstr.defsFor (Templates.Smallstr.names ctx_{t}.owner ctx_{t}.fld) " ++
         s!"ctx_{t}.owner ctx_{t}.fld {n}"
+  -- card `varlen`
+  | .Varlen =>
+    some (s!"Templates.Varlen.defsFor (Templates.Varlen.names ctx_{t}.owner ctx_{t}.fld) " ++
+      s!"ctx_{t}.owner ctx_{t}.fld {varlenCap d ix}")
   | _ => none
 
 /-- The check file: the generator re-run on the spec, its output compared with
@@ -1761,6 +1823,8 @@ end Generated.{stem}
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
     else if pf.rt == .Smallstr then
       "import Amcc.Gen.SmallstrProof\nimport Amcc.Gen.SmallstrStrptr\n"
+    -- card `varlen`
+    else if pf.rt == .Varlen then "import Amcc.Gen.VarlenProof\n"
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

@@ -523,6 +523,36 @@ Hypotheses: as for the four above (`lookupFun`, `N < 256`, `Rep f N m o v`),
 and `SpanRep` for the source. `AddStrptr` from its own array straddling the
 count is not specified (`docs/DIVERGENCE.md` §3.9).
 
+## `Varlen` (`Amcc.Gen.Varlen`, `Amcc/Gen/VarlenProof.lean`, card `varlen`)
+
+A byte tail `f` of capacity `K` on `C`: `uint8_t f[K]` and `uint32_t n_f` on
+the row (`docs/DIVERGENCE.md` §3.11). `Rep f K m o v`: the array is `K`
+bytes, the count is `|v| ≤ K`, the first `|v|` bytes are `v`.
+`readM K v s = if |s| ≤ K then s else v`. `SpanRep` is `Smallstr`'s.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `init_spec`, `init_rep` | `Init(o)` | — | `Rep … []` (any `K` bytes, a readable count) | `n_f` (`init_writes`) |
+| `n_spec` | `N(o)` | `.u32 v.length` | unchanged | nothing |
+| `addr_spec` | `Addr(o)`, `0 < K` | `.ptr (elemP o f 0)` | unchanged | nothing |
+| `getary_spec`, `getary_rep` | `Getary(o)` | `.span (fldPath o f) 0 v.length`, reading `v` | unchanged | nothing |
+| `readStrptr_spec` | `ReadStrptrMaybe(o, s)`, any source | `.bool (decide (s.length ≤ K))` | `Rep … (readM K v s)` | `f`, `n_f` |
+
+Laws and requirement properties:
+
+| Theorem | Says |
+| --- | --- |
+| `n_init` | `N` after `Init` is 0 |
+| `rep_length_le` | `v.length ≤ K` |
+| `readStrptr_getary` | after a successful `ReadStrptrMaybe(s)`, `Getary` returns a span reading `s` |
+| `readStrptr_ok` | `s.length ≤ K`: returns `true`, the tail is `s` |
+| `readStrptr_long` | `K < s.length`: returns `false`, memory unchanged |
+| `readStrptr_src` | a source apart from the row's `f` reads the same bytes after the call |
+| `readStrptr_self` | from bytes `a … a + b - 1` of its own tail: the tail becomes `(v.drop a).take b` |
+
+Hypotheses: the function's `lookupFun`, `K < 2^32` (by `decide` per field),
+`Rep f K m o v`, and `SpanRep` for the source.
+
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 
 Proved once, for every element ctype and any list of indexes over it. An
