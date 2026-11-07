@@ -64,7 +64,7 @@ def ctx_Desk_zd_spare : FieldCtx := { owner := "Desk", elem := "Order", fld := "
 /-- `Desk.bh_spare`, a `Bheap`. -/
 def ctx_Desk_bh_spare : FieldCtx := { owner := "Desk", elem := "Order", fld := "bh_spare", glob := none, xf := "desk_bh_spare" }
 
-def bh_Desk_bh_spare : BheapC.Bh := { c := ctx_Desk_bh_spare, key := "due", kt := CSubset.ScalarTy.u64 }
+def bh_Desk_bh_spare : BheapC.Bh := { c := ctx_Desk_bh_spare, key := "due", kt := CSubset.ScalarTy.u64, cond := CSubset.Expr.bin (CSubset.BinOp.ne) (CSubset.Expr.rd (CSubset.LVal.fld (CSubset.LVal.deref "row") "due")) (CSubset.Expr.lit (CSubset.Lit.u64 0)) }
 
 /-- `Desk.p_best`, a `Ptr`. -/
 def ctx_Desk_p_best : FieldCtx := { owner := "Desk", elem := "Order", fld := "p_best", glob := none, xf := "desk_p_best" }
@@ -101,7 +101,7 @@ def tr_Exch_rb_order : RbtreeC.Tr := { c := ctx_Exch_rb_order, key := "price", k
 /-- `Exch.bh_order`, a `Bheap`. -/
 def ctx_Exch_bh_order : FieldCtx := { owner := "Exch", elem := "Order", fld := "bh_order", glob := some "g_Exch", xf := "bh_order" }
 
-def bh_Exch_bh_order : BheapC.Bh := { c := ctx_Exch_bh_order, key := "due", kt := CSubset.ScalarTy.u64 }
+def bh_Exch_bh_order : BheapC.Bh := { c := ctx_Exch_bh_order, key := "due", kt := CSubset.ScalarTy.u64, cond := CSubset.Expr.bin (CSubset.BinOp.ne) (CSubset.Expr.rd (CSubset.LVal.fld (CSubset.LVal.deref "row") "due")) (CSubset.Expr.lit (CSubset.Lit.u64 0)) }
 
 /-- `Exch.tick`, a `Tary`. -/
 def ctx_Exch_tick : FieldCtx := { owner := "Exch", elem := "Tick", fld := "tick", glob := some "g_Exch", xf := "tick" }
@@ -162,7 +162,7 @@ def program : Program :=
       (Inlary.emitF ctx_Desk_slot 3).funs ++
       (Llist.emit ctx_Desk_zd_order).funs ++
       (Llist.emit ctx_Desk_zd_spare).funs ++
-      (Bheap.emit bh_Desk_bh_spare.c bh_Desk_bh_spare.key).funs ++
+      (Bheap.emitAll bh_Desk_bh_spare.c bh_Desk_bh_spare.key bh_Desk_bh_spare.kt bh_Desk_bh_spare.cond).funs ++
       (Ptr.emit ctx_Desk_p_best).funs ++
       (Ptr.emit ctx_Order_p_peer).funs ++
       (Thash.emit th_Exch_ind_order.c th_Exch_ind_order.key th_Exch_ind_order.kt).funs ++
@@ -171,7 +171,7 @@ def program : Program :=
       (Llist.emit ctx_Exch_zd_live).funs ++
       (Atree.emit ctx_Exch_tr_order "price" CSubset.ScalarTy.u64).funs ++
       (Rbtree.emit tr_Exch_rb_order.c tr_Exch_rb_order.key tr_Exch_rb_order.kt).funs ++
-      (Bheap.emit bh_Exch_bh_order.c bh_Exch_bh_order.key).funs ++
+      (Bheap.emitAll bh_Exch_bh_order.c bh_Exch_bh_order.key bh_Exch_bh_order.kt bh_Exch_bh_order.cond).funs ++
       (Tary.emit ctx_Exch_tick structs).funs ++
       (Ptr.emit ctx_Exch_p_last).funs ++
       (Llist.emit ctx_Account_zd_order).funs ++
@@ -273,14 +273,23 @@ def program : Program :=
 * `Desk_zd_spare_RemoveAll` — Llist `Desk.zd_spare`, operation `RemoveAll` — call specification in `WideSpec5`
 * `Desk_zd_spare_qLast` — Llist `Desk.zd_spare`, operation `qLast` — call specification in `WideSpec5`
 * `Desk_bh_spare_Reserve` — Bheap `Desk.bh_spare`, operation `Reserve` — call specification in `WideSpec6`
-* `Desk_bh_spare_Upheap` — Bheap `Desk.bh_spare`, operation `Upheap` — internal; proved inside the call specifications of `WideSpec6`
-* `Desk_bh_spare_Downheap` — Bheap `Desk.bh_spare`, operation `Downheap` — internal; proved inside the call specifications of `WideSpec6`
+* `Desk_bh_spare_Upheap` — Bheap `Desk.bh_spare`, operation `Upheap` — call specification in `WideSpec6`
+* `Desk_bh_spare_Downheap` — Bheap `Desk.bh_spare`, operation `Downheap` — call specification in `WideSpec6`
 * `Desk_bh_spare_Insert` — Bheap `Desk.bh_spare`, operation `Insert` — call specification in `WideSpec6`
 * `Desk_bh_spare_Remove` — Bheap `Desk.bh_spare`, operation `Remove` — call specification in `WideSpec6`
 * `Desk_bh_spare_First` — Bheap `Desk.bh_spare`, operation `First` — call specification in `WideSpec6`
 * `Desk_bh_spare_RemoveFirst` — Bheap `Desk.bh_spare`, operation `RemoveFirst` — call specification in `WideSpec6`
 * `Desk_bh_spare_InBheapQ` — Bheap `Desk.bh_spare`, operation `InBheapQ` — call specification in `WideSpec6`
 * `Desk_bh_spare_N` — Bheap `Desk.bh_spare`, operation `N` — call specification in `WideSpec6`
+* `Desk_bh_spare_ElemLt` — Bheap `Desk.bh_spare`, operation `ElemLt` — call specification in `WideSpec6`
+* `Desk_bh_spare_ElemLtval` — Bheap `Desk.bh_spare`, operation `ElemLtval` — call specification in `WideSpec6`
+* `Desk_bh_spare_EmptyQ` — Bheap `Desk.bh_spare`, operation `EmptyQ` — call specification in `WideSpec6`
+* `Desk_bh_spare_RemoveAll` — Bheap `Desk.bh_spare`, operation `RemoveAll` — call specification in `WideSpec6`
+* `Desk_bh_spare_Reheap` — Bheap `Desk.bh_spare`, operation `Reheap` — call specification in `WideSpec6`
+* `Desk_bh_spare_ReheapFirst` — Bheap `Desk.bh_spare`, operation `ReheapFirst` — call specification in `WideSpec6`
+* `Desk_bh_spare_Set` — Bheap `Desk.bh_spare`, operation `Set` — call specification in `WideSpec6`
+* `Desk_bh_spare_SetIfBetter` — Bheap `Desk.bh_spare`, operation `SetIfBetter` — call specification in `WideSpec6`
+* `Desk_bh_spare_Dealloc` — Bheap `Desk.bh_spare`, operation `Dealloc` — call specification in `WideSpec6`
 * `Desk_p_best_Get` — Ptr `Desk.p_best`, operation `Get` — call specification in `WideSpec7`
 * `Desk_p_best_Set` — Ptr `Desk.p_best`, operation `Set` — call specification in `WideSpec7`
 * `Order_p_peer_Get` — Ptr `Order.p_peer`, operation `Get` — call specification in `WideSpec8`
@@ -371,14 +380,23 @@ def program : Program :=
 * `Exch_rb_order_FirstGe` — Rbtree `Exch.rb_order`, operation `FirstGe` — call specification in `WideSpec13`
 * `Exch_rb_order_Find` — Rbtree `Exch.rb_order`, operation `Find` — call specification in `WideSpec13`
 * `Exch_bh_order_Reserve` — Bheap `Exch.bh_order`, operation `Reserve` — call specification in `WideSpec14`
-* `Exch_bh_order_Upheap` — Bheap `Exch.bh_order`, operation `Upheap` — internal; proved inside the call specifications of `WideSpec14`
-* `Exch_bh_order_Downheap` — Bheap `Exch.bh_order`, operation `Downheap` — internal; proved inside the call specifications of `WideSpec14`
+* `Exch_bh_order_Upheap` — Bheap `Exch.bh_order`, operation `Upheap` — call specification in `WideSpec14`
+* `Exch_bh_order_Downheap` — Bheap `Exch.bh_order`, operation `Downheap` — call specification in `WideSpec14`
 * `Exch_bh_order_Insert` — Bheap `Exch.bh_order`, operation `Insert` — call specification in `WideSpec14`
 * `Exch_bh_order_Remove` — Bheap `Exch.bh_order`, operation `Remove` — call specification in `WideSpec14`
 * `Exch_bh_order_First` — Bheap `Exch.bh_order`, operation `First` — call specification in `WideSpec14`
 * `Exch_bh_order_RemoveFirst` — Bheap `Exch.bh_order`, operation `RemoveFirst` — call specification in `WideSpec14`
 * `Exch_bh_order_InBheapQ` — Bheap `Exch.bh_order`, operation `InBheapQ` — call specification in `WideSpec14`
 * `Exch_bh_order_N` — Bheap `Exch.bh_order`, operation `N` — call specification in `WideSpec14`
+* `Exch_bh_order_ElemLt` — Bheap `Exch.bh_order`, operation `ElemLt` — call specification in `WideSpec14`
+* `Exch_bh_order_ElemLtval` — Bheap `Exch.bh_order`, operation `ElemLtval` — call specification in `WideSpec14`
+* `Exch_bh_order_EmptyQ` — Bheap `Exch.bh_order`, operation `EmptyQ` — call specification in `WideSpec14`
+* `Exch_bh_order_RemoveAll` — Bheap `Exch.bh_order`, operation `RemoveAll` — call specification in `WideSpec14`
+* `Exch_bh_order_Reheap` — Bheap `Exch.bh_order`, operation `Reheap` — call specification in `WideSpec14`
+* `Exch_bh_order_ReheapFirst` — Bheap `Exch.bh_order`, operation `ReheapFirst` — call specification in `WideSpec14`
+* `Exch_bh_order_Set` — Bheap `Exch.bh_order`, operation `Set` — call specification in `WideSpec14`
+* `Exch_bh_order_SetIfBetter` — Bheap `Exch.bh_order`, operation `SetIfBetter` — call specification in `WideSpec14`
+* `Exch_bh_order_Dealloc` — Bheap `Exch.bh_order`, operation `Dealloc` — call specification in `WideSpec14`
 * `Exch_tick_AbsReserve` — Tary `Exch.tick`, operation `AbsReserve` — call specification in `WideSpec15`
 * `Exch_tick_Reserve` — Tary `Exch.tick`, operation `Reserve` — call specification in `WideSpec15`
 * `Exch_tick_Alloc` — Tary `Exch.tick`, operation `Alloc` — call specification in `WideSpec15`

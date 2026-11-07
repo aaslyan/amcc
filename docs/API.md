@@ -108,7 +108,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
 | `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)`, `Getary(row)`, `SetStrptr(row, s)`, `AddStrptr(row, s)` | the string of at most `N` bytes; `Add` appends when there is room; the copies clip at `N` | proved: `Amcc.Gen.Smallstr.*`, below |
-| `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
+| `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N`; `EmptyQ`, `RemoveAll`, `Reheap`, `ReheapFirst`, `Set`, `SetIfBetter`, `Dealloc`, `ElemLt`, `ElemLtval` (card `bheap-rest`) | the multiset with its minimum by the sort field | phase 3 |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
 | `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree`/`Bheap`/`Thash` (any key, either uniqueness) |
 
@@ -409,6 +409,36 @@ room for more than one row past `max`. The frame (fact 5): `rep_frame` —
 `Rep` reads only `repFp` (the owner's three, the rows' key, `idx` and flag,
 the block). As an xref index (`Xref.bheapIx`, `Amcc/Gen/XrefBheap.lean`) a
 heap is not unique; its insert may trap.
+
+### The rest of `Bheap` (card `bheap-rest`: `BheapReheap.lean`, `BheapClear.lean`, `BheapSet.lean`)
+
+`keyW q`: the one path `q`'s key. A key change is `PWrites (t.keyW q) m₀ m`
+from a memory `m₀` where `Rep` held. `Top m o q`: slot 0 of the owner's block
+holds `q`. `t.cond`: the field's `inscond` on `row` (`true` without an
+xref); `β` is its value on `q` after the key write (`Xref.condV`).
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `upheap_spec`, `downheap_spec` | `Upheap(o, x, i)`, `Downheap(o, x, i)` | the final hole | `BheapModel.up`/`down`'s array (`Cons`) | the moved rows' `idx`, the block |
+| `emptyQ_spec` | `EmptyQ(o)` | `decide (rs = [])` | unchanged | nothing |
+| `elemLt_spec` | `ElemLt(a, b)` | `decide (kf m a < kf m b)` | unchanged | nothing |
+| `elemLtval_spec` | `ElemLtval(a, v)`, `v` decoding to `n` | `decide (kf m a < n)` | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)` | — | `Rep … []`; every row of `rs` ready, its key unchanged | `opW m o rs`; the block stays |
+| `reheap_in` | `Reheap(o, q)`, `q ∈ rs` whose key changed (`Rep m₀ o rs`, `PWrites (keyW q) m₀ m`) | its position | `Rep … rs` (heap order by the new keys) | `opW m o rs`; the block stays |
+| `reheap_new` | `Reheap(o, q)`, `q ∉ rs` ready | its position | `Rep … (q :: rs)` | as `insert_spec` (may trap) |
+| `first_top` | `First(o)`, `rs ≠ []` | `q ∈ rs`, `Top m o q`, a least key | unchanged | nothing |
+| `reheapFirst_spec` | `ReheapFirst(o)`, `Top m₀ o q`, `q`'s key changed | its position | `Rep … rs` | `opW m o rs` |
+| `reheapFirst_empty` | `ReheapFirst(o)`, `rs = []` | `0` | unchanged | nothing |
+| `set_in` | `Set(o, q, v)`, `q ∈ rs` | — | `Rep … rs` when `β`, else `Rep … (rs.erase q)` and `q` ready; `q`'s key `v` | `opW m o rs`, `q`'s key |
+| `set_new` | `Set(o, q, v)`, `q ∉ rs` ready | — | `Rep … (q :: rs)` when `β` (or a trap), else `Rep … rs` and `q` ready; `q`'s key `v` | `opW m o (q :: rs)`, `q`'s key |
+| `setIfBetter_in` | `SetIfBetter(o, q, v)`, `q ∈ rs`, `v` decoding to `n` | — | nothing when `kf m q < n`, else `set_in` | as `set_in` |
+| `setIfBetter_new` | `SetIfBetter(o, q, v)`, `q ∉ rs` ready | — | `set_new` | as `set_new` |
+| `dealloc_spec` | `Dealloc(o)` | — | `Rep … []` with no block (`elems = NULL`, `max = 0`); every row of `rs` ready | `opW m o rs` (the block freed) |
+
+`BheapModel.reheap_heap` (`BheapReheapModel.lean`): a heap under the old keys
+with one position's key changed is a heap under the new ones after `Upheap`
+from it and `Downheap` if that did not move it, of the same elements.
+`Init` and `Uninit` are not generated (`docs/DIVERGENCE.md` §4.16).
 
 ## `Ptrary` (`Amcc.Gen.PtraryC`, `Amcc/Gen/PtraryC.lean` … `PtraryProof.lean`, card `ptrary`)
 

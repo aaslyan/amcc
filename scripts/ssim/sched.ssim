@@ -1,0 +1,31 @@
+dmmeta.ctype  ctype:Sched   comment:"Root: jobs by priority (with an inscond), queues by load, a pool of queues"
+dmmeta.ctype  ctype:Job     comment:"A job: in a hash by id and in the root heap while live"
+dmmeta.ctype  ctype:Queue   comment:"A pooled row owning a heap of tasks"
+dmmeta.ctype  ctype:Task    comment:"A task of a queue"
+
+dmmeta.field  field:Job.id        arg:u64    reftype:Pkey    comment:"Job id: the hash's key"
+dmmeta.field  field:Job.prio      arg:u32    reftype:Val     comment:"Heap key"
+dmmeta.field  field:Job.live      arg:bool   reftype:Val     comment:"In Sched.bh_job while set (inscond)"
+
+dmmeta.field  field:Task.due      arg:u64    reftype:Val     comment:"Heap key"
+dmmeta.field  field:Task.qty      arg:u32    reftype:Val     comment:"Payload"
+
+dmmeta.field  field:Queue.id      arg:u64    reftype:Pkey    comment:"Queue id"
+dmmeta.field  field:Queue.load    arg:u8     reftype:Val     comment:"Heap key of Sched.bh_queue"
+dmmeta.field  field:Queue.bh_task arg:Task   reftype:Bheap   comment:"The queue's tasks by due time (row-owned, no via)"
+
+dmmeta.field  field:Sched.job_pool    arg:Job    reftype:Tpool  comment:"Job rows"
+dmmeta.field  field:Sched.task_pool   arg:Task   reftype:Tpool  comment:"Task rows"
+dmmeta.field  field:Sched.queue_pool  arg:Queue  reftype:Tpool  comment:"Queue rows"
+dmmeta.field  field:Sched.ind_job     arg:Job    reftype:Thash  comment:"Jobs by id"
+dmmeta.field  field:Sched.bh_job      arg:Job    reftype:Bheap  comment:"Live jobs by priority"
+dmmeta.field  field:Sched.bh_queue    arg:Queue  reftype:Bheap  comment:"Queues by load (no xref)"
+
+dmmeta.thash    field:Sched.ind_job   hashfld:Job.id  unique:Y
+dmmeta.sortfld  field:Sched.bh_job    sortfld:Job.prio
+dmmeta.sortfld  field:Sched.bh_queue  sortfld:Queue.load
+dmmeta.sortfld  field:Queue.bh_task   sortfld:Task.due
+dmmeta.xref     field:Sched.ind_job   inscond:true      via:""
+dmmeta.xref     field:Sched.bh_job    inscond:row.live  via:""
+
+amcc.root  ctype:Sched  comment:""

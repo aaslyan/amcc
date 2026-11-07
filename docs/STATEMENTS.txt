@@ -1,3 +1,101 @@
+Amcc.Gen.BheapC.Bh.dealloc_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Dealloc") = Except.ok (Amcc.Gen.Bheap.deallocDef t.c) →
+          CSubset.lookupFun p (t.c.fn "RemoveAll") = Except.ok (Amcc.Gen.Bheap.removeAllDef t.c) →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+              Amcc.Gen.OwnerAt t.c o →
+                t.Rep m o rs →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p (d + 1) m (t.c.fn "Dealloc") (Amcc.Gen.argsV t.c o) =
+                          Except.ok (m', none) ∧
+                        t.Rep m' o [] ∧
+                          Amcc.Logic.rdP m' o t.eE = some CSubset.Value.null ∧
+                            Amcc.Logic.rdP m' o t.mX = some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                              (∀ (q : CSubset.Path),
+                                  q ∈ rs →
+                                    t.Ready m' q ∧
+                                      Amcc.Logic.rdP m' q t.key = Amcc.Logic.rdP m q t.key) ∧
+                                Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
+                                  (m.Fresh → m'.Fresh)
+
+Amcc.Gen.BheapC.Bh.downheap_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Downheap") = Except.ok (Amcc.Gen.Bheap.downheapDef t.c t.key) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              ∀ {b L : Nat},
+                Amcc.Logic.rdP m o t.eE =
+                    some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) →
+                  ∀ {A R : List CSubset.Path} {i : Nat} {x : CSubset.Path},
+                    Amcc.Logic.rdP m o t.nN = some (CSubset.Value.u32 (UInt32.ofNat A.length)) →
+                      t.Cons m b L A i →
+                        i < A.length →
+                          L ≤ 2 ^ 30 →
+                            Amcc.Gen.BheapC.InR R A i →
+                              (∀ (r : CSubset.Path), r ∈ x :: R → r.root ≠ CSubset.Root.blk b) →
+                                (∀ (a : CSubset.Path),
+                                    a ∈ x :: R →
+                                      ∀ (c : CSubset.Path), c ∈ x :: R → Amcc.Logic.Sep a c) →
+                                  (∀ (r : CSubset.Path), r ∈ x :: R → (t.keyN m r).isSome = true) →
+                                    ∀ (d : Nat),
+                                      ∃ m',
+                                        Amcc.Logic.callAt p d m (t.c.fn "Downheap")
+                                              (Amcc.Gen.argsV t.c o ++
+                                                [CSubset.Value.ptr x,
+                                                  CSubset.Value.u32 (UInt32.ofNat i)]) =
+                                            Except.ok
+                                              (m',
+                                                some
+                                                  (CSubset.Value.u32
+                                                    (UInt32.ofNat
+                                                      (Amcc.Gen.BheapModel.down (t.kf m) x A
+                                                          i).snd))) ∧
+                                          t.Cons m' b L
+                                              (Amcc.Gen.BheapModel.down (t.kf m) x A i).fst
+                                              (Amcc.Gen.BheapModel.down (t.kf m) x A i).snd ∧
+                                            Amcc.Gen.BheapC.InR R
+                                                (Amcc.Gen.BheapModel.down (t.kf m) x A i).fst
+                                                (Amcc.Gen.BheapModel.down (t.kf m) x A i).snd ∧
+                                              Amcc.Logic.PWrites (t.walkW R b) m m' ∧
+                                                (m.Fresh → m'.Fresh)
+
+Amcc.Gen.BheapC.Bh.elemLt_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "ElemLt") = Except.ok (Amcc.Gen.Bheap.elemLtDef t.c t.key) →
+      ∀ {m : CSubset.Mem} {a b : CSubset.Path},
+        (t.keyN m a).isSome = true →
+          (t.keyN m b).isSome = true →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (t.c.fn "ElemLt") [CSubset.Value.ptr a, CSubset.Value.ptr b] =
+                Except.ok (m, some (CSubset.Value.bool (decide (t.kf m a < t.kf m b))))
+
+Amcc.Gen.BheapC.Bh.elemLtval_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "ElemLtval") =
+        Except.ok (Amcc.Gen.Bheap.elemLtvalDef t.c t.key t.kt) →
+      ∀ {m : CSubset.Mem} {a : CSubset.Path},
+        (t.keyN m a).isSome = true →
+          ∀ {v : CSubset.Value} {n : Nat},
+            Amcc.Gen.RbtreeC.decKey t.kt (some v) = some n →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p d m (t.c.fn "ElemLtval") [CSubset.Value.ptr a, v] =
+                  Except.ok (m, some (CSubset.Value.bool (decide (t.kf m a < n))))
+
+Amcc.Gen.BheapC.Bh.emptyQ_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "EmptyQ") = Except.ok (Amcc.Gen.Bheap.emptyQDef t.c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          t.Rep m o rs →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (t.c.fn "EmptyQ") (Amcc.Gen.argsV t.c o) =
+                Except.ok (m, some (CSubset.Value.bool (decide (rs = []))))
+
 Amcc.Gen.BheapC.Bh.first_spec :
   ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
     CSubset.lookupFun p (t.c.fn "First") = Except.ok (Amcc.Gen.Bheap.firstDef t.c) →
@@ -13,6 +111,20 @@ Amcc.Gen.BheapC.Bh.first_spec :
                       q ∈ rs ∧
                         w = CSubset.Value.ptr q ∧
                           ∀ (r : CSubset.Path), r ∈ rs → t.kf m q ≤ t.kf m r)
+
+Amcc.Gen.BheapC.Bh.first_top :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "First") = Except.ok (Amcc.Gen.Bheap.firstDef t.c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          t.Rep m o rs →
+            rs ≠ [] →
+              ∀ (d : Nat),
+                ∃ q,
+                  q ∈ rs ∧
+                    Amcc.Logic.callAt p d m (t.c.fn "First") (Amcc.Gen.argsV t.c o) =
+                        Except.ok (m, some (CSubset.Value.ptr q)) ∧
+                      t.Top m o q ∧ ∀ (r : CSubset.Path), r ∈ rs → t.kf m q ≤ t.kf m r
 
 Amcc.Gen.BheapC.Bh.inBheapQ_spec :
   ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
@@ -107,6 +219,122 @@ Amcc.Gen.BheapC.Bh.n_spec :
             ∀ (d : Nat),
               Amcc.Logic.callAt p d m (t.c.fn "N") (Amcc.Gen.argsV t.c o) =
                 Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat rs.length)))
+
+Amcc.Gen.BheapC.Bh.reheapFirst_empty :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "ReheapFirst") = Except.ok (Amcc.Gen.Bheap.reheapFirstDef t.c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          t.Rep m o [] →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (t.c.fn "ReheapFirst") (Amcc.Gen.argsV t.c o) =
+                Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat 0)))
+
+Amcc.Gen.BheapC.Bh.reheapFirst_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "ReheapFirst") = Except.ok (Amcc.Gen.Bheap.reheapFirstDef t.c) →
+          CSubset.lookupFun p (t.c.fn "Reheap") = Except.ok (Amcc.Gen.Bheap.reheapDef t.c) →
+            CSubset.lookupFun p (t.c.fn "Upheap") = Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+              CSubset.lookupFun p (t.c.fn "Downheap") =
+                  Except.ok (Amcc.Gen.Bheap.downheapDef t.c t.key) →
+                ∀ {m₀ m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path}
+                  {q : CSubset.Path},
+                  Amcc.Gen.OwnerAt t.c o →
+                    t.Rep m₀ o rs →
+                      rs ≠ [] →
+                        t.Top m₀ o q →
+                          Amcc.Logic.PWrites (t.keyW q) m₀ m →
+                            (t.keyN m q).isSome = true →
+                              ∀ (d : Nat),
+                                ∃ m' v,
+                                  Amcc.Logic.callAt p (d + 2) m (t.c.fn "ReheapFirst")
+                                        (Amcc.Gen.argsV t.c o) =
+                                      Except.ok (m', some v) ∧
+                                    t.Rep m' o rs ∧
+                                      Amcc.Logic.rdP m' q t.key = Amcc.Logic.rdP m q t.key ∧
+                                        Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
+                                          Amcc.Logic.rdP m' o t.eE = Amcc.Logic.rdP m o t.eE ∧
+                                            Amcc.Logic.rdP m' o t.mX = Amcc.Logic.rdP m o t.mX ∧
+                                              (m.Fresh → m'.Fresh)
+
+Amcc.Gen.BheapC.Bh.reheap_in :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Reheap") = Except.ok (Amcc.Gen.Bheap.reheapDef t.c) →
+          CSubset.lookupFun p (t.c.fn "Upheap") = Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+            CSubset.lookupFun p (t.c.fn "Downheap") =
+                Except.ok (Amcc.Gen.Bheap.downheapDef t.c t.key) →
+              ∀ {m₀ m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path} {q : CSubset.Path},
+                Amcc.Gen.OwnerAt t.c o →
+                  t.Rep m₀ o rs →
+                    q ∈ rs →
+                      Amcc.Logic.PWrites (t.keyW q) m₀ m →
+                        (t.keyN m q).isSome = true →
+                          ∀ (d : Nat),
+                            ∃ m' v,
+                              Amcc.Logic.callAt p (d + 1) m (t.c.fn "Reheap")
+                                    (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q]) =
+                                  Except.ok (m', some v) ∧
+                                t.Rep m' o rs ∧
+                                  Amcc.Logic.rdP m' q t.key = Amcc.Logic.rdP m q t.key ∧
+                                    Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
+                                      Amcc.Logic.rdP m' o t.eE = Amcc.Logic.rdP m o t.eE ∧
+                                        Amcc.Logic.rdP m' o t.mX = Amcc.Logic.rdP m o t.mX ∧
+                                          (m.Fresh → m'.Fresh)
+
+Amcc.Gen.BheapC.Bh.reheap_new :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Reheap") = Except.ok (Amcc.Gen.Bheap.reheapDef t.c) →
+          CSubset.lookupFun p (t.c.fn "Insert") = Except.ok (Amcc.Gen.Bheap.insertDef t.c) →
+            CSubset.lookupFun p (t.c.fn "Reserve") = Except.ok (Amcc.Gen.Bheap.reserveDef t.c) →
+              CSubset.lookupFun p (t.c.fn "Upheap") =
+                  Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+                ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path} {q : CSubset.Path},
+                  Amcc.Gen.OwnerAt t.c o →
+                    t.Rep m o rs →
+                      m.Fresh →
+                        ¬q ∈ rs →
+                          t.Ready m q →
+                            Amcc.Gen.Rbtree.SepOn o (q :: rs) →
+                              rs.length + 3 < 2 ^ 29 →
+                                ∀ (d : Nat),
+                                  (∃ k,
+                                      Amcc.Logic.callAt p (d + 2) m (t.c.fn "Reheap")
+                                          (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q]) =
+                                        Except.error (CSubset.Err.trap k)) ∨
+                                    ∃ m' v,
+                                      Amcc.Logic.callAt p (d + 2) m (t.c.fn "Reheap")
+                                            (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q]) =
+                                          Except.ok (m', some v) ∧
+                                        t.Rep m' o (q :: rs) ∧
+                                          Amcc.Logic.PWrites (t.opW m o fun x => x ∈ q :: rs) m m' ∧
+                                            m'.Fresh
+
+Amcc.Gen.BheapC.Bh.removeAll_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "RemoveAll") = Except.ok (Amcc.Gen.Bheap.removeAllDef t.c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              t.Rep m o rs →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (t.c.fn "RemoveAll") (Amcc.Gen.argsV t.c o) =
+                        Except.ok (m', none) ∧
+                      t.Rep m' o [] ∧
+                        (∀ (q : CSubset.Path),
+                            q ∈ rs →
+                              t.Ready m' q ∧ Amcc.Logic.rdP m' q t.key = Amcc.Logic.rdP m q t.key) ∧
+                          Amcc.Logic.PWrites (t.opW m o fun x => x ∈ rs) m m' ∧
+                            Amcc.Logic.rdP m' o t.eE = Amcc.Logic.rdP m o t.eE ∧
+                              Amcc.Logic.rdP m' o t.mX = Amcc.Logic.rdP m o t.mX ∧
+                                (m.Fresh → m'.Fresh)
 
 Amcc.Gen.BheapC.Bh.removeFirst_spec :
   ∀ (t : Amcc.Gen.BheapC.Bh),
@@ -212,6 +440,229 @@ Amcc.Gen.BheapC.Bh.reserve_spec :
                                         ∀ (mx0 : UInt32),
                                           Amcc.Logic.rdP m o t.mX = some (CSubset.Value.u32 mx0) →
                                             rs.length + r ≤ mx0.toNat → m' = m
+
+Amcc.Gen.BheapC.Bh.setIfBetter_in :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "SetIfBetter") =
+            Except.ok (Amcc.Gen.Bheap.setIfBetterDef t.c t.kt) →
+          CSubset.lookupFun p (t.c.fn "ElemLtval") =
+              Except.ok (Amcc.Gen.Bheap.elemLtvalDef t.c t.key t.kt) →
+            CSubset.lookupFun p (t.c.fn "Set") =
+                Except.ok (Amcc.Gen.Bheap.setDef t.c t.key t.kt t.cond) →
+              CSubset.lookupFun p (t.c.fn "Reheap") = Except.ok (Amcc.Gen.Bheap.reheapDef t.c) →
+                CSubset.lookupFun p (t.c.fn "Upheap") =
+                    Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+                  CSubset.lookupFun p (t.c.fn "Downheap") =
+                      Except.ok (Amcc.Gen.Bheap.downheapDef t.c t.key) →
+                    CSubset.lookupFun p (t.c.fn "Remove") =
+                        Except.ok (Amcc.Gen.Bheap.removeDef t.c) →
+                      ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path}
+                        {q : CSubset.Path},
+                        Amcc.Gen.OwnerAt t.c o →
+                          t.Rep m o rs →
+                            q ∈ rs →
+                              ∀ {v : CSubset.Value} {n : Nat},
+                                Amcc.Gen.RbtreeC.decKey t.kt (some v) = some n →
+                                  ∀ {β : Bool},
+                                    Amcc.Gen.Xref.condV (Amcc.Logic.wrP m q t.key v) q t.cond =
+                                        some β →
+                                      ∀ (d : Nat),
+                                        ∃ m',
+                                          Amcc.Logic.callAt p (d + 4) m (t.c.fn "SetIfBetter")
+                                                (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q, v]) =
+                                              Except.ok (m', none) ∧
+                                            (t.kf m q < n ∧ m' = m ∨
+                                              n ≤ t.kf m q ∧
+                                                t.Rep m' o (if β = true then rs else rs.erase q) ∧
+                                                  Amcc.Logic.rdP m' q t.key = some v ∧
+                                                    (β = false → t.Ready m' q) ∧
+                                                      Amcc.Logic.PWrites
+                                                          (fun w =>
+                                                            t.opW m o (fun x => x ∈ rs) w ∨
+                                                              t.keyW q w)
+                                                          m m' ∧
+                                                        (m.Fresh → m'.Fresh))
+
+Amcc.Gen.BheapC.Bh.setIfBetter_new :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "SetIfBetter") =
+            Except.ok (Amcc.Gen.Bheap.setIfBetterDef t.c t.kt) →
+          CSubset.lookupFun p (t.c.fn "Set") =
+              Except.ok (Amcc.Gen.Bheap.setDef t.c t.key t.kt t.cond) →
+            CSubset.lookupFun p (t.c.fn "Reheap") = Except.ok (Amcc.Gen.Bheap.reheapDef t.c) →
+              CSubset.lookupFun p (t.c.fn "Insert") = Except.ok (Amcc.Gen.Bheap.insertDef t.c) →
+                CSubset.lookupFun p (t.c.fn "Reserve") = Except.ok (Amcc.Gen.Bheap.reserveDef t.c) →
+                  CSubset.lookupFun p (t.c.fn "Upheap") =
+                      Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+                    CSubset.lookupFun p (t.c.fn "Remove") =
+                        Except.ok (Amcc.Gen.Bheap.removeDef t.c) →
+                      ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path}
+                        {q : CSubset.Path},
+                        Amcc.Gen.OwnerAt t.c o →
+                          t.Rep m o rs →
+                            m.Fresh →
+                              ¬q ∈ rs →
+                                t.Ready m q →
+                                  Amcc.Gen.Rbtree.SepOn o (q :: rs) →
+                                    rs.length + 3 < 2 ^ 29 →
+                                      ∀ {v : CSubset.Value} {n : Nat},
+                                        Amcc.Gen.RbtreeC.decKey t.kt (some v) = some n →
+                                          ∀ {β : Bool},
+                                            Amcc.Gen.Xref.condV (Amcc.Logic.wrP m q t.key v) q
+                                                  t.cond =
+                                                some β →
+                                              ∀ (d : Nat),
+                                                (β = true ∧
+                                                    ∃ k,
+                                                      Amcc.Logic.callAt p (d + 4) m
+                                                          (t.c.fn "SetIfBetter")
+                                                          (Amcc.Gen.argsV t.c o ++
+                                                            [CSubset.Value.ptr q, v]) =
+                                                        Except.error (CSubset.Err.trap k)) ∨
+                                                  ∃ m',
+                                                    Amcc.Logic.callAt p (d + 4) m
+                                                          (t.c.fn "SetIfBetter")
+                                                          (Amcc.Gen.argsV t.c o ++
+                                                            [CSubset.Value.ptr q, v]) =
+                                                        Except.ok (m', none) ∧
+                                                      t.Rep m' o
+                                                          (if β = true then q :: rs else rs) ∧
+                                                        Amcc.Logic.rdP m' q t.key = some v ∧
+                                                          (β = false → t.Ready m' q) ∧
+                                                            Amcc.Logic.PWrites
+                                                                (fun w =>
+                                                                  t.opW m o (fun x => x ∈ q :: rs)
+                                                                      w ∨
+                                                                    t.keyW q w)
+                                                                m m' ∧
+                                                              m'.Fresh
+
+Amcc.Gen.BheapC.Bh.set_in :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Set") =
+            Except.ok (Amcc.Gen.Bheap.setDef t.c t.key t.kt t.cond) →
+          CSubset.lookupFun p (t.c.fn "Reheap") = Except.ok (Amcc.Gen.Bheap.reheapDef t.c) →
+            CSubset.lookupFun p (t.c.fn "Upheap") = Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+              CSubset.lookupFun p (t.c.fn "Downheap") =
+                  Except.ok (Amcc.Gen.Bheap.downheapDef t.c t.key) →
+                CSubset.lookupFun p (t.c.fn "Remove") = Except.ok (Amcc.Gen.Bheap.removeDef t.c) →
+                  ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path}
+                    {q : CSubset.Path},
+                    Amcc.Gen.OwnerAt t.c o →
+                      t.Rep m o rs →
+                        q ∈ rs →
+                          ∀ {v : CSubset.Value} {n : Nat},
+                            Amcc.Gen.RbtreeC.decKey t.kt (some v) = some n →
+                              ∀ {β : Bool},
+                                Amcc.Gen.Xref.condV (Amcc.Logic.wrP m q t.key v) q t.cond = some β →
+                                  ∀ (d : Nat),
+                                    ∃ m',
+                                      Amcc.Logic.callAt p (d + 3) m (t.c.fn "Set")
+                                            (Amcc.Gen.argsV t.c o ++ [CSubset.Value.ptr q, v]) =
+                                          Except.ok (m', none) ∧
+                                        t.Rep m' o (if β = true then rs else rs.erase q) ∧
+                                          Amcc.Logic.rdP m' q t.key = some v ∧
+                                            (β = false → t.Ready m' q) ∧
+                                              Amcc.Logic.PWrites
+                                                  (fun w =>
+                                                    t.opW m o (fun x => x ∈ rs) w ∨ t.keyW q w)
+                                                  m m' ∧
+                                                (m.Fresh → m'.Fresh)
+
+Amcc.Gen.BheapC.Bh.set_new :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Set") =
+            Except.ok (Amcc.Gen.Bheap.setDef t.c t.key t.kt t.cond) →
+          CSubset.lookupFun p (t.c.fn "Reheap") = Except.ok (Amcc.Gen.Bheap.reheapDef t.c) →
+            CSubset.lookupFun p (t.c.fn "Insert") = Except.ok (Amcc.Gen.Bheap.insertDef t.c) →
+              CSubset.lookupFun p (t.c.fn "Reserve") = Except.ok (Amcc.Gen.Bheap.reserveDef t.c) →
+                CSubset.lookupFun p (t.c.fn "Upheap") =
+                    Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+                  CSubset.lookupFun p (t.c.fn "Remove") = Except.ok (Amcc.Gen.Bheap.removeDef t.c) →
+                    ∀ {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path}
+                      {q : CSubset.Path},
+                      Amcc.Gen.OwnerAt t.c o →
+                        t.Rep m o rs →
+                          m.Fresh →
+                            ¬q ∈ rs →
+                              t.Ready m q →
+                                Amcc.Gen.Rbtree.SepOn o (q :: rs) →
+                                  rs.length + 3 < 2 ^ 29 →
+                                    ∀ {v : CSubset.Value} {n : Nat},
+                                      Amcc.Gen.RbtreeC.decKey t.kt (some v) = some n →
+                                        ∀ {β : Bool},
+                                          Amcc.Gen.Xref.condV (Amcc.Logic.wrP m q t.key v) q
+                                                t.cond =
+                                              some β →
+                                            ∀ (d : Nat),
+                                              (β = true ∧
+                                                  ∃ k,
+                                                    Amcc.Logic.callAt p (d + 3) m (t.c.fn "Set")
+                                                        (Amcc.Gen.argsV t.c o ++
+                                                          [CSubset.Value.ptr q, v]) =
+                                                      Except.error (CSubset.Err.trap k)) ∨
+                                                ∃ m',
+                                                  Amcc.Logic.callAt p (d + 3) m (t.c.fn "Set")
+                                                        (Amcc.Gen.argsV t.c o ++
+                                                          [CSubset.Value.ptr q, v]) =
+                                                      Except.ok (m', none) ∧
+                                                    t.Rep m' o (if β = true then q :: rs else rs) ∧
+                                                      Amcc.Logic.rdP m' q t.key = some v ∧
+                                                        (β = false → t.Ready m' q) ∧
+                                                          Amcc.Logic.PWrites
+                                                              (fun w =>
+                                                                t.opW m o (fun x => x ∈ q :: rs) w ∨
+                                                                  t.keyW q w)
+                                                              m m' ∧
+                                                            m'.Fresh
+
+Amcc.Gen.BheapC.Bh.upheap_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Upheap") = Except.ok (Amcc.Gen.Bheap.upheapDef t.c t.key) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              ∀ {b L : Nat},
+                Amcc.Logic.rdP m o t.eE =
+                    some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) →
+                  ∀ {A R : List CSubset.Path} {i : Nat} {x : CSubset.Path},
+                    t.Cons m b L A i →
+                      i < A.length →
+                        L ≤ 2 ^ 30 →
+                          Amcc.Gen.BheapC.InR R A i →
+                            (∀ (r : CSubset.Path), r ∈ x :: R → r.root ≠ CSubset.Root.blk b) →
+                              (∀ (a : CSubset.Path),
+                                  a ∈ x :: R →
+                                    ∀ (c : CSubset.Path), c ∈ x :: R → Amcc.Logic.Sep a c) →
+                                (∀ (r : CSubset.Path), r ∈ x :: R → (t.keyN m r).isSome = true) →
+                                  ∀ (d : Nat),
+                                    ∃ m',
+                                      Amcc.Logic.callAt p d m (t.c.fn "Upheap")
+                                            (Amcc.Gen.argsV t.c o ++
+                                              [CSubset.Value.ptr x,
+                                                CSubset.Value.u32 (UInt32.ofNat i)]) =
+                                          Except.ok
+                                            (m',
+                                              some
+                                                (CSubset.Value.u32
+                                                  (UInt32.ofNat
+                                                    (Amcc.Gen.BheapModel.up (t.kf m) x A i).snd))) ∧
+                                        t.Cons m' b L (Amcc.Gen.BheapModel.up (t.kf m) x A i).fst
+                                            (Amcc.Gen.BheapModel.up (t.kf m) x A i).snd ∧
+                                          Amcc.Gen.BheapC.InR R
+                                              (Amcc.Gen.BheapModel.up (t.kf m) x A i).fst
+                                              (Amcc.Gen.BheapModel.up (t.kf m) x A i).snd ∧
+                                            Amcc.Logic.PWrites (t.walkW R b) m m' ∧
+                                              (m.Fresh → m'.Fresh)
 
 Amcc.Gen.Delete.delete_spec :
   ∀ {p : CSubset.Program} {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef}
