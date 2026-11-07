@@ -1,4 +1,6 @@
 import Amcc.Generated.Round1
+import Amcc.Gen.TaryShift
+import Amcc.Gen.TaryCopy
 
 
 /-!
@@ -24,6 +26,16 @@ theorem Root_record_lk_N : lookupFun program (ctx_Root_record.fn "N") = .ok (Tar
 theorem Root_record_lk_qFind : lookupFun program (ctx_Root_record.fn "qFind") = .ok (Tary.qFindDef ctx_Root_record) := by rfl
 theorem Root_record_lk_Find : lookupFun program (ctx_Root_record.fn "Find") = .ok (Tary.findDef ctx_Root_record) := by rfl
 theorem Root_record_lk_RemoveAll : lookupFun program (ctx_Root_record.fn "RemoveAll") = .ok (Tary.removeAllDef ctx_Root_record) := by rfl
+theorem Root_record_lk_EmptyQ : lookupFun program (ctx_Root_record.fn "EmptyQ") = .ok (Tary.emptyQDef ctx_Root_record) := by rfl
+theorem Root_record_lk_Max : lookupFun program (ctx_Root_record.fn "Max") = .ok (Tary.maxDef ctx_Root_record) := by rfl
+theorem Root_record_lk_Last : lookupFun program (ctx_Root_record.fn "Last") = .ok (Tary.lastDef ctx_Root_record) := by rfl
+theorem Root_record_lk_qLast : lookupFun program (ctx_Root_record.fn "qLast") = .ok (Tary.qLastDef ctx_Root_record) := by rfl
+theorem Root_record_lk_RemoveLast : lookupFun program (ctx_Root_record.fn "RemoveLast") = .ok (Tary.removeLastDef ctx_Root_record) := by rfl
+theorem Root_record_lk_Remove : lookupFun program (ctx_Root_record.fn "Remove") = .ok (Tary.removeDef ctx_Root_record structs) := by rfl
+theorem Root_record_lk_AllocN : lookupFun program (ctx_Root_record.fn "AllocN") = .ok (Tary.allocNDef ctx_Root_record) := by rfl
+theorem Root_record_lk_AllocNVal : lookupFun program (ctx_Root_record.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Root_record structs) := by rfl
+theorem Root_record_lk_AllocNAt : lookupFun program (ctx_Root_record.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Root_record structs) := by rfl
+theorem Root_record_lk_AllocAt : lookupFun program (ctx_Root_record.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Root_record) := by rfl
 
 /-- `Root_record_N`: `Tary.n_spec` for this field. -/
 theorem Root_record_N : type_of% (@Tary.n_spec ctx_Root_record structs program Root_record_lk_N) :=
@@ -56,6 +68,46 @@ theorem Root_record_Alloc : type_of% (@Tary.alloc_spec ctx_Root_record structs p
 /-- `Root_record_Alloc`: `Tary.alloc_room` for this field. -/
 theorem Root_record_AllocRoom : type_of% (@Tary.alloc_room ctx_Root_record structs program Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_zok) :=
   @Tary.alloc_room ctx_Root_record structs program Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_zok
+
+/-- `Root_record_EmptyQ`: `Tary.emptyQ_spec` for this field. -/
+theorem Root_record_EmptyQ : type_of% (@Tary.emptyQ_spec ctx_Root_record structs program Root_record_lk_EmptyQ) :=
+  @Tary.emptyQ_spec ctx_Root_record structs program Root_record_lk_EmptyQ
+
+/-- `Root_record_Max`: `Tary.max_spec` for this field. -/
+theorem Root_record_Max : type_of% (@Tary.max_spec ctx_Root_record structs program Root_record_lk_Max) :=
+  @Tary.max_spec ctx_Root_record structs program Root_record_lk_Max
+
+/-- `Root_record_Last`: `Tary.last_spec` for this field. -/
+theorem Root_record_Last : type_of% (@Tary.last_spec ctx_Root_record structs program Root_record_lk_Last Root_record_lk_Find) :=
+  @Tary.last_spec ctx_Root_record structs program Root_record_lk_Last Root_record_lk_Find
+
+/-- `Root_record_qLast`: `Tary.qLast_spec` for this field. -/
+theorem Root_record_qLast : type_of% (@Tary.qLast_spec ctx_Root_record structs program Root_record_lk_qLast Root_record_lk_qFind) :=
+  @Tary.qLast_spec ctx_Root_record structs program Root_record_lk_qLast Root_record_lk_qFind
+
+/-- `Root_record_RemoveLast`: `Tary.removeLast_spec` for this field. -/
+theorem Root_record_RemoveLast : type_of% (@Tary.removeLast_spec ctx_Root_record structs program Root_record_lk_RemoveLast) :=
+  @Tary.removeLast_spec ctx_Root_record structs program Root_record_lk_RemoveLast
+
+/-- `Root_record_Remove`: `Tary.remove_spec` for this field. -/
+theorem Root_record_Remove : type_of% (@Tary.remove_spec ctx_Root_record structs program Root_record_lk_Remove Root_record_zok) :=
+  @Tary.remove_spec ctx_Root_record structs program Root_record_lk_Remove Root_record_zok
+
+/-- `Root_record_AllocN`: `Tary.allocN_spec` for this field. -/
+theorem Root_record_AllocN : type_of% (@Tary.allocN_spec ctx_Root_record structs program Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok) :=
+  @Tary.allocN_spec ctx_Root_record structs program Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok
+
+/-- `Root_record_AllocNVal`: `Tary.allocNVal_spec` for this field. -/
+theorem Root_record_AllocNVal : type_of% (@Tary.allocNVal_spec ctx_Root_record structs program Root_record_lk_AllocNVal Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok) :=
+  @Tary.allocNVal_spec ctx_Root_record structs program Root_record_lk_AllocNVal Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok
+
+/-- `Root_record_AllocNAt`: `Tary.allocNAt_spec` for this field. -/
+theorem Root_record_AllocNAt : type_of% (@Tary.allocNAt_spec ctx_Root_record structs program Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok) :=
+  @Tary.allocNAt_spec ctx_Root_record structs program Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok
+
+/-- `Root_record_AllocAt`: `Tary.allocAt_spec` for this field. -/
+theorem Root_record_AllocAt : type_of% (@Tary.allocAt_spec ctx_Root_record structs program Root_record_lk_AllocAt Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok) :=
+  @Tary.allocAt_spec ctx_Root_record structs program Root_record_lk_AllocAt Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok
 
 /-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
 theorem Root_record_reads : type_of% (@Tary.rep_reads ctx_Root_record structs) :=

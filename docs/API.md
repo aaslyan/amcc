@@ -479,6 +479,36 @@ Hypotheses: `OwnerAt c o`, `RepB`, the lookups; for growth `m.Fresh` and
 `Alloc` that grows), as `amc`'s does; `AbsReserve` grows to `max(2·max, n,
 4)` by allocate, copy, free.
 
+### The rest of `Tary` (card `tary-rest`; `TaryRest.lean`, `TaryAllocN.lean`, `TaryShift.lean`, `TaryCopy.lean`)
+
+Each built on the core's calls (`Reserve`, `Alloc` with room, `Find`) and
+two steps: `copy_row` (an element's leaves copied from a source apart from
+it: the row becomes what the source holds) and `zero_row` (the row becomes
+`zrow`). `amc`'s `aryptr` results are the first inserted element's pointer;
+the length is the argument. Trap 6 (`trapBadIndex`): a position past the end.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `emptyQ_spec` | `EmptyQ(o)` | `|es| = 0` | unchanged | nothing |
+| `max_spec` | `Max(o)` | `mx` | unchanged | nothing |
+| `last_spec` | `Last(o)` | `NULL` when empty, else `atV B (|es|-1)` | unchanged | nothing |
+| `qLast_spec` | `qLast(o)`, `es ≠ []` | `atV B (|es|-1)` | unchanged | nothing |
+| `removeLast_spec` | `RemoveLast(o)` | — | `RepB … B mx es.dropLast` | `<f>_n` only |
+| `remove_spec` | `Remove(o, i)` | — | `RepB … B mx (es.eraseIdx i)` (unchanged when `i ≥ |es|`) | `opW m o` |
+| `allocN_spec` | `AllocN(o, k)`, `|es| + k ≤ 2^29` | `NULL` when `k = 0`, else `atV B' |es|` | `RepB … B' mx' (es ++ replicate k zrow)` | `opW m o`, a new block fresh; a trap only when growth is needed and refused |
+| `allocNVal_spec` | `AllocNVal(o, k, q)`, `q` readable, its root neither the owner's nor the block's | as `AllocN` | `es ++ replicate k (leaves m q)` | as `AllocN` |
+| `allocNAt_spec` | `AllocNAt(o, k, at)` | `NULL` when `k = 0 ∧ at = |es|`, else `atV B' at` | `es.take at ++ replicate k zrow ++ es.drop at` | as `AllocN`; a trap also when `at > |es|` |
+| `allocAt_spec` | `AllocAt(o, at)`, `|es| < 2^29` | `atV B' at` | `es.take at ++ [zrow] ++ es.drop at` | as `AllocNAt` |
+| `setary_spec` | `Setary(o, r)`, row-owned, `RepB m r Br mxr esr`, `SepT o B r Br` (roots and blocks apart), `|esr| ≤ 2^29` | — | `RepB … B' mx' esr`; `r`'s array unchanged | `opW m o`; a trap only when growth is refused |
+| `setary_self` | `Setary(o, o)`, row-owned | — | `RepB … B mx []` (`RemoveAll` runs first, as in `amc`) | `<f>_n` only |
+
+Not generated: `Init` (zero is empty), `Uninit` (no destructors),
+`RowidFind` (reflection), `AssignAryptr`, `CtorAryptr` (C++ members),
+`rowid_Get` (pointer difference); `Getary`, `Addary`, `Insary`, `Setary2`
+wait for a span of elements (card `elem-span`), `Eq`, `Cmp` for `dmmeta.ccmp`
+(card `ccmp`), `Print`, `ReadStrptrMaybe` for the element's ssim functions
+(card `tary-ssim`), `curs` for card `cursors`.
+
 ## `Lary` (`Amcc.Gen.Lary`, `Amcc/Gen/LaryC.lean`, `LaryRemove.lean`, `LaryAlloc.lean`; card `lary`)
 
 `amc`'s pool with permanent pointers: level `k` is a block of `2^k`

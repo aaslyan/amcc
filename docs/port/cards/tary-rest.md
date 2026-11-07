@@ -10,9 +10,9 @@
 | tier | 3 (69 corpus fields) |
 | depends on | none (the proved `Tary` core: `RepB`, `find_spec`, `qFind_spec`, `reserve_spec`, `alloc_room`, `ex_copies`, `ex_writesL`, `RepB.row_frame`) |
 | reference template | `Tary` itself (`Amcc/Gen/Seq.lean`, `TaryC.lean`, `TaryGrow.lean`, `TaryWrite.lean`); `Lary`'s `RemoveAll` loop over a callee (`LaryRemove.lean`) |
-| shared files touched | `Gen/Seq.lean` (the `Tary` namespace: new defs, `emit`), `Statements.lean` (the `Tary` ops row and a `tary-rest` part of `tarySpecs`), `scripts/Statements.lean`, `Amcc.lean`/`Core.lean` (an import), `docs/API.md`, `docs/DIVERGENCE.md` (new §4.16) |
+| shared files touched | `Gen/Seq.lean` (the `Tary` namespace: new defs, `emit`), `Gen/Fuzz.lean` (a bad position is not drawn), `Statements.lean` (`taryRestOps`, `taryRestSpecs`, the `Tary` ops row, `tarySection`'s loop, `opFun`, a spec module's imports), `scripts/Statements.lean`, `scripts/randschema.py` (a row-owned `Tary`), `Core.lean` (imports), `docs/API.md`, `docs/DIVERGENCE.md` (new §4.16) |
 | budget | S1–S2 1 h, S3 0.5 h, S4 5 h, S5 1 h |
-| status | `S0` |
+| status | `proved` (2026-11-07; report `docs/port/reports/tary-rest.md`) |
 
 ## 1. Scope
 
@@ -143,34 +143,38 @@ void Setary(O *parent, O *rhs) {         /* row-owned fields only */
 
 ## 5. Theorems
 
-### 5.1 Call specifications (`Amcc/Gen/TaryRest.lean`, `TaryShift.lean`; namespace `Amcc.Gen.Tary`)
+### 5.1 Call specifications (`Amcc/Gen/TaryRest.lean`, `TaryAllocN.lean`, `TaryShift.lean`, `TaryCopy.lean`; namespace `Amcc.Gen.Tary`)
 
 Common hypotheses: the lookups, `OwnerAt c o`, `RepB c structs m o B mx es`;
 the allocating ones `ZOk`, `m.Fresh`, room below `2^29`. Writes are within
 `opW c m o` (the owner's three fields and its old block; a new block is
-fresh). The trap alternatives are those of `reserve_spec` (refused growth)
-and, for `AllocNAt`/`AllocAt`, `|es| < at`.
+fresh). The trap alternatives are those of `reserve_spec` (refused growth,
+`mx < |es| + k`) and, for `AllocNAt`/`AllocAt`, `|es| < at`.
 
-- `emptyQ_spec`: returns `decide (es = [])`… as `.bool (|es| == 0)`; memory unchanged.
+- `emptyQ_spec`: returns `.bool (decide (|es| = 0))`; memory unchanged.
 - `max_spec`: returns `mx`; memory unchanged.
-- `last_spec`: returns `atV B (|es|-1)` when `es ≠ []`, else `NULL`; unchanged.
+- `last_spec`: returns `NULL` when `|es| = 0`, else `atV B (|es|-1)`; unchanged.
 - `qLast_spec`: `es ≠ []` → returns `atV B (|es|-1)`; unchanged.
-- `removeLast_spec`: `RepB m' o B mx es.dropLast`, writes `n` only.
-- `remove_spec`: `i < |es|` → `RepB m' o B mx (es.eraseIdx i)`, writes in
-  the owner's `n` and the block; `i ≥ |es|` → unchanged.
-- `allocN_spec`: trap (refused growth, `mx < |es| + k`) or
-  `RepB m' o B' mx' (es ++ replicate k zrow)`, returns
-  `if k = 0 then NULL else atV B' |es|`, writes in `opW c m o`, `m'.Fresh`.
+- `removeLast_spec`: `RepB m' o B mx es.dropLast`, writes `n` only (via `RepB.wrN`).
+- `remove_spec`: `RepB m' o B mx (es.eraseIdx i)` (unchanged when
+  `i ≥ |es|`), writes in `opW c m o`.
+- `allocN_spec`: trap or `RepB m' o B' mx' (es ++ replicate k zrow)`, returns
+  `if k = 0 then NULL else atV B' |es|`, `mx ≤ mx'`, `m'.Fresh`, `B' = B` or fresh.
 - `allocNVal_spec`: as `allocN_spec` with `replicate k (leaves m q)`, given
-  `val = q` whose leaves can be read and whose root is neither the owner's
-  nor the block's.
+  `val = q`, `q` and its leaves readable, `q.root` neither the owner's root
+  nor the block.
 - `allocNAt_spec`: `|es| < at` → trap; else as `allocN_spec`'s trap, or
   `RepB m' o B' mx' (es.take at ++ replicate k zrow ++ es.drop at)`, returns
   `if k = 0 ∧ at = |es| then NULL else atV B' at`.
-- `allocAt_spec`: `allocNAt_spec` with `k = 1`: returns `atV B' at`.
-- `setary_spec`: row-owned; `rhs ≠ o` separate from the owner (roots apart,
-  blocks distinct): `RepB m' o B' mx' esr` with the rows of `rhs`, and
-  `rhs`'s array unchanged. `setary_self`: `rhs = o` → `RepB m' o B mx []`.
+- `allocAt_spec`: trap (`|es| < at`, or refused growth with `mx ≤ |es|`) or
+  `es.take at ++ [zrow] ++ es.drop at`, returning `atV B' at`.
+- `setary_spec`: row-owned (`c.glob = none`); `RepB m r Br mxr esr`,
+  `SepT o B r Br` (roots apart, `r` and its block not in the owner's block,
+  the owner not in `r`'s): trap or `RepB m' o B' mx' esr` and
+  `RepB m' r Br mxr esr`. `setary_self`: `Setary(o, o)` → `RepB m' o B mx []`,
+  writes `n` only.
+- Steps, proved once: `RepB.wrN`, `RepB.leafW`, `copy_row`, `zero_row`; the
+  lists `shD` (`Remove`), `shU`, `clr` (`AllocNAt`) with their closed forms.
 
 ### 5.2 Index / xref: n/a (a `Tary`'s element has no xrefs; `amc` refuses them).
 ### 5.3 View: n/a this card (the view's `Tary` arrays are the core's; the new functions are called directly).
@@ -189,11 +193,11 @@ and, for `AllocNAt`/`AllocAt`, `|es| < at`.
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] every theorem in §5.1, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] gates (`lake build`, `statements.sh`, `schema-proofs.sh --random 1 2 3 4 5`, `smoke.sh`, `fuzz.sh` with and without `FAULT=7`)
-- [ ] `docs/API.md` `Tary` rows; `docs/DIVERGENCE.md` §4.16
-- [ ] report `docs/port/reports/tary-rest.md`
+- [x] catalog rows set
+- [x] every theorem in §5.1, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] gates (`lake build`, `statements.sh`, `schema-proofs.sh --random 1 2 3 4 5`, `smoke.sh`, `fuzz.sh` with and without `FAULT=7`)
+- [x] `docs/API.md` `Tary` rows; `docs/DIVERGENCE.md` §4.16
+- [x] report `docs/port/reports/tary-rest.md`
 
 ## 8. Files to read
 

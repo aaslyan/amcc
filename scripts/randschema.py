@@ -115,6 +115,12 @@ def main():
         fields.append(("Root", "lrec", "Rec", "Lary"))
     if lrnd.random() < 0.4:
         fields.append((lrnd.choice(rows), "lrec", "Rec", "Lary"))
+    # card `tary-rest`: an array of records on a row ctype (`Setary`), from a stream of its own
+    trnd = random.Random(seed * 15485863 + 11)
+    if trnd.random() < 0.5:
+        to = trnd.choice(rows)
+        fields.append((to, "trec", "Rec", "Tary"))
+        attrs.append(f"dmmeta.tary  field:{to}.trec  aliased:N")
     srnd = random.Random(seed * 7919 + 1)
     xrnd = random.Random(seed * 15485863 + 5)
     for r in rows:

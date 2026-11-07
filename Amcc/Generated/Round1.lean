@@ -293,6 +293,16 @@ def program : Program :=
 * `Root_record_qFind` — Tary `Root.record`, operation `qFind` — call specification in `Round1Spec11`
 * `Root_record_Find` — Tary `Root.record`, operation `Find` — call specification in `Round1Spec11`
 * `Root_record_RemoveAll` — Tary `Root.record`, operation `RemoveAll` — call specification in `Round1Spec11`
+* `Root_record_EmptyQ` — Tary `Root.record`, operation `EmptyQ` — call specification in `Round1Spec11`
+* `Root_record_Max` — Tary `Root.record`, operation `Max` — call specification in `Round1Spec11`
+* `Root_record_Last` — Tary `Root.record`, operation `Last` — call specification in `Round1Spec11`
+* `Root_record_qLast` — Tary `Root.record`, operation `qLast` — call specification in `Round1Spec11`
+* `Root_record_RemoveLast` — Tary `Root.record`, operation `RemoveLast` — call specification in `Round1Spec11`
+* `Root_record_Remove` — Tary `Root.record`, operation `Remove` — call specification in `Round1Spec11`
+* `Root_record_AllocN` — Tary `Root.record`, operation `AllocN` — call specification in `Round1Spec11`
+* `Root_record_AllocNVal` — Tary `Root.record`, operation `AllocNVal` — call specification in `Round1Spec11`
+* `Root_record_AllocNAt` — Tary `Root.record`, operation `AllocNAt` — call specification in `Round1Spec11`
+* `Root_record_AllocAt` — Tary `Root.record`, operation `AllocAt` — call specification in `Round1Spec11`
 * `Item_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec15`
 * `Item_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec15`
 * `Bucket_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered (one of its indexes is an `Atree`)

@@ -1,4 +1,6 @@
 import Amcc.Generated.Wide
+import Amcc.Gen.TaryShift
+import Amcc.Gen.TaryCopy
 
 
 /-!
@@ -24,6 +26,16 @@ theorem Exch_tick_lk_N : lookupFun program (ctx_Exch_tick.fn "N") = .ok (Tary.nD
 theorem Exch_tick_lk_qFind : lookupFun program (ctx_Exch_tick.fn "qFind") = .ok (Tary.qFindDef ctx_Exch_tick) := by rfl
 theorem Exch_tick_lk_Find : lookupFun program (ctx_Exch_tick.fn "Find") = .ok (Tary.findDef ctx_Exch_tick) := by rfl
 theorem Exch_tick_lk_RemoveAll : lookupFun program (ctx_Exch_tick.fn "RemoveAll") = .ok (Tary.removeAllDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_EmptyQ : lookupFun program (ctx_Exch_tick.fn "EmptyQ") = .ok (Tary.emptyQDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_Max : lookupFun program (ctx_Exch_tick.fn "Max") = .ok (Tary.maxDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_Last : lookupFun program (ctx_Exch_tick.fn "Last") = .ok (Tary.lastDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_qLast : lookupFun program (ctx_Exch_tick.fn "qLast") = .ok (Tary.qLastDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_RemoveLast : lookupFun program (ctx_Exch_tick.fn "RemoveLast") = .ok (Tary.removeLastDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_Remove : lookupFun program (ctx_Exch_tick.fn "Remove") = .ok (Tary.removeDef ctx_Exch_tick structs) := by rfl
+theorem Exch_tick_lk_AllocN : lookupFun program (ctx_Exch_tick.fn "AllocN") = .ok (Tary.allocNDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_AllocNVal : lookupFun program (ctx_Exch_tick.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Exch_tick structs) := by rfl
+theorem Exch_tick_lk_AllocNAt : lookupFun program (ctx_Exch_tick.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Exch_tick structs) := by rfl
+theorem Exch_tick_lk_AllocAt : lookupFun program (ctx_Exch_tick.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Exch_tick) := by rfl
 
 /-- `Exch_tick_N`: `Tary.n_spec` for this field. -/
 theorem Exch_tick_N : type_of% (@Tary.n_spec ctx_Exch_tick structs program Exch_tick_lk_N) :=
@@ -56,6 +68,46 @@ theorem Exch_tick_Alloc : type_of% (@Tary.alloc_spec ctx_Exch_tick structs progr
 /-- `Exch_tick_Alloc`: `Tary.alloc_room` for this field. -/
 theorem Exch_tick_AllocRoom : type_of% (@Tary.alloc_room ctx_Exch_tick structs program Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_zok) :=
   @Tary.alloc_room ctx_Exch_tick structs program Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_zok
+
+/-- `Exch_tick_EmptyQ`: `Tary.emptyQ_spec` for this field. -/
+theorem Exch_tick_EmptyQ : type_of% (@Tary.emptyQ_spec ctx_Exch_tick structs program Exch_tick_lk_EmptyQ) :=
+  @Tary.emptyQ_spec ctx_Exch_tick structs program Exch_tick_lk_EmptyQ
+
+/-- `Exch_tick_Max`: `Tary.max_spec` for this field. -/
+theorem Exch_tick_Max : type_of% (@Tary.max_spec ctx_Exch_tick structs program Exch_tick_lk_Max) :=
+  @Tary.max_spec ctx_Exch_tick structs program Exch_tick_lk_Max
+
+/-- `Exch_tick_Last`: `Tary.last_spec` for this field. -/
+theorem Exch_tick_Last : type_of% (@Tary.last_spec ctx_Exch_tick structs program Exch_tick_lk_Last Exch_tick_lk_Find) :=
+  @Tary.last_spec ctx_Exch_tick structs program Exch_tick_lk_Last Exch_tick_lk_Find
+
+/-- `Exch_tick_qLast`: `Tary.qLast_spec` for this field. -/
+theorem Exch_tick_qLast : type_of% (@Tary.qLast_spec ctx_Exch_tick structs program Exch_tick_lk_qLast Exch_tick_lk_qFind) :=
+  @Tary.qLast_spec ctx_Exch_tick structs program Exch_tick_lk_qLast Exch_tick_lk_qFind
+
+/-- `Exch_tick_RemoveLast`: `Tary.removeLast_spec` for this field. -/
+theorem Exch_tick_RemoveLast : type_of% (@Tary.removeLast_spec ctx_Exch_tick structs program Exch_tick_lk_RemoveLast) :=
+  @Tary.removeLast_spec ctx_Exch_tick structs program Exch_tick_lk_RemoveLast
+
+/-- `Exch_tick_Remove`: `Tary.remove_spec` for this field. -/
+theorem Exch_tick_Remove : type_of% (@Tary.remove_spec ctx_Exch_tick structs program Exch_tick_lk_Remove Exch_tick_zok) :=
+  @Tary.remove_spec ctx_Exch_tick structs program Exch_tick_lk_Remove Exch_tick_zok
+
+/-- `Exch_tick_AllocN`: `Tary.allocN_spec` for this field. -/
+theorem Exch_tick_AllocN : type_of% (@Tary.allocN_spec ctx_Exch_tick structs program Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok) :=
+  @Tary.allocN_spec ctx_Exch_tick structs program Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok
+
+/-- `Exch_tick_AllocNVal`: `Tary.allocNVal_spec` for this field. -/
+theorem Exch_tick_AllocNVal : type_of% (@Tary.allocNVal_spec ctx_Exch_tick structs program Exch_tick_lk_AllocNVal Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok) :=
+  @Tary.allocNVal_spec ctx_Exch_tick structs program Exch_tick_lk_AllocNVal Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok
+
+/-- `Exch_tick_AllocNAt`: `Tary.allocNAt_spec` for this field. -/
+theorem Exch_tick_AllocNAt : type_of% (@Tary.allocNAt_spec ctx_Exch_tick structs program Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok) :=
+  @Tary.allocNAt_spec ctx_Exch_tick structs program Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok
+
+/-- `Exch_tick_AllocAt`: `Tary.allocAt_spec` for this field. -/
+theorem Exch_tick_AllocAt : type_of% (@Tary.allocAt_spec ctx_Exch_tick structs program Exch_tick_lk_AllocAt Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok) :=
+  @Tary.allocAt_spec ctx_Exch_tick structs program Exch_tick_lk_AllocAt Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok
 
 /-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
 theorem Exch_tick_reads : type_of% (@Tary.rep_reads ctx_Exch_tick structs) :=
