@@ -6,6 +6,7 @@ import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
+import Amcc.Templates.Varlen
 import Amcc.Templates.Ssim
 
 /-!
@@ -150,6 +151,8 @@ def rootGlobal (r : CSubset.Ident) : CSubset.Ident := "g_" ++ mangle r
 def generated : Reftype → Bool
   | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Rbtree | .Thash | .Bheap | .Tary | .Inlary | .Tpool
   | .Smallstr => true
+  -- card `varlen`
+  | .Varlen => true
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -209,6 +212,16 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
             funs := Templates.Smallstr.defsFor nm c.owner c.fld n }
     | some _ => .ok {}
     | none => .error s!"{ix.ownerName}.{ix.field.name}: Smallstr without dmmeta.smallstr"
+  | .Varlen =>
+    -- card `varlen`: the tail inline, its array and count on the owner
+    -- (`Templates/Varlen.lean`)
+    match Templates.Varlen.reject? d ix.ownerName ix.field with
+    | some e => .error e
+    | none =>
+      let n := Templates.Varlen.capOf d ix.ownerName ix.field.name
+      let nm := Templates.Varlen.names c.owner c.fld
+      .ok { ownerFields := Templates.Varlen.ownerFields nm c.fld n
+            funs := Templates.Varlen.defsFor nm c.owner c.fld n }
   | r => .error s!"{ix.ownerName}.{ix.field.name}: reftype {r.name} is not generated this round"
 
 /-- The xrefs over each element ctype, in file order of their records. -/

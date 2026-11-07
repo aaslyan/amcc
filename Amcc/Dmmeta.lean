@@ -1007,6 +1007,8 @@ def splitQual? (s : String) : Option (Ident × Ident) :=
 def AttrTag.fits : AttrTag → Reftype → Bool
   -- `Thash` too: the fixed-bucket template of earlier rounds reads its bucket
   -- count from an `inlary` record. It goes when that template is retired.
+  -- card `varlen`: a `Varlen` field's capacity (`Templates/Varlen.lean`)
+  | .inlary, .Varlen => true
   | .inlary, r => r == .Inlary || r == .Thash
   | .smallstr, r => r == .Smallstr
   | .sortfld, r => r == .Atree || r == .Rbtree || r == .Bheap

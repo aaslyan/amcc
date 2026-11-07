@@ -113,6 +113,8 @@ def St.result (st : St) : Option ValTy → Option Value → Option (St × String
   | none, _ => some (st, "ok")
   | some .span, some v => (spanText st.m v).map (fun t => (st, t))
   | some (.ptr (.strct s)), some v => st.handle v s
+  -- card `varlen`: `Addr`'s element pointer is a handle, as the C's `put_ptr`
+  | some (.ptr _), some v => st.handle v ""
   | some _, some v => some (st, renderScalar v)
   | some _, none => none
 
@@ -209,6 +211,35 @@ def strptrOracle (fd : FunDef) (m m' : Mem) (vs : List Value) : Bool :=
 where
   endsWith (a b : String) : Bool := a.endsWith b
 
+/-! ## The requirement oracle for a `Varlen` tail (card `varlen`)
+
+After `ReadStrptrMaybe(row, s)` on a tail of capacity `K` (its array's
+length): the result is `|s| ≤ K`, and the tail is `s` when it is, the old
+tail when it is not. On Lean lists, from the memory before and after. -/
+
+/-- The tail of field `f` of the row at `P`, and its capacity. -/
+def tailAt (m : Mem) (P : Path) (f : Ident) : Option (List UInt8 × Nat) := do
+  let a ← bytesAt m { P with steps := P.steps ++ [.fld f] }
+  match readMem m { P with steps := P.steps ++ [.fld ("n_" ++ f)] } with
+  | some (.u32 k) => some (a.take k.toNat, a.length)
+  | _ => none
+
+def varlenOracle (fd : FunDef) (m m' : Mem) (vs : List Value) (r : Option Value) : Bool :=
+  if !(fd.name.endsWith "_ReadStrptrMaybe") then true
+  else
+    match fd.params, vs with
+    | [(_, .ptr (.strct owner)), (_, .span)], [.ptr P, .span Q o n] =>
+      let f := fieldOf owner fd.name "ReadStrptrMaybe"
+      match tailAt m P f, tailAt m' P f, bytesAt m Q with
+      | some (v, cap), some (v', _), some src =>
+        let sb := (src.drop o).take n
+        let ok := decide (sb.length ≤ cap)
+        r == some (.bool ok) && v' == (if ok then sb else v)
+      -- not a tail (a `cfmt` field reader): not this oracle's
+      | none, _, _ => true
+      | _, _, _ => false
+    | _, _ => true
+
 /-! ## The requirement oracle for a string-keyed `Thash` (card `thash-strkey`)
 
 For a hash under the root keyed by an `rpascal` field: `Find(s)` returns
@@ -297,7 +328,8 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
       let freed := match r with
         | some v => st.freed.filter (· != v)
         | none => if fd.name.endsWith "_Delete" then vs.take 1 ++ st.freed else st.freed
-      if !strptrOracle fd st.m m' vs || !strHashOracle sh st fd m' vs r then
+      if !strptrOracle fd st.m m' vs || !strHashOracle sh st fd m' vs r
+          || !varlenOracle fd st.m m' vs r then
         some ({ st with m := m', freed }, "requirement")
       else ({ st with m := m', freed } : St).result fd.ret r
     | .error (.trap k) => some (st, s!"trap {k}")
@@ -398,6 +430,8 @@ def weight (faults : Bool) (f : String) : Nat :=
   else if endsWithOp f "Find" || endsWithOp f "qFind" then 3
   -- the string copies and `Getary`: a few rows' strings, often changed
   else if endsWithOp f "SetStrptr" || endsWithOp f "AddStrptr" || endsWithOp f "Getary" then 8
+  -- card `varlen`: the tail's setter
+  else if endsWithOp f "ReadStrptrMaybe" then 8
   else 1
 
 /-- Live handles of struct `s`. -/
@@ -430,6 +464,8 @@ def drawSpan (inf : Info) (st : St) (r : Rng) : Rng × Arg :=
     let cnt : Nat := match st.hs[h]!.v with
       | .ptr P => match readMem st.m { P with steps := P.steps ++ [.fld ("n_" ++ f)] } with
         | some (.u8 c) => min c.toNat k
+        -- card `varlen`: a tail's count is a `u32`
+        | some (.u32 c) => min c.toNat k
         | _ => 0
       | _ => 0
     let (r, z) := r.next 5
