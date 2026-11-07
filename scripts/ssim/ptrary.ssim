@@ -8,17 +8,22 @@ dmmeta.field  field:Order.p_customer  arg:Customer  reftype:Upptr    comment:"Ow
 
 dmmeta.field  field:Customer.id         arg:u64    reftype:Pkey     comment:"Customer id"
 dmmeta.field  field:Customer.c_watch    arg:Order  reftype:Ptrary   comment:"Orders the customer watches (unique:Y)"
+dmmeta.field  field:Customer.c_due      arg:Order  reftype:Ptrary   comment:"The customer's due orders (heaplike:Y)"
 
 dmmeta.field  field:Shop.customer_pool  arg:Customer  reftype:Tpool    comment:"Customer rows"
 dmmeta.field  field:Shop.order_pool     arg:Order     reftype:Tpool    comment:"Order rows"
 dmmeta.field  field:Shop.c_open         arg:Order     reftype:Ptrary   comment:"Open orders, in arrival order (unique:Y)"
 dmmeta.field  field:Shop.c_pick         arg:Order     reftype:Ptrary   comment:"A pick list: an order may appear twice (unique:N)"
+dmmeta.field  field:Shop.c_heap         arg:Order     reftype:Ptrary   comment:"Orders to ship, any order (heaplike:Y)"
 
 dmmeta.ptrary  field:Shop.c_open        unique:Y  heaplike:N
 dmmeta.ptrary  field:Shop.c_pick        unique:N  heaplike:N
 dmmeta.ptrary  field:Customer.c_watch   unique:Y  heaplike:N
+dmmeta.ptrary  field:Shop.c_heap        unique:Y  heaplike:Y
+dmmeta.ptrary  field:Customer.c_due     unique:Y  heaplike:Y
 
 dmmeta.xref  field:Shop.c_open        inscond:"row.qty != 0"  via:""
 dmmeta.xref  field:Customer.c_watch   inscond:true            via:Order.p_customer
+dmmeta.xref  field:Customer.c_due     inscond:"row.qty != 0"  via:Order.p_customer
 
 amcc.root  ctype:Shop  comment:""

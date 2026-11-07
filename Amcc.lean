@@ -22,6 +22,7 @@ import Amcc.View.SpanCount
 import Amcc.View.SpanLib
 import Amcc.Gen.SmallstrProof
 import Amcc.Gen.PtraryProof
+import Amcc.Gen.PtraryHIns
 
 /-!
 # AMCC — a verified schema-to-C generator

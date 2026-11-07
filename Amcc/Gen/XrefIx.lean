@@ -2,7 +2,7 @@ import Amcc.Gen.XrefProof
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.ThashInsert
-import Amcc.Gen.PtraryProof
+import Amcc.Gen.PtraryHIns
 
 /-!
 # The indexes `xref` composes
@@ -1016,5 +1016,122 @@ def ptraryIx (p : Program) (hv : t.Valid) (hu : t.uniq = true)
   fitTriv := fun _ => trivial
 
 end ptrary
+
+/-! ## A heap-like `Ptrary` (card `ptrary-rest`)
+
+The view is the list of rows in array order; `Insert` appends, `Remove`
+moves the last row into the hole (`hdel`). A ready row has its flag clear
+and its `idx` readable. -/
+
+section ptraryH
+open Amcc.Gen.PtraryC
+open Amcc.Gen.Rbtree (SepOn)
+
+variable (t : Ph)
+
+theorem ptraryH_opW {m : Mem} {o : Path} {R : Path → Prop} {w : Path} (h : t.opW m o R w) :
+    NameFp (· = o) t.pa.parFields w ∨ NameFp R [t.pa.inl, t.ix] w ∨ t.pa.blkW m o w := by
+  rcases h with h | ⟨x, hx, rfl⟩
+  · rcases ptrary_opW t.pa h with h | ⟨x, f, hx, hf, e⟩ | h
+    · exact Or.inl h
+    · simp only [List.mem_singleton] at hf; subst hf
+      exact Or.inr (Or.inl ⟨x, _, hx, by simp, e⟩)
+    · exact Or.inr (Or.inr h)
+  · exact Or.inr (Or.inl ⟨x, t.ix, hx, by simp, rfl⟩)
+
+/-- **A heap-like `Ptrary` as an index.** -/
+def ptraryHIx (p : Program) (hv : t.Valid)
+    (hlkI : lookupFun p (t.c.fn "Insert") = .ok (PtraryHeap.insertDef t.c))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ptrary.reserveDef t.c))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (PtraryHeap.removeDef t.c)) : IxSpec p t.c where
+  V := List Path
+  Rep := t.Rep
+  mem v q := q ∈ v
+  ins v q := v ++ [q]
+  del v q := hdel v q
+  rows v x := x ∈ v
+  on := t.pa.parFields
+  wn := [t.pa.inl, t.ix]
+  rn := [t.pa.inl, t.ix]
+  aux := t.pa.blkW
+  Ready m _ _ q := rdP m q t.pa.inl = some (.bool false) ∧ (rdP m q t.ix).isSome
+  Fit _ _ _ _ := True
+  Ok o v q := SepOn o (q :: v) ∧ v.length + 1 ≤ 2 ^ 29
+  insOp := "Insert"
+  insRet := none
+  kIns := 1
+  kRem := 0
+  kFind := 0
+  insert := by
+    intro m o v q d hf hown hr ⟨hrdy, hx⟩ _ ⟨hsep, hcap⟩
+    rcases t.insert_spec hv hlkI hlkR hown hr hf hrdy hx hsep hcap d with
+      ⟨k, hc, -⟩ | ⟨m', hc, hr', hpw, -, hblk, -⟩
+    · exact Or.inr ⟨k, hc⟩
+    · refine Or.inl ⟨m', hc, hr', by simp, hpw.mono (fun w h => ?_), fun w hw' => ?_⟩
+      · rcases ptraryH_opW t h with h | ⟨x, f, hx, hf, e⟩ | h
+        · exact Or.inl h
+        · exact Or.inr (Or.inl ⟨x, f, Or.inl hx, hf, e⟩)
+        · exact Or.inr (Or.inr h)
+      · obtain ⟨b, hb, rfl⟩ := hw'
+        rcases hblk b hb with h | h
+        · exact Or.inl h
+        · exact Or.inr ⟨b, h, rfl⟩
+  remove := by
+    intro m o v q d hown hr hq
+    obtain ⟨m', hc, hr', hfl, hix, hpw, -, hE, -⟩ := t.remove_spec hv hlkD hown hr hq (d + 0)
+    refine ⟨m', hc, hr', ⟨hfl, hix⟩, hfl, hpw.mono (fun w h => ?_), fun w ⟨b, hb, e⟩ => ⟨b, by rw [← hE]; exact hb, e⟩⟩
+    rcases ptraryH_opW t h with h | ⟨x, f, hx, hf, e⟩ | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl ⟨x, f, hx, hf, e⟩)
+    · exact Or.inr (Or.inr h)
+  repReads := by
+    intro m m' o v hr hag
+    exact t.rep_frame hr (fun r hrfp => hag r (by
+      rcases hrfp with (⟨f, hf, rfl⟩ | ⟨x, hx, rfl⟩ | h) | ⟨x, hx, rfl⟩
+      · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+      · exact Or.inr (Or.inl ⟨x, t.pa.inl, hx, by simp, rfl⟩)
+      · exact Or.inr (Or.inr h)
+      · exact Or.inr (Or.inl ⟨x, t.ix, hx, by simp, rfl⟩)))
+  readyReads := by
+    intro m m' o v q _ ⟨h1, h2⟩ hag
+    have e1 : rdP m' q t.pa.inl = rdP m q t.pa.inl := hag _ (Or.inl ⟨q, t.pa.inl, rfl, by simp, rfl⟩)
+    have e2 : rdP m' q t.ix = rdP m q t.ix := hag _ (Or.inl ⟨q, t.ix, rfl, by simp, rfl⟩)
+    exact ⟨by rw [e1]; exact h1, by rw [e2]; exact h2⟩
+  fitReads := fun _ _ _ _ => trivial
+  auxReads := by
+    intro m m' o hag w
+    exact ptrary_aux_reads t.pa hag w
+  auxPtr := by
+    intro m o v hr w hw
+    exact ptrary_aux_ptr t.pa hr.1 w hw
+  repReadable := by
+    rintro m o v hr r (h | ⟨x, f, hx, hf, rfl⟩)
+    · exact ptrary_readable t.pa hr.1 rfl r (Or.inl h)
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+      rcases hf with rfl | rfl
+      · exact ptrary_readable t.pa hr.1 rfl _ (Or.inr ⟨x, _, hx, by simp, rfl⟩)
+      · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
+        exact isSome_of_rdP (hr.2 i hi)
+  readyReadable := by
+    rintro m o v q ⟨h1, h2⟩ r ⟨x, f, rfl, hf, rfl⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl
+    · exact isSome_of_rdP h1
+    · exact h2
+  memFlag hr hq := t.pa.rep_flag hr.1 rfl hq
+  readyFlag h := h.1
+  memRows h := h
+  insRows h := by
+    rcases List.mem_append.mp h with h | h
+    · exact Or.inr h
+    · simp at h; exact Or.inl h
+  delRows h := mem_hdel h
+  inW := List.mem_cons_self ..
+  wnR _ h := h
+  uniqKey := none
+  find := fun _ h => nomatch h
+  fitTriv := fun _ => trivial
+
+end ptraryH
 
 end Amcc.Gen.Xref

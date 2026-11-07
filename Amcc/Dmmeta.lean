@@ -482,6 +482,12 @@ def ptraryUnique (d : Db) (owner f : Ident) : Bool :=
   match d.attr? .ptrary owner f with
   | some (.ptrary u _) => u
   | _ => true
+
+/-- Whether a `Ptrary` is heap-like (card `ptrary-rest`). -/
+def ptraryHeap (d : Db) (owner f : Ident) : Bool :=
+  match d.attr? .ptrary owner f with
+  | some (.ptrary _ h) => h
+  | _ => false
 /-- A `Fbuf` field's capacity and kind (card `fbuf`). -/
 def fbuf? (d : Db) (owner f : Ident) : Option (Nat × String) :=
   match d.attr? .fbuf owner f with
@@ -1112,9 +1118,9 @@ def checkRecord (d : Db) (a : Attr) : List String :=
       | .fbuf .. => []
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       -- card `ptrary`: `amc` requires heaplike:Y to be unique:Y (`amc.heaplike`)
+      -- card `ptrary-rest`: heaplike:Y is generated
       | .ptrary u h =>
-        if h && !u then [s!"{loc}: heaplike:Y requires unique:Y"]
-        else if h then [s!"{loc}: heaplike:Y is not generated this round"] else []
+        if h && !u then [s!"{loc}: heaplike:Y requires unique:Y"] else []
       | .xref ic via =>
         -- card `thash-g-ixspec`: an xref over a string-keyed hash is accepted
         (match Cond.parse ic with
@@ -1623,7 +1629,7 @@ def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
              , attrs := [{ ctype := "R", field := "t", data := .tary true }] }
   == ["tary R.t: aliased:Y (copying from an aryptr) is not generated this round"]
 -- card `ptrary`: a ptrary record is required; unique:Y and unique:N are read,
--- heaplike:Y is not generated, and needs unique:Y
+-- heaplike:Y needs unique:Y (card `ptrary-rest`: and is generated)
 #guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
                          , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ] }
   == ["R.p: Ptrary needs a dmmeta.ptrary record"]
@@ -1632,8 +1638,7 @@ def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
              , attrs := [{ ctype := "R", field := "p", data := .ptrary false false }] } == []
 #guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
                          , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
-             , attrs := [{ ctype := "R", field := "p", data := .ptrary true true }] }
-  == ["ptrary R.p: heaplike:Y is not generated this round"]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary true true }] } == []
 #guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
                          , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
              , attrs := [{ ctype := "R", field := "p", data := .ptrary false true }] }

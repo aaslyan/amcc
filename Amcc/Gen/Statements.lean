@@ -233,6 +233,22 @@ def ptraryOps (u : Bool) : List (String × String) :=
      , ("Find", "Ptrary.findDef P.c"), ("qFind", "Ptrary.qFindDef P.c"), ("qLast", "Ptrary.qLastDef P.c")
      , ("N", "Ptrary.nDef P.c"), ("EmptyQ", "Ptrary.emptyQDef P.c") ]
   ++ (if u then [("InAryQ", "Ptrary.inAryQDef P.c")] else [])
+
+/-! ### A heap-like `Ptrary`'s functions (card `ptrary-rest`) -/
+
+/-- A heap-like `Ptrary`'s functions: the operation and the term that builds
+it from the field's `ph` (written `P`). -/
+def ptraryHOps : List (String × String) :=
+  [ ("Reserve", "Ptrary.reserveDef P.c"), ("Insert", "PtraryHeap.insertDef P.c")
+  , ("InsertMaybe", "Ptrary.insertMaybeDef P.c"), ("Remove", "PtraryHeap.removeDef P.c")
+  , ("RemoveAll", "Ptrary.removeAllDef P.c true"), ("Find", "Ptrary.findDef P.c"), ("qFind", "Ptrary.qFindDef P.c")
+  , ("qLast", "Ptrary.qLastDef P.c"), ("N", "Ptrary.nDef P.c"), ("EmptyQ", "Ptrary.emptyQDef P.c")
+  , ("InAryQ", "Ptrary.inAryQDef P.c"), ("First", "PtraryHeap.firstDef P.c"), ("Last", "PtraryHeap.lastDef P.c")
+  , ("RemoveFirst", "PtraryHeap.removeFirstDef P.c"), ("RemoveLast", "PtraryHeap.removeLastDef P.c") ]
+
+/-- Whether a `Ptrary` field is heap-like. -/
+def isHeapPtrary (d : Dmmeta.Db) (ix : Indexed) : Bool :=
+  ix.field.reftype == .Ptrary && d.ptraryHeap ix.ownerName ix.field.name
 /-! ### card `varlen`: a `Varlen` tail's five functions -/
 
 /-- The capacity of a `Varlen` field. -/
@@ -372,6 +388,9 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     -- card `ptrary`
     | .Ptrary =>
       let u := d.ptraryUnique ix.ownerName ix.field.name
+      -- card `ptrary-rest`: heap-like
+      if d.ptraryHeap ix.ownerName ix.field.name then
+        some ⟨ix, .Ptrary, ptraryHOps.map (fun (op, tm) => (op, tm.replace "P." s!"ph_{t}.", false))⟩ else
       some ⟨ix, .Ptrary, (ptraryOps u).map (fun (op, tm) => (op, tm.replace "P." s!"pa_{t}.", false))⟩
     -- card `varlen`
     | .Varlen => some ⟨ix, .Varlen, (varlenOps t (varlenCap d ix)).map (fun (op, tm) => (op, tm, false))⟩
@@ -588,7 +607,10 @@ def emptyRep (d : Dmmeta.Db) (j : Indexed) (P : String) : Option (String × Stri
   | .Bheap => some (s!"bh_{t}.Rep m ({P}) []", s!"Empty.Bh.rep_zero (t := bh_{t})")
   | .Tary => some (s!"Tary.RepB ctx_{t} structs m ({P}) none 0 []", s!"Empty.Tary.rep_zero (c := ctx_{t})")
   -- card `ptrary`: the owner fields are `Tary`'s
-  | .Ptrary => some (s!"pa_{t}.Rep m ({P}) []", s!"PtraryC.Pa.rep_zero (t := pa_{t})")
+  | .Ptrary =>
+    -- card `ptrary-rest`: heap-like
+    if d.ptraryHeap j.ownerName j.field.name then some (s!"ph_{t}.Rep m ({P}) []", s!"PtraryC.Ph.rep_zero (t := ph_{t})")
+    else some (s!"pa_{t}.Rep m ({P}) []", s!"PtraryC.Pa.rep_zero (t := pa_{t})")
   | _ => none
 
 /-- The owner fields an index's emptiness reads, with their zeros. -/
@@ -794,6 +816,51 @@ theorem {t}_reads : type_of% (@PtraryC.Pa.rep_frame {pa}) :=
 "
   return out
 
+/-! ### A heap-like `Ptrary` (card `ptrary-rest`) -/
+
+/-- A heap-like `Ptrary`'s call specifications: the name, the namespace
+(`Ph`, or `Pa` for `unique:Y`'s readers, at `ph.pa`), the theorem, and its
+arguments after the field (`!V`: `Valid`; else a lookup). -/
+def ptraryHSpecs : List (String × String × String × List String) :=
+  [ ("Reserve", "Ph", "reserve_spec", ["!V", "Reserve"]), ("Insert", "Ph", "insert_spec", ["!V", "Insert", "Reserve"])
+  , ("InsertIn", "Ph", "insert_in", ["Insert"])
+  , ("InsertMaybe", "Ph", "insertMaybe_spec", ["!V", "InsertMaybe", "Insert", "Reserve"])
+  , ("InsertMaybeIn", "Ph", "insertMaybe_in", ["InsertMaybe", "Insert"])
+  , ("Remove", "Ph", "remove_spec", ["!V", "Remove"]), ("RemoveOut", "Ph", "remove_out", ["Remove"])
+  , ("RemoveAll", "Ph", "removeAll_spec", ["!V", "RemoveAll"])
+  , ("First", "Ph", "first_spec", ["First"]), ("Last", "Ph", "last_spec", ["Last"])
+  , ("RemoveFirst", "Ph", "removeFirst_spec", ["!V", "RemoveFirst", "First", "Remove"])
+  , ("RemoveLast", "Ph", "removeLast_spec", ["!V", "RemoveLast", "Last", "Remove"])
+  , ("Find", "Pa", "find_spec", ["Find"]), ("qFind", "Pa", "qFind_spec", ["qFind"]), ("qLast", "Pa", "qLast_spec", ["qLast"])
+  , ("N", "Pa", "n_spec", ["N"]), ("EmptyQ", "Pa", "emptyQ_spec", ["EmptyQ"]), ("InAryQ", "Pa", "inAryQ_spec", ["InAryQ"]) ]
+
+/-- One heap-like `Ptrary` field's section. -/
+def ptraryHSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let ph := s!"ph_{t}"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Ptrary`, heaplike:Y) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {ph}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{ph}.c" ++ "\n"
+  for (op, ns, thm, as) in ptraryHSpecs do
+    let lks := " ".intercalate ((as.filter (· != "!V")).map (fun a => s!"{t}_lk_{a}"))
+    let who := if ns == "Pa" then s!"{ph}.pa" else ph
+    let term := if as.head? == some "!V" then s!"@PtraryC.{ns}.{thm} {who} {t}_valid program {lks}"
+      else s!"@PtraryC.{ns}.{thm} {who} program {lks}"
+    let fn := match op with
+      | "InsertIn" => "Insert" | "InsertMaybeIn" => "InsertMaybe" | "RemoveOut" => "Remove" | o => o
+    out := out ++ s!"/-- `{ix.ctx.fn fn}`: `PtraryC.{ns}.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- What the array at `o` depends on: `PtraryC.Ph.rep_frame` for this field. -/
+theorem {t}_reads : type_of% (@PtraryC.Ph.rep_frame {ph}) :=
+  @PtraryC.Ph.rep_frame {ph}
+
+"
+  return out
+
 /-- `Lary`'s call specifications (card `lary`): the name, the function, the
 theorem, and its arguments after the field (`!Z`: `ZOk`, `!U`: the
 element's `Unxref`, else a lookup); the removals by whether the element has
@@ -883,6 +950,8 @@ def ixSpecTerm (d : Dmmeta.Db) (ix : Indexed) (key : String) : String :=
   else if ix.field.reftype == .Thash then
     s!"Xref.thashIx th_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   -- card `ptrary-rest`: a `unique:Y` array (an xref over a `unique:N` one is rejected)
+  else if isHeapPtrary d ix then
+    s!"Xref.ptraryHIx ph_{t} program {t}_valid {t}_lk_Insert {t}_lk_Reserve {t}_lk_Remove"
   else if ix.field.reftype == .Ptrary then
     s!"Xref.ptraryIx pa_{t} program {t}_valid rfl {t}_lk_Insert {t}_lk_Reserve {t}_lk_Remove"
   else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
@@ -893,7 +962,6 @@ def ixCtxTerm (ix : Indexed) : String :=
   if ix.field.reftype == .Rbtree then s!"tr_{t}.c"
   else if ix.field.reftype == .Bheap then s!"bh_{t}.c"
   else if ix.field.reftype == .Thash then (if ix.openHash then s!"oh_{t}.c" else s!"th_{t}.c")
-  else if ix.field.reftype == .Ptrary then s!"pa_{t}.c"   -- card `ptrary-rest`
   else s!"ctx_{t}"
 
 /-- An index with an `IxSpec`, outside an xref: a list, a tree, a unique hash. -/
@@ -1186,7 +1254,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Lary => larySection d ixs pf   -- card `lary`
   | .Bheap => bheapSection pf
   | .Smallstr => smallstrSection d pf
-  | .Ptrary => ptrarySection d pf   -- card `ptrary`
+  | .Ptrary => if isHeapPtrary d pf.ix then ptraryHSection pf else ptrarySection d pf   -- cards `ptrary`, `ptrary-rest`
   -- card `varlen`
   | .Varlen => varlenSection d pf
   -- card `fbuf`
@@ -1217,7 +1285,9 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
         some s!"(Thash.emit {T}.c {T}.key {T}.kt{u}).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
   -- card `ptrary`
-  | .Ptrary => some s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs"
+  | .Ptrary =>
+    if isHeapPtrary d ix then some s!"(PtraryHeap.emit ctx_{t}).funs" else   -- card `ptrary-rest`
+    some s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs"
   | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
@@ -2068,6 +2138,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       let (k, kt) := sortKey d ix
       s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
     -- card `ptrary`
+    -- card `ptrary-rest`: heap-like
+    else if isHeapPtrary d ix then
+      s!"def ph_{tag ix} : PtraryC.Ph := \{ c := ctx_{tag ix} }\n\n"
     else if ix.field.reftype == .Ptrary then
       s!"def pa_{tag ix} : PtraryC.Pa := \{ c := ctx_{tag ix}, uniq := {d.ptraryUnique ix.ownerName ix.field.name} }\n\n"
     else "")))
@@ -2171,6 +2244,9 @@ end Generated.{stem}
     else if pf.rt == .Smallstr then
       "import Amcc.Gen.SmallstrProof\nimport Amcc.Gen.SmallstrStrptr\n"
     -- card `ptrary`: its proofs, and a pool's new row holding one empty
+    -- card `ptrary-rest`: a heap-like one's proofs
+    else if (pf.rt == .Ptrary || pf.rt == .Tpool) && ixs.any (isHeapPtrary d) then
+      "import Amcc.Gen.PtraryHIns\n"
     else if pf.rt == .Ptrary || (pf.rt == .Tpool && ixs.any (·.field.reftype == .Ptrary)) then
       "import Amcc.Gen.PtraryProof\n"
     -- card `varlen`
