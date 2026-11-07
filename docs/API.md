@@ -690,6 +690,39 @@ a new `Tpool` row is not stated.
 
 No ownership and no xref, as `amc`'s `Ptr`.
 
+### `Ptr` under an xref (card `tier3-small`, `Amcc/Gen/PtrIx.lean`)
+
+A `Ptr` with a `dmmeta.xref` also gets `InsertMaybe(o, row)` and
+`Remove(o, row)`, and the row a flag `$xfname_in`. `Rep c m o v`: the field
+reads `NULL` for `v = []`, `q` for `v = [q]` (flag set, `Sep o q`).
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `insertMaybe_ok` | `InsertMaybe(o, q)`, the field `NULL` or `q`, `Sep o q` | `true` | the field `q`, `q`'s flag set (two `wrP`s) |
+| `insertMaybe_full` | `InsertMaybe(o, q)`, the field `r ≠ q` | `false` | unchanged |
+| `remove_hit` | `Remove(o, q)`, the field `q`, `Sep o q` | — | the field `NULL`, `q`'s flag clear |
+| `remove_miss` | `Remove(o, q)`, the field `NULL` or `r ≠ q` | — | unchanged |
+| `Xref.ptrIx` | the `IxSpec` (`Ok`: the view `[]` and `Sep o q`) | | |
+| `Cascdel.ptr_after` | `Cascdel(o)` | — | from `Delete`'s answer on the row, `I m' []` |
+
+`Valid c` (the flag is not the field) is decided per schema.
+
+## `Bitfld` (`Amcc.Gen.Bitfld`, `Amcc/Gen/Bitfld.lean`, `BitfldProof.lean`; card `tier3-small`)
+
+`w` bits at `off` inside an unsigned source field `src` of the owner (a
+`Bf`: `c`, `src`, `st`, `ft`, `off`, `w`; `Valid` decided per field). On the
+source's value `s < 2^bits`: `getN s = (s / 2^off) % 2^w`, `setN s r` the
+bits of `s` outside the run and `r % 2^w` inside. `ofN t n` is the value of
+type `t` for `n`; a bitfield value is `ofN ft r` with `r < 2^(fbits ft)`.
+
+| Theorem | Statement |
+| --- | --- |
+| `get_spec` | the source reads `ofN st s` → `Get(o)` returns `ofN ft (getN s)`, memory unchanged |
+| `set_spec` | → `Set(o, ofN ft r)` returns with `wrP m o src (ofN st (setN s r))` |
+| `set_writes` | `Set`'s footprint is the source field |
+| `get_set` | after `Set(o, r)`, `Get(o)` returns `ofN ft (r % 2^w)` |
+| `getN_setN`, `setN_getN`, `setN_lt`, `getN_setN_apart` | the run reads back; writing what was read is the identity; the value stays in range; a run apart is unchanged |
+
 ## `Smallstr` (`Amcc.Gen.Smallstr`, `Amcc/Gen/SmallstrProof.lean`)
 
 An `rpascal` field `f` of capacity `N` on ctype `C`: the array

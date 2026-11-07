@@ -1,0 +1,41 @@
+dmmeta.ctype  ctype:Db     comment:"Root: flag words with bitfields, a pool of orders, a pool of sides"
+dmmeta.ctype  ctype:Side   comment:"A side of an order, its one child"
+dmmeta.ctype  ctype:Order  comment:"An order: a status word with bitfields, a pointer to its side"
+
+dmmeta.field  field:Side.qty      arg:u64   reftype:Val     comment:"Quantity"
+dmmeta.field  field:Side.p_order  arg:Order reftype:Upptr   comment:"The order"
+
+dmmeta.field  field:Order.c_side  arg:Side  reftype:Ptr     comment:"The order's side (a one-row index, row-owned)"
+dmmeta.field  field:Order.id      arg:u64   reftype:Pkey    comment:"Order id"
+dmmeta.field  field:Order.status  arg:u32   reftype:Val     comment:"Status word"
+dmmeta.field  field:Order.live    arg:bool  reftype:Bitfld  comment:"Bit 0 of status"
+dmmeta.field  field:Order.kind    arg:u8    reftype:Bitfld  comment:"Bits 1..4 of status"
+dmmeta.field  field:Order.qty     arg:u32   reftype:Bitfld  comment:"Bits 8..31 of status"
+
+dmmeta.field  field:Db.flags      arg:u64   reftype:Val     comment:"A 64-bit flag word"
+dmmeta.field  field:Db.lo         arg:u32   reftype:Bitfld  comment:"Bits 0..31 of flags"
+dmmeta.field  field:Db.hi         arg:u64   reftype:Bitfld  comment:"Bits 1..63 of flags (overlaps lo)"
+dmmeta.field  field:Db.top        arg:bool  reftype:Bitfld  comment:"Bit 63 of flags"
+dmmeta.field  field:Db.all        arg:u64   reftype:Bitfld  comment:"All 64 bits of flags"
+dmmeta.field  field:Db.small      arg:u8    reftype:Val     comment:"A byte"
+dmmeta.field  field:Db.nib        arg:u8    reftype:Bitfld  comment:"Bits 4..7 of small"
+dmmeta.field  field:Db.order_pool arg:Order reftype:Tpool   comment:"Orders"
+dmmeta.field  field:Db.side_pool  arg:Side  reftype:Tpool   comment:"Sides"
+dmmeta.field  field:Db.c_last     arg:Order reftype:Ptr     comment:"The last order (a one-row index under the root)"
+
+dmmeta.bitfld  field:Order.live  offset:0   width:1   srcfield:Order.status  comment:""
+dmmeta.bitfld  field:Order.kind  offset:1   width:4   srcfield:Order.status  comment:""
+dmmeta.bitfld  field:Order.qty   offset:8   width:24  srcfield:Order.status  comment:""
+dmmeta.bitfld  field:Db.lo       offset:0   width:32  srcfield:Db.flags      comment:""
+dmmeta.bitfld  field:Db.hi       offset:1   width:63  srcfield:Db.flags      comment:""
+dmmeta.bitfld  field:Db.top      offset:63  width:1   srcfield:Db.flags      comment:""
+dmmeta.bitfld  field:Db.all      offset:0   width:64  srcfield:Db.flags      comment:""
+dmmeta.bitfld  field:Db.nib      offset:4   width:4   srcfield:Db.small      comment:""
+
+dmmeta.xref  field:Db.c_last     inscond:true  via:""
+dmmeta.xref  field:Order.c_side  inscond:true  via:Side.p_order
+
+dmmeta.cascdel  field:Order.c_side  comment:""
+dmmeta.cascdel  field:Db.c_last     comment:""
+
+amcc.root  ctype:Db  comment:""

@@ -173,8 +173,18 @@ def cascdelSpecs : List Name :=
 def ssimArraysSpecs : List Name :=
   [``Amcc.Gen.SsimModel.readVal_tail, ``Amcc.Gen.SsimModel.readVal_fixed]
 
+/-- card `tier3-small`: `Bitfld`'s laws and call specifications (`Gen/BitfldProof.lean`), a `Ptr`
+index's (`Gen/PtrIx.lean`) and its `Cascdel`. -/
+def tier3SmallSpecs : List Name :=
+  [``Amcc.Gen.Bitfld.getN_setN, ``Amcc.Gen.Bitfld.setN_getN, ``Amcc.Gen.Bitfld.setN_lt,
+   ``Amcc.Gen.Bitfld.getN_setN_apart, ``Amcc.Gen.Bitfld.get_spec, ``Amcc.Gen.Bitfld.set_spec,
+   ``Amcc.Gen.Bitfld.get_set, ``Amcc.Gen.Bitfld.set_writes,
+   ``Amcc.Gen.Ptr.insertMaybe_ok, ``Amcc.Gen.Ptr.insertMaybe_full, ``Amcc.Gen.Ptr.remove_hit,
+   ``Amcc.Gen.Ptr.remove_miss, ``Amcc.Gen.Cascdel.ptr_after]
+
 def isSpec (n : Name) : Bool :=
   ssimArraysSpecs.contains n ||   -- card `ssim-arrays`
+  tier3SmallSpecs.contains n ||   -- card `tier3-small`
   cascdelSpecs.contains n ||   -- card `cascdel`
   inlaryRestSpecs.contains n ||   -- card `inlary-rest`
   fbufSpecs.contains n ||

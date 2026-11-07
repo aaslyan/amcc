@@ -10,6 +10,7 @@ import Amcc.Gen.Lary
 import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
 import Amcc.Gen.Cascdel
+import Amcc.Gen.Bitfld
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -76,6 +77,8 @@ def insertOp : Reftype → Option (String × Bool)
   | .Thash => some ("InsertMaybe", true)
   -- card `ptrary-rest`: `amc`'s `XrefMaybe` calls a `Ptrary`'s `Insert`
   | .Ptrary => some ("Insert", false)
+  -- card `tier3-small`: and a `Ptr`'s `InsertMaybe` (`ctype.cpp`)
+  | .Ptr => some ("InsertMaybe", true)
   | _ => none
 
 /-- An `inscond` as an expression on `row`. -/
@@ -121,7 +124,7 @@ def xrefMaybeDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
   { name := s!"{elem}_XrefMaybe", params := [("row", ptrT elem)], ret := some (.scalar .bool)
   , locals := ks.flatMap (fun (x, k) =>
       [boolL (xk k "c")] ++ (if x.ix.ctx.glob.isNone then [ptrL (xk k "p") x.ix.ctx.owner] else [])
-      ++ (if x.uniq.isSome then [ptrL (xk k "f") elem] else [])) ++ [boolL "_ok"] ++ (if xs.any (fun x => x.ix.field.reftype == .Thash) then [boolL "_t"] else [])
+      ++ (if x.uniq.isSome then [ptrL (xk k "f") elem] else [])) ++ [boolL "_ok"] ++ (if xs.any (fun x => x.ix.field.reftype == .Thash || x.ix.field.reftype == .Ptr) then [boolL "_t"] else [])
   , body := blk <|
       [set (lv "_ok") (bl true)] ++
       ks.map (fun (x, k) => set (lv (xk k "c")) x.cond)
@@ -172,6 +175,7 @@ def generated : Reftype → Bool
   -- card `fbuf`
   | .Fbuf => true
   | .Lary => true   -- card `lary`
+  | .Bitfld => true   -- card `tier3-small`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -193,6 +197,14 @@ def bheapCond (d : Db) (ix : Indexed) : Expr :=
     | .ok c => condExpr d ix.field.arg c
     | .error _ => bl true
   | _ => bl true
+
+/-- card `tier3-small`: a `Bitfld` resolved (`Gen/Bitfld.lean`); the checker
+has placed the run inside an integer source field. -/
+def bitfldOf (d : Db) (ix : Indexed) : Option Bitfld.Bf := do
+  let (off, w, x) ← d.bitfld? ix.ownerName ix.field.name
+  let st ← scalarField d ix.ownerName x
+  let ft ← (d.find? ix.field.arg).bind Ctype.scalar
+  pure { c := ix.ctx, src := mangle x, st, ft, off, w }
 
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
@@ -226,7 +238,12 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     -- card `ptrary-rest`: heap-like (`Gen/PtraryHeap.lean`)
     if d.ptraryHeap ix.ownerName ix.field.name then .ok (PtraryHeap.emit c)
     else .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
-  | .Ptr => .ok (Ptr.emit c)
+  -- card `tier3-small`: under an xref, `InsertMaybe` and `Remove` too
+  | .Ptr => .ok (if (d.attr? .xref ix.ownerName ix.field.name).isSome then Ptr.emitX c else Ptr.emit c)
+  -- card `tier3-small`
+  | .Bitfld => match bitfldOf d ix with
+    | some b => .ok (Bitfld.emit b)
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: Bitfld without a usable dmmeta.bitfld"
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
   | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))
@@ -319,6 +336,7 @@ def cascdelDef (ix : Indexed) (del : CSubset.Ident) : Option FunDef :=
   | .Llist => some (Cascdel.llistDef ix.ctx del)
   | .Ptrary => some (Cascdel.ptraryDef ix.ctx del)
   | .Thash => if ix.openHash then none else some (Cascdel.thashDef ix.ctx del)
+  | .Ptr => some (Cascdel.ptrDef ix.ctx del)   -- card `tier3-small`
   | _ => none
 
 /-- `Thash.GetOrCreate`'s arguments for an index (card `cascdel`), when `amc`

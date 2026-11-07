@@ -3,6 +3,7 @@ import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtraryHIns
+import Amcc.Gen.PtrIx
 
 /-!
 # The indexes `xref` composes
@@ -1133,5 +1134,120 @@ def ptraryHIx (p : Program) (hv : t.Valid)
   fitTriv := fun _ => trivial
 
 end ptraryH
+
+/-! ## `Ptr` (card `tier3-small`)
+
+A `Ptr` under an xref as an index: the view is the list of at most one row
+(`Ptr.Rep`); `XrefMaybe` calls `InsertMaybe`, whose answer is `true` when the
+field is empty, which `Ok` asks for (the view `[]`) together with the row
+being apart from the owner. A ready row has its flag clear. -/
+
+section ptr
+open Amcc.Gen.Ptr
+
+variable (c : FieldCtx)
+
+theorem ptr_one {m : Mem} {o : Path} {v : List Path} (hr : Ptr.Rep c m o v) {q : Path} (hq : q ∈ v) : v = [q] := by
+  obtain ⟨-, hl, -⟩ := hr
+  match v, hl, hq with
+  | [x], _, hq => simp at hq; rw [hq]
+
+theorem ptr_fld {m m' : Mem} {o : Path}
+    (hag : ∀ r, NameFp (· = o) [c.fld] r → readMem m' r = readMem m r) : rdP m' o c.fld = rdP m o c.fld :=
+  hag _ ⟨o, c.fld, rfl, List.mem_singleton_self _, rfl⟩
+
+/-- **A `Ptr` under an xref as an index.** -/
+def ptrIx (p : Program) (hv : Ptr.Valid c)
+    (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Ptr.insertMaybeDef c))
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (Ptr.removeDef c)) : IxSpec p c where
+  V := List Path
+  Rep := Ptr.Rep c
+  mem v q := q ∈ v
+  ins v q := v ++ [q]
+  del v q := v.erase q
+  rows v x := x ∈ v
+  on := [c.fld]
+  wn := [Ptr.inF c]
+  rn := [Ptr.inF c]
+  aux _ _ _ := False
+  Ready m _ _ q := rdP m q (Ptr.inF c) = some (.bool false)
+  Fit _ _ _ _ := True
+  Ok o v q := v = [] ∧ Sep o q
+  insOp := "InsertMaybe"
+  insRet := some (.bool true)
+  kIns := 0
+  kRem := 0
+  kFind := 0
+  insert := by
+    intro m o v q d _ hown hr hrdy _ ⟨hv0, hsep⟩
+    subst hv0
+    have hq1 : (rdP (wrP m o c.fld (.ptr q)) q (Ptr.inF c)).isSome := by
+      simp only [rdP]; rw [readMem_wrP_of (field_apart hv hsep)]; exact isSome_of_rdP hrdy
+    refine Or.inl ⟨_, insertMaybe_ok hv hlkI hown hsep hr.1 (Or.inl rfl) hrdy (d + 0), ⟨?_, by simp, ?_⟩,
+      by simp, ?_, fun _ h => h.elim⟩
+    · simp only [rdP] at hr ⊢
+      rw [readMem_wrP_of (flag_apart hv hsep)]
+      exact rdP_wrP_self (by rw [hr.1]; rfl) _
+    · intro x hx
+      simp only [List.nil_append, List.mem_singleton] at hx
+      subst hx
+      exact ⟨rdP_wrP_self hq1 _, hsep⟩
+    · exact ((PWrites.refl _ m).wrP (Or.inl ⟨o, c.fld, rfl, List.mem_singleton_self _, rfl⟩) _).wrP
+        (Or.inr (Or.inl ⟨q, Ptr.inF c, Or.inl rfl, List.mem_singleton_self _, rfl⟩)) _
+  remove := by
+    intro m o v q d hown hr hq
+    have h1 := ptr_one c hr hq
+    subst h1
+    obtain ⟨hfl, hsep⟩ := hr.2.2 q (List.mem_singleton_self _)
+    have hw : rdP m o c.fld = some (.ptr q) := hr.1
+    have hq1 : (rdP (wrP m o c.fld .null) q (Ptr.inF c)).isSome := by
+      simp only [rdP]; rw [readMem_wrP_of (field_apart hv hsep)]; exact isSome_of_rdP hfl
+    have hfl' := rdP_wrP_self hq1 (.bool false)
+    refine ⟨_, remove_hit hv hlkR hown hsep hw hfl (d + 0), ⟨?_, by simp, ?_⟩, hfl', hfl', ?_, fun _ h => h⟩
+    · simp only [List.erase_cons_head]
+      show rdP _ o c.fld = some .null
+      simp only [rdP]
+      rw [readMem_wrP_of (flag_apart hv hsep)]
+      exact rdP_wrP_self (by rw [hw]; rfl) _
+    · intro x hx; simp at hx
+    · exact ((PWrites.refl _ m).wrP (Or.inl ⟨o, c.fld, rfl, List.mem_singleton_self _, rfl⟩) _).wrP
+        (Or.inr (Or.inl ⟨q, Ptr.inF c, List.mem_singleton_self _, List.mem_singleton_self _, rfl⟩)) _
+  repReads := by
+    intro m m' o v hr hag
+    refine ⟨by rw [ptr_fld c (fun r h => hag r (Or.inl h))]; exact hr.1, hr.2.1, fun x hx => ⟨?_, (hr.2.2 x hx).2⟩⟩
+    have := hag _ (Or.inr (Or.inl ⟨x, Ptr.inF c, hx, List.mem_singleton_self _, rfl⟩))
+    simp only [rdP] at this ⊢; rw [this]; exact (hr.2.2 x hx).1
+  readyReads := by
+    intro m m' o v q _ h hag
+    show rdP m' q (Ptr.inF c) = _
+    unfold rdP at h ⊢
+    rw [hag _ (Or.inl ⟨q, Ptr.inF c, rfl, List.mem_singleton_self _, rfl⟩)]; exact h
+  fitReads := fun _ _ _ _ => trivial
+  auxReads := fun _ _ => Iff.rfl
+  auxPtr := fun _ _ h => h.elim
+  repReadable := by
+    rintro m o v hr r (⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩)
+    · simp only [List.mem_singleton] at hf; subst hf; exact isSome_of_rdP hr.1
+    · simp only [List.mem_singleton] at hf; subst hf; exact isSome_of_rdP (hr.2.2 x hx).1
+  readyReadable := by
+    rintro m o v q h r ⟨x, f, rfl, hf, rfl⟩
+    simp only [List.mem_singleton] at hf
+    subst hf
+    exact isSome_of_rdP h
+  memFlag hr hq := (hr.2.2 _ hq).1
+  readyFlag h := h
+  memRows h := h
+  insRows h := by
+    rcases List.mem_append.mp h with h | h
+    · exact Or.inr h
+    · simp at h; exact Or.inl h
+  delRows h := List.mem_of_mem_erase h
+  inW := List.mem_singleton_self _
+  wnR _ h := h
+  uniqKey := none
+  find := fun _ h => nomatch h
+  fitTriv := fun _ => trivial
+
+end ptr
 
 end Amcc.Gen.Xref

@@ -308,6 +308,8 @@ inductive AttrTag where
   | fbuf
   /-- `dmmeta.cascdel` — the index gets `Cascdel`, deleting its rows (card `cascdel`). -/
   | cascdel
+  /-- `dmmeta.bitfld` — a run of bits inside an integer field (card `tier3-small`). -/
+  | bitfld
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -328,6 +330,7 @@ def AttrTag.name : AttrTag → String
   | ptrary   => "ptrary"
   | fbuf     => "fbuf"
   | cascdel  => "cascdel"
+  | bitfld   => "bitfld"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -379,6 +382,8 @@ inductive AttrData where
   | fbuf     (max : Nat) (fbuftype iotype insready inseof : String)
   /-- No payload (card `cascdel`). -/
   | cascdel
+  /-- `offset:`, `width:`, and `srcfield:` split (card `tier3-small`). -/
+  | bitfld   (offset width : Nat) (ctype field : Ident)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -392,6 +397,7 @@ def AttrData.tag : AttrData → AttrTag
   | .ptrary ..   => .ptrary
   | .fbuf ..     => .fbuf
   | .cascdel     => .cascdel
+  | .bitfld ..   => .bitfld
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -414,6 +420,8 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Ptrary   => some .ptrary
   -- card `fbuf`
   | .Fbuf     => some .fbuf
+  -- card `tier3-small`
+  | .Bitfld   => some .bitfld
   | _         => none
 
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
@@ -504,6 +512,12 @@ def fbuf? (d : Db) (owner f : Ident) : Option (Nat × String) :=
 
 /-- Whether an index has a `dmmeta.cascdel` record. -/
 def cascdelQ (d : Db) (owner f : Ident) : Bool := (d.attr? .cascdel owner f).isSome
+
+/-- card `tier3-small`: a `Bitfld`'s offset, width and source field. -/
+def bitfld? (d : Db) (owner f : Ident) : Option (Nat × Nat × Ident) :=
+  match d.attr? .bitfld owner f with
+  | some (.bitfld off w _ x) => some (off, w, x)
+  | _ => none
 
 /-- The pool a cascading delete gives element `e`'s rows back to: the first
 `Tpool` of `e` on the root (`amc`'s `FirstInst`, among the pools AMCC has). -/
@@ -797,6 +811,8 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
           else [s!"{owner}.{fname}: fbuftype {ty} is not generated (Bytebuf, Linebuf)"])
   -- card `cascdel`: checked against the schema by `checkRecords`
   | .cascdel => []
+  -- card `tier3-small`: the run's place in its source, by `checkRecords`
+  | .bitfld _ w _ _ => if 0 < w then [] else [s!"{owner}.{fname}: bitfld width 0"]
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1083,11 +1099,20 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .tary, r => r == .Tary
   -- card `ptrary-rest`: `amc` puts xrefs over a `Ptrary` (`isxref:N` there notwithstanding)
   | .xref, .Ptrary => true
+  -- card `tier3-small`: and over a `Ptr` (a one-row index)
+  | .xref, .Ptr => true
   | .xref, r => r.isxref
   | .ptrary, r => r == .Ptrary
   | .fbuf, r => r == .Fbuf
   -- card `cascdel`
-  | .cascdel, r => r == .Llist || r == .Thash || r == .Ptrary
+  -- (card `tier3-small`: and a `Ptr` under an xref)
+  | .cascdel, r => r == .Llist || r == .Thash || r == .Ptrary || r == .Ptr
+  -- card `tier3-small`
+  | .bitfld, r => r == .Bitfld
+
+/-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
+def bitfldBits : CSubset.ScalarTy → Nat
+  | .u8 => 8 | .u32 => 32 | .u64 => 64 | .bool => 0
 
 /-- A scalar field of `ctype`, read by a sort, a hash or a condition. -/
 def scalarField (d : Db) (ctype f : Ident) : Option CSubset.ScalarTy := do
@@ -1159,6 +1184,19 @@ def checkRecord (d : Db) (a : Attr) : List String :=
       -- card `ptrary-rest`: heaplike:Y is generated
       | .ptrary u h =>
         if h && !u then [s!"{loc}: heaplike:Y requires unique:Y"] else []
+      -- card `tier3-small`: the source is an integer `Val` of the same ctype,
+      -- the run inside its width, the field itself a scalar
+      | .bitfld off w c x =>
+        (if c == a.ctype then [] else [s!"{loc}: srcfield {c}.{x} is not a field of {a.ctype}"])
+        ++ (match scalarField d c x with
+            | some t =>
+              if t == .bool then [s!"{loc}: srcfield {c}.{x} is not an integer field"]
+              else if off + w ≤ bitfldBits t then []
+              else [s!"{loc}: bits {off}..{off + w} do not fit in {c}.{x}"]
+            | none => [s!"{loc}: srcfield {c}.{x} is not an integer field"])
+        ++ (match (d.find? f.arg).bind Ctype.scalar with
+            | some _ => []
+            | none => [s!"{loc}: a Bitfld's arg must be a scalar"])
       | .xref ic via =>
         -- card `thash-g-ixspec`: an xref over a string-keyed hash is accepted
         (match Cond.parse ic with

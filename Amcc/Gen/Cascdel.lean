@@ -54,6 +54,13 @@ def thashDef : FunDef :=
     , .forN "_b" (.var "_nb") (blk
         [ loopW "_j" (.var "_k") (ne headE c.enul) [call del [headE]] ]) ]
 
+/-- card `tier3-small`: a `Ptr`: `_r = f; if (_r != NULL) del(_r);` (`amc` then
+sets `f = NULL`, which `del`'s `Unxref` has done). -/
+def ptrDef : FunDef :=
+  c.fnP "Cascdel" [] none [ptrL "_r" c.elem]
+    [ set (lv "_r") (.rd (fx "parent" c.fld))
+    , when (notNull "_r" c.elem) [call del [rv "_r"]] ]
+
 /-! ## `Thash.GetOrCreate` -/
 
 /-- `GetOrCreate`'s trap: `XrefMaybe` refused the new row (`amc`'s `vrfy`,

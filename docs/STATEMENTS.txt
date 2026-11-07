@@ -664,6 +664,80 @@ Amcc.Gen.BheapC.Bh.upheap_spec :
                                             Amcc.Logic.PWrites (t.walkW R b) m m' ∧
                                               (m.Fresh → m'.Fresh)
 
+Amcc.Gen.Bitfld.getN_setN :
+  ∀ (b : Amcc.Gen.Bitfld.Bf) {s r : Nat},
+    b.off + b.w ≤ b.bits → Amcc.Gen.Bitfld.getN b (Amcc.Gen.Bitfld.setN b s r) = r % 2 ^ b.w
+
+Amcc.Gen.Bitfld.getN_setN_apart :
+  ∀ (b b' : Amcc.Gen.Bitfld.Bf) {s r : Nat},
+    b.off + b.w ≤ b.bits →
+      b'.off + b'.w ≤ b.bits →
+        b.off + b.w ≤ b'.off ∨ b'.off + b'.w ≤ b.off →
+          Amcc.Gen.Bitfld.getN b' (Amcc.Gen.Bitfld.setN b s r) = Amcc.Gen.Bitfld.getN b' s
+
+Amcc.Gen.Bitfld.get_set :
+  ∀ (b : Amcc.Gen.Bitfld.Bf) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "Get") = Except.ok (Amcc.Gen.Bitfld.getDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.bits →
+                Amcc.Logic.rdP m o b.src = some (Amcc.Gen.Bitfld.ofN b.st s) →
+                  ∀ (r d : Nat),
+                    Amcc.Logic.callAt p d
+                        (Amcc.Logic.wrP m o b.src
+                          (Amcc.Gen.Bitfld.ofN b.st (Amcc.Gen.Bitfld.setN b s r)))
+                        (b.c.fn "Get") (Amcc.Gen.argsV b.c o) =
+                      Except.ok
+                        (Amcc.Logic.wrP m o b.src
+                            (Amcc.Gen.Bitfld.ofN b.st (Amcc.Gen.Bitfld.setN b s r)),
+                          some (Amcc.Gen.Bitfld.ofN b.ft (r % 2 ^ b.w)))
+
+Amcc.Gen.Bitfld.get_spec :
+  ∀ (b : Amcc.Gen.Bitfld.Bf) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "Get") = Except.ok (Amcc.Gen.Bitfld.getDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.bits →
+                Amcc.Logic.rdP m o b.src = some (Amcc.Gen.Bitfld.ofN b.st s) →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "Get") (Amcc.Gen.argsV b.c o) =
+                      Except.ok (m, some (Amcc.Gen.Bitfld.ofN b.ft (Amcc.Gen.Bitfld.getN b s)))
+
+Amcc.Gen.Bitfld.setN_getN :
+  ∀ (b : Amcc.Gen.Bitfld.Bf) {s : Nat},
+    b.off + b.w ≤ b.bits → s < 2 ^ b.bits → Amcc.Gen.Bitfld.setN b s (Amcc.Gen.Bitfld.getN b s) = s
+
+Amcc.Gen.Bitfld.setN_lt :
+  ∀ (b : Amcc.Gen.Bitfld.Bf) {s r : Nat},
+    b.off + b.w ≤ b.bits → s < 2 ^ b.bits → Amcc.Gen.Bitfld.setN b s r < 2 ^ b.bits
+
+Amcc.Gen.Bitfld.set_spec :
+  ∀ (b : Amcc.Gen.Bitfld.Bf) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "Set") = Except.ok (Amcc.Gen.Bitfld.setDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.bits →
+                Amcc.Logic.rdP m o b.src = some (Amcc.Gen.Bitfld.ofN b.st s) →
+                  ∀ {r : Nat},
+                    r < 2 ^ Amcc.Gen.Bitfld.fbits b.ft →
+                      ∀ (d : Nat),
+                        Amcc.Logic.callAt p d m (b.c.fn "Set")
+                            (Amcc.Gen.argsV b.c o ++ [Amcc.Gen.Bitfld.ofN b.ft r]) =
+                          Except.ok
+                            (Amcc.Logic.wrP m o b.src
+                                (Amcc.Gen.Bitfld.ofN b.st (Amcc.Gen.Bitfld.setN b s r)),
+                              none)
+
+Amcc.Gen.Bitfld.set_writes :
+  ∀ (b : Amcc.Gen.Bitfld.Bf) (m : CSubset.Mem) (o : CSubset.Path) (v : CSubset.Value),
+    Amcc.Logic.PWrites (fun x => x = CSubset.fldPath o b.src) m (Amcc.Logic.wrP m o b.src v)
+
 Amcc.Gen.Cascdel.getOrCreate_created :
   ∀ {c : Amcc.Gen.FieldCtx} {del al xm key : CSubset.Ident} {kt : CSubset.ScalarTy}
     {p : CSubset.Program},
@@ -734,6 +808,25 @@ Amcc.Gen.Cascdel.llist_after :
                           Amcc.Logic.callAt p (d + 1) m (c.fn "Cascdel") (Amcc.Gen.argsV c o) =
                               Except.ok (m', none) ∧
                             I m' []
+
+Amcc.Gen.Cascdel.ptr_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Cascdel") = Except.ok (Amcc.Gen.Cascdel.ptrDef c del) →
+      ∀ {o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          ∀ {d : Nat} (I : CSubset.Mem → List CSubset.Path → Prop),
+            (∀ (m : CSubset.Mem) (v : List CSubset.Path), I m v → Amcc.Gen.Ptr.Rep c m o v) →
+              (∀ (m : CSubset.Mem) (q : CSubset.Path),
+                  I m [q] →
+                    ∃ m',
+                      Amcc.Logic.callAt p d m del [CSubset.Value.ptr q] = Except.ok (m', none) ∧
+                        I m' []) →
+                ∀ {m : CSubset.Mem} {v : List CSubset.Path},
+                  I m v →
+                    ∃ m',
+                      Amcc.Logic.callAt p (d + 1) m (c.fn "Cascdel") (Amcc.Gen.argsV c o) =
+                          Except.ok (m', none) ∧
+                        I m' []
 
 Amcc.Gen.Cascdel.ptrary_after :
   ∀ {t : Amcc.Gen.PtraryC.Pa} {del : CSubset.Ident} {p : CSubset.Program},
@@ -2313,6 +2406,69 @@ Amcc.Gen.Ptr.get_spec :
             Amcc.Logic.rdP m o c.fld = some w →
               ∀ (d : Nat),
                 Amcc.Logic.callAt p d m (c.fn "Get") (Amcc.Gen.argsV c o) = Except.ok (m, some w)
+
+Amcc.Gen.Ptr.insertMaybe_full :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "InsertMaybe") = Except.ok (Amcc.Gen.Ptr.insertMaybeDef c) →
+      ∀ {m : CSubset.Mem} {o q r : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Logic.rdP m o c.fld = some (CSubset.Value.ptr r) →
+            r ≠ q →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p d m (c.fn "InsertMaybe")
+                    (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                  Except.ok (m, some (CSubset.Value.bool false))
+
+Amcc.Gen.Ptr.insertMaybe_ok :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    Amcc.Gen.Ptr.Valid c →
+      CSubset.lookupFun p (c.fn "InsertMaybe") = Except.ok (Amcc.Gen.Ptr.insertMaybeDef c) →
+        ∀ {m : CSubset.Mem} {o q : CSubset.Path},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Logic.Sep o q →
+              ∀ {w : CSubset.Value},
+                Amcc.Logic.rdP m o c.fld = some w →
+                  w = CSubset.Value.null ∨ w = CSubset.Value.ptr q →
+                    ∀ {f0 : CSubset.Value},
+                      Amcc.Logic.rdP m q (Amcc.Gen.Ptr.inF c) = some f0 →
+                        ∀ (d : Nat),
+                          Amcc.Logic.callAt p d m (c.fn "InsertMaybe")
+                              (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                            Except.ok
+                              (Amcc.Logic.wrP (Amcc.Logic.wrP m o c.fld (CSubset.Value.ptr q)) q
+                                  (Amcc.Gen.Ptr.inF c) (CSubset.Value.bool true),
+                                some (CSubset.Value.bool true))
+
+Amcc.Gen.Ptr.remove_hit :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    Amcc.Gen.Ptr.Valid c →
+      CSubset.lookupFun p (c.fn "Remove") = Except.ok (Amcc.Gen.Ptr.removeDef c) →
+        ∀ {m : CSubset.Mem} {o q : CSubset.Path},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Logic.Sep o q →
+              Amcc.Logic.rdP m o c.fld = some (CSubset.Value.ptr q) →
+                ∀ {f0 : CSubset.Value},
+                  Amcc.Logic.rdP m q (Amcc.Gen.Ptr.inF c) = some f0 →
+                    ∀ (d : Nat),
+                      Amcc.Logic.callAt p d m (c.fn "Remove")
+                          (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                        Except.ok
+                          (Amcc.Logic.wrP (Amcc.Logic.wrP m o c.fld CSubset.Value.null) q
+                              (Amcc.Gen.Ptr.inF c) (CSubset.Value.bool false),
+                            none)
+
+Amcc.Gen.Ptr.remove_miss :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Remove") = Except.ok (Amcc.Gen.Ptr.removeDef c) →
+      ∀ {m : CSubset.Mem} {o q : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          ∀ {w : CSubset.Value},
+            Amcc.Logic.rdP m o c.fld = some w →
+              (w = CSubset.Value.null ∨ ∃ r, w = CSubset.Value.ptr r ∧ r ≠ q) →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p d m (c.fn "Remove")
+                      (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                    Except.ok (m, none)
 
 Amcc.Gen.Ptr.set_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},

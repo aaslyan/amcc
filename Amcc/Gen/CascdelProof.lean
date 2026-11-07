@@ -2,6 +2,7 @@ import Amcc.Gen.Cascdel
 import Amcc.Gen.LlistProof
 import Amcc.Gen.PtraryC
 import Amcc.Gen.ThashFind
+import Amcc.Gen.PtrIx
 
 /-!
 # `Cascdel`, proved (card `cascdel`)
@@ -183,6 +184,56 @@ theorem ptrary_after {p : Program}
     exact ex_nil ⟨rfl, hIi⟩
 
 end ptrary
+
+/-! ## `Ptr` (card `tier3-small`) -/
+
+section ptr
+
+variable {c : FieldCtx} {del : Ident}
+
+theorem ptrDef_body : (ptrDef c del).body = Stmt.block
+    [set (lv "_r") (.rd (fx "parent" c.fld)), when (notNull "_r" c.elem) [call del [rv "_r"]]] := rfl
+
+/-- **`Cascdel()` of a `Ptr` under an xref**: given that `Delete` of the row
+it holds takes it out (`I m [q]` to `I m' []`), the row goes and the field
+is empty. -/
+theorem ptr_after {p : Program}
+    (hlk : lookupFun p (c.fn "Cascdel") = .ok (ptrDef c del))
+    {o : Path} (hown : OwnerAt c o) {d : Nat}
+    (I : Mem → List Path → Prop) (hI : ∀ m v, I m v → Ptr.Rep c m o v)
+    (hD : ∀ m q, I m [q] → ∃ m', callAt p d m del [.ptr q] = .ok (m', none) ∧ I m' [])
+    {m : Mem} {v : List Path} (h0 : I m v) :
+    ∃ m', callAt p (d + 1) m (c.fn "Cascdel") (argsV c o) = .ok (m', none) ∧ I m' [] := by
+  have hr := hI m v h0
+  have hfr := frame_fnPV (c := c) (m := m) hown (Ptr.glob_of hown hr.1) (op := "Cascdel") (ps := [])
+    (r := none) (ls := [ptrL "_r" c.elem])
+    (body := [set (lv "_r") (.rd (fx "parent" c.fld)), when (notNull "_r" c.elem) [call del [rv "_r"]]])
+    rfl (by
+      intro ld hld
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hld
+      subst hld; exact Or.inr ⟨_, rfl⟩)
+    (vs := []) rfl
+  rw [List.append_nil] at hfr
+  generalize hloc : frameOfV c o [] [] [ptrL "_r" c.elem] = loc at hfr
+  have hpar : loc.get? "parent" = some (.ptr o) := by rw [← hloc]; frame_get hown
+  have hr0 : (loc.get? "_r").isSome := by rw [← hloc]; frame_get hown
+  refine callAt_none (P := fun m' => I m' []) hlk hfr ptrDef_body ?_
+  refine s_var hr0 (ev_pq hpar hr.1) ?_
+  have hr1 : (loc.set "_r" (Ptr.encV v)).get? "_r" = some (Ptr.encV v) := by
+    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hr0
+    rw [Env.get?_set_self, hv0]; rfl
+  match v, hr.2.1, h0, hr1 with
+  | [], _, h0, hr1 =>
+    refine ex_when ((ev_ne_null hr1 _).trans rfl) ?_
+    simp only [Bool.false_eq_true, if_false, List.nil_append]
+    exact ex_nil ⟨rfl, by simpa [Store.toMem_toStore] using h0⟩
+  | [q], _, h0, hr1 =>
+    refine ex_when ((ev_ne_null hr1 _).trans rfl) ?_
+    simp only [if_true, List.nil_append]
+    obtain ⟨m1, hc1, hI1⟩ := hD m q h0
+    exact ex_call (args1 (ev_var hr1)) hc1 (ex_nil ⟨rfl, by simpa [Store.toMem_toStore] using hI1⟩)
+
+end ptr
 
 /-! ## chained `Thash` -/
 
