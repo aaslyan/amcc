@@ -403,6 +403,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ("Reserve", s!"Tpool.reserveDef ctx_{t}", false)]⟩
     | .Bheap => some ⟨ix, .Bheap, bheapOps.map (fun (op, tm, i) => (op, tm.replace "B." s!"bh_{t}.", i))⟩
     | .Ptr => some ⟨ix, .Ptr, [("Get", s!"Ptr.getDef ctx_{t}", false), ("Set", s!"Ptr.setDef ctx_{t}", false)]⟩
+    -- card `tier3-small`
+    | .Bitfld => some ⟨ix, .Bitfld, [("Get", s!"Bitfld.getDef bf_{t}", false), ("Set", s!"Bitfld.setDef bf_{t}", false)]⟩
     | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
@@ -763,6 +765,30 @@ theorem {t}_{op} : type_of% ({term}) :=
   out := out ++ s!"/-- `{ix.ctx.fn "Set"}` writes the field alone: `Ptr.set_writes` for this field. -/
 theorem {t}_SetWrites : type_of% (@Ptr.set_writes ctx_{t}) :=
   @Ptr.set_writes ctx_{t}
+
+"
+  return out
+
+/-! ### card `tier3-small`: a `Bitfld` -/
+
+/-- One `Bitfld` field's section: `Valid` by `decide`, the lookups, and
+`Bitfld.get_spec`, `set_spec`, `get_set`, `set_writes` for this field. -/
+def bitfldSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Bitfld`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : Bitfld.Bf.Valid bf_{t} := by decide\n\n"
+  out := out ++ lookups pf s!"bf_{t}.c" ++ "\n"
+  for (op, thm, lk) in [("Get", "get_spec", "Get"), ("Set", "set_spec", "Set"), ("GetSet", "get_set", "Get")] do
+    let term := s!"@Bitfld.{thm} bf_{t} program {t}_valid {t}_lk_{lk}"
+    out := out ++ s!"/-- `{ix.ctx.fn lk}`: `Bitfld.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- `{ix.ctx.fn "Set"}` writes the source field alone: `Bitfld.set_writes` for this field. -/
+theorem {t}_SetWrites : type_of% (@Bitfld.set_writes bf_{t}) :=
+  @Bitfld.set_writes bf_{t}
 
 "
   return out
@@ -1306,6 +1332,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Tpool => tpoolSection d ixs pf
   | .Thash => thashSection d pf
   | .Ptr => ptrSection pf
+  | .Bitfld => bitfldSection pf   -- card `tier3-small`
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
   | .Lary => larySection d ixs pf   -- card `lary`
@@ -1347,6 +1374,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
     some s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs"
   | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
+  | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
     match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
@@ -2271,6 +2299,11 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       s!"def ph_{tag ix} : PtraryC.Ph := \{ c := ctx_{tag ix} }\n\n"
     else if ix.field.reftype == .Ptrary then
       s!"def pa_{tag ix} : PtraryC.Pa := \{ c := ctx_{tag ix}, uniq := {d.ptraryUnique ix.ownerName ix.field.name} }\n\n"
+    -- card `tier3-small`
+    else if ix.field.reftype == .Bitfld then
+      match bitfldOf d ix with
+      | some b => s!"def bf_{tag ix} : Bitfld.Bf := \{ c := ctx_{tag ix}, src := {b.src.quote}, st := {pr b.st}, ft := {pr b.ft}, off := {b.off}, w := {b.w} }\n\n"
+      | none => ""
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -2393,6 +2426,7 @@ end Generated.{stem}
     else if pf.rt == .Lary then "import Amcc.Gen.LaryAlloc\n"   -- card `lary`
     else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\n"   -- card `tary-rest`
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
+    else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

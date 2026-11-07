@@ -45,7 +45,7 @@ def Bf.mask : Nat := 2 ^ b.w - 1
 /-- `2^offset`. -/
 def Bf.pw : Nat := 2 ^ b.off
 /-- The bits outside the run, below the source's width. -/
-def Bf.keep : Nat := 2 ^ b.bits - 1 - b.mask * b.pw
+def Bf.keep : Nat := (2 ^ b.bits - 1) ^^^ (b.mask * b.pw)
 
 /-- The source field on the owner: `parent->src`. -/
 def Bf.srcL : LVal := fx "parent" b.src

@@ -169,7 +169,14 @@ def cascdelSpecs : List Name :=
    ``Amcc.Gen.Cascdel.getOrCreate_found, ``Amcc.Gen.Cascdel.getOrCreate_created,
    ``Amcc.Gen.Cascdel.getOrCreate_refused, ``Amcc.Gen.Cascdel.getOrCreate_noMem]
 
+/-- card `tier3-small`: `Bitfld`'s laws and call specifications (`Gen/BitfldProof.lean`). -/
+def tier3SmallSpecs : List Name :=
+  [``Amcc.Gen.Bitfld.getN_setN, ``Amcc.Gen.Bitfld.setN_getN, ``Amcc.Gen.Bitfld.setN_lt,
+   ``Amcc.Gen.Bitfld.getN_setN_apart, ``Amcc.Gen.Bitfld.get_spec, ``Amcc.Gen.Bitfld.set_spec,
+   ``Amcc.Gen.Bitfld.get_set, ``Amcc.Gen.Bitfld.set_writes]
+
 def isSpec (n : Name) : Bool :=
+  tier3SmallSpecs.contains n ||   -- card `tier3-small`
   cascdelSpecs.contains n ||   -- card `cascdel`
   inlaryRestSpecs.contains n ||   -- card `inlary-rest`
   fbufSpecs.contains n ||
