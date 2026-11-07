@@ -169,7 +169,27 @@ def cascdelSpecs : List Name :=
    ``Amcc.Gen.Cascdel.getOrCreate_found, ``Amcc.Gen.Cascdel.getOrCreate_created,
    ``Amcc.Gen.Cascdel.getOrCreate_refused, ``Amcc.Gen.Cascdel.getOrCreate_noMem]
 
+/-- card `cursors`: the cursors' four functions over each index
+(`Gen/CursA.lean`, `CursAI.lean`, `CursL.lean`, `CursT.lean`). -/
+def cursorsSpecs : List Name :=
+  [``Amcc.Gen.Curs.aReset_spec, ``Amcc.Gen.Curs.aValidQ_spec, ``Amcc.Gen.Curs.aValidQ0_spec,
+   ``Amcc.Gen.Curs.aAccess_spec, ``Amcc.Gen.Curs.aNext_spec,
+   ``Amcc.Gen.Curs.Ptr.reset, ``Amcc.Gen.Curs.Ptr.validQ, ``Amcc.Gen.Curs.Ptr.access, ``Amcc.Gen.Curs.Ptr.next,
+   ``Amcc.Gen.Curs.Ptr.keeps, ``Amcc.Gen.Curs.PtrH.reset, ``Amcc.Gen.Curs.PtrH.validQ, ``Amcc.Gen.Curs.PtrH.access,
+   ``Amcc.Gen.Curs.PtrH.next, ``Amcc.Gen.Curs.PtrH.keeps, ``Amcc.Gen.Curs.Bh.bheap_arr, ``Amcc.Gen.Curs.Bh.reset,
+   ``Amcc.Gen.Curs.Bh.validQ, ``Amcc.Gen.Curs.Bh.access, ``Amcc.Gen.Curs.Bh.next, ``Amcc.Gen.Curs.Bh.keeps,
+   ``Amcc.Gen.Curs.La.reset, ``Amcc.Gen.Curs.La.validQ, ``Amcc.Gen.Curs.La.access, ``Amcc.Gen.Curs.La.next,
+   ``Amcc.Gen.Curs.Ta.reset, ``Amcc.Gen.Curs.Ta.validQ, ``Amcc.Gen.Curs.Ta.access, ``Amcc.Gen.Curs.Ta.next,
+   ``Amcc.Gen.Curs.In.reset, ``Amcc.Gen.Curs.In.validQ, ``Amcc.Gen.Curs.In.validQV, ``Amcc.Gen.Curs.In.access,
+   ``Amcc.Gen.Curs.In.next,
+   ``Amcc.Gen.Curs.lReset_spec, ``Amcc.Gen.Curs.lValidQ_spec, ``Amcc.Gen.Curs.lAccess_spec, ``Amcc.Gen.Curs.lNext_spec,
+   ``Amcc.Gen.Curs.dReset_spec, ``Amcc.Gen.Curs.dValidQ_spec, ``Amcc.Gen.Curs.dAccess_spec, ``Amcc.Gen.Curs.dNext_spec,
+   ``Amcc.Gen.Curs.dcur_erase, ``Amcc.Gen.Curs.lkeeps,
+   ``Amcc.Gen.ThashC.G.tScan_spec, ``Amcc.Gen.ThashC.G.tReset_spec, ``Amcc.Gen.ThashC.G.tValidQ_spec,
+   ``Amcc.Gen.ThashC.G.tAccess_spec, ``Amcc.Gen.ThashC.G.tNext_spec, ``Amcc.Gen.ThashC.G.tkeeps]
+
 def isSpec (n : Name) : Bool :=
+  cursorsSpecs.contains n ||   -- card `cursors`
   cascdelSpecs.contains n ||   -- card `cascdel`
   inlaryRestSpecs.contains n ||   -- card `inlary-rest`
   fbufSpecs.contains n ||

@@ -75,6 +75,27 @@ namespace Generated.wide
  "Exch_desk_pool_Alloc", "Exch_desk_pool_Delete", "Exch_desk_pool_Reserve", "Exch_acct_pool_AllocMaybe",
  "Exch_acct_pool_Alloc", "Exch_acct_pool_Delete", "Exch_acct_pool_Reserve", "Exch_fill_pool_AllocMaybe",
  "Exch_fill_pool_Alloc", "Exch_fill_pool_Delete", "Exch_fill_pool_Reserve", "Exch_ind_order_GetOrCreate",
- "Exch_ind_acct_GetOrCreate"]
+ "Exch_ind_acct_GetOrCreate", "Slot_zd_fill_curs_Reset", "Slot_zd_fill_curs_ValidQ", "Slot_zd_fill_curs_Access",
+ "Slot_zd_fill_curs_Next", "Slot_zd_fill_delcurs_Reset", "Slot_zd_fill_delcurs_ValidQ", "Slot_zd_fill_delcurs_Access",
+ "Slot_zd_fill_delcurs_Next", "Desk_slot_curs_Reset", "Desk_slot_curs_ValidQ", "Desk_slot_curs_Access",
+ "Desk_slot_curs_Next", "Desk_zd_order_curs_Reset", "Desk_zd_order_curs_ValidQ", "Desk_zd_order_curs_Access",
+ "Desk_zd_order_curs_Next", "Desk_zd_order_delcurs_Reset", "Desk_zd_order_delcurs_ValidQ",
+ "Desk_zd_order_delcurs_Access", "Desk_zd_order_delcurs_Next", "Desk_zd_spare_curs_Reset", "Desk_zd_spare_curs_ValidQ",
+ "Desk_zd_spare_curs_Access", "Desk_zd_spare_curs_Next", "Desk_zd_spare_delcurs_Reset", "Desk_zd_spare_delcurs_ValidQ",
+ "Desk_zd_spare_delcurs_Access", "Desk_zd_spare_delcurs_Next", "Desk_bh_spare_qFind", "Desk_bh_spare_unordcurs_Reset",
+ "Desk_bh_spare_unordcurs_ValidQ", "Desk_bh_spare_unordcurs_Access", "Desk_bh_spare_unordcurs_Next",
+ "Exch_ind_order_curs_Scan", "Exch_ind_order_curs_Reset", "Exch_ind_order_curs_ValidQ", "Exch_ind_order_curs_Access",
+ "Exch_ind_order_curs_Next", "Exch_ind_acct_curs_Scan", "Exch_ind_acct_curs_Reset", "Exch_ind_acct_curs_ValidQ",
+ "Exch_ind_acct_curs_Access", "Exch_ind_acct_curs_Next", "Exch_zd_live_curs_Reset", "Exch_zd_live_curs_ValidQ",
+ "Exch_zd_live_curs_Access", "Exch_zd_live_curs_Next", "Exch_zd_live_delcurs_Reset", "Exch_zd_live_delcurs_ValidQ",
+ "Exch_zd_live_delcurs_Access", "Exch_zd_live_delcurs_Next", "Exch_bh_order_qFind", "Exch_bh_order_unordcurs_Reset",
+ "Exch_bh_order_unordcurs_ValidQ", "Exch_bh_order_unordcurs_Access", "Exch_bh_order_unordcurs_Next",
+ "Exch_tick_curs_Reset", "Exch_tick_curs_ValidQ", "Exch_tick_curs_Access", "Exch_tick_curs_Next",
+ "Account_zd_order_curs_Reset", "Account_zd_order_curs_ValidQ", "Account_zd_order_curs_Access",
+ "Account_zd_order_curs_Next", "Account_zd_order_delcurs_Reset", "Account_zd_order_delcurs_ValidQ",
+ "Account_zd_order_delcurs_Access", "Account_zd_order_delcurs_Next", "Account_zd_hold_curs_Reset",
+ "Account_zd_hold_curs_ValidQ", "Account_zd_hold_curs_Access", "Account_zd_hold_curs_Next",
+ "Account_zd_hold_delcurs_Reset", "Account_zd_hold_delcurs_ValidQ", "Account_zd_hold_delcurs_Access",
+ "Account_zd_hold_delcurs_Next"]
 
 end Generated.wide

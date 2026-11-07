@@ -36,6 +36,11 @@ theorem Exch_bh_order_lk_ReheapFirst : lookupFun program (bh_Exch_bh_order.c.fn 
 theorem Exch_bh_order_lk_Set : lookupFun program (bh_Exch_bh_order.c.fn "Set") = .ok (Bheap.setDef bh_Exch_bh_order.c bh_Exch_bh_order.key bh_Exch_bh_order.kt bh_Exch_bh_order.cond) := by rfl
 theorem Exch_bh_order_lk_SetIfBetter : lookupFun program (bh_Exch_bh_order.c.fn "SetIfBetter") = .ok (Bheap.setIfBetterDef bh_Exch_bh_order.c bh_Exch_bh_order.kt) := by rfl
 theorem Exch_bh_order_lk_Dealloc : lookupFun program (bh_Exch_bh_order.c.fn "Dealloc") = .ok (Bheap.deallocDef bh_Exch_bh_order.c) := by rfl
+theorem Exch_bh_order_lk_qFind : lookupFun program (bh_Exch_bh_order.c.fn "qFind") = .ok (Ptrary.qFindDef ctx_Exch_bh_order) := by rfl
+theorem Exch_bh_order_lk_unordcurs_Reset : lookupFun program (bh_Exch_bh_order.c.fn "unordcurs_Reset") = .ok (Curs.aResetDef ctx_Exch_bh_order "unordcurs") := by rfl
+theorem Exch_bh_order_lk_unordcurs_ValidQ : lookupFun program (bh_Exch_bh_order.c.fn "unordcurs_ValidQ") = .ok (Curs.aValidQDef ctx_Exch_bh_order "unordcurs" ctx_Exch_bh_order.args) := by rfl
+theorem Exch_bh_order_lk_unordcurs_Access : lookupFun program (bh_Exch_bh_order.c.fn "unordcurs_Access") = .ok (Curs.aAccessDef ctx_Exch_bh_order "unordcurs") := by rfl
+theorem Exch_bh_order_lk_unordcurs_Next : lookupFun program (bh_Exch_bh_order.c.fn "unordcurs_Next") = .ok (Curs.aNextDef ctx_Exch_bh_order "unordcurs") := by rfl
 
 /-- `Exch_bh_order_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Exch_bh_order_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reserve) :=
@@ -136,5 +141,36 @@ theorem Exch_bh_order_Dealloc : type_of% (@BheapC.Bh.dealloc_spec bh_Exch_bh_ord
 /-- What the heap at `o` depends on: `BheapC.Bh.rep_frame` for this field. -/
 theorem Exch_bh_order_reads : type_of% (@BheapC.Bh.rep_frame bh_Exch_bh_order) :=
   @BheapC.Bh.rep_frame bh_Exch_bh_order
+
+/-! ### `Exch.bh_order`'s cursors (card `cursors`) -/
+
+theorem Exch_bh_order_ck_unordcurs_Reset : lookupFun program (Curs.fnN bh_Exch_bh_order.c "unordcurs" "Reset") = .ok (Curs.aResetDef bh_Exch_bh_order.c "unordcurs") := by rfl
+theorem Exch_bh_order_ck_unordcurs_ValidQ : lookupFun program (Curs.fnN bh_Exch_bh_order.c "unordcurs" "ValidQ") = .ok (Curs.aValidQDef bh_Exch_bh_order.c "unordcurs" bh_Exch_bh_order.c.args) := by rfl
+theorem Exch_bh_order_ck_unordcurs_Access : lookupFun program (Curs.fnN bh_Exch_bh_order.c "unordcurs" "Access") = .ok (Curs.aAccessDef bh_Exch_bh_order.c "unordcurs") := by rfl
+theorem Exch_bh_order_ck_unordcurs_Next : lookupFun program (Curs.fnN bh_Exch_bh_order.c "unordcurs" "Next") = .ok (Curs.aNextDef bh_Exch_bh_order.c "unordcurs") := by rfl
+
+/-- `Exch_bh_order_unordcurs_Reset`: `Bh.reset` for this field. -/
+theorem Exch_bh_order_unordcurs_Reset : type_of% (@Curs.Bh.reset bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_Reset) :=
+  @Curs.Bh.reset bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_Reset
+
+/-- `Exch_bh_order_unordcurs_ValidQ`: `Bh.validQ` for this field. -/
+theorem Exch_bh_order_unordcurs_ValidQ : type_of% (@Curs.Bh.validQ bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_ValidQ Exch_bh_order_lk_N) :=
+  @Curs.Bh.validQ bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_ValidQ Exch_bh_order_lk_N
+
+/-- `Exch_bh_order_unordcurs_Access`: `Bh.access` for this field. -/
+theorem Exch_bh_order_unordcurs_Access : type_of% (@Curs.Bh.access bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_Access Exch_bh_order_lk_qFind) :=
+  @Curs.Bh.access bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_Access Exch_bh_order_lk_qFind
+
+/-- `Exch_bh_order_unordcurs_Next`: `Bh.next` for this field. -/
+theorem Exch_bh_order_unordcurs_Next : type_of% (@Curs.Bh.next bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_Next) :=
+  @Curs.Bh.next bh_Exch_bh_order program Exch_bh_order_ck_unordcurs_Next
+
+/-- `Exch_bh_order_unordcurs_keeps`: `Bh.keeps` for this field. -/
+theorem Exch_bh_order_unordcurs_keeps : type_of% (@Curs.Bh.keeps bh_Exch_bh_order) :=
+  @Curs.Bh.keeps bh_Exch_bh_order
+
+/-- `Exch_bh_order_unordcurs_arr`: `Bh.bheap_arr` for this field. -/
+theorem Exch_bh_order_unordcurs_arr : type_of% (@Curs.Bh.bheap_arr bh_Exch_bh_order) :=
+  @Curs.Bh.bheap_arr bh_Exch_bh_order
 
 end Generated.wide

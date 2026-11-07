@@ -29,6 +29,14 @@ theorem Exch_zd_live_lk_N : lookupFun program (ctx_Exch_zd_live.fn "N") = .ok (L
 theorem Exch_zd_live_lk_EmptyQ : lookupFun program (ctx_Exch_zd_live.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Exch_zd_live) := by rfl
 theorem Exch_zd_live_lk_RemoveAll : lookupFun program (ctx_Exch_zd_live.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Exch_zd_live) := by rfl
 theorem Exch_zd_live_lk_qLast : lookupFun program (ctx_Exch_zd_live.fn "qLast") = .ok (Llist.qLastDef ctx_Exch_zd_live) := by rfl
+theorem Exch_zd_live_lk_curs_Reset : lookupFun program (ctx_Exch_zd_live.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Exch_zd_live "curs" false) := by rfl
+theorem Exch_zd_live_lk_curs_ValidQ : lookupFun program (ctx_Exch_zd_live.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Exch_zd_live "curs") := by rfl
+theorem Exch_zd_live_lk_curs_Access : lookupFun program (ctx_Exch_zd_live.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Exch_zd_live "curs") := by rfl
+theorem Exch_zd_live_lk_curs_Next : lookupFun program (ctx_Exch_zd_live.fn "curs_Next") = .ok (Curs.lNextDef ctx_Exch_zd_live "curs" false) := by rfl
+theorem Exch_zd_live_lk_delcurs_Reset : lookupFun program (ctx_Exch_zd_live.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Exch_zd_live "delcurs" true) := by rfl
+theorem Exch_zd_live_lk_delcurs_ValidQ : lookupFun program (ctx_Exch_zd_live.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Exch_zd_live "delcurs") := by rfl
+theorem Exch_zd_live_lk_delcurs_Access : lookupFun program (ctx_Exch_zd_live.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Exch_zd_live "delcurs") := by rfl
+theorem Exch_zd_live_lk_delcurs_Next : lookupFun program (ctx_Exch_zd_live.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Exch_zd_live "delcurs" true) := by rfl
 
 /-- `Exch_zd_live_Insert`: `Llist.rep_insert` for this field. -/
 theorem Exch_zd_live_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Exch_zd_live_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Exch_zd_live_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Exch_zd_live o (· ∈ qs)) (fun m => Llist.Rep ctx_Exch_zd_live m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Exch.zd_live`'s cursors (card `cursors`) -/
+
+theorem Exch_zd_live_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Exch_zd_live "curs" "Reset") = .ok (Curs.lResetDef ctx_Exch_zd_live "curs" false) := by rfl
+theorem Exch_zd_live_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Exch_zd_live "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Exch_zd_live "curs") := by rfl
+theorem Exch_zd_live_ck_curs_Access : lookupFun program (Curs.fnN ctx_Exch_zd_live "curs" "Access") = .ok (Curs.lAccessDef ctx_Exch_zd_live "curs") := by rfl
+theorem Exch_zd_live_ck_curs_Next : lookupFun program (Curs.fnN ctx_Exch_zd_live "curs" "Next") = .ok (Curs.lNextDef ctx_Exch_zd_live "curs" false) := by rfl
+theorem Exch_zd_live_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Exch_zd_live "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Exch_zd_live "delcurs" true) := by rfl
+theorem Exch_zd_live_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Exch_zd_live "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Exch_zd_live "delcurs") := by rfl
+theorem Exch_zd_live_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Exch_zd_live "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Exch_zd_live "delcurs") := by rfl
+theorem Exch_zd_live_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Exch_zd_live "delcurs" "Next") = .ok (Curs.lNextDef ctx_Exch_zd_live "delcurs" true) := by rfl
+
+/-- `Exch_zd_live_curs_Reset`: `lReset_spec` for this field. -/
+theorem Exch_zd_live_curs_Reset : type_of% (@Curs.lReset_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_Reset Exch_zd_live_lk_First) :=
+  @Curs.lReset_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_Reset Exch_zd_live_lk_First
+
+/-- `Exch_zd_live_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Exch_zd_live_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_ValidQ
+
+/-- `Exch_zd_live_curs_Access`: `lAccess_spec` for this field. -/
+theorem Exch_zd_live_curs_Access : type_of% (@Curs.lAccess_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_Access
+
+/-- `Exch_zd_live_curs_Next`: `lNext_spec` for this field. -/
+theorem Exch_zd_live_curs_Next : type_of% (@Curs.lNext_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_Next Exch_zd_live_lk_Next) :=
+  @Curs.lNext_spec ctx_Exch_zd_live "curs" program Exch_zd_live_ck_curs_Next Exch_zd_live_lk_Next
+
+/-- `Exch_zd_live_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Exch_zd_live_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_Reset Exch_zd_live_lk_First Exch_zd_live_lk_Next) :=
+  @Curs.dReset_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_Reset Exch_zd_live_lk_First Exch_zd_live_lk_Next
+
+/-- `Exch_zd_live_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Exch_zd_live_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_ValidQ
+
+/-- `Exch_zd_live_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Exch_zd_live_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_Access
+
+/-- `Exch_zd_live_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Exch_zd_live_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_Next Exch_zd_live_lk_Next) :=
+  @Curs.dNext_spec ctx_Exch_zd_live "delcurs" program Exch_zd_live_ck_delcurs_Next Exch_zd_live_lk_Next
+
+/-- `Exch_zd_live_curs_keeps`: `lkeeps` for this field. -/
+theorem Exch_zd_live_curs_keeps : type_of% (@Curs.lkeeps ctx_Exch_zd_live) :=
+  @Curs.lkeeps ctx_Exch_zd_live
 
 end Generated.wide

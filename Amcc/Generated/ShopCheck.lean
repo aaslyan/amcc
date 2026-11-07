@@ -37,6 +37,12 @@ namespace Generated.shop
  "Storefront_prod_pool_AllocMaybe", "Storefront_prod_pool_Alloc", "Storefront_prod_pool_Delete",
  "Storefront_prod_pool_Reserve", "Storefront_cart_pool_AllocMaybe", "Storefront_cart_pool_Alloc",
  "Storefront_cart_pool_Delete", "Storefront_cart_pool_Reserve", "Storefront_ord_pool_AllocMaybe",
- "Storefront_ord_pool_Alloc", "Storefront_ord_pool_Delete", "Storefront_ord_pool_Reserve"]
+ "Storefront_ord_pool_Alloc", "Storefront_ord_pool_Delete", "Storefront_ord_pool_Reserve",
+ "Customer_zd_cart_curs_Reset", "Customer_zd_cart_curs_ValidQ", "Customer_zd_cart_curs_Access",
+ "Customer_zd_cart_curs_Next", "Customer_zd_cart_delcurs_Reset", "Customer_zd_cart_delcurs_ValidQ",
+ "Customer_zd_cart_delcurs_Access", "Customer_zd_cart_delcurs_Next", "Customer_zd_ord_curs_Reset",
+ "Customer_zd_ord_curs_ValidQ", "Customer_zd_ord_curs_Access", "Customer_zd_ord_curs_Next",
+ "Customer_zd_ord_delcurs_Reset", "Customer_zd_ord_delcurs_ValidQ", "Customer_zd_ord_delcurs_Access",
+ "Customer_zd_ord_delcurs_Next"]
 
 end Generated.shop

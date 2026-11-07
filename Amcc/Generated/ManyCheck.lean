@@ -23,6 +23,8 @@ namespace Generated.many
  "Book_rb_ord_Next", "Book_rb_ord_Prev", "Book_rb_ord_InTreeQ", "Book_rb_ord_N", "Book_rb_ord_EmptyQ",
  "Book_rb_ord_FirstGe", "Book_rb_ord_Find", "Ord_XrefMaybe", "Ord_Unxref", "Venue_book_pool_AllocMaybe",
  "Venue_book_pool_Alloc", "Venue_book_pool_Delete", "Venue_book_pool_Reserve", "Venue_ord_pool_AllocMaybe",
- "Venue_ord_pool_Alloc", "Venue_ord_pool_Delete", "Venue_ord_pool_Reserve"]
+ "Venue_ord_pool_Alloc", "Venue_ord_pool_Delete", "Venue_ord_pool_Reserve", "Book_zd_ord_curs_Reset",
+ "Book_zd_ord_curs_ValidQ", "Book_zd_ord_curs_Access", "Book_zd_ord_curs_Next", "Book_zd_ord_delcurs_Reset",
+ "Book_zd_ord_delcurs_ValidQ", "Book_zd_ord_delcurs_Access", "Book_zd_ord_delcurs_Next"]
 
 end Generated.many

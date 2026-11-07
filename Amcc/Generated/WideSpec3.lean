@@ -25,6 +25,10 @@ theorem Desk_slot_lk_Find : lookupFun program (ctx_Desk_slot.fn "Find") = .ok (I
 theorem Desk_slot_lk_qFind : lookupFun program (ctx_Desk_slot.fn "qFind") = .ok (Inlary.qFindDef ctx_Desk_slot) := by rfl
 theorem Desk_slot_lk_N : lookupFun program (ctx_Desk_slot.fn "N") = .ok (Inlary.nDef ctx_Desk_slot 3) := by rfl
 theorem Desk_slot_lk_Max : lookupFun program (ctx_Desk_slot.fn "Max") = .ok (Inlary.maxDef ctx_Desk_slot 3) := by rfl
+theorem Desk_slot_lk_curs_Reset : lookupFun program (ctx_Desk_slot.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Desk_slot "curs") := by rfl
+theorem Desk_slot_lk_curs_ValidQ : lookupFun program (ctx_Desk_slot.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Desk_slot "curs" []) := by rfl
+theorem Desk_slot_lk_curs_Access : lookupFun program (ctx_Desk_slot.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Desk_slot "curs") := by rfl
+theorem Desk_slot_lk_curs_Next : lookupFun program (ctx_Desk_slot.fn "curs_Next") = .ok (Curs.aNextDef ctx_Desk_slot "curs") := by rfl
 
 /-- `Desk_slot_N`: `Inlary.n_spec` for this field. -/
 theorem Desk_slot_N : type_of% (@Inlary.n_spec ctx_Desk_slot 3 program Desk_slot_lk_N) :=
@@ -66,5 +70,28 @@ theorem Desk_slot_Slot_rb_fill_insertKeeps (key : Path → Nat) : type_of% (fun 
 `Inlary.remove_keeps` for that index. -/
 theorem Desk_slot_Slot_rb_fill_removeKeeps (key : Path → Nat) : type_of% (fun O => @Inlary.remove_keeps program tr_Slot_rb_fill.c (Xref.rbtreeIx tr_Slot_rb_fill program key Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_InsertImpl Slot_rb_fill_lk_Insert Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove) O ctx_Desk_slot.fld) :=
   fun O => @Inlary.remove_keeps program tr_Slot_rb_fill.c (Xref.rbtreeIx tr_Slot_rb_fill program key Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_InsertImpl Slot_rb_fill_lk_Insert Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove) O ctx_Desk_slot.fld
+
+/-! ### `Desk.slot`'s cursors (card `cursors`) -/
+
+theorem Desk_slot_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Desk_slot "curs" "Reset") = .ok (Curs.aResetDef ctx_Desk_slot "curs") := by rfl
+theorem Desk_slot_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Desk_slot "curs" "ValidQ") = .ok (Curs.aValidQDef ctx_Desk_slot "curs" []) := by rfl
+theorem Desk_slot_ck_curs_Access : lookupFun program (Curs.fnN ctx_Desk_slot "curs" "Access") = .ok (Curs.aAccessDef ctx_Desk_slot "curs") := by rfl
+theorem Desk_slot_ck_curs_Next : lookupFun program (Curs.fnN ctx_Desk_slot "curs" "Next") = .ok (Curs.aNextDef ctx_Desk_slot "curs") := by rfl
+
+/-- `Desk_slot_curs_Reset`: `In.reset` for this field. -/
+theorem Desk_slot_curs_Reset : type_of% (@Curs.In.reset ctx_Desk_slot program Desk_slot_ck_curs_Reset) :=
+  @Curs.In.reset ctx_Desk_slot program Desk_slot_ck_curs_Reset
+
+/-- `Desk_slot_curs_ValidQ`: `In.validQ` for this field. -/
+theorem Desk_slot_curs_ValidQ : type_of% (@Curs.In.validQ ctx_Desk_slot 3 program Desk_slot_ck_curs_ValidQ Desk_slot_lk_N (by decide)) :=
+  @Curs.In.validQ ctx_Desk_slot 3 program Desk_slot_ck_curs_ValidQ Desk_slot_lk_N (by decide)
+
+/-- `Desk_slot_curs_Access`: `In.access` for this field. -/
+theorem Desk_slot_curs_Access : type_of% (@Curs.In.access ctx_Desk_slot program Desk_slot_ck_curs_Access Desk_slot_lk_qFind) :=
+  @Curs.In.access ctx_Desk_slot program Desk_slot_ck_curs_Access Desk_slot_lk_qFind
+
+/-- `Desk_slot_curs_Next`: `In.next` for this field. -/
+theorem Desk_slot_curs_Next : type_of% (@Curs.In.next ctx_Desk_slot program Desk_slot_ck_curs_Next) :=
+  @Curs.In.next ctx_Desk_slot program Desk_slot_ck_curs_Next
 
 end Generated.wide

@@ -29,6 +29,14 @@ theorem Book_zd_ord_lk_N : lookupFun program (ctx_Book_zd_ord.fn "N") = .ok (Lli
 theorem Book_zd_ord_lk_EmptyQ : lookupFun program (ctx_Book_zd_ord.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Book_zd_ord) := by rfl
 theorem Book_zd_ord_lk_RemoveAll : lookupFun program (ctx_Book_zd_ord.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Book_zd_ord) := by rfl
 theorem Book_zd_ord_lk_qLast : lookupFun program (ctx_Book_zd_ord.fn "qLast") = .ok (Llist.qLastDef ctx_Book_zd_ord) := by rfl
+theorem Book_zd_ord_lk_curs_Reset : lookupFun program (ctx_Book_zd_ord.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Book_zd_ord "curs" false) := by rfl
+theorem Book_zd_ord_lk_curs_ValidQ : lookupFun program (ctx_Book_zd_ord.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Book_zd_ord "curs") := by rfl
+theorem Book_zd_ord_lk_curs_Access : lookupFun program (ctx_Book_zd_ord.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Book_zd_ord "curs") := by rfl
+theorem Book_zd_ord_lk_curs_Next : lookupFun program (ctx_Book_zd_ord.fn "curs_Next") = .ok (Curs.lNextDef ctx_Book_zd_ord "curs" false) := by rfl
+theorem Book_zd_ord_lk_delcurs_Reset : lookupFun program (ctx_Book_zd_ord.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Book_zd_ord "delcurs" true) := by rfl
+theorem Book_zd_ord_lk_delcurs_ValidQ : lookupFun program (ctx_Book_zd_ord.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Book_zd_ord "delcurs") := by rfl
+theorem Book_zd_ord_lk_delcurs_Access : lookupFun program (ctx_Book_zd_ord.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Book_zd_ord "delcurs") := by rfl
+theorem Book_zd_ord_lk_delcurs_Next : lookupFun program (ctx_Book_zd_ord.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Book_zd_ord "delcurs" true) := by rfl
 
 /-- `Book_zd_ord_Insert`: `Llist.rep_insert` for this field. -/
 theorem Book_zd_ord_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Book_zd_ord_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Book_zd_ord_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Book_zd_ord o (· ∈ qs)) (fun m => Llist.Rep ctx_Book_zd_ord m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Book.zd_ord`'s cursors (card `cursors`) -/
+
+theorem Book_zd_ord_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Book_zd_ord "curs" "Reset") = .ok (Curs.lResetDef ctx_Book_zd_ord "curs" false) := by rfl
+theorem Book_zd_ord_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Book_zd_ord "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Book_zd_ord "curs") := by rfl
+theorem Book_zd_ord_ck_curs_Access : lookupFun program (Curs.fnN ctx_Book_zd_ord "curs" "Access") = .ok (Curs.lAccessDef ctx_Book_zd_ord "curs") := by rfl
+theorem Book_zd_ord_ck_curs_Next : lookupFun program (Curs.fnN ctx_Book_zd_ord "curs" "Next") = .ok (Curs.lNextDef ctx_Book_zd_ord "curs" false) := by rfl
+theorem Book_zd_ord_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Book_zd_ord "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Book_zd_ord "delcurs" true) := by rfl
+theorem Book_zd_ord_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Book_zd_ord "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Book_zd_ord "delcurs") := by rfl
+theorem Book_zd_ord_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Book_zd_ord "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Book_zd_ord "delcurs") := by rfl
+theorem Book_zd_ord_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Book_zd_ord "delcurs" "Next") = .ok (Curs.lNextDef ctx_Book_zd_ord "delcurs" true) := by rfl
+
+/-- `Book_zd_ord_curs_Reset`: `lReset_spec` for this field. -/
+theorem Book_zd_ord_curs_Reset : type_of% (@Curs.lReset_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_Reset Book_zd_ord_lk_First) :=
+  @Curs.lReset_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_Reset Book_zd_ord_lk_First
+
+/-- `Book_zd_ord_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Book_zd_ord_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_ValidQ
+
+/-- `Book_zd_ord_curs_Access`: `lAccess_spec` for this field. -/
+theorem Book_zd_ord_curs_Access : type_of% (@Curs.lAccess_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_Access
+
+/-- `Book_zd_ord_curs_Next`: `lNext_spec` for this field. -/
+theorem Book_zd_ord_curs_Next : type_of% (@Curs.lNext_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_Next Book_zd_ord_lk_Next) :=
+  @Curs.lNext_spec ctx_Book_zd_ord "curs" program Book_zd_ord_ck_curs_Next Book_zd_ord_lk_Next
+
+/-- `Book_zd_ord_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Book_zd_ord_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_Reset Book_zd_ord_lk_First Book_zd_ord_lk_Next) :=
+  @Curs.dReset_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_Reset Book_zd_ord_lk_First Book_zd_ord_lk_Next
+
+/-- `Book_zd_ord_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Book_zd_ord_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_ValidQ
+
+/-- `Book_zd_ord_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Book_zd_ord_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_Access
+
+/-- `Book_zd_ord_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Book_zd_ord_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_Next Book_zd_ord_lk_Next) :=
+  @Curs.dNext_spec ctx_Book_zd_ord "delcurs" program Book_zd_ord_ck_delcurs_Next Book_zd_ord_lk_Next
+
+/-- `Book_zd_ord_curs_keeps`: `lkeeps` for this field. -/
+theorem Book_zd_ord_curs_keeps : type_of% (@Curs.lkeeps ctx_Book_zd_ord) :=
+  @Curs.lkeeps ctx_Book_zd_ord
 
 end Generated.many

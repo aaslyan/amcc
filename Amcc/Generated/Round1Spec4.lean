@@ -24,6 +24,10 @@ theorem Root_group_lk_Find : lookupFun program (ctx_Root_group.fn "Find") = .ok 
 theorem Root_group_lk_qFind : lookupFun program (ctx_Root_group.fn "qFind") = .ok (Inlary.qFindDef ctx_Root_group) := by rfl
 theorem Root_group_lk_N : lookupFun program (ctx_Root_group.fn "N") = .ok (Inlary.nDef ctx_Root_group 2) := by rfl
 theorem Root_group_lk_Max : lookupFun program (ctx_Root_group.fn "Max") = .ok (Inlary.maxDef ctx_Root_group 2) := by rfl
+theorem Root_group_lk_curs_Reset : lookupFun program (ctx_Root_group.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Root_group "curs") := by rfl
+theorem Root_group_lk_curs_ValidQ : lookupFun program (ctx_Root_group.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Root_group "curs" []) := by rfl
+theorem Root_group_lk_curs_Access : lookupFun program (ctx_Root_group.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Root_group "curs") := by rfl
+theorem Root_group_lk_curs_Next : lookupFun program (ctx_Root_group.fn "curs_Next") = .ok (Curs.aNextDef ctx_Root_group "curs") := by rfl
 
 /-- `Root_group_N`: `Inlary.n_spec` for this field. -/
 theorem Root_group_N : type_of% (@Inlary.n_spec ctx_Root_group 2 program Root_group_lk_N) :=
@@ -55,5 +59,28 @@ theorem Root_group_Group_rb_bucket_insertKeeps (key : Path → Nat) : type_of% (
 `Inlary.remove_keeps` for that index. -/
 theorem Root_group_Group_rb_bucket_removeKeeps (key : Path → Nat) : type_of% (fun O => @Inlary.remove_keeps program tr_Group_rb_bucket.c (Xref.rbtreeIx tr_Group_rb_bucket program key Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_InsertImpl Group_rb_bucket_lk_Insert Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove) O ctx_Root_group.fld) :=
   fun O => @Inlary.remove_keeps program tr_Group_rb_bucket.c (Xref.rbtreeIx tr_Group_rb_bucket program key Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_InsertImpl Group_rb_bucket_lk_Insert Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove) O ctx_Root_group.fld
+
+/-! ### `Root.group`'s cursors (card `cursors`) -/
+
+theorem Root_group_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Root_group "curs" "Reset") = .ok (Curs.aResetDef ctx_Root_group "curs") := by rfl
+theorem Root_group_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Root_group "curs" "ValidQ") = .ok (Curs.aValidQDef ctx_Root_group "curs" []) := by rfl
+theorem Root_group_ck_curs_Access : lookupFun program (Curs.fnN ctx_Root_group "curs" "Access") = .ok (Curs.aAccessDef ctx_Root_group "curs") := by rfl
+theorem Root_group_ck_curs_Next : lookupFun program (Curs.fnN ctx_Root_group "curs" "Next") = .ok (Curs.aNextDef ctx_Root_group "curs") := by rfl
+
+/-- `Root_group_curs_Reset`: `In.reset` for this field. -/
+theorem Root_group_curs_Reset : type_of% (@Curs.In.reset ctx_Root_group program Root_group_ck_curs_Reset) :=
+  @Curs.In.reset ctx_Root_group program Root_group_ck_curs_Reset
+
+/-- `Root_group_curs_ValidQ`: `In.validQ` for this field. -/
+theorem Root_group_curs_ValidQ : type_of% (@Curs.In.validQ ctx_Root_group 2 program Root_group_ck_curs_ValidQ Root_group_lk_N (by decide)) :=
+  @Curs.In.validQ ctx_Root_group 2 program Root_group_ck_curs_ValidQ Root_group_lk_N (by decide)
+
+/-- `Root_group_curs_Access`: `In.access` for this field. -/
+theorem Root_group_curs_Access : type_of% (@Curs.In.access ctx_Root_group program Root_group_ck_curs_Access Root_group_lk_qFind) :=
+  @Curs.In.access ctx_Root_group program Root_group_ck_curs_Access Root_group_lk_qFind
+
+/-- `Root_group_curs_Next`: `In.next` for this field. -/
+theorem Root_group_curs_Next : type_of% (@Curs.In.next ctx_Root_group program Root_group_ck_curs_Next) :=
+  @Curs.In.next ctx_Root_group program Root_group_ck_curs_Next
 
 end Generated.round1

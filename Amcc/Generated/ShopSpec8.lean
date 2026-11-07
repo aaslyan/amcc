@@ -29,6 +29,14 @@ theorem Customer_zd_cart_lk_N : lookupFun program (ctx_Customer_zd_cart.fn "N") 
 theorem Customer_zd_cart_lk_EmptyQ : lookupFun program (ctx_Customer_zd_cart.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Customer_zd_cart) := by rfl
 theorem Customer_zd_cart_lk_RemoveAll : lookupFun program (ctx_Customer_zd_cart.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Customer_zd_cart) := by rfl
 theorem Customer_zd_cart_lk_qLast : lookupFun program (ctx_Customer_zd_cart.fn "qLast") = .ok (Llist.qLastDef ctx_Customer_zd_cart) := by rfl
+theorem Customer_zd_cart_lk_curs_Reset : lookupFun program (ctx_Customer_zd_cart.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Customer_zd_cart "curs" false) := by rfl
+theorem Customer_zd_cart_lk_curs_ValidQ : lookupFun program (ctx_Customer_zd_cart.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Customer_zd_cart "curs") := by rfl
+theorem Customer_zd_cart_lk_curs_Access : lookupFun program (ctx_Customer_zd_cart.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Customer_zd_cart "curs") := by rfl
+theorem Customer_zd_cart_lk_curs_Next : lookupFun program (ctx_Customer_zd_cart.fn "curs_Next") = .ok (Curs.lNextDef ctx_Customer_zd_cart "curs" false) := by rfl
+theorem Customer_zd_cart_lk_delcurs_Reset : lookupFun program (ctx_Customer_zd_cart.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Customer_zd_cart "delcurs" true) := by rfl
+theorem Customer_zd_cart_lk_delcurs_ValidQ : lookupFun program (ctx_Customer_zd_cart.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Customer_zd_cart "delcurs") := by rfl
+theorem Customer_zd_cart_lk_delcurs_Access : lookupFun program (ctx_Customer_zd_cart.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Customer_zd_cart "delcurs") := by rfl
+theorem Customer_zd_cart_lk_delcurs_Next : lookupFun program (ctx_Customer_zd_cart.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Customer_zd_cart "delcurs" true) := by rfl
 
 /-- `Customer_zd_cart_Insert`: `Llist.rep_insert` for this field. -/
 theorem Customer_zd_cart_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Customer_zd_cart_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Customer_zd_cart_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Customer_zd_cart o (· ∈ qs)) (fun m => Llist.Rep ctx_Customer_zd_cart m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Customer.zd_cart`'s cursors (card `cursors`) -/
+
+theorem Customer_zd_cart_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Customer_zd_cart "curs" "Reset") = .ok (Curs.lResetDef ctx_Customer_zd_cart "curs" false) := by rfl
+theorem Customer_zd_cart_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Customer_zd_cart "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Customer_zd_cart "curs") := by rfl
+theorem Customer_zd_cart_ck_curs_Access : lookupFun program (Curs.fnN ctx_Customer_zd_cart "curs" "Access") = .ok (Curs.lAccessDef ctx_Customer_zd_cart "curs") := by rfl
+theorem Customer_zd_cart_ck_curs_Next : lookupFun program (Curs.fnN ctx_Customer_zd_cart "curs" "Next") = .ok (Curs.lNextDef ctx_Customer_zd_cart "curs" false) := by rfl
+theorem Customer_zd_cart_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Customer_zd_cart "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Customer_zd_cart "delcurs" true) := by rfl
+theorem Customer_zd_cart_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Customer_zd_cart "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Customer_zd_cart "delcurs") := by rfl
+theorem Customer_zd_cart_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Customer_zd_cart "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Customer_zd_cart "delcurs") := by rfl
+theorem Customer_zd_cart_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Customer_zd_cart "delcurs" "Next") = .ok (Curs.lNextDef ctx_Customer_zd_cart "delcurs" true) := by rfl
+
+/-- `Customer_zd_cart_curs_Reset`: `lReset_spec` for this field. -/
+theorem Customer_zd_cart_curs_Reset : type_of% (@Curs.lReset_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_Reset Customer_zd_cart_lk_First) :=
+  @Curs.lReset_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_Reset Customer_zd_cart_lk_First
+
+/-- `Customer_zd_cart_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Customer_zd_cart_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_ValidQ
+
+/-- `Customer_zd_cart_curs_Access`: `lAccess_spec` for this field. -/
+theorem Customer_zd_cart_curs_Access : type_of% (@Curs.lAccess_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_Access
+
+/-- `Customer_zd_cart_curs_Next`: `lNext_spec` for this field. -/
+theorem Customer_zd_cart_curs_Next : type_of% (@Curs.lNext_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_Next Customer_zd_cart_lk_Next) :=
+  @Curs.lNext_spec ctx_Customer_zd_cart "curs" program Customer_zd_cart_ck_curs_Next Customer_zd_cart_lk_Next
+
+/-- `Customer_zd_cart_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Customer_zd_cart_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_Reset Customer_zd_cart_lk_First Customer_zd_cart_lk_Next) :=
+  @Curs.dReset_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_Reset Customer_zd_cart_lk_First Customer_zd_cart_lk_Next
+
+/-- `Customer_zd_cart_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Customer_zd_cart_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_ValidQ
+
+/-- `Customer_zd_cart_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Customer_zd_cart_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_Access
+
+/-- `Customer_zd_cart_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Customer_zd_cart_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_Next Customer_zd_cart_lk_Next) :=
+  @Curs.dNext_spec ctx_Customer_zd_cart "delcurs" program Customer_zd_cart_ck_delcurs_Next Customer_zd_cart_lk_Next
+
+/-- `Customer_zd_cart_curs_keeps`: `lkeeps` for this field. -/
+theorem Customer_zd_cart_curs_keeps : type_of% (@Curs.lkeeps ctx_Customer_zd_cart) :=
+  @Curs.lkeeps ctx_Customer_zd_cart
 
 end Generated.shop

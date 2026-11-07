@@ -29,6 +29,14 @@ theorem Desk_zd_order_lk_N : lookupFun program (ctx_Desk_zd_order.fn "N") = .ok 
 theorem Desk_zd_order_lk_EmptyQ : lookupFun program (ctx_Desk_zd_order.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Desk_zd_order) := by rfl
 theorem Desk_zd_order_lk_RemoveAll : lookupFun program (ctx_Desk_zd_order.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Desk_zd_order) := by rfl
 theorem Desk_zd_order_lk_qLast : lookupFun program (ctx_Desk_zd_order.fn "qLast") = .ok (Llist.qLastDef ctx_Desk_zd_order) := by rfl
+theorem Desk_zd_order_lk_curs_Reset : lookupFun program (ctx_Desk_zd_order.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Desk_zd_order "curs" false) := by rfl
+theorem Desk_zd_order_lk_curs_ValidQ : lookupFun program (ctx_Desk_zd_order.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Desk_zd_order "curs") := by rfl
+theorem Desk_zd_order_lk_curs_Access : lookupFun program (ctx_Desk_zd_order.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Desk_zd_order "curs") := by rfl
+theorem Desk_zd_order_lk_curs_Next : lookupFun program (ctx_Desk_zd_order.fn "curs_Next") = .ok (Curs.lNextDef ctx_Desk_zd_order "curs" false) := by rfl
+theorem Desk_zd_order_lk_delcurs_Reset : lookupFun program (ctx_Desk_zd_order.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Desk_zd_order "delcurs" true) := by rfl
+theorem Desk_zd_order_lk_delcurs_ValidQ : lookupFun program (ctx_Desk_zd_order.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Desk_zd_order "delcurs") := by rfl
+theorem Desk_zd_order_lk_delcurs_Access : lookupFun program (ctx_Desk_zd_order.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Desk_zd_order "delcurs") := by rfl
+theorem Desk_zd_order_lk_delcurs_Next : lookupFun program (ctx_Desk_zd_order.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Desk_zd_order "delcurs" true) := by rfl
 
 /-- `Desk_zd_order_Insert`: `Llist.rep_insert` for this field. -/
 theorem Desk_zd_order_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Desk_zd_order_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Desk_zd_order_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Desk_zd_order o (· ∈ qs)) (fun m => Llist.Rep ctx_Desk_zd_order m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Desk.zd_order`'s cursors (card `cursors`) -/
+
+theorem Desk_zd_order_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Desk_zd_order "curs" "Reset") = .ok (Curs.lResetDef ctx_Desk_zd_order "curs" false) := by rfl
+theorem Desk_zd_order_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Desk_zd_order "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Desk_zd_order "curs") := by rfl
+theorem Desk_zd_order_ck_curs_Access : lookupFun program (Curs.fnN ctx_Desk_zd_order "curs" "Access") = .ok (Curs.lAccessDef ctx_Desk_zd_order "curs") := by rfl
+theorem Desk_zd_order_ck_curs_Next : lookupFun program (Curs.fnN ctx_Desk_zd_order "curs" "Next") = .ok (Curs.lNextDef ctx_Desk_zd_order "curs" false) := by rfl
+theorem Desk_zd_order_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Desk_zd_order "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Desk_zd_order "delcurs" true) := by rfl
+theorem Desk_zd_order_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Desk_zd_order "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Desk_zd_order "delcurs") := by rfl
+theorem Desk_zd_order_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Desk_zd_order "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Desk_zd_order "delcurs") := by rfl
+theorem Desk_zd_order_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Desk_zd_order "delcurs" "Next") = .ok (Curs.lNextDef ctx_Desk_zd_order "delcurs" true) := by rfl
+
+/-- `Desk_zd_order_curs_Reset`: `lReset_spec` for this field. -/
+theorem Desk_zd_order_curs_Reset : type_of% (@Curs.lReset_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_Reset Desk_zd_order_lk_First) :=
+  @Curs.lReset_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_Reset Desk_zd_order_lk_First
+
+/-- `Desk_zd_order_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Desk_zd_order_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_ValidQ
+
+/-- `Desk_zd_order_curs_Access`: `lAccess_spec` for this field. -/
+theorem Desk_zd_order_curs_Access : type_of% (@Curs.lAccess_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_Access
+
+/-- `Desk_zd_order_curs_Next`: `lNext_spec` for this field. -/
+theorem Desk_zd_order_curs_Next : type_of% (@Curs.lNext_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_Next Desk_zd_order_lk_Next) :=
+  @Curs.lNext_spec ctx_Desk_zd_order "curs" program Desk_zd_order_ck_curs_Next Desk_zd_order_lk_Next
+
+/-- `Desk_zd_order_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Desk_zd_order_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_Reset Desk_zd_order_lk_First Desk_zd_order_lk_Next) :=
+  @Curs.dReset_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_Reset Desk_zd_order_lk_First Desk_zd_order_lk_Next
+
+/-- `Desk_zd_order_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Desk_zd_order_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_ValidQ
+
+/-- `Desk_zd_order_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Desk_zd_order_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_Access
+
+/-- `Desk_zd_order_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Desk_zd_order_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_Next Desk_zd_order_lk_Next) :=
+  @Curs.dNext_spec ctx_Desk_zd_order "delcurs" program Desk_zd_order_ck_delcurs_Next Desk_zd_order_lk_Next
+
+/-- `Desk_zd_order_curs_keeps`: `lkeeps` for this field. -/
+theorem Desk_zd_order_curs_keeps : type_of% (@Curs.lkeeps ctx_Desk_zd_order) :=
+  @Curs.lkeeps ctx_Desk_zd_order
 
 end Generated.wide

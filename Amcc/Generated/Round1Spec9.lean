@@ -36,6 +36,11 @@ theorem Root_bh_item_lk_ReheapFirst : lookupFun program (bh_Root_bh_item.c.fn "R
 theorem Root_bh_item_lk_Set : lookupFun program (bh_Root_bh_item.c.fn "Set") = .ok (Bheap.setDef bh_Root_bh_item.c bh_Root_bh_item.key bh_Root_bh_item.kt bh_Root_bh_item.cond) := by rfl
 theorem Root_bh_item_lk_SetIfBetter : lookupFun program (bh_Root_bh_item.c.fn "SetIfBetter") = .ok (Bheap.setIfBetterDef bh_Root_bh_item.c bh_Root_bh_item.kt) := by rfl
 theorem Root_bh_item_lk_Dealloc : lookupFun program (bh_Root_bh_item.c.fn "Dealloc") = .ok (Bheap.deallocDef bh_Root_bh_item.c) := by rfl
+theorem Root_bh_item_lk_qFind : lookupFun program (bh_Root_bh_item.c.fn "qFind") = .ok (Ptrary.qFindDef ctx_Root_bh_item) := by rfl
+theorem Root_bh_item_lk_unordcurs_Reset : lookupFun program (bh_Root_bh_item.c.fn "unordcurs_Reset") = .ok (Curs.aResetDef ctx_Root_bh_item "unordcurs") := by rfl
+theorem Root_bh_item_lk_unordcurs_ValidQ : lookupFun program (bh_Root_bh_item.c.fn "unordcurs_ValidQ") = .ok (Curs.aValidQDef ctx_Root_bh_item "unordcurs" ctx_Root_bh_item.args) := by rfl
+theorem Root_bh_item_lk_unordcurs_Access : lookupFun program (bh_Root_bh_item.c.fn "unordcurs_Access") = .ok (Curs.aAccessDef ctx_Root_bh_item "unordcurs") := by rfl
+theorem Root_bh_item_lk_unordcurs_Next : lookupFun program (bh_Root_bh_item.c.fn "unordcurs_Next") = .ok (Curs.aNextDef ctx_Root_bh_item "unordcurs") := by rfl
 
 /-- `Root_bh_item_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Root_bh_item_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Reserve) :=
@@ -136,5 +141,36 @@ theorem Root_bh_item_Dealloc : type_of% (@BheapC.Bh.dealloc_spec bh_Root_bh_item
 /-- What the heap at `o` depends on: `BheapC.Bh.rep_frame` for this field. -/
 theorem Root_bh_item_reads : type_of% (@BheapC.Bh.rep_frame bh_Root_bh_item) :=
   @BheapC.Bh.rep_frame bh_Root_bh_item
+
+/-! ### `Root.bh_item`'s cursors (card `cursors`) -/
+
+theorem Root_bh_item_ck_unordcurs_Reset : lookupFun program (Curs.fnN bh_Root_bh_item.c "unordcurs" "Reset") = .ok (Curs.aResetDef bh_Root_bh_item.c "unordcurs") := by rfl
+theorem Root_bh_item_ck_unordcurs_ValidQ : lookupFun program (Curs.fnN bh_Root_bh_item.c "unordcurs" "ValidQ") = .ok (Curs.aValidQDef bh_Root_bh_item.c "unordcurs" bh_Root_bh_item.c.args) := by rfl
+theorem Root_bh_item_ck_unordcurs_Access : lookupFun program (Curs.fnN bh_Root_bh_item.c "unordcurs" "Access") = .ok (Curs.aAccessDef bh_Root_bh_item.c "unordcurs") := by rfl
+theorem Root_bh_item_ck_unordcurs_Next : lookupFun program (Curs.fnN bh_Root_bh_item.c "unordcurs" "Next") = .ok (Curs.aNextDef bh_Root_bh_item.c "unordcurs") := by rfl
+
+/-- `Root_bh_item_unordcurs_Reset`: `Bh.reset` for this field. -/
+theorem Root_bh_item_unordcurs_Reset : type_of% (@Curs.Bh.reset bh_Root_bh_item program Root_bh_item_ck_unordcurs_Reset) :=
+  @Curs.Bh.reset bh_Root_bh_item program Root_bh_item_ck_unordcurs_Reset
+
+/-- `Root_bh_item_unordcurs_ValidQ`: `Bh.validQ` for this field. -/
+theorem Root_bh_item_unordcurs_ValidQ : type_of% (@Curs.Bh.validQ bh_Root_bh_item program Root_bh_item_ck_unordcurs_ValidQ Root_bh_item_lk_N) :=
+  @Curs.Bh.validQ bh_Root_bh_item program Root_bh_item_ck_unordcurs_ValidQ Root_bh_item_lk_N
+
+/-- `Root_bh_item_unordcurs_Access`: `Bh.access` for this field. -/
+theorem Root_bh_item_unordcurs_Access : type_of% (@Curs.Bh.access bh_Root_bh_item program Root_bh_item_ck_unordcurs_Access Root_bh_item_lk_qFind) :=
+  @Curs.Bh.access bh_Root_bh_item program Root_bh_item_ck_unordcurs_Access Root_bh_item_lk_qFind
+
+/-- `Root_bh_item_unordcurs_Next`: `Bh.next` for this field. -/
+theorem Root_bh_item_unordcurs_Next : type_of% (@Curs.Bh.next bh_Root_bh_item program Root_bh_item_ck_unordcurs_Next) :=
+  @Curs.Bh.next bh_Root_bh_item program Root_bh_item_ck_unordcurs_Next
+
+/-- `Root_bh_item_unordcurs_keeps`: `Bh.keeps` for this field. -/
+theorem Root_bh_item_unordcurs_keeps : type_of% (@Curs.Bh.keeps bh_Root_bh_item) :=
+  @Curs.Bh.keeps bh_Root_bh_item
+
+/-- `Root_bh_item_unordcurs_arr`: `Bh.bheap_arr` for this field. -/
+theorem Root_bh_item_unordcurs_arr : type_of% (@Curs.Bh.bheap_arr bh_Root_bh_item) :=
+  @Curs.Bh.bheap_arr bh_Root_bh_item
 
 end Generated.round1

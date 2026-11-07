@@ -70,6 +70,27 @@ namespace Generated.library
  "Lib_copy_pool_Reserve", "Lib_member_pool_AllocMaybe", "Lib_member_pool_Alloc", "Lib_member_pool_Delete",
  "Lib_member_pool_Reserve", "Lib_loan_pool_AllocMaybe", "Lib_loan_pool_Alloc", "Lib_loan_pool_Delete",
  "Lib_loan_pool_Reserve", "Lib_hold_pool_AllocMaybe", "Lib_hold_pool_Alloc", "Lib_hold_pool_Delete",
- "Lib_hold_pool_Reserve", "Lib_ind_branch_GetOrCreate", "Lib_ind_title_GetOrCreate", "Lib_ind_member_GetOrCreate"]
+ "Lib_hold_pool_Reserve", "Lib_ind_branch_GetOrCreate", "Lib_ind_title_GetOrCreate", "Lib_ind_member_GetOrCreate",
+ "Branch_zd_copy_curs_Reset", "Branch_zd_copy_curs_ValidQ", "Branch_zd_copy_curs_Access", "Branch_zd_copy_curs_Next",
+ "Branch_zd_copy_delcurs_Reset", "Branch_zd_copy_delcurs_ValidQ", "Branch_zd_copy_delcurs_Access",
+ "Branch_zd_copy_delcurs_Next", "Branch_zd_loan_curs_Reset", "Branch_zd_loan_curs_ValidQ", "Branch_zd_loan_curs_Access",
+ "Branch_zd_loan_curs_Next", "Branch_zd_loan_delcurs_Reset", "Branch_zd_loan_delcurs_ValidQ",
+ "Branch_zd_loan_delcurs_Access", "Branch_zd_loan_delcurs_Next", "Title_zd_copy_curs_Reset",
+ "Title_zd_copy_curs_ValidQ", "Title_zd_copy_curs_Access", "Title_zd_copy_curs_Next", "Title_zd_copy_delcurs_Reset",
+ "Title_zd_copy_delcurs_ValidQ", "Title_zd_copy_delcurs_Access", "Title_zd_copy_delcurs_Next",
+ "Title_zd_hold_curs_Reset", "Title_zd_hold_curs_ValidQ", "Title_zd_hold_curs_Access", "Title_zd_hold_curs_Next",
+ "Title_zd_hold_delcurs_Reset", "Title_zd_hold_delcurs_ValidQ", "Title_zd_hold_delcurs_Access",
+ "Title_zd_hold_delcurs_Next", "Member_zd_loan_curs_Reset", "Member_zd_loan_curs_ValidQ", "Member_zd_loan_curs_Access",
+ "Member_zd_loan_curs_Next", "Member_zd_loan_delcurs_Reset", "Member_zd_loan_delcurs_ValidQ",
+ "Member_zd_loan_delcurs_Access", "Member_zd_loan_delcurs_Next", "Member_zd_hold_curs_Reset",
+ "Member_zd_hold_curs_ValidQ", "Member_zd_hold_curs_Access", "Member_zd_hold_curs_Next", "Member_zd_hold_delcurs_Reset",
+ "Member_zd_hold_delcurs_ValidQ", "Member_zd_hold_delcurs_Access", "Member_zd_hold_delcurs_Next",
+ "Lib_ind_branch_curs_Scan", "Lib_ind_branch_curs_Reset", "Lib_ind_branch_curs_ValidQ", "Lib_ind_branch_curs_Access",
+ "Lib_ind_branch_curs_Next", "Lib_ind_title_curs_Scan", "Lib_ind_title_curs_Reset", "Lib_ind_title_curs_ValidQ",
+ "Lib_ind_title_curs_Access", "Lib_ind_title_curs_Next", "Lib_ind_member_curs_Scan", "Lib_ind_member_curs_Reset",
+ "Lib_ind_member_curs_ValidQ", "Lib_ind_member_curs_Access", "Lib_ind_member_curs_Next", "Lib_zd_damaged_curs_Reset",
+ "Lib_zd_damaged_curs_ValidQ", "Lib_zd_damaged_curs_Access", "Lib_zd_damaged_curs_Next", "Lib_zd_damaged_delcurs_Reset",
+ "Lib_zd_damaged_delcurs_ValidQ", "Lib_zd_damaged_delcurs_Access", "Lib_zd_damaged_delcurs_Next",
+ "Lib_event_curs_Reset", "Lib_event_curs_ValidQ", "Lib_event_curs_Access", "Lib_event_curs_Next"]
 
 end Generated.library
