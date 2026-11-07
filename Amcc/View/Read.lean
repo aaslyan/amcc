@@ -11,6 +11,8 @@ local and the same database. Each reftype's reads give the value on the view:
 * `Rbtree`: `First`, `Next(b)` likewise (the list is in key order), `Find(k)`
   the first row whose key is `k`;
 * open `Thash`: `Find(k)` the row whose key is `k`;
+* chained `Thash`, `unique:N`: `Find(k)` `NULL` exactly when no row has key
+  `k`, else one that has it;
 * `Bheap`: `First` a row whose key is least (which one is not specified).
 
 Each takes the fact that index `k`'s spec is that reftype's (`hR`), which a
@@ -127,6 +129,49 @@ theorem ohash_find (hlk : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t
   simp only [Oh.keyN, Obj.ofPath_rowP, hv]
 
 end ohash
+
+section thashNu
+open Amcc.Gen.ThashC Amcc.Gen.RbtreeC
+
+variable {t : Th} (hc : V.ixc k = t.c)
+  (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → (t.toGU false).Rep m o v)
+  (hkv : t.key ∈ V.rowVals (V.elem k))
+include hN ho hc hR hkv
+
+/-- `Find(key)`, `unique:N` (card `thash-g-ixspec`): `NULL` exactly when no
+row of the view has key `kk`, else a row of the view that has it. -/
+theorem thash_find_nu (hlk : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    {kv : Value} {kk : Nat} (hk : decKey t.kt (some kv) = some kk) :
+    V.VRead (d + 1) s (t.c.fn "Find") (argsV t.c o.path ++ [kv]) (fun w =>
+      (w = .null ↔ ∀ b ∈ s.ix k o, decKey t.kt (some (s.val (.row b) t.key)) ≠ some kk) ∧
+      ∀ r, w = .ptr r → ∃ b ∈ s.ix k o, r = rowP b ∧ decKey t.kt (some (s.val (.row b) t.key)) = some kk) := by
+  intro m ⟨_, hA⟩
+  obtain ⟨x, hcall, hx0, hx1⟩ := (t.toGU false).find_spec_nu (kty := .scalar t.kt) hlk (t.findCodeU false hlkH)
+    (show OwnerAt t.c o.path from hc ▸ V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)) hk d
+  have hv : ∀ b ∈ s.ix k o, (t.toGU false).kr.get m (rowP b) = decKey t.kt (some (s.val (.row b) t.key)) :=
+    fun b hb => by
+      have hr : rdP m (rowP b) t.key = some (s.val (.row b) t.key) :=
+        field_read hA (y := .row b) ⟨V.elem k, hA.live k o b hb, hkv⟩
+      show decKey t.kt (rdP m (rowP b) t.key) = _
+      rw [hr]
+  refine ⟨encPtr x, hcall, ⟨fun h b hb e => ?_, fun h => ?_⟩, fun r hr => ?_⟩
+  · cases x with
+    | none => exact hx0.mp rfl (rowP b) (List.mem_map_of_mem hb) (by rw [hv b hb]; exact e)
+    | some _ => cases h
+  · have : x = none := hx0.mpr (fun r hr e => by
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hr
+      exact h b hb (by rw [← hv b hb]; exact e))
+    rw [this]; rfl
+  · cases x with
+    | none => cases hr
+    | some r' =>
+      cases hr
+      obtain ⟨hm, he⟩ := hx1 _ rfl
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
+      exact ⟨b, hb, rfl, by rw [← hv b hb]; exact he⟩
+
+end thashNu
 
 section bheap
 open Amcc.Gen.BheapC Amcc.Gen.RbtreeC

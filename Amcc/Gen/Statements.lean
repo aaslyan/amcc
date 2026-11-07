@@ -664,7 +664,9 @@ def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   match ix.field.reftype with
   | .Llist | .Rbtree | .Bheap => true
   | .Thash => match d.attr? .thash ix.ownerName ix.field.name with
-    | some (.thash _ _ u _) => u && (strKeyOf d ix).isNone   -- a `ThashC.G` hash's IxSpec: not yet
+    -- card `thash-g-ixspec`: a `unique:N` scalar key has its view (`thashNuV`);
+    -- a string key's waits for card `smallstr-view`
+    | some (.thash _ _ _ _) => (strKeyOf d ix).isNone
     | _ => false
   | _ => false
 
@@ -917,7 +919,7 @@ def finEqs (name ty : String) (vals : List String) : String :=
       if i + 1 == n then s!"  | ⟨_ + {i}, _⟩ => {v}\n" else s!"  | ⟨{i}, _⟩ => {v}\n"))
 
 /-- An index's `VIx`, over its field's facts in its `Spec` module. -/
-def vixTerm (ix : Indexed) : String :=
+def vixTerm (d : Dmmeta.Db) (ix : Indexed) : String :=
   let t := tag ix
   if ix.field.reftype == .Rbtree then
     s!"rbtreeV tr_{t} program {t}_valid {t}_names (by decide) {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
@@ -925,6 +927,8 @@ def vixTerm (ix : Indexed) : String :=
     s!"bheapV bh_{t} program {t}_valid (by decide) {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove"
   else if ix.field.reftype == .Thash && ix.openHash then
     s!"ohashV oh_{t} program {t}_valid {t}_slotApart {t}_slotZero (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+  else if ix.field.reftype == .Thash && isNuHash d ix then
+    s!"thashNuV thg_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove"
   else if ix.field.reftype == .Thash then
     s!"thashV th_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"llistV ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
@@ -981,7 +985,7 @@ open CSubset Amcc.Gen Amcc.View
 
 "
   out := out ++ finEqs "vixc" s!"Fin {ni} → FieldCtx" (vixs.map (fun ix => s!"ctx_{tag ix}"))
-  out := out ++ "\n" ++ finEqs "vixv" s!"(k : Fin {ni}) → VIx program (vixc k)" (vixs.map vixTerm)
+  out := out ++ "\n" ++ finEqs "vixv" s!"(k : Fin {ni}) → VIx program (vixc k)" (vixs.map (vixTerm d))
   out := out ++ s!"
 def view : VSch program where
   g := {g.quote}

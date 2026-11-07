@@ -439,6 +439,127 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
 
 end thash
 
+/-! ## The chained `Thash`, `unique:N`, scalar key (card `thash-g-ixspec`) -/
+
+section thashNu
+open Amcc.Gen.ThashC
+
+variable (t : Th)
+
+/-- The chained `Thash` with `unique:N` (`Th.toGU false`): an insert puts the
+row first, whatever the keys of the rows in. -/
+def thashNuV (p : Program) (hv : (t.toGU false).Valid) (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c)) : VIx p t.c where
+  S _ := Xref.thashNuIx (t.toGU false) p hv rfl hlkI (t.hashCodeU false hlkH) hlkR hlkA hlkD
+  tv _ v := v
+  insL _ v q := q :: v
+  RReady _ m q := (t.toGU false).Ready m q
+  mem_tv _ _ _ := Iff.rfl
+  rows_tv _ _ _ := Iff.rfl
+  ins_tv _ _ _ := rfl
+  del_tv _ _ _ := rfl
+  ready_tv _ _ _ _ _ := Iff.rfl
+  mem_insL _ _ _ _ := List.mem_cons
+  insN _ v b := b :: v
+  insN_map _ _ _ := rfl
+  okOf _ o v q h hc := ⟨fun x y hx hy => h x y
+    (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  rready_reads _ m m' q h hag :=
+    Xref.thashG_ready_reads (t.toGU false) h (fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩)
+  rz := [(t.inl, .bool false), (t.nx, .null), (t.hv, .u32 0), (t.key, zval t.kt)]
+  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp),
+    by show (rdP m q t.nx).isSome; rw [h (t.nx, .null) (by simp)]; rfl,
+    by show (rdP m q t.hv).isSome; rw [h (t.hv, .u32 0) (by simp)]; rfl,
+    by show (RbtreeC.decKey t.kt (rdP m q t.key)).isSome; rw [h (t.key, zval t.kt) (by simp), hkz]; rfl⟩
+  oz := (Empty.thashGZ (t.toGU false)).map (fun x => (x.1, x.2.val))
+  repZero _ m o h := Empty.G.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
+  auxZero m o h w := by
+    rintro ⟨b, hb, -⟩
+    rw [h ((t.toGU false).bE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := ((t.toGU false).bE, Empty.Z.null)) (List.mem_cons_self ..))] at hb
+    cases hb
+  rep_key _ _ _ _ _ _ h := h
+  rready_key _ _ _ _ _ h := h
+  kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
+  kT := some (t.key, t.kt)
+  kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
+    obtain ⟨rfl, hd⟩ := hk
+    obtain ⟨h1, h2, h3, -⟩ := hr
+    have hR : ∀ g ∈ (t.toGU false).wFields, rdP (wrP m q t.key v) q g = rdP m q g := fun g hg =>
+      rdP_wrP_fld m q (fun e => hw (by rw [← e]; exact hg)) v
+    exact ⟨by rw [hR _ (by simp [G.wFields])]; exact h1, by rw [hR _ (by simp [G.wFields])]; exact h2,
+      by rw [hR _ (by simp [G.wFields])]; exact h3,
+      by show (RbtreeC.decKey t.kt (rdP (wrP m q t.key v) q t.key)).isSome; rw [rdP_wrP_self hrd v, hd]; rfl⟩
+  room m o := match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0
+  roomZ := 0
+  roomC := none
+  room_const _ h := by cases h
+  room_reads m m' o h := by rw [h t.bN (by simp [G.parFields, Th.toGU])]
+  roomZero m o h := by
+    rw [h (t.bN, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.bN, Empty.Z.zero)) (by simp [Empty.thashGZ, Th.toGU]))]; rfl
+  insRoom _ m o v q d hf hown hr hrdy hok hroom := by
+    obtain ⟨hsep, hcap⟩ := hok
+    cases hb : rdP m o t.bN with
+    | none => simp [hb] at hroom
+    | some w =>
+      cases w <;> simp [hb] at hroom
+      next nb =>
+      obtain ⟨m', hc, -, -, hbn⟩ := (t.toGU false).insertMaybeNu_reserved hv rfl hlkI (t.hashCodeU false hlkH)
+        hlkR hlkA hown hr hf (Xref.thashG_not_mem (t.toGU false) hr hrdy.1) hrdy hsep hcap hb hroom d
+      exact ⟨m', _, hc, by simp only [show (t.toGU false).bN = t.bN from rfl] at hbn; simp only [hbn, hb]⟩
+  remRoom _ m m' o v q d hown hr hq hc := by
+    obtain ⟨m'', hc', -, -, -, -, -, -, -, hbn⟩ := (t.toGU false).remove_spec hv hlkD hown hr hq d
+    change callAt p d m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = _ at hc'
+    rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
+    simp only [show (t.toGU false).bN = t.bN from rfl] at hbn
+    simp only [hbn]
+  absRsv := true
+  absRsvSpec _ _ m o v n d hf hown hr hn hvn := by
+    rcases (t.toGU false).absReserve_spec hv hlkA hown hr hf n (by omega) d with
+      ⟨k, nb, hc, hg, -⟩ | ⟨m', hc, hr', ⟨nb, hnb, hle, hnb30⟩, hpw, haux, -⟩
+    · exact Or.inl ⟨k, _, hc, hg⟩
+    · refine Or.inr ⟨m', hc, hr', ?_, hpw.mono (fun w hw => ?_), fun w ⟨b', hb', e⟩ => ?_⟩
+      · show n.toNat ≤ (match rdP m' o t.bN with | some (.u32 nb) => nb.toNat | _ => 0)
+        simp only [show (t.toGU false).bN = t.bN from rfl] at hnb
+        simp only [hnb]
+        rw [Tary.u32_toNat (show nb < 2 ^ 32 by omega)]; exact hle
+      · rcases hw with ⟨f, hf, rfl⟩ | ⟨a, f, ha, hf, rfl⟩ | hb
+        · exact Or.inl ⟨o, f, rfl, hf, rfl⟩
+        · exact Or.inr (Or.inl ⟨a, f, ha, hf, rfl⟩)
+        · exact Or.inr (Or.inr hb)
+      · subst e
+        rcases haux b' hb' with h | h
+        · exact Or.inl h
+        · exact Or.inr ⟨b', h, rfl⟩
+  rsv1 := false
+  rsv1Spec h := by cases h
+  cntF := some t.cnt
+  cntRead _ m o v f hf hr := by cases hf; obtain ⟨_, _, _, h, -⟩ := hr; exact h
+  roomF := none
+  roomRead _ _ _ _ _ h := by cases h
+  on := (t.toGU false).parFields
+  wn := (t.toGU false).wFields
+  rn := (t.toGU false).rowFields
+  auxF := []
+  aux := (t.toGU false).blkW
+  kIns := 2
+  kRem := 0
+  on_eq _ := rfl
+  wn_eq _ := rfl
+  rn_eq _ := rfl
+  auxF_eq _ := rfl
+  aux_eq _ := rfl
+  kIns_eq _ := rfl
+  kRem_eq _ := rfl
+
+end thashNu
+
 section ohash
 open Amcc.Gen.OhashC
 

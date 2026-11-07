@@ -108,17 +108,20 @@ def main():
     for r in rows:
         fields.append(("Root", f"{r.lower()}_pool", r, "Tpool"))
     srnd = random.Random(seed * 7919 + 1)
+    xrnd = random.Random(seed * 15485863 + 5)
     for r in rows:
         if srnd.random() < 0.6:
             fields.append((r, "name", "char", "Smallstr"))
             attrs.append(f"dmmeta.smallstr  field:{r}.name  length:{srnd.randint(1, 40)}"
                          "  strtype:rpascal  pad:\"'0'\"  strict:N")
-            # card `thash-strkey`: a chained hash on the root keyed by the string
-            # (no xref: an xref over a string key is not generated yet)
+            # card `thash-strkey`: a chained hash on the root keyed by the string;
+            # card `thash-g-ixspec`: with an xref half the time (a third stream)
             if srnd.random() < 0.5:
                 fields.append(("Root", f"ind_{r.lower()}_name", r, "Thash"))
                 uq = "N" if srnd.random() < 1 / 3 else "Y"
                 attrs.append(f"dmmeta.thash  field:Root.ind_{r.lower()}_name  hashfld:{r}.name  unique:{uq}")
+                if xrnd.random() < 0.5:
+                    xrefs.append(f"dmmeta.xref  field:Root.ind_{r.lower()}_name  inscond:true  via:\"\"")
         if srnd.random() < 0.3:
             fields.append((r, "code", "char", "Smallstr"))
             attrs.append(f"dmmeta.smallstr  field:{r}.code  length:{srnd.randint(1, 12)}"

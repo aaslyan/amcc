@@ -886,4 +886,53 @@ theorem vex_call_some {q : Program} (hE : ExtOf p q) {d : Nat} {loc : Env} {as :
 
 end turnkey_calls
 
+/-! ## `unique:N` `Thash` lookup laws (card `thash-g-ixspec`)
+
+`Find` on a hash with `unique:N` answers some row with the key, or `NULL`
+exactly when none has it (`thash_find_nu`): the relation `FindNU`. -/
+
+section findNU
+
+variable {K : Type} [DecidableEq K]
+
+/-- What `Find(k)` may answer over the rows `v`, keys `key`. -/
+def FindNU (key : Nat → K) (v : List Nat) (k : K) (x : Option Nat) : Prop :=
+  (x = none ↔ ∀ b ∈ v, key b ≠ k) ∧ ∀ b, x = some b → b ∈ v ∧ key b = k
+
+theorem findNU_none_iff {key : Nat → K} {v : List Nat} {k : K} {x : Option Nat} (h : FindNU key v k x) :
+    x = none ↔ ∀ b ∈ v, key b ≠ k := h.1
+
+/-- After inserting a row with key `k`, `Find(k)` answers a row. -/
+theorem findNU_ins_same {key : Nat → K} {v : List Nat} {q : Nat} {k : K} {x : Option Nat}
+    (hq : key q = k) (h : FindNU key (q :: v) k x) : x ≠ none :=
+  fun e => h.1.mp e q (List.mem_cons_self ..) hq
+
+/-- Inserting a row with another key leaves whether `k` is found, and any row
+found was already in. -/
+theorem findNU_ins_other {key : Nat → K} {v : List Nat} {q : Nat} {k : K} {x : Option Nat}
+    (hq : key q ≠ k) (h : FindNU key (q :: v) k x) : FindNU key v k x := by
+  refine ⟨⟨fun e b hb => h.1.mp e b (List.mem_cons_of_mem _ hb), fun hn => h.1.mpr (fun b hb => ?_)⟩,
+    fun b e => ?_⟩
+  · rcases List.mem_cons.mp hb with rfl | hb
+    · exact hq
+    · exact hn b hb
+  · obtain ⟨hb, hk⟩ := h.2 b e
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact absurd hk hq
+    · exact ⟨hb, hk⟩
+
+/-- The number of rows with key `k` rises by one when one with key `k` goes in. -/
+theorem count_ins (key : Nat → K) (v : List Nat) (q : Nat) (k : K) :
+    (q :: v).countP (fun b => decide (key b = k)) =
+      v.countP (fun b => decide (key b = k)) + if key q = k then 1 else 0 := by
+  by_cases h : key q = k <;> simp [List.countP_cons, h]
+
+/-- … and falls by one when one with key `k` comes out. -/
+theorem count_erase (key : Nat → K) {v : List Nat} {q : Nat} {k : K} (hq : q ∈ v) (hk : key q = k) :
+    (v.erase q).countP (fun b => decide (key b = k)) + 1 = v.countP (fun b => decide (key b = k)) := by
+  rw [(List.perm_cons_erase hq).countP_eq, List.countP_cons]
+  simp [hk]
+
+end findNU
+
 end Amcc.View
