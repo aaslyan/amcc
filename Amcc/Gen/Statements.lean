@@ -117,14 +117,19 @@ field's `th` (written `T`). -/
 def thashOps : List (String × String) :=
   [ ("Hash", "Thash.hashDef T.c T.kt"), ("AbsReserve", "Thash.absReserveDef T.c"), ("Reserve", "Thash.reserveDef T.c")
   , ("InsertMaybe", "Thash.insertMaybeDef T.c T.key"), ("Find", "Thash.findDef T.c T.key T.kt")
-  , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c") ]
+  , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c")
+  -- card `thash-rest`
+  , ("EmptyQ", "Thash.emptyQDef T.c"), ("FindX", "Thash.findXG T.c (.scalar T.kt)")
+  , ("FindRemove", "Thash.findRemoveG T.c (.scalar T.kt)") ]
 
 /-- A string-keyed `Thash`'s functions (card `thash-strkey`), from the field's
 `th` (written `T`, a `ThashC.G`) and its key field's name (written `@K`). -/
 def thashStrOps : List (String × String) :=
   [ ("Hash", "Thash.hashStrDef T.c"), ("AbsReserve", "Thash.absReserveDef T.c"), ("Reserve", "Thash.reserveDef T.c")
   , ("InsertMaybe", "Thash.insertMaybeStrDef T.c @K"), ("Find", "Thash.findStrDef T.c @K")
-  , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c") ]
+  , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c")
+  -- card `thash-rest`
+  , ("EmptyQ", "Thash.emptyQDef T.c"), ("FindX", "Thash.findXG T.c .span"), ("FindRemove", "Thash.findRemoveG T.c .span") ]
 
 /-- The key field of a string-keyed `Thash`, mangled. -/
 def strKeyOf (d : Dmmeta.Db) (ix : Indexed) : Option CSubset.Ident :=
@@ -147,7 +152,10 @@ def thashSpecs : List (String × String × List String) :=
   , ("AbsReserve", "absReserve_spec", ["!V", "AbsReserve"]), ("Reserve", "reserve_spec", ["!V", "Reserve", "AbsReserve"])
   , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
   , ("InsertMaybeReserved", "insertMaybe_reserved", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
-  , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"]) ]
+  , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"])
+  -- card `thash-rest`
+  , ("EmptyQ", "emptyQ_spec", ["EmptyQ"]), ("FindX", "findX_spec", ["FindX", "Find", "Hash"])
+  , ("FindRemove", "findRemove_spec", ["!V", "FindRemove", "Find", "Hash", "Remove"]) ]
 
 /-- The open `Thash`'s functions (`Amcc/Gen/Ohash.lean`), from the field's
 `oh` (written `T`). -/
@@ -426,7 +434,13 @@ def thashStrSection (pf : Proved) (k : CSubset.Ident) : String := Id.run do
     , ("InsertMaybeReserved", "ThashC.G.insertMaybe_reserved",
         s!"@ThashC.G.insertMaybe_reserved {th} {t}_valid program _ _ _ {t}_lk_InsertMaybe {code} {t}_lk_Reserve {t}_lk_AbsReserve")
     , ("N", "ThashC.G.n_spec", s!"@ThashC.G.n_spec {th} program {t}_lk_N")
-    , ("InHashQ", "ThashC.G.inHashQ_spec", s!"@ThashC.G.inHashQ_spec {th} program {t}_lk_InHashQ") ]
+    , ("InHashQ", "ThashC.G.inHashQ_spec", s!"@ThashC.G.inHashQ_spec {th} program {t}_lk_InHashQ")
+    -- card `thash-rest`
+    , ("EmptyQ", "ThashC.G.emptyQ_spec", s!"@ThashC.G.emptyQ_spec {th} program {t}_lk_EmptyQ")
+    , ("FindX", "ThashC.G.findX_spec",
+        s!"@ThashC.G.findX_spec {th} program _ _ _ _ {t}_lk_FindX {t}_lk_Find (ThashStr.findCode {t}_lk_Hash {t}_lk_span_eq)")
+    , ("FindRemove", "ThashC.G.findRemove_spec",
+        s!"@ThashC.G.findRemove_spec {th} {t}_valid program _ _ _ _ {t}_lk_FindRemove {t}_lk_Find (ThashStr.findCode {t}_lk_Hash {t}_lk_span_eq) {t}_lk_Remove") ]
   for (op, thm, term) in terms do
     out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `{thm}` for this field. -/
 theorem {t}_{op} : type_of% ({term}) :=
@@ -467,7 +481,12 @@ def thashNuSection (pf : Proved) (sk : Option CSubset.Ident) : String := Id.run 
     , ("InsertMaybeReserved", "ThashC.G.insertMaybeNu_reserved",
         s!"@ThashC.G.insertMaybeNu_reserved {th} {t}_valid program _ rfl {t}_lk_InsertMaybe {hashCode} {t}_lk_Reserve {t}_lk_AbsReserve")
     , ("N", "ThashC.G.n_spec", s!"@ThashC.G.n_spec {th} program {t}_lk_N")
-    , ("InHashQ", "ThashC.G.inHashQ_spec", s!"@ThashC.G.inHashQ_spec {th} program {t}_lk_InHashQ") ]
+    , ("InHashQ", "ThashC.G.inHashQ_spec", s!"@ThashC.G.inHashQ_spec {th} program {t}_lk_InHashQ")
+    -- card `thash-rest`
+    , ("EmptyQ", "ThashC.G.emptyQ_spec", s!"@ThashC.G.emptyQ_spec {th} program {t}_lk_EmptyQ")
+    , ("FindX", "ThashC.G.findX_spec", s!"@ThashC.G.findX_spec {th} program _ _ _ _ {t}_lk_FindX {t}_lk_Find {findCode}")
+    , ("FindRemove", "ThashC.G.findRemove_spec",
+        s!"@ThashC.G.findRemove_spec {th} {t}_valid program _ _ _ _ {t}_lk_FindRemove {t}_lk_Find {findCode} {t}_lk_Remove") ]
   for (op, thm, term) in terms do
     out := out ++ s!"/-- `{ix.ctx.fn (opFun op)}`: `{thm}` for this field. -/
 theorem {t}_{op} : type_of% ({term}) :=
@@ -1995,6 +2014,7 @@ import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.ThashStr
+import Amcc.Gen.ThashRest
 import Amcc.Gen.OhashProof
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof

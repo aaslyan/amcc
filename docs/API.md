@@ -315,6 +315,17 @@ hold for either value of `uniq`. `G.find_spec` (the row `rs.find?` gives) is
 Not yet: the view of a string-keyed hash (its new-row zeros are per byte;
 card `smallstr-view`).
 
+### `Thash`: `EmptyQ`, `FindX`, `FindRemove` (card `thash-rest`, `Amcc/Gen/ThashRest.lean`)
+
+Over any key and either uniqueness (`ThashC.G`; `Th` wrappers for the scalar
+key). `FindX` and `FindRemove` compose `find_spec_nu` and `remove_spec`.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `G.emptyQ_spec` | `EmptyQ(o)` | `rs.isEmpty` | unchanged | nothing |
+| `G.findX_spec` | `FindX(o, kv)`, `kv` standing for `k` | `x` with `FindRel`; a row: `.ptr r` | unchanged | nothing; a trap exactly when no row has key `k` |
+| `G.findRemove_spec` | `FindRemove(o, kv)` | `x` with `FindRel`: `NULL`, or the row `r` taken out | `NULL`: unchanged; `r`: `Rep … (rs.erase r)`, `r`'s flag clear | `opW m o rs` |
+
 ## `Thash open:Y` (`Amcc.Gen.OhashC`, `Amcc/Gen/OhashC.lean` … `OhashProof.lean`)
 
 AMCC's open-addressing variant (`docs/DIVERGENCE.md` §4.13): the same

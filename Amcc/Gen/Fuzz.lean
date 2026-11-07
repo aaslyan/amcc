@@ -376,7 +376,9 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
           || !varlenOracle fd st.m m' vs r || !fbufOracle p fd st.m m' vs r then
         some ({ st with m := m', freed }, "requirement")
       else ({ st with m := m', freed } : St).result fd.ret r
-    | .error (.trap k) => some (st, s!"trap {k}")
+    -- card `thash-rest`: `FindX` of a key no row has is `amc`'s exception
+    -- path; drawn, it would end every sequence early, so it is not drawn
+    | .error (.trap k) => if fd.name.endsWith "_FindX" && k == Thash.trapKey then none else some (st, s!"trap {k}")
     | .error _ => none
   | .set s h f a => do
     let ty ← fieldTy? p s f

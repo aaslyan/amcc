@@ -167,6 +167,33 @@ def removeDef : FunDef :=
 def nDef : FunDef := c.fnP "N" [] (some (.scalar .u32)) [] [ret (c.rpf "n")]
 def inHashQDef : FunDef := c.fnR "InHashQ" [("row", c.eT)] (some (.scalar .bool)) [] [ret (rf "row" (inF c))]
 
+/-! ## The rest (card `thash-rest`): `EmptyQ`, `FindX`, `FindRemove`
+
+Over `Find` and `Remove`, for any key: `FindX` traps when no row has the key
+(`amc`'s `vrfy`, `key_error`); `FindRemove` takes out the row `Find` answers
+(`amc` walks the chain once; the row is the same). An empty table answers
+at once. -/
+
+/-- The trap `FindX` stops with when no row has the key. -/
+def trapKey : Nat := 6
+
+def emptyQDef : FunDef := c.fnP "EmptyQ" [] (some (.scalar .bool)) [] [ret (eq (c.rpf "n") (u32l 0))]
+
+def findXG (kty : ValTy) : FunDef :=
+  c.fnP "FindX" [("key", kty)] (some c.eT) [ptrL "_r" c.elem]
+    [ when (eq (c.rpf "n") (u32l 0)) [.trap trapKey]
+    , callTo "_r" (c.fn "Find") (c.args ++ [rv "key"])
+    , when (isNull "_r" c.elem) [.trap trapKey]
+    , ret (rv "_r") ]
+
+def findRemoveG (kty : ValTy) : FunDef :=
+  c.fnP "FindRemove" [("key", kty)] (some c.eT) [ptrL "_r" c.elem]
+    [ when (eq (c.rpf "n") (u32l 0)) [ret c.enul]
+    , callTo "_r" (c.fn "Find") (c.args ++ [rv "key"])
+    , when (notNull "_r" c.elem) [call (c.fn "Remove") (c.args ++ [rv "_r"])]
+    , ret (rv "_r") ]
+
+
 /-! ## A string key (card `thash-strkey`)
 
 The key is an `rpascal` `Smallstr` field `k` of the element: the bytes
@@ -213,7 +240,8 @@ def emitStr (uniq : Bool := true) : Emit where
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
   funs := [hashStrDef c, absReserveDef c, reserveDef c,
            if uniq then insertMaybeStrDef c key else insertMaybeNuStrDef c key, findStrDef c key,
-           removeDef c, nDef c, inHashQDef c]
+           removeDef c, nDef c, inHashQDef c,
+           emptyQDef c, findXG c .span, findRemoveG c .span]
 
 def emit (uniq : Bool := true) : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
@@ -221,6 +249,7 @@ def emit (uniq : Bool := true) : Emit where
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
   funs := [hashDef c kt, absReserveDef c, reserveDef c,
            if uniq then insertMaybeDef c key else insertMaybeNuDef c key, findDef c key kt,
-           removeDef c, nDef c, inHashQDef c]
+           removeDef c, nDef c, inHashQDef c,
+           emptyQDef c, findXG c (.scalar kt), findRemoveG c (.scalar kt)]
 
 end Amcc.Gen.Thash
