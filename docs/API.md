@@ -399,6 +399,50 @@ room for more than one row past `max`. The frame (fact 5): `rep_frame` —
 the block). As an xref index (`Xref.bheapIx`, `Amcc/Gen/XrefBheap.lean`) a
 heap is not unique; its insert may trap.
 
+## `Ptrary` (`Amcc.Gen.PtraryC`, `Amcc/Gen/PtraryC.lean` … `PtraryProof.lean`, card `ptrary`)
+
+Proved once, for every field (`t : PtraryC.Pa`: its `FieldCtx` and whether it
+is `unique:Y`, `t.uniq`); a schema's Lean file states each one for each of
+its `Ptrary` fields, with `decide` for `t.Valid` (the flag's name and the
+owner's three are distinct), `rfl` lookups, and `rfl` for `t.uniq`.
+
+`t.Rep m o A` — memory `m` holds the rows `A`, **in order**, at owner `o`:
+`<f>_n = |A|`, `<f>_max = mx ≤ 2^30`, `<f>_elems` `NULL` (`mx = 0`) or a block
+of `mx` pointers whose first `|A|` are `A` (`Arr`); with `unique:Y`, `A` has
+no duplicates, every row's `$xfname_in_ary` is `true`, and the owner and the
+rows are separate (`SepOn o A`). A `unique:N` array reads nothing of its
+rows, and a row may be in it more than once. `opW m o S`: the owner's three
+fields, the flags of the rows `S`, and the block.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `insert_spec` | `Insert(o, q)`; `unique:Y`: `q`'s flag `false`, `SepOn o (q :: A)` | — | `Rep … (A ++ [q])`; with `max ≥ |A| + 1` before, `max` unchanged | `opW m o (· = q)` (a new block is fresh); or a trap when the growth it needs is refused, only when `max < |A| + 1` |
+| `insert_reserved` | as above, `max = mx`, `|A| + 1 ≤ mx` | — | `Rep … (A ++ [q])`, `max` unchanged | as above; **never traps** |
+| `insert_in` | `Insert(o, q)`, `unique:Y`, `q`'s flag `true` | — | unchanged | nothing |
+| `insertMaybe_spec` | `InsertMaybe(o, q)`, `unique:Y`, as `insert_spec` | `true` | as `Insert` | as `Insert`, or its trap |
+| `insertMaybe_in` | `InsertMaybe(o, q)`, `q`'s flag `true` | `false` | unchanged | nothing |
+| `scanInsertMaybe_spec` | `ScanInsertMaybe(o, q)`, `unique:N`, `q ∉ A` | `true` | as `Insert` | as `Insert`, or its trap |
+| `scanInsertMaybe_in` | `ScanInsertMaybe(o, q)`, `q ∈ A` | `false` | unchanged | nothing |
+| `remove_spec` | `Remove(o, q)`; `unique:Y`: `q ∈ A` | — | `Rep … (A.filter (· != q))`; `unique:Y`: `q`'s flag `false`; `elems`, `max` unchanged | `opW m o (· = q)`; never traps |
+| `remove_erase` | `Remove(o, q)`, `unique:Y`, `q ∈ A` | — | `Rep … (A.erase q)`, `q`'s flag `false` | as above |
+| `remove_out` | `Remove(o, q)`, `unique:Y`, `q`'s flag `false` | — | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)` | — | `Rep … []`; `unique:Y`: every row of `A` has its flag `false` | `opW m o (· ∈ A)` |
+| `reserve_spec` | `Reserve(o, r)`, `|A| + r ≤ 2^29` | — | `Rep … A`; `max ≥ |A| + 1` when `r > 0`; memory unchanged when `max ≥ |A| + r` before | the owner's fields and the old block (a new block is fresh); or a trap when the allocator refuses, only when `max < |A| + r` |
+| `find_spec` | `Find(o, i)` | `encPtr A[i]?` (`NULL` past the last) | unchanged | nothing |
+| `qFind_spec` | `qFind(o, i)`, `i < |A|` | `A[i]` | unchanged | nothing |
+| `qLast_spec` | `qLast(o)`, `A ≠ []` | `A.getLast` | unchanged | nothing |
+| `n_spec`, `emptyQ_spec` | `N(o)`, `EmptyQ(o)` | `|A|`, `A.isEmpty` | unchanged | nothing |
+| `inAryQ_spec` | `InAryQ(q)`, `unique:Y` | `q`'s flag | unchanged | nothing |
+| `rep_zero` | — | — | the owner's zeros (`Empty.taryZ`) are `Rep … []`: a new row's array is empty | — |
+| `rep_frame` | — | — | `Rep … A` depends only on `repFp`: the owner's three, the rows' flags, the block | — |
+
+Hypotheses: `t.Valid`, the lookups, `OwnerAt t.c o`, `t.Rep m o A`; for
+`Insert`, `InsertMaybe`, `ScanInsertMaybe` and `Reserve`, `m.Fresh` and room
+below `2^29`. `Reserve` is `Bheap`'s code: one doubling, to `max(2·max, 4)`.
+A `Ptrary` is not an xref index this round (`dmmeta.xref` on one is
+rejected; card `ptrary-xref`), nor a view index: clients call it directly.
+`heaplike:Y` is rejected (card `ptrary-heaplike`).
+
 ## `Tary` (`Amcc.Gen.Tary`, `Amcc/Gen/TaryC.lean`, `TaryGrow.lean`, `TaryWrite.lean`)
 
 Proved once, for every field (`c : FieldCtx`, `structs` the program's

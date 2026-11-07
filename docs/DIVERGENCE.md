@@ -789,6 +789,24 @@ owner's (`IxSpec.auxF`). The algorithm's proofs are ported from the exchange's
 proved order index (`Amcc/Gen/OhashModel.lean`); `Find` and `InsertMaybe` share
 one probe, which stops at the key or at the first empty slot.
 
+### 4.14 `Ptrary` (card `ptrary`)
+
+* `Remove` with `unique:Y` compacts the array (every entry but the row, in
+  order, to the front) as `unique:N`'s does, where `amc` scans backward for
+  the one occurrence and shifts what follows with `memmove`. With the row in
+  the array once — what its flag means — the array left is the same; the
+  cost is O(n) either way. One loop proof serves both uniquenesses.
+* `ScanInsertMaybe`'s scan does not stop at the first match (the subset has
+  no `break`); the answer and the array are the same.
+* `Reserve` grows by allocate, copy, free (§4.6), to `max(2·max, 4)` as
+  `amc`'s does; a refused allocation traps (`amc`: `FatalErrorExit`).
+* `qFind` and `qLast` return the pointer, `amc` a reference; `N` returns a
+  `u32`, `amc` an `i32`.
+* `Init` is not generated: zero is the empty array (`PtraryC.Pa.rep_zero`).
+* A `dmmeta.xref` over a `Ptrary` is rejected, `heaplike:Y` too (cards
+  `ptrary-xref`, `ptrary-heaplike`); `Cascdel`, `Getary`, `Uninit` and the
+  cursors are not generated yet.
+
 ---
 
 ## The honest summary

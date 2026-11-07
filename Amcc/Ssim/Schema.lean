@@ -214,6 +214,12 @@ def attrHeads : List AttrHead :=
     , read := fun t => do .ok (.xref (← need t "inscond") (← need t "via"))
     , write := fun a => match a with
         | .xref ic via => [⟨"inscond", ic⟩, ⟨"via", via⟩]
+        | _ => [] }
+  -- card `ptrary`
+  , { head := "dmmeta.ptrary", tag := .ptrary
+    , read := fun t => do .ok (.ptrary (← readBool (← need t "unique")) (← readBool (← need t "heaplike")))
+    , write := fun a => match a with
+        | .ptrary u h => [⟨"unique", if u then "Y" else "N"⟩, ⟨"heaplike", if h then "Y" else "N"⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the

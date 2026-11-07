@@ -242,7 +242,7 @@ in practice as well as by construction.
 
 checked by: `lake build` -/
 example : ([AttrTag.inlary, AttrTag.smallstr, AttrTag.sortfld, AttrTag.thash, AttrTag.llist,
-    AttrTag.tary, AttrTag.xref]).all
+    AttrTag.tary, AttrTag.xref, AttrTag.ptrary]).all
     (fun t => (attrHeads.find? (fun h => h.tag == t)).isSome) = true := rfl
 
 /-! ## Rejections, with the exact message
