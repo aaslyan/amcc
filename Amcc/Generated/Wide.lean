@@ -5,6 +5,7 @@ import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.ThashStr
+import Amcc.Gen.ThashRest
 import Amcc.Gen.OhashProof
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
@@ -291,6 +292,9 @@ def program : Program :=
 * `Exch_ind_order_Remove` — Thash `Exch.ind_order`, operation `Remove` — call specification in `WideSpec9`
 * `Exch_ind_order_N` — Thash `Exch.ind_order`, operation `N` — call specification in `WideSpec9`
 * `Exch_ind_order_InHashQ` — Thash `Exch.ind_order`, operation `InHashQ` — call specification in `WideSpec9`
+* `Exch_ind_order_EmptyQ` — Thash `Exch.ind_order`, operation `EmptyQ` — call specification in `WideSpec9`
+* `Exch_ind_order_FindX` — Thash `Exch.ind_order`, operation `FindX` — call specification in `WideSpec9`
+* `Exch_ind_order_FindRemove` — Thash `Exch.ind_order`, operation `FindRemove` — call specification in `WideSpec9`
 * `Exch_ind_acct_Hash` — Thash `Exch.ind_acct`, operation `Hash` — call specification in `WideSpec10`
 * `Exch_ind_acct_AbsReserve` — Thash `Exch.ind_acct`, operation `AbsReserve` — call specification in `WideSpec10`
 * `Exch_ind_acct_Reserve` — Thash `Exch.ind_acct`, operation `Reserve` — call specification in `WideSpec10`
@@ -299,6 +303,9 @@ def program : Program :=
 * `Exch_ind_acct_Remove` — Thash `Exch.ind_acct`, operation `Remove` — call specification in `WideSpec10`
 * `Exch_ind_acct_N` — Thash `Exch.ind_acct`, operation `N` — call specification in `WideSpec10`
 * `Exch_ind_acct_InHashQ` — Thash `Exch.ind_acct`, operation `InHashQ` — call specification in `WideSpec10`
+* `Exch_ind_acct_EmptyQ` — Thash `Exch.ind_acct`, operation `EmptyQ` — call specification in `WideSpec10`
+* `Exch_ind_acct_FindX` — Thash `Exch.ind_acct`, operation `FindX` — call specification in `WideSpec10`
+* `Exch_ind_acct_FindRemove` — Thash `Exch.ind_acct`, operation `FindRemove` — call specification in `WideSpec10`
 * `Exch_ind_fill_Hash` — Thash `Exch.ind_fill`, operation `Hash` — call specification in `WideSpec11`
 * `Exch_ind_fill_AbsReserve` — Thash `Exch.ind_fill`, operation `AbsReserve` — call specification in `WideSpec11`
 * `Exch_ind_fill_Reserve` — Thash `Exch.ind_fill`, operation `Reserve` — call specification in `WideSpec11`

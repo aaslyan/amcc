@@ -5,6 +5,7 @@ import Amcc.Gen.RbtreeProof
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.ThashStr
+import Amcc.Gen.ThashRest
 import Amcc.Gen.OhashProof
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
@@ -227,6 +228,9 @@ def program : Program :=
 * `Root_ind_item_Remove` — Thash `Root.ind_item`, operation `Remove` — call specification in `Round1Spec5`
 * `Root_ind_item_N` — Thash `Root.ind_item`, operation `N` — call specification in `Round1Spec5`
 * `Root_ind_item_InHashQ` — Thash `Root.ind_item`, operation `InHashQ` — call specification in `Round1Spec5`
+* `Root_ind_item_EmptyQ` — Thash `Root.ind_item`, operation `EmptyQ` — call specification in `Round1Spec5`
+* `Root_ind_item_FindX` — Thash `Root.ind_item`, operation `FindX` — call specification in `Round1Spec5`
+* `Root_ind_item_FindRemove` — Thash `Root.ind_item`, operation `FindRemove` — call specification in `Round1Spec5`
 * `Root_ind_owner_Hash` — Thash `Root.ind_owner`, operation `Hash` — call specification in `Round1Spec6`
 * `Root_ind_owner_AbsReserve` — Thash `Root.ind_owner`, operation `AbsReserve` — call specification in `Round1Spec6`
 * `Root_ind_owner_Reserve` — Thash `Root.ind_owner`, operation `Reserve` — call specification in `Round1Spec6`
@@ -235,6 +239,9 @@ def program : Program :=
 * `Root_ind_owner_Remove` — Thash `Root.ind_owner`, operation `Remove` — call specification in `Round1Spec6`
 * `Root_ind_owner_N` — Thash `Root.ind_owner`, operation `N` — call specification in `Round1Spec6`
 * `Root_ind_owner_InHashQ` — Thash `Root.ind_owner`, operation `InHashQ` — call specification in `Round1Spec6`
+* `Root_ind_owner_EmptyQ` — Thash `Root.ind_owner`, operation `EmptyQ` — call specification in `Round1Spec6`
+* `Root_ind_owner_FindX` — Thash `Root.ind_owner`, operation `FindX` — call specification in `Round1Spec6`
+* `Root_ind_owner_FindRemove` — Thash `Root.ind_owner`, operation `FindRemove` — call specification in `Round1Spec6`
 * `Root_ind_oitem_Hash` — Thash `Root.ind_oitem`, operation `Hash` — call specification in `Round1Spec7`
 * `Root_ind_oitem_AbsReserve` — Thash `Root.ind_oitem`, operation `AbsReserve` — call specification in `Round1Spec7`
 * `Root_ind_oitem_Reserve` — Thash `Root.ind_oitem`, operation `Reserve` — call specification in `Round1Spec7`

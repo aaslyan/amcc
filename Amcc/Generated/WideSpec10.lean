@@ -25,6 +25,9 @@ theorem Exch_ind_acct_lk_Find : lookupFun program (th_Exch_ind_acct.c.fn "Find")
 theorem Exch_ind_acct_lk_Remove : lookupFun program (th_Exch_ind_acct.c.fn "Remove") = .ok (Thash.removeDef th_Exch_ind_acct.c) := by rfl
 theorem Exch_ind_acct_lk_N : lookupFun program (th_Exch_ind_acct.c.fn "N") = .ok (Thash.nDef th_Exch_ind_acct.c) := by rfl
 theorem Exch_ind_acct_lk_InHashQ : lookupFun program (th_Exch_ind_acct.c.fn "InHashQ") = .ok (Thash.inHashQDef th_Exch_ind_acct.c) := by rfl
+theorem Exch_ind_acct_lk_EmptyQ : lookupFun program (th_Exch_ind_acct.c.fn "EmptyQ") = .ok (Thash.emptyQDef th_Exch_ind_acct.c) := by rfl
+theorem Exch_ind_acct_lk_FindX : lookupFun program (th_Exch_ind_acct.c.fn "FindX") = .ok (Thash.findXG th_Exch_ind_acct.c (.scalar th_Exch_ind_acct.kt)) := by rfl
+theorem Exch_ind_acct_lk_FindRemove : lookupFun program (th_Exch_ind_acct.c.fn "FindRemove") = .ok (Thash.findRemoveG th_Exch_ind_acct.c (.scalar th_Exch_ind_acct.kt)) := by rfl
 
 /-- `Exch_ind_acct_Hash`: `ThashC.hash_call` for this field. -/
 theorem Exch_ind_acct_Hash : type_of% (@ThashC.hash_call program th_Exch_ind_acct.c th_Exch_ind_acct.kt Exch_ind_acct_lk_Hash) :=
@@ -61,5 +64,17 @@ theorem Exch_ind_acct_N : type_of% (@ThashC.Th.n_spec th_Exch_ind_acct program E
 /-- `Exch_ind_acct_InHashQ`: `ThashC.Th.inHashQ_spec` for this field. -/
 theorem Exch_ind_acct_InHashQ : type_of% (@ThashC.Th.inHashQ_spec th_Exch_ind_acct program Exch_ind_acct_lk_InHashQ) :=
   @ThashC.Th.inHashQ_spec th_Exch_ind_acct program Exch_ind_acct_lk_InHashQ
+
+/-- `Exch_ind_acct_EmptyQ`: `ThashC.Th.emptyQ_spec` for this field. -/
+theorem Exch_ind_acct_EmptyQ : type_of% (@ThashC.Th.emptyQ_spec th_Exch_ind_acct program Exch_ind_acct_lk_EmptyQ) :=
+  @ThashC.Th.emptyQ_spec th_Exch_ind_acct program Exch_ind_acct_lk_EmptyQ
+
+/-- `Exch_ind_acct_FindX`: `ThashC.Th.findX_spec` for this field. -/
+theorem Exch_ind_acct_FindX : type_of% (@ThashC.Th.findX_spec th_Exch_ind_acct program Exch_ind_acct_lk_FindX Exch_ind_acct_lk_Find Exch_ind_acct_lk_Hash) :=
+  @ThashC.Th.findX_spec th_Exch_ind_acct program Exch_ind_acct_lk_FindX Exch_ind_acct_lk_Find Exch_ind_acct_lk_Hash
+
+/-- `Exch_ind_acct_FindRemove`: `ThashC.Th.findRemove_spec` for this field. -/
+theorem Exch_ind_acct_FindRemove : type_of% (@ThashC.Th.findRemove_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_FindRemove Exch_ind_acct_lk_Find Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Remove) :=
+  @ThashC.Th.findRemove_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_FindRemove Exch_ind_acct_lk_Find Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Remove
 
 end Generated.wide

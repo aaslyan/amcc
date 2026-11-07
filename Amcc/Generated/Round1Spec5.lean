@@ -25,6 +25,9 @@ theorem Root_ind_item_lk_Find : lookupFun program (th_Root_ind_item.c.fn "Find")
 theorem Root_ind_item_lk_Remove : lookupFun program (th_Root_ind_item.c.fn "Remove") = .ok (Thash.removeDef th_Root_ind_item.c) := by rfl
 theorem Root_ind_item_lk_N : lookupFun program (th_Root_ind_item.c.fn "N") = .ok (Thash.nDef th_Root_ind_item.c) := by rfl
 theorem Root_ind_item_lk_InHashQ : lookupFun program (th_Root_ind_item.c.fn "InHashQ") = .ok (Thash.inHashQDef th_Root_ind_item.c) := by rfl
+theorem Root_ind_item_lk_EmptyQ : lookupFun program (th_Root_ind_item.c.fn "EmptyQ") = .ok (Thash.emptyQDef th_Root_ind_item.c) := by rfl
+theorem Root_ind_item_lk_FindX : lookupFun program (th_Root_ind_item.c.fn "FindX") = .ok (Thash.findXG th_Root_ind_item.c (.scalar th_Root_ind_item.kt)) := by rfl
+theorem Root_ind_item_lk_FindRemove : lookupFun program (th_Root_ind_item.c.fn "FindRemove") = .ok (Thash.findRemoveG th_Root_ind_item.c (.scalar th_Root_ind_item.kt)) := by rfl
 
 /-- `Root_ind_item_Hash`: `ThashC.hash_call` for this field. -/
 theorem Root_ind_item_Hash : type_of% (@ThashC.hash_call program th_Root_ind_item.c th_Root_ind_item.kt Root_ind_item_lk_Hash) :=
@@ -61,5 +64,17 @@ theorem Root_ind_item_N : type_of% (@ThashC.Th.n_spec th_Root_ind_item program R
 /-- `Root_ind_item_InHashQ`: `ThashC.Th.inHashQ_spec` for this field. -/
 theorem Root_ind_item_InHashQ : type_of% (@ThashC.Th.inHashQ_spec th_Root_ind_item program Root_ind_item_lk_InHashQ) :=
   @ThashC.Th.inHashQ_spec th_Root_ind_item program Root_ind_item_lk_InHashQ
+
+/-- `Root_ind_item_EmptyQ`: `ThashC.Th.emptyQ_spec` for this field. -/
+theorem Root_ind_item_EmptyQ : type_of% (@ThashC.Th.emptyQ_spec th_Root_ind_item program Root_ind_item_lk_EmptyQ) :=
+  @ThashC.Th.emptyQ_spec th_Root_ind_item program Root_ind_item_lk_EmptyQ
+
+/-- `Root_ind_item_FindX`: `ThashC.Th.findX_spec` for this field. -/
+theorem Root_ind_item_FindX : type_of% (@ThashC.Th.findX_spec th_Root_ind_item program Root_ind_item_lk_FindX Root_ind_item_lk_Find Root_ind_item_lk_Hash) :=
+  @ThashC.Th.findX_spec th_Root_ind_item program Root_ind_item_lk_FindX Root_ind_item_lk_Find Root_ind_item_lk_Hash
+
+/-- `Root_ind_item_FindRemove`: `ThashC.Th.findRemove_spec` for this field. -/
+theorem Root_ind_item_FindRemove : type_of% (@ThashC.Th.findRemove_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_FindRemove Root_ind_item_lk_Find Root_ind_item_lk_Hash Root_ind_item_lk_Remove) :=
+  @ThashC.Th.findRemove_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_FindRemove Root_ind_item_lk_Find Root_ind_item_lk_Hash Root_ind_item_lk_Remove
 
 end Generated.round1
