@@ -1,4 +1,5 @@
 import Amcc.Generated.Wide
+import Amcc.Gen.BheapSet
 
 
 /-!
@@ -26,6 +27,15 @@ theorem Desk_bh_spare_lk_First : lookupFun program (bh_Desk_bh_spare.c.fn "First
 theorem Desk_bh_spare_lk_RemoveFirst : lookupFun program (bh_Desk_bh_spare.c.fn "RemoveFirst") = .ok (Bheap.removeFirstDef bh_Desk_bh_spare.c) := by rfl
 theorem Desk_bh_spare_lk_InBheapQ : lookupFun program (bh_Desk_bh_spare.c.fn "InBheapQ") = .ok (Bheap.inQDef bh_Desk_bh_spare.c) := by rfl
 theorem Desk_bh_spare_lk_N : lookupFun program (bh_Desk_bh_spare.c.fn "N") = .ok (Bheap.nDef bh_Desk_bh_spare.c) := by rfl
+theorem Desk_bh_spare_lk_ElemLt : lookupFun program (bh_Desk_bh_spare.c.fn "ElemLt") = .ok (Bheap.elemLtDef bh_Desk_bh_spare.c bh_Desk_bh_spare.key) := by rfl
+theorem Desk_bh_spare_lk_ElemLtval : lookupFun program (bh_Desk_bh_spare.c.fn "ElemLtval") = .ok (Bheap.elemLtvalDef bh_Desk_bh_spare.c bh_Desk_bh_spare.key bh_Desk_bh_spare.kt) := by rfl
+theorem Desk_bh_spare_lk_EmptyQ : lookupFun program (bh_Desk_bh_spare.c.fn "EmptyQ") = .ok (Bheap.emptyQDef bh_Desk_bh_spare.c) := by rfl
+theorem Desk_bh_spare_lk_RemoveAll : lookupFun program (bh_Desk_bh_spare.c.fn "RemoveAll") = .ok (Bheap.removeAllDef bh_Desk_bh_spare.c) := by rfl
+theorem Desk_bh_spare_lk_Reheap : lookupFun program (bh_Desk_bh_spare.c.fn "Reheap") = .ok (Bheap.reheapDef bh_Desk_bh_spare.c) := by rfl
+theorem Desk_bh_spare_lk_ReheapFirst : lookupFun program (bh_Desk_bh_spare.c.fn "ReheapFirst") = .ok (Bheap.reheapFirstDef bh_Desk_bh_spare.c) := by rfl
+theorem Desk_bh_spare_lk_Set : lookupFun program (bh_Desk_bh_spare.c.fn "Set") = .ok (Bheap.setDef bh_Desk_bh_spare.c bh_Desk_bh_spare.key bh_Desk_bh_spare.kt bh_Desk_bh_spare.cond) := by rfl
+theorem Desk_bh_spare_lk_SetIfBetter : lookupFun program (bh_Desk_bh_spare.c.fn "SetIfBetter") = .ok (Bheap.setIfBetterDef bh_Desk_bh_spare.c bh_Desk_bh_spare.kt) := by rfl
+theorem Desk_bh_spare_lk_Dealloc : lookupFun program (bh_Desk_bh_spare.c.fn "Dealloc") = .ok (Bheap.deallocDef bh_Desk_bh_spare.c) := by rfl
 
 /-- `Desk_bh_spare_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Desk_bh_spare_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reserve) :=
@@ -58,6 +68,70 @@ theorem Desk_bh_spare_N : type_of% (@BheapC.Bh.n_spec bh_Desk_bh_spare program D
 /-- `Desk_bh_spare_InBheapQ`: `BheapC.Bh.inBheapQ_spec` for this field. -/
 theorem Desk_bh_spare_InBheapQ : type_of% (@BheapC.Bh.inBheapQ_spec bh_Desk_bh_spare program Desk_bh_spare_lk_InBheapQ) :=
   @BheapC.Bh.inBheapQ_spec bh_Desk_bh_spare program Desk_bh_spare_lk_InBheapQ
+
+/-- `Desk_bh_spare_Upheap`: `BheapC.Bh.upheap_spec` for this field. -/
+theorem Desk_bh_spare_Upheap : type_of% (@BheapC.Bh.upheap_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Upheap) :=
+  @BheapC.Bh.upheap_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Upheap
+
+/-- `Desk_bh_spare_Downheap`: `BheapC.Bh.downheap_spec` for this field. -/
+theorem Desk_bh_spare_Downheap : type_of% (@BheapC.Bh.downheap_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Downheap) :=
+  @BheapC.Bh.downheap_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Downheap
+
+/-- `Desk_bh_spare_EmptyQ`: `BheapC.Bh.emptyQ_spec` for this field. -/
+theorem Desk_bh_spare_EmptyQ : type_of% (@BheapC.Bh.emptyQ_spec bh_Desk_bh_spare program Desk_bh_spare_lk_EmptyQ) :=
+  @BheapC.Bh.emptyQ_spec bh_Desk_bh_spare program Desk_bh_spare_lk_EmptyQ
+
+/-- `Desk_bh_spare_ElemLt`: `BheapC.Bh.elemLt_spec` for this field. -/
+theorem Desk_bh_spare_ElemLt : type_of% (@BheapC.Bh.elemLt_spec bh_Desk_bh_spare program Desk_bh_spare_lk_ElemLt) :=
+  @BheapC.Bh.elemLt_spec bh_Desk_bh_spare program Desk_bh_spare_lk_ElemLt
+
+/-- `Desk_bh_spare_ElemLtval`: `BheapC.Bh.elemLtval_spec` for this field. -/
+theorem Desk_bh_spare_ElemLtval : type_of% (@BheapC.Bh.elemLtval_spec bh_Desk_bh_spare program Desk_bh_spare_lk_ElemLtval) :=
+  @BheapC.Bh.elemLtval_spec bh_Desk_bh_spare program Desk_bh_spare_lk_ElemLtval
+
+/-- `Desk_bh_spare_RemoveAll`: `BheapC.Bh.removeAll_spec` for this field. -/
+theorem Desk_bh_spare_RemoveAll : type_of% (@BheapC.Bh.removeAll_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_RemoveAll) :=
+  @BheapC.Bh.removeAll_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_RemoveAll
+
+/-- `Desk_bh_spare_Reheap`: `BheapC.Bh.reheap_in` for this field. -/
+theorem Desk_bh_spare_ReheapIn : type_of% (@BheapC.Bh.reheap_in bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap) :=
+  @BheapC.Bh.reheap_in bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap
+
+/-- `Desk_bh_spare_Reheap`: `BheapC.Bh.reheap_new` for this field. -/
+theorem Desk_bh_spare_ReheapNew : type_of% (@BheapC.Bh.reheap_new bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap) :=
+  @BheapC.Bh.reheap_new bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap
+
+/-- `Desk_bh_spare_First`: `BheapC.Bh.first_top` for this field. -/
+theorem Desk_bh_spare_FirstTop : type_of% (@BheapC.Bh.first_top bh_Desk_bh_spare program Desk_bh_spare_lk_First) :=
+  @BheapC.Bh.first_top bh_Desk_bh_spare program Desk_bh_spare_lk_First
+
+/-- `Desk_bh_spare_ReheapFirst`: `BheapC.Bh.reheapFirst_spec` for this field. -/
+theorem Desk_bh_spare_ReheapFirst : type_of% (@BheapC.Bh.reheapFirst_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_ReheapFirst Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap) :=
+  @BheapC.Bh.reheapFirst_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_ReheapFirst Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap
+
+/-- `Desk_bh_spare_ReheapFirst`: `BheapC.Bh.reheapFirst_empty` for this field. -/
+theorem Desk_bh_spare_ReheapFirstEmpty : type_of% (@BheapC.Bh.reheapFirst_empty bh_Desk_bh_spare program Desk_bh_spare_lk_ReheapFirst) :=
+  @BheapC.Bh.reheapFirst_empty bh_Desk_bh_spare program Desk_bh_spare_lk_ReheapFirst
+
+/-- `Desk_bh_spare_Set`: `BheapC.Bh.set_in` for this field. -/
+theorem Desk_bh_spare_SetIn : type_of% (@BheapC.Bh.set_in bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove) :=
+  @BheapC.Bh.set_in bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove
+
+/-- `Desk_bh_spare_Set`: `BheapC.Bh.set_new` for this field. -/
+theorem Desk_bh_spare_SetNew : type_of% (@BheapC.Bh.set_new bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Remove) :=
+  @BheapC.Bh.set_new bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Remove
+
+/-- `Desk_bh_spare_SetIfBetter`: `BheapC.Bh.setIfBetter_in` for this field. -/
+theorem Desk_bh_spare_SetIfBetterIn : type_of% (@BheapC.Bh.setIfBetter_in bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_SetIfBetter Desk_bh_spare_lk_ElemLtval Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove) :=
+  @BheapC.Bh.setIfBetter_in bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_SetIfBetter Desk_bh_spare_lk_ElemLtval Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove
+
+/-- `Desk_bh_spare_SetIfBetter`: `BheapC.Bh.setIfBetter_new` for this field. -/
+theorem Desk_bh_spare_SetIfBetterNew : type_of% (@BheapC.Bh.setIfBetter_new bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_SetIfBetter Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Remove) :=
+  @BheapC.Bh.setIfBetter_new bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_SetIfBetter Desk_bh_spare_lk_Set Desk_bh_spare_lk_Reheap Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Remove
+
+/-- `Desk_bh_spare_Dealloc`: `BheapC.Bh.dealloc_spec` for this field. -/
+theorem Desk_bh_spare_Dealloc : type_of% (@BheapC.Bh.dealloc_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Dealloc Desk_bh_spare_lk_RemoveAll) :=
+  @BheapC.Bh.dealloc_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Dealloc Desk_bh_spare_lk_RemoveAll
 
 /-- What the heap at `o` depends on: `BheapC.Bh.rep_frame` for this field. -/
 theorem Desk_bh_spare_reads : type_of% (@BheapC.Bh.rep_frame bh_Desk_bh_spare) :=

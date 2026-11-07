@@ -1,4 +1,5 @@
 import Amcc.Generated.Round1
+import Amcc.Gen.BheapSet
 
 
 /-!
@@ -26,6 +27,15 @@ theorem Root_bh_item_lk_First : lookupFun program (bh_Root_bh_item.c.fn "First")
 theorem Root_bh_item_lk_RemoveFirst : lookupFun program (bh_Root_bh_item.c.fn "RemoveFirst") = .ok (Bheap.removeFirstDef bh_Root_bh_item.c) := by rfl
 theorem Root_bh_item_lk_InBheapQ : lookupFun program (bh_Root_bh_item.c.fn "InBheapQ") = .ok (Bheap.inQDef bh_Root_bh_item.c) := by rfl
 theorem Root_bh_item_lk_N : lookupFun program (bh_Root_bh_item.c.fn "N") = .ok (Bheap.nDef bh_Root_bh_item.c) := by rfl
+theorem Root_bh_item_lk_ElemLt : lookupFun program (bh_Root_bh_item.c.fn "ElemLt") = .ok (Bheap.elemLtDef bh_Root_bh_item.c bh_Root_bh_item.key) := by rfl
+theorem Root_bh_item_lk_ElemLtval : lookupFun program (bh_Root_bh_item.c.fn "ElemLtval") = .ok (Bheap.elemLtvalDef bh_Root_bh_item.c bh_Root_bh_item.key bh_Root_bh_item.kt) := by rfl
+theorem Root_bh_item_lk_EmptyQ : lookupFun program (bh_Root_bh_item.c.fn "EmptyQ") = .ok (Bheap.emptyQDef bh_Root_bh_item.c) := by rfl
+theorem Root_bh_item_lk_RemoveAll : lookupFun program (bh_Root_bh_item.c.fn "RemoveAll") = .ok (Bheap.removeAllDef bh_Root_bh_item.c) := by rfl
+theorem Root_bh_item_lk_Reheap : lookupFun program (bh_Root_bh_item.c.fn "Reheap") = .ok (Bheap.reheapDef bh_Root_bh_item.c) := by rfl
+theorem Root_bh_item_lk_ReheapFirst : lookupFun program (bh_Root_bh_item.c.fn "ReheapFirst") = .ok (Bheap.reheapFirstDef bh_Root_bh_item.c) := by rfl
+theorem Root_bh_item_lk_Set : lookupFun program (bh_Root_bh_item.c.fn "Set") = .ok (Bheap.setDef bh_Root_bh_item.c bh_Root_bh_item.key bh_Root_bh_item.kt bh_Root_bh_item.cond) := by rfl
+theorem Root_bh_item_lk_SetIfBetter : lookupFun program (bh_Root_bh_item.c.fn "SetIfBetter") = .ok (Bheap.setIfBetterDef bh_Root_bh_item.c bh_Root_bh_item.kt) := by rfl
+theorem Root_bh_item_lk_Dealloc : lookupFun program (bh_Root_bh_item.c.fn "Dealloc") = .ok (Bheap.deallocDef bh_Root_bh_item.c) := by rfl
 
 /-- `Root_bh_item_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Root_bh_item_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Reserve) :=
@@ -58,6 +68,70 @@ theorem Root_bh_item_N : type_of% (@BheapC.Bh.n_spec bh_Root_bh_item program Roo
 /-- `Root_bh_item_InBheapQ`: `BheapC.Bh.inBheapQ_spec` for this field. -/
 theorem Root_bh_item_InBheapQ : type_of% (@BheapC.Bh.inBheapQ_spec bh_Root_bh_item program Root_bh_item_lk_InBheapQ) :=
   @BheapC.Bh.inBheapQ_spec bh_Root_bh_item program Root_bh_item_lk_InBheapQ
+
+/-- `Root_bh_item_Upheap`: `BheapC.Bh.upheap_spec` for this field. -/
+theorem Root_bh_item_Upheap : type_of% (@BheapC.Bh.upheap_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Upheap) :=
+  @BheapC.Bh.upheap_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Upheap
+
+/-- `Root_bh_item_Downheap`: `BheapC.Bh.downheap_spec` for this field. -/
+theorem Root_bh_item_Downheap : type_of% (@BheapC.Bh.downheap_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Downheap) :=
+  @BheapC.Bh.downheap_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Downheap
+
+/-- `Root_bh_item_EmptyQ`: `BheapC.Bh.emptyQ_spec` for this field. -/
+theorem Root_bh_item_EmptyQ : type_of% (@BheapC.Bh.emptyQ_spec bh_Root_bh_item program Root_bh_item_lk_EmptyQ) :=
+  @BheapC.Bh.emptyQ_spec bh_Root_bh_item program Root_bh_item_lk_EmptyQ
+
+/-- `Root_bh_item_ElemLt`: `BheapC.Bh.elemLt_spec` for this field. -/
+theorem Root_bh_item_ElemLt : type_of% (@BheapC.Bh.elemLt_spec bh_Root_bh_item program Root_bh_item_lk_ElemLt) :=
+  @BheapC.Bh.elemLt_spec bh_Root_bh_item program Root_bh_item_lk_ElemLt
+
+/-- `Root_bh_item_ElemLtval`: `BheapC.Bh.elemLtval_spec` for this field. -/
+theorem Root_bh_item_ElemLtval : type_of% (@BheapC.Bh.elemLtval_spec bh_Root_bh_item program Root_bh_item_lk_ElemLtval) :=
+  @BheapC.Bh.elemLtval_spec bh_Root_bh_item program Root_bh_item_lk_ElemLtval
+
+/-- `Root_bh_item_RemoveAll`: `BheapC.Bh.removeAll_spec` for this field. -/
+theorem Root_bh_item_RemoveAll : type_of% (@BheapC.Bh.removeAll_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_RemoveAll) :=
+  @BheapC.Bh.removeAll_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_RemoveAll
+
+/-- `Root_bh_item_Reheap`: `BheapC.Bh.reheap_in` for this field. -/
+theorem Root_bh_item_ReheapIn : type_of% (@BheapC.Bh.reheap_in bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap) :=
+  @BheapC.Bh.reheap_in bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap
+
+/-- `Root_bh_item_Reheap`: `BheapC.Bh.reheap_new` for this field. -/
+theorem Root_bh_item_ReheapNew : type_of% (@BheapC.Bh.reheap_new bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Reheap Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap) :=
+  @BheapC.Bh.reheap_new bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Reheap Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap
+
+/-- `Root_bh_item_First`: `BheapC.Bh.first_top` for this field. -/
+theorem Root_bh_item_FirstTop : type_of% (@BheapC.Bh.first_top bh_Root_bh_item program Root_bh_item_lk_First) :=
+  @BheapC.Bh.first_top bh_Root_bh_item program Root_bh_item_lk_First
+
+/-- `Root_bh_item_ReheapFirst`: `BheapC.Bh.reheapFirst_spec` for this field. -/
+theorem Root_bh_item_ReheapFirst : type_of% (@BheapC.Bh.reheapFirst_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_ReheapFirst Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap) :=
+  @BheapC.Bh.reheapFirst_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_ReheapFirst Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap
+
+/-- `Root_bh_item_ReheapFirst`: `BheapC.Bh.reheapFirst_empty` for this field. -/
+theorem Root_bh_item_ReheapFirstEmpty : type_of% (@BheapC.Bh.reheapFirst_empty bh_Root_bh_item program Root_bh_item_lk_ReheapFirst) :=
+  @BheapC.Bh.reheapFirst_empty bh_Root_bh_item program Root_bh_item_lk_ReheapFirst
+
+/-- `Root_bh_item_Set`: `BheapC.Bh.set_in` for this field. -/
+theorem Root_bh_item_SetIn : type_of% (@BheapC.Bh.set_in bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove) :=
+  @BheapC.Bh.set_in bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove
+
+/-- `Root_bh_item_Set`: `BheapC.Bh.set_new` for this field. -/
+theorem Root_bh_item_SetNew : type_of% (@BheapC.Bh.set_new bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Remove) :=
+  @BheapC.Bh.set_new bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Remove
+
+/-- `Root_bh_item_SetIfBetter`: `BheapC.Bh.setIfBetter_in` for this field. -/
+theorem Root_bh_item_SetIfBetterIn : type_of% (@BheapC.Bh.setIfBetter_in bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_SetIfBetter Root_bh_item_lk_ElemLtval Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove) :=
+  @BheapC.Bh.setIfBetter_in bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_SetIfBetter Root_bh_item_lk_ElemLtval Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove
+
+/-- `Root_bh_item_SetIfBetter`: `BheapC.Bh.setIfBetter_new` for this field. -/
+theorem Root_bh_item_SetIfBetterNew : type_of% (@BheapC.Bh.setIfBetter_new bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_SetIfBetter Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Remove) :=
+  @BheapC.Bh.setIfBetter_new bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_SetIfBetter Root_bh_item_lk_Set Root_bh_item_lk_Reheap Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Remove
+
+/-- `Root_bh_item_Dealloc`: `BheapC.Bh.dealloc_spec` for this field. -/
+theorem Root_bh_item_Dealloc : type_of% (@BheapC.Bh.dealloc_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Dealloc Root_bh_item_lk_RemoveAll) :=
+  @BheapC.Bh.dealloc_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Dealloc Root_bh_item_lk_RemoveAll
 
 /-- What the heap at `o` depends on: `BheapC.Bh.rep_frame` for this field. -/
 theorem Root_bh_item_reads : type_of% (@BheapC.Bh.rep_frame bh_Root_bh_item) :=

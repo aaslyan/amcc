@@ -879,6 +879,30 @@ one probe, which stops at the key or at the first empty slot.
   `amc` skips it under the root), `RowidFind` (C++ reflection), `qLast`
   (`amc`'s generator is empty), `curs` (card `cursors`).
 
+### 4.16 The rest of `Bheap` (card `bheap-rest`)
+
+* **`Reheap` calls `Insert`** for a row not in the heap (`amc` inlines the
+  same steps: `Reserve(1)`, the count up, `Upheap` from the end), then returns
+  the row's `idx`. For a row in it the steps are `amc`'s.
+* **`ReheapFirst` calls `Reheap`** on the first row; its `Upheap` from 0
+  returns at once, so the steps are `amc`'s. On an empty heap it returns `0`
+  and writes nothing (`amc`: undefined).
+* **`Set` and `SetIfBetter` are generated for every `Bheap`** (`amc`: only
+  with a non-trivial `inscond`, `NeedSetQ`), named after the field
+  (`<owner>_<field>_Set`; `amc`: after the sort field). Without an xref the
+  condition is `true`. When it fails, `Set` puts the old key back around
+  `Remove` and writes the new one after it: `Remove` does not read the row's
+  key, so the result is `amc`'s.
+* **`ElemLt` and `ElemLtval` take no parent** (`amc`'s only `(void)` it);
+  `Upheap`/`Downheap` still compare inline.
+* **`RemoveAll` clears the flags first to last** (`amc`: last to first).
+* **`Dealloc` frees only an allocated block** (`max > 0`), as `Reserve` does.
+* Not generated: `Init` (zero is empty: `Bh.rep_zero`), `Uninit` (AMCC runs no
+  destructors; `Dealloc` is the explicit release), `Cascdel` and `Compact`
+  (`dmmeta.cascdel`, `dmmeta.fcompact` are not read; cards `bheap-cascdel`,
+  `bheap-compact`), `curs`/`unordcurs` (card `cursors`), the `fstep`
+  (`FirstChanged`) calls.
+
 ---
 
 ## The honest summary

@@ -1,4 +1,5 @@
 import Amcc.Generated.Wide
+import Amcc.Gen.BheapSet
 
 
 /-!
@@ -26,6 +27,15 @@ theorem Exch_bh_order_lk_First : lookupFun program (bh_Exch_bh_order.c.fn "First
 theorem Exch_bh_order_lk_RemoveFirst : lookupFun program (bh_Exch_bh_order.c.fn "RemoveFirst") = .ok (Bheap.removeFirstDef bh_Exch_bh_order.c) := by rfl
 theorem Exch_bh_order_lk_InBheapQ : lookupFun program (bh_Exch_bh_order.c.fn "InBheapQ") = .ok (Bheap.inQDef bh_Exch_bh_order.c) := by rfl
 theorem Exch_bh_order_lk_N : lookupFun program (bh_Exch_bh_order.c.fn "N") = .ok (Bheap.nDef bh_Exch_bh_order.c) := by rfl
+theorem Exch_bh_order_lk_ElemLt : lookupFun program (bh_Exch_bh_order.c.fn "ElemLt") = .ok (Bheap.elemLtDef bh_Exch_bh_order.c bh_Exch_bh_order.key) := by rfl
+theorem Exch_bh_order_lk_ElemLtval : lookupFun program (bh_Exch_bh_order.c.fn "ElemLtval") = .ok (Bheap.elemLtvalDef bh_Exch_bh_order.c bh_Exch_bh_order.key bh_Exch_bh_order.kt) := by rfl
+theorem Exch_bh_order_lk_EmptyQ : lookupFun program (bh_Exch_bh_order.c.fn "EmptyQ") = .ok (Bheap.emptyQDef bh_Exch_bh_order.c) := by rfl
+theorem Exch_bh_order_lk_RemoveAll : lookupFun program (bh_Exch_bh_order.c.fn "RemoveAll") = .ok (Bheap.removeAllDef bh_Exch_bh_order.c) := by rfl
+theorem Exch_bh_order_lk_Reheap : lookupFun program (bh_Exch_bh_order.c.fn "Reheap") = .ok (Bheap.reheapDef bh_Exch_bh_order.c) := by rfl
+theorem Exch_bh_order_lk_ReheapFirst : lookupFun program (bh_Exch_bh_order.c.fn "ReheapFirst") = .ok (Bheap.reheapFirstDef bh_Exch_bh_order.c) := by rfl
+theorem Exch_bh_order_lk_Set : lookupFun program (bh_Exch_bh_order.c.fn "Set") = .ok (Bheap.setDef bh_Exch_bh_order.c bh_Exch_bh_order.key bh_Exch_bh_order.kt bh_Exch_bh_order.cond) := by rfl
+theorem Exch_bh_order_lk_SetIfBetter : lookupFun program (bh_Exch_bh_order.c.fn "SetIfBetter") = .ok (Bheap.setIfBetterDef bh_Exch_bh_order.c bh_Exch_bh_order.kt) := by rfl
+theorem Exch_bh_order_lk_Dealloc : lookupFun program (bh_Exch_bh_order.c.fn "Dealloc") = .ok (Bheap.deallocDef bh_Exch_bh_order.c) := by rfl
 
 /-- `Exch_bh_order_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Exch_bh_order_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reserve) :=
@@ -58,6 +68,70 @@ theorem Exch_bh_order_N : type_of% (@BheapC.Bh.n_spec bh_Exch_bh_order program E
 /-- `Exch_bh_order_InBheapQ`: `BheapC.Bh.inBheapQ_spec` for this field. -/
 theorem Exch_bh_order_InBheapQ : type_of% (@BheapC.Bh.inBheapQ_spec bh_Exch_bh_order program Exch_bh_order_lk_InBheapQ) :=
   @BheapC.Bh.inBheapQ_spec bh_Exch_bh_order program Exch_bh_order_lk_InBheapQ
+
+/-- `Exch_bh_order_Upheap`: `BheapC.Bh.upheap_spec` for this field. -/
+theorem Exch_bh_order_Upheap : type_of% (@BheapC.Bh.upheap_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Upheap) :=
+  @BheapC.Bh.upheap_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Upheap
+
+/-- `Exch_bh_order_Downheap`: `BheapC.Bh.downheap_spec` for this field. -/
+theorem Exch_bh_order_Downheap : type_of% (@BheapC.Bh.downheap_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Downheap) :=
+  @BheapC.Bh.downheap_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Downheap
+
+/-- `Exch_bh_order_EmptyQ`: `BheapC.Bh.emptyQ_spec` for this field. -/
+theorem Exch_bh_order_EmptyQ : type_of% (@BheapC.Bh.emptyQ_spec bh_Exch_bh_order program Exch_bh_order_lk_EmptyQ) :=
+  @BheapC.Bh.emptyQ_spec bh_Exch_bh_order program Exch_bh_order_lk_EmptyQ
+
+/-- `Exch_bh_order_ElemLt`: `BheapC.Bh.elemLt_spec` for this field. -/
+theorem Exch_bh_order_ElemLt : type_of% (@BheapC.Bh.elemLt_spec bh_Exch_bh_order program Exch_bh_order_lk_ElemLt) :=
+  @BheapC.Bh.elemLt_spec bh_Exch_bh_order program Exch_bh_order_lk_ElemLt
+
+/-- `Exch_bh_order_ElemLtval`: `BheapC.Bh.elemLtval_spec` for this field. -/
+theorem Exch_bh_order_ElemLtval : type_of% (@BheapC.Bh.elemLtval_spec bh_Exch_bh_order program Exch_bh_order_lk_ElemLtval) :=
+  @BheapC.Bh.elemLtval_spec bh_Exch_bh_order program Exch_bh_order_lk_ElemLtval
+
+/-- `Exch_bh_order_RemoveAll`: `BheapC.Bh.removeAll_spec` for this field. -/
+theorem Exch_bh_order_RemoveAll : type_of% (@BheapC.Bh.removeAll_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_RemoveAll) :=
+  @BheapC.Bh.removeAll_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_RemoveAll
+
+/-- `Exch_bh_order_Reheap`: `BheapC.Bh.reheap_in` for this field. -/
+theorem Exch_bh_order_ReheapIn : type_of% (@BheapC.Bh.reheap_in bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap) :=
+  @BheapC.Bh.reheap_in bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap
+
+/-- `Exch_bh_order_Reheap`: `BheapC.Bh.reheap_new` for this field. -/
+theorem Exch_bh_order_ReheapNew : type_of% (@BheapC.Bh.reheap_new bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reheap Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap) :=
+  @BheapC.Bh.reheap_new bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reheap Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap
+
+/-- `Exch_bh_order_First`: `BheapC.Bh.first_top` for this field. -/
+theorem Exch_bh_order_FirstTop : type_of% (@BheapC.Bh.first_top bh_Exch_bh_order program Exch_bh_order_lk_First) :=
+  @BheapC.Bh.first_top bh_Exch_bh_order program Exch_bh_order_lk_First
+
+/-- `Exch_bh_order_ReheapFirst`: `BheapC.Bh.reheapFirst_spec` for this field. -/
+theorem Exch_bh_order_ReheapFirst : type_of% (@BheapC.Bh.reheapFirst_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_ReheapFirst Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap) :=
+  @BheapC.Bh.reheapFirst_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_ReheapFirst Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap
+
+/-- `Exch_bh_order_ReheapFirst`: `BheapC.Bh.reheapFirst_empty` for this field. -/
+theorem Exch_bh_order_ReheapFirstEmpty : type_of% (@BheapC.Bh.reheapFirst_empty bh_Exch_bh_order program Exch_bh_order_lk_ReheapFirst) :=
+  @BheapC.Bh.reheapFirst_empty bh_Exch_bh_order program Exch_bh_order_lk_ReheapFirst
+
+/-- `Exch_bh_order_Set`: `BheapC.Bh.set_in` for this field. -/
+theorem Exch_bh_order_SetIn : type_of% (@BheapC.Bh.set_in bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove) :=
+  @BheapC.Bh.set_in bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove
+
+/-- `Exch_bh_order_Set`: `BheapC.Bh.set_new` for this field. -/
+theorem Exch_bh_order_SetNew : type_of% (@BheapC.Bh.set_new bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Remove) :=
+  @BheapC.Bh.set_new bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Remove
+
+/-- `Exch_bh_order_SetIfBetter`: `BheapC.Bh.setIfBetter_in` for this field. -/
+theorem Exch_bh_order_SetIfBetterIn : type_of% (@BheapC.Bh.setIfBetter_in bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_SetIfBetter Exch_bh_order_lk_ElemLtval Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove) :=
+  @BheapC.Bh.setIfBetter_in bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_SetIfBetter Exch_bh_order_lk_ElemLtval Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove
+
+/-- `Exch_bh_order_SetIfBetter`: `BheapC.Bh.setIfBetter_new` for this field. -/
+theorem Exch_bh_order_SetIfBetterNew : type_of% (@BheapC.Bh.setIfBetter_new bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_SetIfBetter Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Remove) :=
+  @BheapC.Bh.setIfBetter_new bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_SetIfBetter Exch_bh_order_lk_Set Exch_bh_order_lk_Reheap Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Remove
+
+/-- `Exch_bh_order_Dealloc`: `BheapC.Bh.dealloc_spec` for this field. -/
+theorem Exch_bh_order_Dealloc : type_of% (@BheapC.Bh.dealloc_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Dealloc Exch_bh_order_lk_RemoveAll) :=
+  @BheapC.Bh.dealloc_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Dealloc Exch_bh_order_lk_RemoveAll
 
 /-- What the heap at `o` depends on: `BheapC.Bh.rep_frame` for this field. -/
 theorem Exch_bh_order_reads : type_of% (@BheapC.Bh.rep_frame bh_Exch_bh_order) :=

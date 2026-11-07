@@ -12,7 +12,7 @@
 | reference template | `BheapRem.lean` (`remove_spec`: the hole, `Upheap`, `Downheap`, the tail writes); `PtraryRem.lean` (`removeAll_spec`: the same flag-clearing loop); `BheapProof.lean` (`removeFirst_spec`: composing call specifications) |
 | shared files touched | `Schema.lean` (an import; the `Bheap` arm calls `Bheap.emitAll`), `Statements.lean` (entries appended to `bheapOps`/`bheapSpecs`, `emitTerm`'s `Bheap` arm, a spec-module import), `Gen/Fuzz.lean` (the inserting functions guarded for a `via` index), `docs/API.md`, `docs/DIVERGENCE.md` §4.16 |
 | budget | S1–S2 1 h, S3 0.5 h, S4 5 h, S5 1 h |
-| status | S0 |
+| status | `proved` (2026-11-07; report `docs/port/reports/bheap-rest.md`) |
 
 ## 1. Scope
 
@@ -169,11 +169,11 @@ a refusal traps (code 5), as `Insert`'s.
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] gates passed
-- [ ] `docs/API.md` `Bheap` additions; `docs/DIVERGENCE.md` §4.16
-- [ ] report `docs/port/reports/bheap-rest.md`
+- [x] catalog rows set
+- [x] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] gates passed
+- [x] `docs/API.md` `Bheap` additions; `docs/DIVERGENCE.md` §4.16
+- [x] report `docs/port/reports/bheap-rest.md`
 
 ## 8. Files to read
 

@@ -160,30 +160,30 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Tpool	Init	40	todo		
 3	Tpool	Reserve	40	proved		
 3	Tpool	ReserveMem	40	todo		
-3	Bheap	Cascdel	23	todo		
-3	Bheap	Compact	23	todo		Return unneeded memory to allocator
-3	Bheap	Dealloc	23	todo		
-3	Bheap	Downheap	23	emitted		
-3	Bheap	ElemLt	23	todo		
-3	Bheap	ElemLtval	23	todo		
-3	Bheap	EmptyQ	23	todo		
+3	Bheap	Cascdel	23	todo	bheap-cascdel	
+3	Bheap	Compact	23	todo	bheap-compact	Return unneeded memory to allocator
+3	Bheap	Dealloc	23	proved	bheap-rest	
+3	Bheap	Downheap	23	proved	bheap-rest	
+3	Bheap	ElemLt	23	proved	bheap-rest	
+3	Bheap	ElemLtval	23	proved	bheap-rest	
+3	Bheap	EmptyQ	23	proved	bheap-rest	
 3	Bheap	First	23	proved		If index empty, return NULL. Otherwise return pointer to first element in index
 3	Bheap	InBheapQ	23	proved		Return true if row is in index, false otherwise
-3	Bheap	Init	23	todo		
+3	Bheap	Init	23	excluded	bheap-rest	
 3	Bheap	Insert	23	proved		
 3	Bheap	N	23	proved		
-3	Bheap	Reheap	23	todo		
-3	Bheap	ReheapFirst	23	todo		
+3	Bheap	Reheap	23	proved	bheap-rest	
+3	Bheap	ReheapFirst	23	proved	bheap-rest	
 3	Bheap	Remove	23	proved		Remove element from index. If element is not in index, do nothing.
-3	Bheap	RemoveAll	23	todo		
+3	Bheap	RemoveAll	23	proved	bheap-rest	
 3	Bheap	RemoveFirst	23	proved		
 3	Bheap	Reserve	23	proved		Reserve space in index for N more elements
-3	Bheap	Set	23	todo		
-3	Bheap	SetIfBetter	23	todo		
-3	Bheap	Uninit	23	todo		
-3	Bheap	Upheap	23	emitted		
-3	Bheap	curs	23	todo		
-3	Bheap	unordcurs	23	todo		
+3	Bheap	Set	23	proved	bheap-rest	
+3	Bheap	SetIfBetter	23	proved	bheap-rest	
+3	Bheap	Uninit	23	excluded	bheap-rest	
+3	Bheap	Upheap	23	proved	bheap-rest	
+3	Bheap	curs	23	todo	cursors	
+3	Bheap	unordcurs	23	todo	cursors	
 3	Inlary	AllocMem	20	todo		Allocate space for one element. If no memory available, return NULL.
 3	Inlary	Cmp	20	todo		
 3	Inlary	EmptyQ	20	todo		Return true if index is empty

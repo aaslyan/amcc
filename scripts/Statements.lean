@@ -53,6 +53,10 @@ def ohashSpecs : List String :=
 def bheapSpecs : List String :=
   ["reserve_spec", "insert_spec", "insert_reserved", "remove_spec", "first_spec", "removeFirst_spec", "n_spec", "inBheapQ_spec",
    "rep_frame"]
+  -- card `bheap-rest`
+  ++ ["upheap_spec", "downheap_spec", "emptyQ_spec", "elemLt_spec", "elemLtval_spec", "removeAll_spec", "reheap_in",
+      "reheap_new", "first_top", "reheapFirst_spec", "reheapFirst_empty", "set_in", "set_new", "setIfBetter_in",
+      "setIfBetter_new", "dealloc_spec"]
 
 /-- `Ptrary`'s, in `PtraryC.Pa` (card `ptrary`). -/
 def ptrarySpecs : List String :=

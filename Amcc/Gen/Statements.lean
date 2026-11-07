@@ -96,11 +96,17 @@ def tpoolSpecs : List (String × String × List String) :=
 /-- `Bheap`'s functions: the operation, the term that builds it from the
 field's `bh` (written `B`), and whether it is internal. -/
 def bheapOps : List (String × String × Bool) :=
-  [ ("Reserve", "Bheap.reserveDef B.c", false), ("Upheap", "Bheap.upheapDef B.c B.key", true)
-  , ("Downheap", "Bheap.downheapDef B.c B.key", true), ("Insert", "Bheap.insertDef B.c", false)
+  [ ("Reserve", "Bheap.reserveDef B.c", false), ("Upheap", "Bheap.upheapDef B.c B.key", false)
+  , ("Downheap", "Bheap.downheapDef B.c B.key", false), ("Insert", "Bheap.insertDef B.c", false)
   , ("Remove", "Bheap.removeDef B.c", false), ("First", "Bheap.firstDef B.c", false)
   , ("RemoveFirst", "Bheap.removeFirstDef B.c", false), ("InBheapQ", "Bheap.inQDef B.c", false)
-  , ("N", "Bheap.nDef B.c", false) ]
+  , ("N", "Bheap.nDef B.c", false)
+  -- card `bheap-rest`
+  , ("ElemLt", "Bheap.elemLtDef B.c B.key", false), ("ElemLtval", "Bheap.elemLtvalDef B.c B.key B.kt", false)
+  , ("EmptyQ", "Bheap.emptyQDef B.c", false), ("RemoveAll", "Bheap.removeAllDef B.c", false)
+  , ("Reheap", "Bheap.reheapDef B.c", false), ("ReheapFirst", "Bheap.reheapFirstDef B.c", false)
+  , ("Set", "Bheap.setDef B.c B.key B.kt B.cond", false), ("SetIfBetter", "Bheap.setIfBetterDef B.c B.kt", false)
+  , ("Dealloc", "Bheap.deallocDef B.c", false) ]
 
 /-- `Bheap`'s call specifications: the operation, the theorem (in
 `BheapC.Bh`), and its arguments after the field (`!V`: `Valid`, else a
@@ -110,7 +116,21 @@ def bheapSpecs : List (String × String × List String) :=
   , ("InsertReserved", "insert_reserved", ["!V", "Insert", "Reserve", "Upheap"])
   , ("Remove", "remove_spec", ["!V", "Remove", "Upheap", "Downheap"]), ("First", "first_spec", ["First"])
   , ("RemoveFirst", "removeFirst_spec", ["!V", "RemoveFirst", "First", "Remove", "Upheap", "Downheap"])
-  , ("N", "n_spec", ["N"]), ("InBheapQ", "inBheapQ_spec", ["InBheapQ"]) ]
+  , ("N", "n_spec", ["N"]), ("InBheapQ", "inBheapQ_spec", ["InBheapQ"])
+  -- card `bheap-rest`
+  , ("Upheap", "upheap_spec", ["!V", "Upheap"]), ("Downheap", "downheap_spec", ["!V", "Downheap"])
+  , ("EmptyQ", "emptyQ_spec", ["EmptyQ"]), ("ElemLt", "elemLt_spec", ["ElemLt"])
+  , ("ElemLtval", "elemLtval_spec", ["ElemLtval"]), ("RemoveAll", "removeAll_spec", ["!V", "RemoveAll"])
+  , ("ReheapIn", "reheap_in", ["!V", "Reheap", "Upheap", "Downheap"])
+  , ("ReheapNew", "reheap_new", ["!V", "Reheap", "Insert", "Reserve", "Upheap"])
+  , ("FirstTop", "first_top", ["First"])
+  , ("ReheapFirst", "reheapFirst_spec", ["!V", "ReheapFirst", "Reheap", "Upheap", "Downheap"])
+  , ("ReheapFirstEmpty", "reheapFirst_empty", ["ReheapFirst"])
+  , ("SetIn", "set_in", ["!V", "Set", "Reheap", "Upheap", "Downheap", "Remove"])
+  , ("SetNew", "set_new", ["!V", "Set", "Reheap", "Insert", "Reserve", "Upheap", "Remove"])
+  , ("SetIfBetterIn", "setIfBetter_in", ["!V", "SetIfBetter", "ElemLtval", "Set", "Reheap", "Upheap", "Downheap", "Remove"])
+  , ("SetIfBetterNew", "setIfBetter_new", ["!V", "SetIfBetter", "Set", "Reheap", "Insert", "Reserve", "Upheap", "Remove"])
+  , ("Dealloc", "dealloc_spec", ["!V", "Dealloc", "RemoveAll"]) ]
 
 /-- `Thash`'s functions: the operation and the term that builds it from the
 field's `th` (written `T`). -/
@@ -174,6 +194,12 @@ def opFun : String → String
   | "AllocRoom" => "Alloc"
   | "InsertReserved" => "Insert"
   | "InsertMaybeReserved" => "InsertMaybe"
+  -- card `bheap-rest`
+  | "ReheapIn" | "ReheapNew" => "Reheap"
+  | "FirstTop" => "First"
+  | "ReheapFirstEmpty" => "ReheapFirst"
+  | "SetIn" | "SetNew" => "Set"
+  | "SetIfBetterIn" | "SetIfBetterNew" => "SetIfBetter"
   | op => op
 
 /-- The reftype and operation behind a generated function. -/
@@ -1109,7 +1135,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Llist => some s!"(Llist.emit ctx_{t}).funs"
   | .Rbtree => some s!"(Rbtree.emit tr_{t}.c tr_{t}.key tr_{t}.kt).funs"
   | .Atree => let (k, kt) := key .sortfld; some s!"(Atree.emit ctx_{t} {k.quote} {pr kt}).funs"
-  | .Bheap => some s!"(Bheap.emit bh_{t}.c bh_{t}.key).funs"
+  | .Bheap => some s!"(Bheap.emitAll bh_{t}.c bh_{t}.key bh_{t}.kt bh_{t}.cond).funs"   -- card `bheap-rest`
   | .Thash =>
     if ix.openHash then some s!"(Ohash.emit oh_{t}.c oh_{t}.key oh_{t}.kt).funs"
     else
@@ -1966,7 +1992,10 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
           s!"def th_{tag ix} : ThashC.G := thg_{tag ix}.toGU false\n\n"
     else if ix.field.reftype == .Bheap then
       let (k, kt) := sortKey d ix
-      s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+      -- card `bheap-rest`: the `inscond`, when there is one
+      let cd := bheapCond d ix
+      let cf := if cd == bl true then "" else s!", cond := {pr cd}"
+      s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt}{cf} }\n\n"
     -- card `ptrary`
     else if ix.field.reftype == .Ptrary then
       s!"def pa_{tag ix} : PtraryC.Pa := \{ c := ctx_{tag ix}, uniq := {d.ptraryUnique ix.ownerName ix.field.name} }\n\n"
@@ -2076,6 +2105,7 @@ end Generated.{stem}
     -- card `fbuf`
     else if pf.rt == .Fbuf then "import Amcc.Gen.FbufProof\n"
     else if pf.rt == .Lary then "import Amcc.Gen.LaryAlloc\n"   -- card `lary`
+    else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}
