@@ -110,7 +110,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)`, `Getary(row)`, `SetStrptr(row, s)`, `AddStrptr(row, s)` | the string of at most `N` bytes; `Add` appends when there is room; the copies clip at `N` | proved: `Amcc.Gen.Smallstr.*`, below |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N` | the multiset with its minimum by the sort field | phase 3 |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
-| `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree` (`Thash` next) |
+| `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree`/`Bheap`/`Thash` (any key, either uniqueness) |
 
 ## `Llist` (`Amcc.Gen.Llist`, `Amcc/Gen/LlistProof.lean`)
 
@@ -273,8 +273,8 @@ string-keyed field, `G.remove_spec`, `G.reserve_spec`, `G.absReserve_spec`,
 
 Requirement properties: `find_some`, `find_none` (on `Find`'s result),
 `keys_distinct` (the indexed rows' key bytes are pairwise different). Not
-yet: the view rule (`vcall_*`, card `smallstr-view`) and an `IxSpec`, so an
-xref over a string-keyed hash is listed as not covered.
+yet: the view rule (`vcall_*`, card `smallstr-view`). Its `IxSpec` (card
+`thash-g-ixspec`) is below.
 
 ### `Thash` with `unique:N` (card `thash-nonunique`)
 
@@ -293,8 +293,27 @@ search (`amc`: `if (thash.unique)` guards it).
 
 `remove_spec`, `reserve_spec`, `absReserve_spec`, `n_spec`, `inHashQ_spec`
 hold for either value of `uniq`. `G.find_spec` (the row `rs.find?` gives) is
-`find_spec_nu` with `uniq = true`. Not yet: an `IxSpec` for `G`, so an `xref`
-over a `unique:N` or string-keyed hash is listed as not covered.
+`find_spec_nu` with `uniq = true`.
+
+### `Thash` over any key as an xref index and in the view (card `thash-g-ixspec`)
+
+- `Xref.thashGIx` (`Amcc/Gen/XrefIx.lean`): a unique `G` as an `IxSpec`; the
+  key-dependent code is the field's `InsertCode` and `FindCode`. `XrefMaybe`
+  gives `Find` `keyArg str key`: the key field, or (a string key,
+  `XrefIx.uniqStr`) its span; `ThashStr.keyArg_ka` says that span stands for
+  the row's key bytes.
+- `Xref.thashNuIx`: a `unique:N` `G`; it stops no row (`Fit` is `True`,
+  no `Find` before the insert).
+- `View.thashNuV` (`Amcc/View/Ix.lean`): the view of a `unique:N` scalar hash;
+  `View.thash_find_nu` (`Read.lean`): `Find(k)` is `NULL` exactly when no row
+  of the view has key `k`, else a row of the view with it.
+- Laws (`View/Laws.lean`): `FindNU`, `findNU_none_iff`, `findNU_ins_same`,
+  `findNU_ins_other`, `count_ins`, `count_erase`.
+- `Delete.DelOk` no longer asks a field an index only reads to be a scalar, so
+  a pool of rows with a string key in an xref'd hash is covered.
+
+Not yet: the view of a string-keyed hash (its new-row zeros are per byte;
+card `smallstr-view`).
 
 ## `Thash open:Y` (`Amcc.Gen.OhashC`, `Amcc/Gen/OhashC.lean` … `OhashProof.lean`)
 

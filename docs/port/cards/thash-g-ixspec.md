@@ -12,7 +12,7 @@
 | reference template | `Xref.thashIx` (`Gen/XrefIx.lean`), `thashV` (`View/Ix.lean`), `thash_find*` / `thash_fit*` (`View/Laws.lean`) — all over `ThashC.Th` today |
 | shared files touched | `Gen/XrefIx.lean`, `View/Ix.lean`, `View/Read.lean`, `View/Laws.lean`, `Gen/Statements.lean` (`hasIxSpec`, `ixSpecTerm`, the model section), `Dmmeta.lean` (lift "xref over a string key is not generated this round") |
 | budget | S3 1 h, S4 6 h, S5 1 h |
-| status | `todo` |
+| status | `S6` (2026-11-07; report `docs/port/reports/thash-g-ixspec.md`; the view of a string-keyed hash left to `smallstr-view`) |
 
 ## 1. Scope
 
