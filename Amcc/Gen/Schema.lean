@@ -6,6 +6,7 @@ import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Gen.Ptrary
 import Amcc.Gen.Lary
+import Amcc.Gen.InlaryVar
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -214,7 +215,12 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))
   | .Inlary =>
     match (d.find? ix.field.arg).bind Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
-    | none, some n => .ok (Inlary.emit c n)
+    | none, some n =>
+      -- card `inlary-rest`: `Max`; `min < max` is the counted form
+      match Inlary.counted? d ix.ownerName ix.field.name with
+      | none => .ok (Inlary.emitF c n)
+      | some 0 => .ok (Inlary.emitV c structs n (unxrefOf c.elem))
+      | some _ => .error s!"{ix.ownerName}.{ix.field.name}: Inlary with 0 < min < max is not generated this round"
     | some _, _ => .ok {}   -- an inline array of scalars: a plain struct field
     | none, none => .error s!"{ix.ownerName}.{ix.field.name}: Inlary without a bound"
   | .Smallstr =>
@@ -305,9 +311,11 @@ def genSchema (d0 : Db) : Except String Program := do
   -- pass 2: the functions, against the final structs
   let emits ← ixs.mapM (emitField full structs unxrefOf)
   -- card `lary`: a `Lary` comes after the xrefs, as a pool does
-  let isPool (r : Reftype) : Bool := r == .Tpool || r == .Lary
-  let pools := (ixs.zip emits).filter (fun (ix, _) => isPool ix.field.reftype)
-  let rest := (ixs.zip emits).filter (fun (ix, _) => !isPool ix.field.reftype)
+  -- (card `inlary-rest`: and so does a counted `Inlary`)
+  let isPool (ix : Indexed) : Bool := ix.field.reftype == .Tpool || ix.field.reftype == .Lary ||
+    (ix.field.reftype == .Inlary && (Inlary.counted? full ix.ownerName ix.field.name).isSome)
+  let pools := (ixs.zip emits).filter (fun (ix, _) => isPool ix)
+  let rest := (ixs.zip emits).filter (fun (ix, _) => !isPool ix)
   let xfuns := xrefs.flatMap (fun (e, xs) => [xrefMaybeDef e xs, unxrefDef e xs])
   -- card `ssim-read`: an `i64` sorts unsigned in the ordered indexes
   for a in full.attrs do
