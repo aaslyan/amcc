@@ -615,17 +615,32 @@ def ixDepth : Dmmeta.Reftype → Option Nat
   | .Bheap => some 1
   | _ => none
 
-/-- An index has an `IxSpec`: a list, a tree, or a unique hash. -/
+/-- An index has an `IxSpec`: a list, a tree, a hash (an open one is unique;
+a chained one any key, either uniqueness: card `thash-g-ixspec`). -/
 def ixCovered (x : XrefIx) : Bool :=
-  (ixDepth x.ix.field.reftype).isSome && (x.ix.field.reftype != .Thash || x.uniq.isSome)
+  (ixDepth x.ix.field.reftype).isSome && (x.ix.field.reftype != .Thash || x.uniq.isSome || !x.ix.openHash)
 
 /-- An element is covered when every one of its indexes has an `IxSpec`. -/
 def xrefCovered (xs : List XrefIx) : Bool := xs.all ixCovered
 
 /-- An index's `IxSpec`, as a term over the field's facts in its `Spec`
 module; `key` names the sort-key function an `Rbtree`'s takes. -/
-def ixSpecTerm (ix : Indexed) (key : String) : String :=
+def ixSpecTerm (d : Dmmeta.Db) (ix : Indexed) (key : String) : String :=
   let t := s!"{ix.ctx.owner}_{ix.ctx.fld}"
+  -- card `thash-g-ixspec`: a `ThashC.G` hash (a string key, or `unique:N`)
+  let gTerm : Option String :=
+    if !isGHash d ix then none
+    else if isNuHash d ix then
+      let hashCode := match strKeyOf d ix with
+        | some _ => s!"(ThashStr.hashCode (u := false) {t}_lk_Hash)"
+        | none => s!"(ThashC.Th.hashCodeU thg_{t} false {t}_lk_Hash)"
+      some s!"Xref.thashNuIx th_{t} program {t}_valid rfl {t}_lk_InsertMaybe {hashCode} {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove"
+    else
+      let k := (strKeyOf d ix).getD ""
+      some (s!"Xref.thashGIx th_{t} program {t}_valid rfl {t}_lk_InsertMaybe (ThashStr.insertCode {t}_lk_Hash {t}_lk_span_eq) " ++
+        s!"{t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find (ThashStr.findCode {t}_lk_Hash {t}_lk_span_eq) {t}_lk_Remove " ++
+        s!"{k.quote} true (fun h => ThashStr.keyArg_ka (key := {k.quote}) h)")
+  if let some g := gTerm then g else
   if ix.field.reftype == .Rbtree then
     s!"Xref.rbtreeIx tr_{t} program {key} {t}_valid {t}_names {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove"
   else if ix.field.reftype == .Bheap then
@@ -683,7 +698,7 @@ theorem {t}_disj (o : Path) \{i j : Nat} (hij : i ≠ j) (s u : List PathStep) :
   for j in inlaryInner d ixs ix do
     let tj := tag j
     let kb := if j.field.reftype == .Rbtree then " (key : Path → Nat)" else ""
-    let spec := ixSpecTerm j "key"
+    let spec := ixSpecTerm d j "key"
     for (nm, thm) in [("insertKeeps", "insert_keeps"), ("removeKeeps", "remove_keeps")] do
       let term := s!"fun O => @Inlary.{thm} program {ixCtxTerm j} ({spec}) O ctx_{t}.fld"
       out := out ++ s!"/-- `{j.ownerName}.{j.field.name}` inside two elements of `{ix.ownerName}.{ix.field.name}`:
@@ -697,7 +712,7 @@ theorem {t}_{tj}_{nm}{kb} : type_of% ({term}) :=
 /-- One covered element's section: the lookups, its indexes as `Xref.Ix`
 terms over the call's state, the static check (`rfl`), and the two call
 specifications. -/
-def xrefSection (e : Ident) (xs : List XrefIx) (pools : List String := []) : String := Id.run do
+def xrefSection (d : Dmmeta.Db) (e : Ident) (xs : List XrefIx) (pools : List String := []) : String := Id.run do
   let ks := xs.zipIdx
   let D := (xs.map (fun x => (ixDepth x.ix.field.reftype).getD 0)).foldl max 0
   let binders := String.join (ks.map (fun (x, k) =>
@@ -705,7 +720,7 @@ def xrefSection (e : Ident) (xs : List XrefIx) (pools : List String := []) : Str
     s!" (o_{k} : Path) (v_{k} : List Path) (b_{k} : Bool) (pv_{k} : Option Path)"))
   let args := String.join (ks.map (fun (x, k) =>
     (if x.ix.field.reftype == .Rbtree then s!" key_{k}" else "") ++ s!" o_{k} v_{k} b_{k} pv_{k}"))
-  let spec (x : XrefIx) (k : Nat) : String := ixSpecTerm x.ix s!"key_{k}"
+  let spec (x : XrefIx) (k : Nat) : String := ixSpecTerm d x.ix s!"key_{k}"
   let ixs := ",\n    ".intercalate (ks.map (fun (x, k) => s!"⟨xr_{e}_{k}, {spec x k}, o_{k}, v_{k}, b_{k}, pv_{k}⟩"))
   let mut out := s!"/-! ## `{e}`: the cross-references -/\n\n"
   out := out ++ s!"theorem {e}_lk_XrefMaybe : lookupFun program \"{e}_XrefMaybe\" = .ok (xrefMaybeDef \"{e}\" xs_{e}) := by rfl\n"
@@ -1801,7 +1816,7 @@ namespace Generated.{stem}
 
 open CSubset Amcc.Gen Amcc.Logic
 
-" ++ xrefSection e xs ((poolsOf e).map (·.2)) ++ s!"end Generated.{stem}
+" ++ xrefSection d e xs ((poolsOf e).map (·.2)) ++ s!"end Generated.{stem}
 "))
   let sspecs := scov.map (fun (c, fs, k) =>
     (s!"{M}Spec{k}.lean", s!"import {pre}.{M}

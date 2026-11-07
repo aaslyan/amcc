@@ -477,4 +477,23 @@ theorem keys_distinct {c : FieldCtx} {key : Ident} {m : Mem} {o : Path} {rs : Li
   obtain ⟨_, _, _, _, _, _, _, _, hkeys, -⟩ := hr
   exact hkeys rfl
 
+/-! ## The key as `XrefMaybe`'s `Find` argument (card `thash-g-ixspec`) -/
+
+/-- **`keyArg true key` on a row whose key is `k`** evaluates, in any frame
+whose `row` is that row, to one span standing for `k`. -/
+theorem keyArg_ka {key : Ident} {m : Mem} {q : Path} {k : List UInt8} (hs : strGet key m q = some k) :
+    ∃ kv, (∀ loc : Env, loc.get? "row" = some (.ptr q) →
+      evalExpr (m.toStore loc) (keyArg true key) = .ok kv) ∧ KA m kv k := by
+  obtain ⟨bs, kk, ha, hc, hk, rfl⟩ := strGet_eq.mp hs
+  refine ⟨.span (fldPath q key) 0 kk.toNat, fun loc hx => ?_,
+    ⟨fldPath q key, bs, 0, kk.toNat, rfl, ha, by omega, by have := kk.toNat_lt; omega, rfl⟩⟩
+  have hP : (m.toStore loc).readPath (fldPath q key) = some (.arr (bs.map .u8)) := readPath_of_readMem ha
+  have hxl : (m.toStore loc).getLocal "row" = some (.ptr q) := hx
+  show evalExpr _ (.spanOf (.fld (.deref "row") key) (u32l 0) (.cast .u32 (rf "row" ("n_" ++ key)))) = _
+  rw [evalExpr_spanOf_ok (Amcc.Gen.Smallstr.resolve_rowFld hxl hP) rfl
+    (Amcc.Gen.Smallstr.ev_cast (ev_pq hx hc))]
+  have := spanOfLoc_ok (σ := m.toStore loc) (o := 0) (n := kk.toUInt32) hP
+    (by rw [List.length_map]; simp; omega)
+  simpa using this
+
 end Amcc.Gen.ThashStr

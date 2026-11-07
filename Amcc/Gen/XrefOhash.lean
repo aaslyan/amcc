@@ -178,7 +178,7 @@ def ohashIx (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hdec
     have hkq : t.keyN m q = some k := by unfold Oh.keyN; rw [hkv]; exact hk
     have hqv := ohash_not_mem t hr h1
-    refine ⟨kv, _, hkv, t.find_spec hlkF hlkH hown hr hk d, ?_, ?_⟩
+    refine ⟨kv, _, fun _ hrow => ev_pq hrow hkv, t.find_spec hlkF hlkH hown hr hk d, ?_, ?_⟩
     · constructor
       · intro h r hr' e
         rw [hkq] at e

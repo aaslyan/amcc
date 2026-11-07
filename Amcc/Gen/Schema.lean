@@ -90,9 +90,15 @@ structure XrefIx where
   viaTo : CSubset.Ident := ""
   /-- `some (key, type)` for a unique hash. -/
   uniq : Option CSubset.Ident
+  /-- The unique key is a string: `Find` takes its span (card `thash-g-ixspec`). -/
+  uniqStr : Bool := false
   deriving Repr
 
 def xk (k : Nat) (s : String) : CSubset.Ident := s!"_{s}{k}"
+
+/-- The row's unique key as `Find`'s argument: the field, or a string key's span. -/
+def keyArg (str : Bool) (key : CSubset.Ident) : Expr :=
+  if str then Thash.keySpan key "row" else rf "row" key
 
 /-- The parent arguments for index `k`. -/
 def parArgs (x : XrefIx) (k : Nat) : List Expr :=
@@ -117,7 +123,7 @@ def xrefMaybeDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
       ++ ks.flatMap (fun (x, k) => match x.uniq with
           | some key =>
             [ when (rv (xk k "c"))
-              [ callTo (xk k "f") (x.ix.ctx.fn "Find") (parArgs x k ++ [rf "row" key])
+              [ callTo (xk k "f") (x.ix.ctx.fn "Find") (parArgs x k ++ [keyArg x.uniqStr key])
               , when (land (notNull (xk k "f") elem) (ne (rv (xk k "f")) (rv "row"))) [ret (bl false)] ] ]
           | none => [])
       ++ ks.flatMap (fun (x, k) => match insertOp x.ix.field.reftype with
@@ -230,7 +236,8 @@ def xrefsByElem (d : Db) (ixs : List Indexed) : Except String (List (CSubset.Ide
         let viaTo := match (if via.isEmpty then none else splitQual? via) with
           | some (vc, vf) => ((d.field? vc vf).map (fun u => mangle u.arg)).getD ""
           | none => ""
-        let x : XrefIx := { ix, cond := condExpr d ix.field.arg c, via := viaC, viaTo, uniq }
+        let uniqStr := uniq.isSome && (thashStrKey? d ix.ownerName ix.field.name).isSome
+        let x : XrefIx := { ix, cond := condExpr d ix.field.arg c, via := viaC, viaTo, uniq, uniqStr }
         let e := ix.ctx.elem
         -- an index under a non-root owner with no `via` has no way to its
         -- parent: the client maintains it by direct calls, and `XrefMaybe` and

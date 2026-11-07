@@ -105,14 +105,15 @@ def deepHead : List PathStep → List Ident
 
 /-- **The static check of a `Delete` composition**: the pool's names are none
 of the indexes' nor the `via`s, nor a field of an index's block records; and no leaf of the row lies below a field an
-index or a `via` names (those are scalars), so writing them loses nothing
-below. Decidable, so a schema proves it by `decide`. -/
+index writes or owns, or a `via` names (those are scalars), so writing them
+loses nothing below. A field an index only reads (a string key) may have
+leaves below it. Decidable, so a schema proves it by `decide`. -/
 def DelOk (c : FieldCtx) (structs : List StructDef) (is : List (Ix p)) : Prop :=
   (∀ i ∈ is, freeF c ∉ i.S.on ∧ freeF c ∉ i.S.rn ∧ freeF c ∉ i.S.wn ∧
     nextF c ∉ i.S.on ∧ nextF c ∉ i.S.rn ∧ nextF c ∉ i.S.wn) ∧
   (∀ i ∈ is, ∀ v ∈ i.x.via.toList, v ≠ freeF c ∧ v ≠ nextF c) ∧
   (∀ w ∈ Zw structs c.elem, ∀ f ∈ deepHead w.1,
-    (∀ i ∈ is, f ∉ i.S.on ∧ f ∉ i.S.rn ∧ f ∉ i.S.wn) ∧ ∀ i ∈ is, i.x.via ≠ some f) ∧
+    (∀ i ∈ is, f ∉ i.S.on ∧ f ∉ i.S.wn) ∧ ∀ i ∈ is, i.x.via ≠ some f) ∧
   (∀ i ∈ is, freeF c ∉ i.S.auxF ∧ nextF c ∉ i.S.auxF)
 
 instance (c : FieldCtx) (structs : List StructDef) (is : List (Ix p)) : Decidable (DelOk c structs is) := by
@@ -126,7 +127,7 @@ theorem DelOk.via {c : FieldCtx} {structs : List StructDef} {is : List (Ix p)} (
 theorem DelOk.deep {c : FieldCtx} {structs : List StructDef} {is : List (Ix p)} (h : DelOk c structs is)
     {w : List PathStep × Expr × Value} (hw : w ∈ Zw structs c.elem) {f : Ident} {x : PathStep} {rest : List PathStep}
     (hf : w.1 = .fld f :: x :: rest) :
-    (∀ i ∈ is, f ∉ i.S.on ∧ f ∉ i.S.rn ∧ f ∉ i.S.wn) ∧ ∀ i ∈ is, i.x.via ≠ some f :=
+    (∀ i ∈ is, f ∉ i.S.on ∧ f ∉ i.S.wn) ∧ ∀ i ∈ is, i.x.via ≠ some f :=
   h.2.2.1 w hw f (by rw [hf]; simp [deepHead])
 
 /-! ## What `Unxref` writes -/
@@ -256,7 +257,7 @@ theorem delete_spec {elem : Ident} {is : List (Ix p)} {D : Nat} {m : Mem} {o : P
           obtain ⟨h1, h2⟩ := hok.deep hw hs
           rcases hg with ⟨i, hi, hgi | hgi⟩ | ⟨i, hi, hv⟩
           · exact absurd hgi (h1 i hi).1
-          · exact absurd hgi (h1 i hi).2.2
+          · exact absurd hgi (h1 i hi).2
           · exact absurd hv (h2 i hi)
       rcases w1_cases hrep hL hw0 with ⟨i, hi, hiL, g, hg, rfl⟩ | ⟨i, hi, hiL, hbi, x, g, hx, hg, rfl⟩ |
         ⟨-, -, a, vs, rfl, ha, hp⟩ | ⟨i, hi, v, hv, rfl⟩

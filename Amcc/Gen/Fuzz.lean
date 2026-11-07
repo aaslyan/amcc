@@ -280,8 +280,9 @@ def keyWrite (sh : List StrHash) (st : St) (fd : FunDef) (vs : List Value) : Boo
     match vs with
     | .ptr P :: _ => readMem st.m { P with steps := P.steps ++ [.fld h.flag] } == some (.bool true)
     | _ => false) ||
-  -- a freed row put in a string hash: the next `Alloc` would clear its flag
-  sh.any (fun h => fd.name == h.ins && vs.any (fun v => st.freed.contains v))
+  -- a freed row put in a string hash, directly or by its `XrefMaybe`: the
+  -- next `Alloc` would clear its flag
+  sh.any (fun h => (fd.name == h.ins || fd.name == s!"{h.elem}_XrefMaybe") && vs.any (fun v => st.freed.contains v))
 
 /-- Run one operation. `none` when the semantics rejects it. A trap is not a
 rejection — it is the program stopping, which C does too — so it comes back

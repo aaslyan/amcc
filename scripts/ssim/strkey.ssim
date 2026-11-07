@@ -22,3 +22,6 @@ dmmeta.thash     field:Exch.ind_sym   hashfld:Symbol.sym  unique:Y
 dmmeta.thash     field:Exch.ind_user  hashfld:User.name   unique:Y
 dmmeta.thash     field:Exch.ind_uid   hashfld:User.id     unique:Y
 amcc.root  ctype:Exch  comment:""
+dmmeta.xref   field:Exch.ind_sym   inscond:true  via:""
+dmmeta.xref   field:Exch.ind_user  inscond:true  via:""
+dmmeta.xref   field:Exch.ind_uid   inscond:true  via:""

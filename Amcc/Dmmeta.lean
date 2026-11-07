@@ -1072,10 +1072,8 @@ def checkRecord (d : Db) (a : Attr) : List String :=
       | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       | .xref ic via =>
-        (match thashStrKey? d a.ctype a.field with
-         | some (x, _) => [s!"{loc}: the hash's key {f.arg}.{x} is a string; xref over a string key is not generated this round"]
-         | none => [])
-        ++ (match Cond.parse ic with
+        -- card `thash-g-ixspec`: an xref over a string-keyed hash is accepted
+        (match Cond.parse ic with
          | .error e => [s!"{loc}: inscond: {e}"]
          | .ok c => c.fields.filterMap (fun (x, isB) =>
              match scalarField d f.arg x with
