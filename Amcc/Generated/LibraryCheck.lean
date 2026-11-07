@@ -68,6 +68,6 @@ namespace Generated.library
  "Lib_copy_pool_Reserve", "Lib_member_pool_AllocMaybe", "Lib_member_pool_Alloc", "Lib_member_pool_Delete",
  "Lib_member_pool_Reserve", "Lib_loan_pool_AllocMaybe", "Lib_loan_pool_Alloc", "Lib_loan_pool_Delete",
  "Lib_loan_pool_Reserve", "Lib_hold_pool_AllocMaybe", "Lib_hold_pool_Alloc", "Lib_hold_pool_Delete",
- "Lib_hold_pool_Reserve"]
+ "Lib_hold_pool_Reserve", "Lib_ind_branch_GetOrCreate", "Lib_ind_title_GetOrCreate", "Lib_ind_member_GetOrCreate"]
 
 end Generated.library

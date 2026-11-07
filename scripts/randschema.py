@@ -12,7 +12,8 @@ points up to; an xref for every index field,
 with a random insertion condition and the up-pointer as its via; inline
 strings (Smallstr, rpascal or rightpad) on row ctypes, drawn from a second
 stream so that the rest of a seed's schema is as before; byte tails (Varlen)
-last on row ctypes, from a third; byte buffers (Fbuf) from a fourth. Field names
+last on row ctypes, from a third; byte buffers (Fbuf) from a fourth;
+`dmmeta.cascdel` on some xref'd lists and chained hashes, from a sixth. Field names
 repeat across owners on purpose (amc names owner fields by field name).
 """
 import random
@@ -159,6 +160,15 @@ def main():
         if vrnd.random() < 0.4:
             fields.append((r, "tail", vrnd.choice(["char", "u8"]), "Varlen"))
             attrs.append(f"dmmeta.inlary  field:{r}.tail  min:0  max:{vrnd.randint(1, 24)}  comment:\"\"")
+
+    # card `cascdel`: a cascading delete on some xref'd Llist or chained Thash, from a sixth stream
+    crnd = random.Random(seed * 104729 + 7)
+    rts = {f"{o}.{n}": rt for (o, n, a, rt) in fields}
+    for x in list(xrefs):
+        q = x.split("field:")[1].split()[0]
+        opened = any(f"field:{q} " in a and "open:Y" in a for a in attrs)
+        if rts.get(q) in ("Llist", "Thash") and not opened and crnd.random() < 0.4:
+            attrs.append(f"dmmeta.cascdel  field:{q}  comment:\"\"")
 
     out.append("")
     for (o, n, a, rt) in fields:

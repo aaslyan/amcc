@@ -52,20 +52,20 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Lary	qFind	388	proved	lary	'quick' Access row by row id. No bounds checking.
 2	Lary	qLast	388	excluded	lary	Return reference to last element of array. No bounds checking
 2	Thash	AbsReserve	236	proved		Reserve enough room for exacty N elements. Return success code.
-2	Thash	Cascdel	236	todo	thash-pool	Delete all rows reachable through the hash index
+2	Thash	Cascdel	236	proved	cascdel	Delete all rows reachable through the hash index
 2	Thash	EmptyQ	236	proved	thash-rest	Return true if hash is empty
 2	Thash	Find	236	proved		Find row by key. Return NULL if not found.
 2	Thash	FindRemove	236	proved	thash-rest	
 2	Thash	FindX	236	proved	thash-rest	Look up row by key and return reference. Throw exception if not found
-2	Thash	GetOrCreate	236	todo	thash-pool	Find row by key. If not found, create and x-reference a new row with with this key.
+2	Thash	GetOrCreate	236	proved	cascdel	Find row by key. If not found, create and x-reference a new row with with this key.
 2	Thash	Init	236	excluded	thash-rest	
 2	Thash	InsertMaybe	236	proved		
 2	Thash	N	236	proved		Return number of items in the hash
 2	Thash	Remove	236	proved		Remove reference to element from hash index. If element is not in hash, do nothing
 2	Thash	Reserve	236	proved		Reserve enough room in the hash for N more elements. Return success code.
-2	Thash	Uninit	236	todo	thash-pool	
+2	Thash	Uninit	236	excluded	cascdel	
 2	Thash	curs	236	todo	cursors	
-2	Ptrary	Cascdel	135	todo		Delete all elements pointed to by the index.
+2	Ptrary	Cascdel	135	todo	cascdel	Delete all elements pointed to by the index.
 2	Ptrary	EmptyQ	135	proved	ptrary	Return true if index is empty
 2	Ptrary	Find	135	proved	ptrary	Look up row by row id. Return NULL if out of range
 2	Ptrary	First	135	todo	ptrary-heaplike	
@@ -87,7 +87,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Ptrary	oncecurs	135	todo		
 2	Ptrary	qFind	135	proved	ptrary	Return reference without bounds checking
 2	Ptrary	qLast	135	proved	ptrary	Reference to last element without bounds checking
-2	Llist	Cascdel	117	todo		Delete all elements in the linked list.
+2	Llist	Cascdel	117	proved	cascdel	Delete all elements in the linked list.
 2	Llist	DestructiveFirst	117	excluded	llist-rest	If index empty, return NULL. Otherwise return pointer to first element in index
 2	Llist	EmptyQ	117	proved		Return true if index is empty
 2	Llist	First	117	proved		If index empty, return NULL. Otherwise return pointer to first element in index

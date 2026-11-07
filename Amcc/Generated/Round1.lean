@@ -146,7 +146,8 @@ def program : Program :=
       { name := "Owner_Unxref", params := [("row", CSubset.ValTy.ptr (CSubset.Ty.strct "Owner"))], ret := none, locals := [], body := CSubset.Stmt.cond (CSubset.Expr.rd (CSubset.LVal.fld (CSubset.LVal.deref "row") "ind_owner_in")) (CSubset.Stmt.call none "Root_ind_owner_Remove" [CSubset.Expr.rd (CSubset.LVal.var "row")]) (CSubset.Stmt.skip) }] ++
       (Tpool.emit ctx_Root_item_pool structs (some "Item_Unxref")).funs ++
       (Tpool.emit ctx_Root_bucket_pool structs (some "Bucket_Unxref")).funs ++
-      (Tpool.emit ctx_Root_owner_pool structs (some "Owner_Unxref")).funs }
+      (Tpool.emit ctx_Root_owner_pool structs (some "Owner_Unxref")).funs ++
+      [Cascdel.getOrCreateDef ctx_Root_ind_item "Root_item_pool_Delete" "Root_item_pool_Alloc" "Item_XrefMaybe" "id" (CSubset.ScalarTy.u64), Cascdel.getOrCreateDef ctx_Root_ind_owner "Root_owner_pool_Delete" "Root_owner_pool_Alloc" "Owner_XrefMaybe" "id" (CSubset.ScalarTy.u64)] }
 
 /-! ## Every generated function
 
@@ -319,6 +320,8 @@ def program : Program :=
 * `Root_owner_pool_Alloc` — Tpool `Root.owner_pool`, operation `Alloc` — call specification in `Round1Spec14`
 * `Root_owner_pool_Delete` — Tpool `Root.owner_pool`, operation `Delete` — call specification in `Round1Spec14`
 * `Root_owner_pool_Reserve` — Tpool `Root.owner_pool`, operation `Reserve` — call specification in `Round1Spec14`
+* `Root_ind_item_GetOrCreate` — Thash `Root.ind_item`, operation `GetOrCreate` — call specification in `Round1Spec17`
+* `Root_ind_owner_GetOrCreate` — Thash `Root.ind_owner`, operation `GetOrCreate` — call specification in `Round1Spec18`
 -/
 
 end Generated.round1

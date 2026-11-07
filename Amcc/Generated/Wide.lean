@@ -185,7 +185,8 @@ def program : Program :=
       (Tpool.emit ctx_Exch_order_pool structs (some "Order_Unxref")).funs ++
       (Tpool.emit ctx_Exch_desk_pool structs (none)).funs ++
       (Tpool.emit ctx_Exch_acct_pool structs (some "Account_Unxref")).funs ++
-      (Tpool.emit ctx_Exch_fill_pool structs (some "Fill_Unxref")).funs }
+      (Tpool.emit ctx_Exch_fill_pool structs (some "Fill_Unxref")).funs ++
+      [Cascdel.getOrCreateDef ctx_Exch_ind_order "Exch_order_pool_Delete" "Exch_order_pool_Alloc" "Order_XrefMaybe" "id" (CSubset.ScalarTy.u64), Cascdel.getOrCreateDef ctx_Exch_ind_acct "Exch_acct_pool_Delete" "Exch_acct_pool_Alloc" "Account_XrefMaybe" "id" (CSubset.ScalarTy.u64)] }
 
 /-! ## Every generated function
 
@@ -434,6 +435,8 @@ def program : Program :=
 * `Exch_fill_pool_Alloc` — Tpool `Exch.fill_pool`, operation `Alloc` — call specification in `WideSpec20`
 * `Exch_fill_pool_Delete` — Tpool `Exch.fill_pool`, operation `Delete` — call specification in `WideSpec20`
 * `Exch_fill_pool_Reserve` — Tpool `Exch.fill_pool`, operation `Reserve` — call specification in `WideSpec20`
+* `Exch_ind_order_GetOrCreate` — Thash `Exch.ind_order`, operation `GetOrCreate` — call specification in `WideSpec25`
+* `Exch_ind_acct_GetOrCreate` — Thash `Exch.ind_acct`, operation `GetOrCreate` — call specification in `WideSpec26`
 -/
 
 end Generated.wide

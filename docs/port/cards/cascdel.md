@@ -10,9 +10,9 @@
 | tier | 2 |
 | depends on | `thash-rest`, `ptrary`, `llist-rest`, `lary` (the `_after` form) |
 | reference template | `Llist.rep_removeAll` (a `forN` of a callee), `Lary.removeAll_after` (a callee's behavior as a hypothesis), `ThashC.G.find_spec_nu` (reading a bucket) |
-| shared files touched | `Dmmeta.lean` (the record), `Ssim/Schema.lean` (its reader), `Gen/Schema.lean` (emission after the pools), `Gen/Statements.lean` (a `cascdel` section), `scripts/Statements.lean`, `scripts/randschema.py`, `Gen/Fuzz.lean` (if needed), `docs/API.md`, `docs/DIVERGENCE.md` |
+| shared files touched | `Dmmeta.lean` (the record), `Ssim/Schema.lean` (its reader), `Gen/Schema.lean` (emission after the pools), `Gen/Statements.lean` (a `cascdel` section), `Core.lean` (an import), `scripts/Statements.lean`, `scripts/randschema.py`, `Gen/Fuzz.lean`, `docs/API.md`, `docs/DIVERGENCE.md` |
 | budget | S1–S2 1.5 h, S4 4 h, S5 1 h; `GetOrCreate` what is left |
-| status | `S0` |
+| status | `proved` except `Ptrary.Cascdel` (`ptrary_after` proved; accepted once an xref over a `Ptrary` is, card `ptrary-rest`) (2026-11-07; report `docs/port/reports/cascdel.md`) |
 
 ## 1. Scope
 
@@ -48,7 +48,7 @@
 parent only when the pool is not global. Cascdel is called from the
 owner's `Uninit` in `amc`; in AMCC it is a function the client calls.
 
-Divergences (`docs/DIVERGENCE.md` §4.17):
+Divergences (`docs/DIVERGENCE.md` §4.18):
 1. **Ptrary**: `amc` clears `n` and the flags first so that each
    `Delete`'s `Remove` finds nothing (its comment: "somewhat of a hack");
    AMCC deletes the last row `n` times, and the row's own `Remove` takes it
@@ -119,8 +119,13 @@ Emitted after the pools (they call `Delete`). No new CSubset features.
 - `thash_after`: `hI : I m rs → G.Rep m o rs`, and that the bucket count,
   the bucket pointer and every row's stored hash read as in the starting
   memory; `hD : I m rs → q ∈ rs → … I m' (rs.erase q)` → `I m' []`.
-- `getOrCreate_found` (if proved): `Find` answers `some r` → returns `r`,
-  memory unchanged.
+- `getOrCreate_found`: `Find` answers `r` → returns `r`, memory unchanged.
+- `getOrCreate_created`: `Find` answers `NULL`, `Alloc` returns `q`, `XrefMaybe(q)`
+  (key written) returns `true` at `m3` → returns `q` at `m3`.
+- `getOrCreate_refused`: … `XrefMaybe` returns `false`, `Delete(q)` → trap 7.
+- `getOrCreate_noMem`: `Find` answers `NULL`, `Alloc` traps → the same trap.
+  (Each case from its callees' answers, which `find_spec_nu`, `alloc_ok`,
+  `xrefMaybe_spec`, `delete_spec` give.)
 ### 5.2 Index / xref: n/a (uses `Delete`, i.e. `Unxref`).
 ### 5.3 View: n/a this card (a view-level `Delete` of an indexed row does not exist yet).
 ### 5.4 Laws: n/a.
@@ -139,11 +144,11 @@ Emitted after the pools (they call `Delete`). No new CSubset features.
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] gates passed
-- [ ] `docs/API.md` section; `docs/DIVERGENCE.md` §4.17
-- [ ] report `docs/port/reports/cascdel.md`
+- [x] catalog rows set
+- [x] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] gates passed
+- [x] `docs/API.md` section; `docs/DIVERGENCE.md` §4.18
+- [x] report `docs/port/reports/cascdel.md`
 
 ## 8. Files to read
 
@@ -157,4 +162,8 @@ Emitted after the pools (they call `Delete`). No new CSubset features.
 - `GetOrCreate`'s full composition (`find_spec_nu`, `Tpool.alloc_ok`,
   `xrefMaybe_spec`, `delete_spec`) needs every index of the element's `Ix`
   data for a fresh row; the generated xref sections have it per schema, the
-  generic theorem does not. Decided at S4.
+  generic theorem does not. Decided at S4: the four cases are stated from the
+  callees' answers (the `_after` form), each answer being a callee's theorem.
+- `Ptrary.Cascdel`: emitted and accepted once card `ptrary-rest` lets an
+  xref over a `Ptrary` in; then `cascdelDef`/`cascdelSection` already handle
+  it (untested until then).
