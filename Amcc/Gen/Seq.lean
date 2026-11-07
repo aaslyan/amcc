@@ -355,6 +355,34 @@ def setDef : FunDef := c.fnP "Set" [("v", c.eT)] none [] [set (slot c) (rv "v")]
 def emit : Emit where
   funs := [getDef c, setDef c]
 
+/-! card `tier3-small`: a `Ptr` under an xref is a one-row index. The row
+keeps a flag `$xfname_in` (`amc`: none; `Remove` compares the pointer), which
+`Unxref` tests as it does every index's. -/
+
+/-- The row's membership flag. -/
+def inF : Ident := c.xfN "in"
+
+/-- `bool InsertMaybe(E *row)`: when the field is `NULL` or `row`, it becomes
+`row` and the row's flag is set; the answer says whether. -/
+def insertMaybeDef : FunDef :=
+  c.fnP "InsertMaybe" [("row", c.eT)] (some (.scalar .bool)) [ptrL "_r" c.elem, boolL "_ok"]
+    [ set (lv "_r") (.rd (slot c))
+    , set (lv "_ok") (lor (isNull "_r" c.elem) (eq (rv "_r") (rv "row")))
+    , when (rv "_ok") [set (slot c) (rv "row"), set (fx "row" (inF c)) (bl true)]
+    , ret (rv "_ok") ]
+
+/-- `void Remove(E *row)`: when the field is `row`, it becomes `NULL` and the
+row's flag is cleared. -/
+def removeDef : FunDef :=
+  c.fnP "Remove" [("row", c.eT)] none [ptrL "_r" c.elem]
+    [ set (lv "_r") (.rd (slot c))
+    , when (eq (rv "_r") (rv "row")) [set (slot c) c.enul, set (fx "row" (inF c)) (bl false)] ]
+
+/-- A `Ptr` under an xref: the accessors, and the index's two functions. -/
+def emitX : Emit where
+  elemFields := [(inF c, .scalar .bool)]
+  funs := [getDef c, setDef c, insertMaybeDef c, removeDef c]
+
 end Ptr
 
 namespace Tpool

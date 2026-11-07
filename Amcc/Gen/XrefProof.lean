@@ -1181,7 +1181,8 @@ theorem xrefMaybe_names (elem : Ident) (xs : List XrefIx) :
     "_ok" ∈ (xrefMaybeDef elem xs).locals.map (·.name) ∧
     (∀ x k, (x, k) ∈ xs.zipIdx → xk k "c" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
     (∀ x k, (x, k) ∈ xs.zipIdx → x.ix.ctx.glob = none → xk k "p" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
-    (∀ x ∈ xs, x.ix.field.reftype = .Thash → "_t" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
+    (∀ x ∈ xs, (x.ix.field.reftype = .Thash ∨ x.ix.field.reftype = .Ptr) →
+      "_t" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
     (∀ x k, (x, k) ∈ xs.zipIdx → x.uniq.isSome → xk k "f" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) := by
   refine ⟨by simp [xrefMaybeDef, boolL, LocalDef.zeroed], fun x k h => ?_, fun x k h hg => ?_, fun x hx ht => ?_,
     fun x k h hu => ?_⟩
@@ -1189,14 +1190,15 @@ theorem xrefMaybe_names (elem : Ident) (xs : List XrefIx) :
     exact Or.inl (Or.inl ⟨(x, k), h, by simp [boolL, LocalDef.zeroed]⟩)
   · simp only [xrefMaybeDef, List.map_append, List.mem_append, List.map_flatMap, List.mem_flatMap]
     exact Or.inl (Or.inl ⟨(x, k), h, by simp [hg, ptrL]⟩)
-  · have : (xs.any fun x => x.ix.field.reftype == Dmmeta.Reftype.Thash) = true :=
-      List.any_eq_true.mpr ⟨x, hx, by simp [ht]⟩
+  · have : (xs.any fun x => x.ix.field.reftype == Dmmeta.Reftype.Thash ||
+        x.ix.field.reftype == Dmmeta.Reftype.Ptr) = true :=
+      List.any_eq_true.mpr ⟨x, hx, by rcases ht with ht | ht <;> simp [ht]⟩
     simp [xrefMaybeDef, this, boolL, LocalDef.zeroed]
   · simp only [xrefMaybeDef, List.map_append, List.mem_append, List.map_flatMap, List.mem_flatMap]
     exact Or.inl (Or.inl ⟨(x, k), h, by simp [hu, ptrL]⟩)
 
 theorem thash_of_ret {p : Program} {all : List (Ix p)} {q : Path} {D : Nat} (hco : CallOk all q D) {i : Ix p}
-    (hi : i ∈ all) (h : i.S.insRet.isSome) : i.x.ix.field.reftype = .Thash := by
+    (hi : i ∈ all) (h : i.S.insRet.isSome) : i.x.ix.field.reftype = .Thash ∨ i.x.ix.field.reftype = .Ptr := by
   have := hco.op i hi
   rw [h] at this
   revert this; cases i.x.ix.field.reftype <;> simp [insertOp]

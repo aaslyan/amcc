@@ -77,6 +77,8 @@ def insertOp : Reftype → Option (String × Bool)
   | .Thash => some ("InsertMaybe", true)
   -- card `ptrary-rest`: `amc`'s `XrefMaybe` calls a `Ptrary`'s `Insert`
   | .Ptrary => some ("Insert", false)
+  -- card `tier3-small`: and a `Ptr`'s `InsertMaybe` (`ctype.cpp`)
+  | .Ptr => some ("InsertMaybe", true)
   | _ => none
 
 /-- An `inscond` as an expression on `row`. -/
@@ -122,7 +124,7 @@ def xrefMaybeDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
   { name := s!"{elem}_XrefMaybe", params := [("row", ptrT elem)], ret := some (.scalar .bool)
   , locals := ks.flatMap (fun (x, k) =>
       [boolL (xk k "c")] ++ (if x.ix.ctx.glob.isNone then [ptrL (xk k "p") x.ix.ctx.owner] else [])
-      ++ (if x.uniq.isSome then [ptrL (xk k "f") elem] else [])) ++ [boolL "_ok"] ++ (if xs.any (fun x => x.ix.field.reftype == .Thash) then [boolL "_t"] else [])
+      ++ (if x.uniq.isSome then [ptrL (xk k "f") elem] else [])) ++ [boolL "_ok"] ++ (if xs.any (fun x => x.ix.field.reftype == .Thash || x.ix.field.reftype == .Ptr) then [boolL "_t"] else [])
   , body := blk <|
       [set (lv "_ok") (bl true)] ++
       ks.map (fun (x, k) => set (lv (xk k "c")) x.cond)
@@ -236,7 +238,8 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     -- card `ptrary-rest`: heap-like (`Gen/PtraryHeap.lean`)
     if d.ptraryHeap ix.ownerName ix.field.name then .ok (PtraryHeap.emit c)
     else .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
-  | .Ptr => .ok (Ptr.emit c)
+  -- card `tier3-small`: under an xref, `InsertMaybe` and `Remove` too
+  | .Ptr => .ok (if (d.attr? .xref ix.ownerName ix.field.name).isSome then Ptr.emitX c else Ptr.emit c)
   -- card `tier3-small`
   | .Bitfld => match bitfldOf d ix with
     | some b => .ok (Bitfld.emit b)
@@ -333,6 +336,7 @@ def cascdelDef (ix : Indexed) (del : CSubset.Ident) : Option FunDef :=
   | .Llist => some (Cascdel.llistDef ix.ctx del)
   | .Ptrary => some (Cascdel.ptraryDef ix.ctx del)
   | .Thash => if ix.openHash then none else some (Cascdel.thashDef ix.ctx del)
+  | .Ptr => some (Cascdel.ptrDef ix.ctx del)   -- card `tier3-small`
   | _ => none
 
 /-- `Thash.GetOrCreate`'s arguments for an index (card `cascdel`), when `amc`
