@@ -182,6 +182,7 @@ def opFun : String → String
   | "AllocRoom" => "Alloc"
   | "InsertReserved" => "Insert"
   | "InsertMaybeReserved" => "InsertMaybe"
+  | "SetarySelf" => "Setary"   -- card `tary-rest`
   | op => op
 
 /-- The reftype and operation behind a generated function. -/
@@ -313,6 +314,19 @@ def inlaryVarSpecs (xr : Bool) : List (String × String × List String) :=
   else
     [ ("RemoveLast", "removeLast_spec", ["RemoveLast"]), ("RemoveAll", "removeAll_spec", ["RemoveAll"]) ])
 
+/-! ### The rest of `Tary` (card `tary-rest`) -/
+
+/-- The functions of card `tary-rest`, after the `Tary` core's (`Setary`
+for a row-owned field only). -/
+def taryRestOps (t : String) (rowOwned : Bool) : List (String × String × Bool) :=
+  ([ ("EmptyQ", s!"Tary.emptyQDef ctx_{t}"), ("Max", s!"Tary.maxDef ctx_{t}"), ("Last", s!"Tary.lastDef ctx_{t}")
+   , ("qLast", s!"Tary.qLastDef ctx_{t}"), ("RemoveLast", s!"Tary.removeLastDef ctx_{t}")
+   , ("Remove", s!"Tary.removeDef ctx_{t} structs"), ("AllocN", s!"Tary.allocNDef ctx_{t}")
+   , ("AllocNVal", s!"Tary.allocNValDef ctx_{t} structs"), ("AllocNAt", s!"Tary.allocNAtDef ctx_{t} structs")
+   , ("AllocAt", s!"Tary.allocAtDef ctx_{t}") ]
+   ++ (if rowOwned then [("Setary", s!"Tary.setaryDef ctx_{t} structs")] else [])).map
+    (fun (op, tm) => (op, tm, false))
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -350,7 +364,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
-        ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]⟩
+        ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]
+        ++ taryRestOps t ix.ctx.glob.isNone⟩
     -- card `lary`
     | .Lary =>
       let xrefs := (xrefsByElem d ixs).toOption.getD []
@@ -713,6 +728,21 @@ def tarySpecs : List (String × String × List String) :=
   , ("Alloc", "alloc_spec", ["Alloc", "Reserve", "AbsReserve", "!Z"])
   , ("AllocRoom", "alloc_room", ["Alloc", "Reserve", "AbsReserve", "!Z"]) ]
 
+/-- Card `tary-rest`'s call specifications, as `tarySpecs` (`!G`: the field is
+row-owned, by `rfl`); `Setary`'s for a row-owned field only. -/
+def taryRestSpecs (rowOwned : Bool) : List (String × String × List String) :=
+  [ ("EmptyQ", "emptyQ_spec", ["EmptyQ"]), ("Max", "max_spec", ["Max"]), ("Last", "last_spec", ["Last", "Find"])
+  , ("qLast", "qLast_spec", ["qLast", "qFind"]), ("RemoveLast", "removeLast_spec", ["RemoveLast"])
+  , ("Remove", "remove_spec", ["Remove", "!Z"])
+  , ("AllocN", "allocN_spec", ["AllocN", "Alloc", "Reserve", "AbsReserve", "Find", "!Z"])
+  , ("AllocNVal", "allocNVal_spec", ["AllocNVal", "Alloc", "Reserve", "AbsReserve", "Find", "!Z"])
+  , ("AllocNAt", "allocNAt_spec", ["AllocNAt", "AllocN", "Alloc", "Reserve", "AbsReserve", "Find", "!Z"])
+  , ("AllocAt", "allocAt_spec", ["AllocAt", "AllocNAt", "AllocN", "Alloc", "Reserve", "AbsReserve", "Find", "!Z"]) ]
+  ++ (if rowOwned then
+    [ ("Setary", "setary_spec", ["!G", "Setary", "RemoveAll", "Alloc", "Reserve", "AbsReserve", "!Z"])
+    , ("SetarySelf", "setary_self", ["!G", "Setary", "RemoveAll", "Reserve", "AbsReserve", "!Z"]) ]
+  else [])
+
 /-- One `Tary` field's section. -/
 def tarySection (pf : Proved) : String := Id.run do
   let ix := pf.ix
@@ -720,8 +750,9 @@ def tarySection (pf : Proved) : String := Id.run do
   let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Tary`) -/\n\n"
   out := out ++ s!"theorem {t}_zok : Tpool.ZOk ctx_{t} structs program := by decide\n\n"
   out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
-  for (nm, thm, as) in tarySpecs do
-    let args := " ".intercalate (as.map (fun a => if a == "!Z" then s!"{t}_zok" else s!"{t}_lk_{a}"))
+  for (nm, thm, as) in tarySpecs ++ taryRestSpecs ix.ctx.glob.isNone do
+    let args := " ".intercalate (as.map (fun a =>
+      if a == "!Z" then s!"{t}_zok" else if a == "!G" then "rfl" else s!"{t}_lk_{a}"))
     let term := s!"@Tary.{thm} ctx_{t} structs program {args}"
     out := out ++ s!"/-- `{ix.ctx.fn (opFun nm)}`: `Tary.{thm}` for this field. -/
 theorem {t}_{nm} : type_of% ({term}) :=
@@ -2173,6 +2204,7 @@ end Generated.{stem}
     -- card `fbuf`
     else if pf.rt == .Fbuf then "import Amcc.Gen.FbufProof\n"
     else if pf.rt == .Lary then "import Amcc.Gen.LaryAlloc\n"   -- card `lary`
+    else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\n"   -- card `tary-rest`
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

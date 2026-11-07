@@ -40,6 +40,10 @@ def inlarySpecs : List String :=
 def tarySpecs : List String :=
   ["n_spec", "find_spec", "qFind_spec", "removeAll_spec", "absReserve_spec", "reserve_spec", "alloc_spec",
    "alloc_room", "wrP_row"]
+/-- The rest of `Tary`'s (card `tary-rest`). -/
+def taryRestSpecs : List String :=
+  ["emptyQ_spec", "max_spec", "last_spec", "qLast_spec", "removeLast_spec", "remove_spec", "allocN_spec",
+   "allocNVal_spec", "allocNAt_spec", "allocAt_spec", "setary_spec", "setary_self"]
 /-- `Lary`'s (card `lary`); `rep_reads` is caught by its prefix. -/
 def larySpecs : List String :=
   ["n_spec", "emptyQ_spec", "qFind_spec", "find_spec", "last_spec", "allocMem_spec", "allocMaybe_spec",
@@ -162,7 +166,7 @@ def isSpec (n : Name) : Bool :=
       (r == "Ptr" && ptrSpecs.contains s) || (r == "Inlary" && inlarySpecs.contains s) ||
       (r == "Tary" && tarySpecs.contains s) || (r == "Delete" && s == "delete_spec") ||
       (r == "Empty" && s == "cleared_zeroOn") || (r == "Smallstr" && (smallstrSpecs ++ smallstrStrptrSpecs).contains s) ||
-      (r == "Lary" && larySpecs.contains s)
+      (r == "Lary" && larySpecs.contains s) || (r == "Tary" && taryRestSpecs.contains s)
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "ThashC") "Th") s => thashSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "BheapC") "Bh") s => bheapSpecs.contains s
   | .str (.str (.str (.str (.str .anonymous "Amcc") "Gen") "OhashC") "Oh") s => ohashSpecs.contains s

@@ -49,7 +49,9 @@ namespace Generated.round1
  "Root_rb_item_First", "Root_rb_item_Last", "Root_rb_item_Next", "Root_rb_item_Prev", "Root_rb_item_InTreeQ",
  "Root_rb_item_N", "Root_rb_item_EmptyQ", "Root_rb_item_FirstGe", "Root_rb_item_Find", "Root_record_AbsReserve",
  "Root_record_Reserve", "Root_record_Alloc", "Root_record_N", "Root_record_qFind", "Root_record_Find",
- "Root_record_RemoveAll", "Item_XrefMaybe", "Item_Unxref", "Bucket_XrefMaybe", "Bucket_Unxref", "Owner_XrefMaybe",
+ "Root_record_RemoveAll", "Root_record_EmptyQ", "Root_record_Max", "Root_record_Last", "Root_record_qLast",
+ "Root_record_RemoveLast", "Root_record_Remove", "Root_record_AllocN", "Root_record_AllocNVal", "Root_record_AllocNAt",
+ "Root_record_AllocAt", "Item_XrefMaybe", "Item_Unxref", "Bucket_XrefMaybe", "Bucket_Unxref", "Owner_XrefMaybe",
  "Owner_Unxref", "Root_item_pool_AllocMaybe", "Root_item_pool_Alloc", "Root_item_pool_Delete", "Root_item_pool_Reserve",
  "Root_bucket_pool_AllocMaybe", "Root_bucket_pool_Alloc", "Root_bucket_pool_Delete", "Root_bucket_pool_Reserve",
  "Root_owner_pool_AllocMaybe", "Root_owner_pool_Alloc", "Root_owner_pool_Delete", "Root_owner_pool_Reserve"]

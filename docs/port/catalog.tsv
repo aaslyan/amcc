@@ -123,38 +123,38 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Bitfld	Init	75	todo		
 3	Bitfld	Set	75	todo		
 3	Tary	AbsReserve	69	proved		Make sure N elements fit in array. Process dies if out of memory
-3	Tary	Addary	69	todo		
+3	Tary	Addary	69	todo	elem-span	
 3	Tary	Alloc	69	proved		
-3	Tary	AllocAt	69	todo		
-3	Tary	AllocN	69	todo		Reserve space. Insert N elements at the end of the array, return pointer to array
-3	Tary	AllocNAt	69	todo		Reserve space. Insert N elements at the given position of the array, return pointer to inserted elements
-3	Tary	AllocNVal	69	todo		Reserve space. Insert N elements at the end of the array, return pointer to array
-3	Tary	AssignAryptr	69	todo		Copy from aryptr (operator=)
-3	Tary	Cmp	69	todo		
-3	Tary	CtorAryptr	69	todo		Construct from aryptr
-3	Tary	EmptyQ	69	todo		Return true if index is empty
-3	Tary	Eq	69	todo		
+3	Tary	AllocAt	69	proved	tary-rest	
+3	Tary	AllocN	69	proved	tary-rest	Reserve space. Insert N elements at the end of the array, return pointer to array
+3	Tary	AllocNAt	69	proved	tary-rest	Reserve space. Insert N elements at the given position of the array, return pointer to inserted elements
+3	Tary	AllocNVal	69	proved	tary-rest	Reserve space. Insert N elements at the end of the array, return pointer to array
+3	Tary	AssignAryptr	69	excluded	tary-rest	Copy from aryptr (operator=)
+3	Tary	Cmp	69	todo	ccmp	
+3	Tary	CtorAryptr	69	excluded	tary-rest	Construct from aryptr
+3	Tary	EmptyQ	69	proved	tary-rest	Return true if index is empty
+3	Tary	Eq	69	todo	ccmp	
 3	Tary	Find	69	proved		Look up row by row id. Return NULL if out of range
-3	Tary	Getary	69	todo		Return array pointer by value
-3	Tary	Init	69	todo		
-3	Tary	Insary	69	todo		Insert array at specific position
-3	Tary	Last	69	todo		Return pointer to last element of array, or NULL if array is empty
-3	Tary	Max	69	todo		Return max. number of items in the array
+3	Tary	Getary	69	todo	elem-span	Return array pointer by value
+3	Tary	Init	69	excluded	tary-rest	
+3	Tary	Insary	69	todo	elem-span	Insert array at specific position
+3	Tary	Last	69	proved	tary-rest	Return pointer to last element of array, or NULL if array is empty
+3	Tary	Max	69	proved	tary-rest	Return max. number of items in the array
 3	Tary	N	69	proved		Return number of items in the array
-3	Tary	Print	69	todo		
-3	Tary	ReadStrptrMaybe	69	todo		
-3	Tary	Remove	69	todo		Remove item by index. If index outside of range, do nothing.
+3	Tary	Print	69	todo	tary-ssim	
+3	Tary	ReadStrptrMaybe	69	todo	tary-ssim	
+3	Tary	Remove	69	proved	tary-rest	Remove item by index. If index outside of range, do nothing.
 3	Tary	RemoveAll	69	proved		
-3	Tary	RemoveLast	69	todo		Delete last element of array. Do nothing if array is empty.
+3	Tary	RemoveLast	69	proved	tary-rest	Delete last element of array. Do nothing if array is empty.
 3	Tary	Reserve	69	proved		Make sure N *more* elements will fit in array. Process dies if out of memory
-3	Tary	RowidFind	69	todo		find row by row id
-3	Tary	Setary	69	todo		Copy contents of RHS to PARENT.
-3	Tary	Setary2	69	todo		
-3	Tary	Uninit	69	todo		
+3	Tary	RowidFind	69	excluded	tary-rest	find row by row id
+3	Tary	Setary	69	proved	tary-rest	Copy contents of RHS to PARENT.
+3	Tary	Setary2	69	todo	elem-span	
+3	Tary	Uninit	69	excluded	tary-rest	
 3	Tary	curs	69	todo		
 3	Tary	qFind	69	proved		'quick' Access row by row id. No bounds checking.
-3	Tary	qLast	69	todo		Return reference to last element of array. No bounds checking
-3	Tary	rowid_Get	69	todo		Return row id of specified element
+3	Tary	qLast	69	proved	tary-rest	Return reference to last element of array. No bounds checking
+3	Tary	rowid_Get	69	excluded	tary-rest	Return row id of specified element
 3	Tpool	AllocMem	40	todo		
 3	Tpool	FreeMem	40	todo		
 3	Tpool	Init	40	todo		

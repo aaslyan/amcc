@@ -378,7 +378,12 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
       else ({ st with m := m', freed } : St).result fd.ret r
     -- card `thash-rest`: `FindX` of a key no row has is `amc`'s exception
     -- path; drawn, it would end every sequence early, so it is not drawn
-    | .error (.trap k) => if fd.name.endsWith "_FindX" && k == Thash.trapKey then none else some (st, s!"trap {k}")
+    -- card `tary-rest`: a position past the end is a precondition (`amc`
+    -- exits), not drawn
+    | .error (.trap k) =>
+      if fd.name.endsWith "_FindX" && k == Thash.trapKey then none
+      else if k == Tary.trapBadIndex && (fd.name.endsWith "_AllocNAt" || fd.name.endsWith "_AllocAt") then none
+      else some (st, s!"trap {k}")
     | .error _ => none
   | .set s h f a => do
     let ty ← fieldTy? p s f

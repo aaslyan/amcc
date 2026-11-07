@@ -903,6 +903,35 @@ one probe, which stops at the key or at the first empty slot.
   reflection); `Print`, `ReadStrptrMaybe` (an `ssim` card), `curs` (card
   `cursors`).
 
+### 4.18 The rest of `Tary` (card `tary-rest`)
+
+* **Pointers, not `aryptr`.** `AllocN`, `AllocNVal`, `AllocNAt` return the
+  first inserted element (`E *`), `NULL` when nothing is inserted at the
+  end (`k = 0`); the length is the argument. `qLast`, `AllocAt` return a
+  pointer, not a reference; `AllocNVal`'s `val` is an `E *`; `Max` returns a
+  `u32`.
+* **Built on the proved calls.** `AllocN` is `Reserve(k)` and `k` calls of
+  `Alloc` (each with room); `AllocNVal` copies `*val` into each; `AllocNAt`
+  is `AllocN`, then the shift up (a backward loop of element copies, for
+  `memmove`) and the clearing of the gap; `AllocAt` is `AllocNAt(1, at)`;
+  `Setary` is `RemoveAll`, `Reserve(rhs.n)`, and `Alloc` plus a copy per row.
+  `Remove` shifts down by a forward loop of element copies. Same arrays as
+  `amc`'s; growth is `Reserve`'s (§4.6).
+* **The position check comes first**: `AllocNAt`/`AllocAt` trap (code 6) on
+  `at > n` before reserving; `amc` reserves, then exits.
+* **No destructors**: `Remove`, `RemoveLast` move and drop elements (a
+  `Tary` element has no xrefs; `amc` refuses them).
+* `AllocNVal` with `val` inside the array is not specified (`amc`'s
+  reallocation may free it; here a growth frees it and the copy is an error
+  of the semantics); the theorem asks for `val` apart from the array.
+* Not generated: `Init` (zero is empty), `Uninit` (AMCC runs no
+  destructors), `RowidFind` (C++ reflection), `AssignAryptr`, `CtorAryptr`
+  (C++ members of a one-field owner), `rowid_Get` (pointer difference, which
+  the subset does not have); `Getary`, `Addary`, `Insary`, `Setary2` (an
+  `aryptr` of structs: the subset's span is of bytes), `Eq`, `Cmp` (need
+  `dmmeta.ccmp`), `Print`, `ReadStrptrMaybe` (the element's ssim functions),
+  `curs`.
+
 ---
 
 ## The honest summary

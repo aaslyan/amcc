@@ -386,6 +386,16 @@ def program : Program :=
 * `Exch_tick_qFind` — Tary `Exch.tick`, operation `qFind` — call specification in `WideSpec15`
 * `Exch_tick_Find` — Tary `Exch.tick`, operation `Find` — call specification in `WideSpec15`
 * `Exch_tick_RemoveAll` — Tary `Exch.tick`, operation `RemoveAll` — call specification in `WideSpec15`
+* `Exch_tick_EmptyQ` — Tary `Exch.tick`, operation `EmptyQ` — call specification in `WideSpec15`
+* `Exch_tick_Max` — Tary `Exch.tick`, operation `Max` — call specification in `WideSpec15`
+* `Exch_tick_Last` — Tary `Exch.tick`, operation `Last` — call specification in `WideSpec15`
+* `Exch_tick_qLast` — Tary `Exch.tick`, operation `qLast` — call specification in `WideSpec15`
+* `Exch_tick_RemoveLast` — Tary `Exch.tick`, operation `RemoveLast` — call specification in `WideSpec15`
+* `Exch_tick_Remove` — Tary `Exch.tick`, operation `Remove` — call specification in `WideSpec15`
+* `Exch_tick_AllocN` — Tary `Exch.tick`, operation `AllocN` — call specification in `WideSpec15`
+* `Exch_tick_AllocNVal` — Tary `Exch.tick`, operation `AllocNVal` — call specification in `WideSpec15`
+* `Exch_tick_AllocNAt` — Tary `Exch.tick`, operation `AllocNAt` — call specification in `WideSpec15`
+* `Exch_tick_AllocAt` — Tary `Exch.tick`, operation `AllocAt` — call specification in `WideSpec15`
 * `Exch_p_last_Get` — Ptr `Exch.p_last`, operation `Get` — call specification in `WideSpec16`
 * `Exch_p_last_Set` — Ptr `Exch.p_last`, operation `Set` — call specification in `WideSpec16`
 * `Account_zd_order_Insert` — Llist `Account.zd_order`, operation `Insert` — call specification in `WideSpec21`

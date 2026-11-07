@@ -91,10 +91,121 @@ def findDef : FunDef :=
 
 def removeAllDef : FunDef := c.fnP "RemoveAll" [] none [] [set (c.pf "n") (u32l 0)]
 
+/-! ### The rest of `Tary` (card `tary-rest`)
+
+Readers, removal, bulk and positional allocation, and the copy from
+another owner, each built on the functions above: `AllocN` is `Reserve`
+then `Alloc` per element (each has room), `AllocNAt` is `AllocN` then a
+backward shift and the clearing of the gap, `AllocAt` is `AllocNAt(1, at)`,
+`Setary` is `RemoveAll`, `Reserve` and `Alloc` with a copy per element.
+`amc`'s `aryptr` results are the first inserted element's pointer
+(`Find`: `NULL` when nothing is inserted at the end). -/
+
+/-- The trap a position past the end stops with (`amc`'s
+`FatalErrorExit("bad_alloc_at")`). -/
+def trapBadIndex : Nat := 6
+
+def emptyQDef : FunDef := c.fnP "EmptyQ" [] (some (.scalar .bool)) [] [ret (eq (c.rpf "n") (u32l 0))]
+
+def maxDef : FunDef := c.fnP "Max" [] (some (.scalar .u32)) [] [ret (c.rpf "max")]
+
+def lastDef : FunDef :=
+  c.fnP "Last" [] (some c.eT) [ptrL "_r" c.elem]
+    [callTo "_r" (c.fn "Find") (c.args ++ [sub (c.rpf "n") (u32l 1)]), ret (rv "_r")]
+
+def qLastDef : FunDef :=
+  c.fnP "qLast" [] (some c.eT) [ptrL "_r" c.elem]
+    [callTo "_r" (c.fn "qFind") (c.args ++ [sub (c.rpf "n") (u32l 1)]), ret (rv "_r")]
+
+def removeLastDef : FunDef :=
+  c.fnP "RemoveLast" [] none [] [when (lt (u32l 0) (c.rpf "n")) [set (c.pf "n") (sub (c.rpf "n") (u32l 1))]]
+
+/-- `Remove(i)`'s loop body: element `i + _t + 1` down to `i + _t`. -/
+def removeBody : List Stmt :=
+  [set (lv "_d") (add (rv "i") (rv "_t")), set (lv "_s") (add (rv "_d") (u32l 1))]
+    ++ copyAt structs (at_ "_a" "_d") (at_ "_a" "_s") (.strct c.elem)
+
+def removeDef : FunDef :=
+  c.fnP "Remove" [("i", .scalar .u32)] none
+    [u32L "_n", u32L "_k", u32L "_t", u32L "_d", u32L "_s", arrL c "_a"]
+    [ set (lv "_n") (c.rpf "n")
+    , when (lt (rv "i") (rv "_n"))
+      [ set (lv "_a") (c.rpf "elems")
+      , set (lv "_k") (sub (sub (rv "_n") (rv "i")) (u32l 1))
+      , .forN "_t" (.var "_k") (blk (removeBody c structs))
+      , set (c.pf "n") (sub (rv "_n") (u32l 1)) ] ]
+
+def allocNDef : FunDef :=
+  c.fnP "AllocN" [("n_elems", .scalar .u32)] (some c.eT) [u32L "_old", u32L "_i", ptrL "_r" c.elem]
+    [ call (c.fn "Reserve") (c.args ++ [rv "n_elems"])
+    , set (lv "_old") (c.rpf "n")
+    , .forN "_i" (.var "n_elems") (blk [callTo "_r" (c.fn "Alloc") c.args])
+    , callTo "_r" (c.fn "Find") (c.args ++ [rv "_old"])
+    , ret (rv "_r") ]
+
+/-- `AllocNVal`'s loop body: a new element, then `*val` copied into it. -/
+def allocNValBody : List Stmt :=
+  [callTo "_r" (c.fn "Alloc") c.args] ++ copyAt structs (.deref "_r") (.deref "val") (.strct c.elem)
+
+def allocNValDef : FunDef :=
+  c.fnP "AllocNVal" [("n_elems", .scalar .u32), ("val", c.eT)] (some c.eT)
+    [u32L "_old", u32L "_i", ptrL "_r" c.elem]
+    [ call (c.fn "Reserve") (c.args ++ [rv "n_elems"])
+    , set (lv "_old") (c.rpf "n")
+    , .forN "_i" (.var "n_elems") (blk (allocNValBody c structs))
+    , callTo "_r" (c.fn "Find") (c.args ++ [rv "_old"])
+    , ret (rv "_r") ]
+
+/-- `AllocNAt`'s shift body: element `_n - _t - 1` up to `_n - _t - 1 + n_elems`. -/
+def shiftBody : List Stmt :=
+  [set (lv "_s") (sub (sub (rv "_n") (rv "_t")) (u32l 1)), set (lv "_d") (add (rv "_s") (rv "n_elems"))]
+    ++ copyAt structs (at_ "_a" "_d") (at_ "_a" "_s") (.strct c.elem)
+
+/-- `AllocNAt`'s clearing body: element `at + _t`. -/
+def clearBody : List Stmt :=
+  [set (lv "_d") (add (rv "at") (rv "_t"))] ++ zeroAt structs (at_ "_a" "_d") (.strct c.elem)
+
+def allocNAtDef : FunDef :=
+  c.fnP "AllocNAt" [("n_elems", .scalar .u32), ("at", .scalar .u32)] (some c.eT)
+    [u32L "_n", u32L "_cnt", u32L "_t", u32L "_s", u32L "_d", ptrL "_r" c.elem, arrL c "_a"]
+    [ set (lv "_n") (c.rpf "n")
+    , when (lt (rv "_n") (rv "at")) [.trap trapBadIndex]
+    , callTo "_r" (c.fn "AllocN") (c.args ++ [rv "n_elems"])
+    , when (lt (u32l 0) (rv "n_elems"))
+      [ set (lv "_a") (c.rpf "elems")
+      , set (lv "_cnt") (sub (rv "_n") (rv "at"))
+      , .forN "_t" (.var "_cnt") (blk (shiftBody c structs))
+      , .forN "_t" (.var "n_elems") (blk (clearBody c structs)) ]
+    , callTo "_r" (c.fn "Find") (c.args ++ [rv "at"])
+    , ret (rv "_r") ]
+
+def allocAtDef : FunDef :=
+  c.fnP "AllocAt" [("at", .scalar .u32)] (some c.eT) [ptrL "_r" c.elem]
+    [callTo "_r" (c.fn "AllocNAt") (c.args ++ [u32l 1, rv "at"]), ret (rv "_r")]
+
+/-- `Setary`'s loop body: a new element, then `rhs`'s element `_i` copied into it. -/
+def setaryBody : List Stmt :=
+  [callTo "_r" (c.fn "Alloc") c.args] ++ copyAt structs (.deref "_r") (at_ "_rb" "_i") (.strct c.elem)
+
+/-- `Setary(rhs)`, for a row-owned field (`amc` emits none under the root). -/
+def setaryDef : FunDef :=
+  c.fnP "Setary" [("rhs", ptrT c.owner)] none [u32L "_k", u32L "_i", ptrL "_r" c.elem, arrL c "_rb"]
+    [ call (c.fn "RemoveAll") c.args
+    , set (lv "_k") (rf "rhs" (c.pfN "n"))
+    , call (c.fn "Reserve") (c.args ++ [rv "_k"])
+    , set (lv "_rb") (rf "rhs" (c.pfN "elems"))
+    , .forN "_i" (.var "_k") (blk (setaryBody c structs)) ]
+
+/-- The functions of card `tary-rest`. -/
+def restFuns : List FunDef :=
+  [emptyQDef c, maxDef c, lastDef c, qLastDef c, removeLastDef c, removeDef c structs, allocNDef c,
+   allocNValDef c structs, allocNAtDef c structs, allocAtDef c]
+  ++ (if c.glob.isNone then [setaryDef c structs] else [])
+
 def emit : Emit where
   ownerFields := [(c.pfN "elems", .ptr (arrTy c)), (c.pfN "n", .scalar .u32), (c.pfN "max", .scalar .u32)]
   funs := [absReserveDef c structs, reserveDef c, allocDef c structs, nDef c, qFindDef c, findDef c,
-           removeAllDef c]
+           removeAllDef c] ++ restFuns c structs
 
 end Tary
 
