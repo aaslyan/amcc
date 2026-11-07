@@ -9,6 +9,7 @@ dmmeta.field  field:Child.live      arg:bool    reftype:Val       comment:"Liste
 dmmeta.field  field:Child.p_parent  arg:Parent  reftype:Upptr     comment:"The parent, through which the row-owned indexes are reached"
 
 dmmeta.field  field:Tag.name        arg:char    reftype:Smallstr  comment:"Tag name (rpascal, 16): the hash key"
+dmmeta.field  field:Tag.id          arg:u32     reftype:Pkey      comment:"Tag id: Db.ind_tagid's key, so Db_ind_tagid_GetOrCreate"
 
 dmmeta.field  field:Parent.id        arg:u64    reftype:Pkey      comment:"Parent id"
 dmmeta.field  field:Parent.zd_child  arg:Child  reftype:Llist     comment:"The parent's children (row-owned)"
@@ -21,17 +22,20 @@ dmmeta.field  field:Db.tag_pool     arg:Tag     reftype:Tpool  comment:"Tag rows
 dmmeta.field  field:Db.ind_child    arg:Child   reftype:Thash  comment:"Children by id"
 dmmeta.field  field:Db.zd_live      arg:Child   reftype:Llist  comment:"Live children"
 dmmeta.field  field:Db.ind_tag      arg:Tag     reftype:Thash  comment:"Tags by name"
+dmmeta.field  field:Db.ind_tagid    arg:Tag     reftype:Thash  comment:"Tags by id (GetOrCreate)"
 
 dmmeta.smallstr  field:Tag.name  length:16  strtype:rpascal  pad:"'0'"  strict:N
 
 dmmeta.thash   field:Db.ind_child       hashfld:Child.id    unique:Y
 dmmeta.thash   field:Parent.ind_kind    hashfld:Child.kind  unique:N
 dmmeta.thash   field:Db.ind_tag         hashfld:Tag.name    unique:Y
+dmmeta.thash   field:Db.ind_tagid       hashfld:Tag.id      unique:Y
 dmmeta.ptrary  field:Parent.c_child     unique:Y  heaplike:N
 
 dmmeta.xref  field:Db.ind_child      inscond:true       via:""
 dmmeta.xref  field:Db.zd_live        inscond:row.live   via:""
 dmmeta.xref  field:Db.ind_tag        inscond:true       via:""
+dmmeta.xref  field:Db.ind_tagid      inscond:true       via:""
 dmmeta.xref  field:Parent.zd_child   inscond:true       via:Child.p_parent
 dmmeta.xref  field:Parent.ind_kind   inscond:true       via:Child.p_parent
 

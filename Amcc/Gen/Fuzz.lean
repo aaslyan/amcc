@@ -391,7 +391,9 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
       else ({ st with m := m', freed } : St).result fd.ret r
     -- card `thash-rest`: `FindX` of a key no row has is `amc`'s exception
     -- path; drawn, it would end every sequence early, so it is not drawn
-    | .error (.trap k) => if fd.name.endsWith "_FindX" && k == Thash.trapKey then none else some (st, s!"trap {k}")
+    -- (card `cascdel`: and so is `GetOrCreate`'s refusal, another unique key taken)
+    | .error (.trap k) =>
+      if (fd.name.endsWith "_FindX" && k == Thash.trapKey) || (fd.name.endsWith "_GetOrCreate" && k == Cascdel.trapCreate) then none else some (st, s!"trap {k}")
     | .error _ => none
   | .set s h f a => do
     let ty ← fieldTy? p s f

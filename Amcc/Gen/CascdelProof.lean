@@ -397,4 +397,113 @@ theorem thash_after {p : Program}
 
 end thash
 
+/-! ## `Thash.GetOrCreate` -/
+
+section goc
+
+variable {c : FieldCtx} {del al xm key : Ident} {kt : ScalarTy}
+
+theorem getOrCreate_frame {m : Mem} {kv : Value} :
+    buildFrame m (getOrCreateDef c del al xm key kt) [kv] =
+      .ok [("key", kv), ("_r", .null), ("_ok", .bool false)] := rfl
+
+theorem getOrCreate_body : (getOrCreateDef c del al xm key kt).body = Stmt.block
+    [ callTo "_r" (c.fn "Find") [rv "key"]
+    , when (isNull "_r" c.elem)
+      [ callTo "_r" al [], set (fx "_r" key) (rv "key"), callTo "_ok" xm [rv "_r"]
+      , when (lnot (rv "_ok")) [call del [rv "_r"], .trap trapCreate] ]
+    , ret (rv "_r") ] := rfl
+
+/-- **`GetOrCreate(key)`, found**: when `Find` answers row `r`
+(`ThashC.G.find_spec_nu`), the call returns it and writes nothing. -/
+theorem getOrCreate_found {p : Program}
+    (hlk : lookupFun p (c.fn "GetOrCreate") = .ok (getOrCreateDef c del al xm key kt))
+    {m : Mem} {kv : Value} {r : Path} {d : Nat}
+    (hF : callAt p d m (c.fn "Find") [kv] = .ok (m, some (.ptr r))) :
+    callAt p (d + 1) m (c.fn "GetOrCreate") [kv] = .ok (m, some (.ptr r)) := by
+  obtain ⟨m', v, hc, rfl, rfl⟩ := callAt_some (P := fun m' v => m' = m ∧ v = .ptr r) hlk getOrCreate_frame
+    getOrCreate_body (by
+      refine ex_call_to (d := d) rfl (args1 (ev_var rfl)) hF ?_
+      refine ex_when (ev_eq_null (x := "_r") rfl _ |>.trans rfl) ?_
+      exact ex_ret (x_ret_some (ev_var rfl)) ⟨_, rfl, rfl, rfl⟩)
+  exact hc
+
+/-- **`GetOrCreate(key)`, created**: when `Find` answers `NULL`, the pool's
+`Alloc` row `q` (`Tpool.alloc_ok`), and `XrefMaybe` takes `q` with its key
+set (`Xref.xrefMaybe_spec`), the call returns `q` in what `XrefMaybe` left. -/
+theorem getOrCreate_created {p : Program}
+    (hlk : lookupFun p (c.fn "GetOrCreate") = .ok (getOrCreateDef c del al xm key kt))
+    {m m1 m3 : Mem} {kv w0 : Value} {q : Path} {d : Nat}
+    (hF : callAt p d m (c.fn "Find") [kv] = .ok (m, some .null))
+    (hA : callAt p d m al [] = .ok (m1, some (.ptr q))) (hk : rdP m1 q key = some w0)
+    (hX : callAt p d (wrP m1 q key kv) xm [.ptr q] = .ok (m3, some (.bool true))) :
+    callAt p (d + 1) m (c.fn "GetOrCreate") [kv] = .ok (m3, some (.ptr q)) := by
+  obtain ⟨m', v, hc, rfl, rfl⟩ := callAt_some (P := fun m' v => m' = m3 ∧ v = .ptr q) hlk getOrCreate_frame
+    getOrCreate_body (by
+      refine ex_call_to (d := d) rfl (args1 (ev_var rfl)) hF ?_
+      refine ex_when (ev_eq_null (x := "_r") rfl _ |>.trans rfl) ?_
+      simp only [if_true, List.cons_append, List.nil_append]
+      refine ex_call_to (d := d) rfl rfl hA ?_
+      refine ex_cons (x_set_pq rfl hk (ev_var rfl)) ?_
+      refine ex_call_to (d := d) rfl (args1 (ev_var rfl)) hX ?_
+      refine ex_when (β := false) rfl ?_
+      exact ex_ret (x_ret_some (ev_var rfl)) ⟨_, rfl, rfl, rfl⟩)
+  exact hc
+
+/-- **`GetOrCreate(key)`, refused**: when `XrefMaybe` refuses the new row,
+it goes back to the pool (`Delete.delete_spec`) and the call traps. -/
+theorem getOrCreate_refused {p : Program}
+    (hlk : lookupFun p (c.fn "GetOrCreate") = .ok (getOrCreateDef c del al xm key kt))
+    {m m1 m3 m4 : Mem} {kv w0 : Value} {q : Path} {d : Nat}
+    (hF : callAt p d m (c.fn "Find") [kv] = .ok (m, some .null))
+    (hA : callAt p d m al [] = .ok (m1, some (.ptr q))) (hk : rdP m1 q key = some w0)
+    (hX : callAt p d (wrP m1 q key kv) xm [.ptr q] = .ok (m3, some (.bool false)))
+    (hD : callAt p d m3 del [.ptr q] = .ok (m4, none)) :
+    callAt p (d + 1) m (c.fn "GetOrCreate") [kv] = .error (.trap trapCreate) := by
+  suffices hx : ExK p (cl p (d + 1)) [ callTo "_r" (c.fn "Find") [rv "key"]
+      , when (isNull "_r" c.elem)
+        [ callTo "_r" al [], set (fx "_r" key) (rv "key"), callTo "_ok" xm [rv "_r"]
+        , when (lnot (rv "_ok")) [call del [rv "_r"], .trap trapCreate] ]
+      , ret (rv "_r") ]
+      (m.toStore [("key", kv), ("_r", .null), ("_ok", .bool false)])
+      (fun σ o => (fun _ _ => False) σ.toMem (outV o)) (· = trapCreate) by
+    rcases callAt_exk (d := d + 1) (R := fun _ _ => False) hlk getOrCreate_frame getOrCreate_body hx with ⟨_, _, -, h⟩ | ⟨k, rfl, h⟩
+    · exact h.elim
+    · exact h
+  refine exk_cons (x_call_some (d := d) rfl (args1 (ev_var rfl)) hF) ?_
+  refine exk_cond (ev_eq_null (x := "_r") rfl _ |>.trans rfl) ?_
+  simp only [if_true]
+  refine exk_blk (exk_cons (x_call_some (d := d) rfl rfl hA) ?_)
+  refine exk_cons (x_set_pq rfl hk (ev_var rfl)) ?_
+  refine exk_cons (x_call_some (d := d) rfl (args1 (ev_var rfl)) hX) ?_
+  refine exk_cond (β := true) rfl ?_
+  simp only [if_true]
+  refine exk_blk (exk_cons (x_call_none (d := d) (args1 (ev_var rfl)) hD) ?_)
+  exact exk_head rfl rfl
+
+/-- **`GetOrCreate(key)`, no memory**: when `Find` answers `NULL` and the
+pool's `Alloc` traps (`Tpool.alloc_trap`), so does the call. -/
+theorem getOrCreate_noMem {p : Program}
+    (hlk : lookupFun p (c.fn "GetOrCreate") = .ok (getOrCreateDef c del al xm key kt))
+    {m : Mem} {kv : Value} {d k : Nat}
+    (hF : callAt p d m (c.fn "Find") [kv] = .ok (m, some .null))
+    (hA : callAt p d m al [] = .error (.trap k)) :
+    callAt p (d + 1) m (c.fn "GetOrCreate") [kv] = .error (.trap k) := by
+  suffices hx : ExK p (cl p (d + 1)) [ callTo "_r" (c.fn "Find") [rv "key"]
+      , when (isNull "_r" c.elem)
+        [ callTo "_r" al [], set (fx "_r" key) (rv "key"), callTo "_ok" xm [rv "_r"]
+        , when (lnot (rv "_ok")) [call del [rv "_r"], .trap trapCreate] ]
+      , ret (rv "_r") ]
+      (m.toStore [("key", kv), ("_r", .null), ("_ok", .bool false)])
+      (fun σ o => (fun _ _ => False) σ.toMem (outV o)) (· = k) by
+    rcases callAt_exk (d := d + 1) (R := fun _ _ => False) hlk getOrCreate_frame getOrCreate_body hx with ⟨_, _, -, h⟩ | ⟨k', rfl, h⟩
+    · exact h.elim
+    · exact h
+  refine exk_cons (x_call_some (d := d) rfl (args1 (ev_var rfl)) hF) ?_
+  refine exk_cond (ev_eq_null (x := "_r") rfl _ |>.trans rfl) ?_
+  simp only [if_true]
+  exact exk_blk (exk_head rfl (x_call_trap (d := d) rfl hA))
+
+end goc
+
 end Amcc.Gen.Cascdel

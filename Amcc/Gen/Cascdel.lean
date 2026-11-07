@@ -18,6 +18,10 @@ which takes the row alone.
   (`docs/DIVERGENCE.md` §4.17).
 * chained `Thash`: bucket by bucket, the bucket's head while it has one (at
   most `n` times): the order of `amc`'s walk with a saved `next`.
+
+And `Thash.GetOrCreate(key)` (`tfunc_Thash_GetOrCreate`), which also calls
+the pool: for a root hash with a scalar key whose element has a root `Tpool`
+(`amc` emits it when the pool and the xref exist).
 -/
 
 namespace Amcc.Gen.Cascdel
@@ -49,5 +53,26 @@ def thashDef : FunDef :=
     , set (lv "_a") (c.rpf "buckets_elems")
     , .forN "_b" (.var "_nb") (blk
         [ loopW "_j" (.var "_k") (ne headE c.enul) [call del [headE]] ]) ]
+
+/-! ## `Thash.GetOrCreate` -/
+
+/-- `GetOrCreate`'s trap: `XrefMaybe` refused the new row (`amc`'s `vrfy`,
+`create_error`). -/
+def trapCreate : Nat := 7
+
+variable (al xm : Ident) (key : Ident) (kt : ScalarTy)
+
+/-- `E *GetOrCreate(key)` of a root `Thash` with a scalar key: `Find`; when
+it answers `NULL`, the pool's `Alloc`, the key, `XrefMaybe`, and on its
+refusal `Delete` and a trap. -/
+def getOrCreateDef : FunDef :=
+  c.fnR "GetOrCreate" [("key", .scalar kt)] (some c.eT) [ptrL "_r" c.elem, boolL "_ok"]
+    [ callTo "_r" (c.fn "Find") [rv "key"]
+    , when (isNull "_r" c.elem)
+      [ callTo "_r" al []
+      , set (fx "_r" key) (rv "key")
+      , callTo "_ok" xm [rv "_r"]
+      , when (lnot (rv "_ok")) [call del [rv "_r"], .trap trapCreate] ]
+    , ret (rv "_r") ]
 
 end Amcc.Gen.Cascdel
