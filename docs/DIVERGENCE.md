@@ -898,3 +898,14 @@ we have not yet lifted rather than positions we would defend. Its front end
 reads five of `amc`'s record types and eight of its thirty-five reftypes, and
 neither the front end nor the printer is proved — §3.1, §3.4 and §3.6 are the
 three unverified links in a chain whose middle is machine-checked.
+
+### 4.16 `Thash`: `FindX`, `FindRemove`, `Init` (card `thash-rest`)
+
+- `FindX` traps (`me_trap(6)`) where `amc`'s throws `key_error`.
+- `FindRemove` is `Find` then `Remove`, where `amc` walks the chain once with
+  a pointer to the previous link; the row taken out is the same (the first on
+  its chain with the key). AMCC emits it for every chained hash; `amc` only
+  with `dmmeta.findrem`.
+- Both answer an empty table (`n == 0`) at once.
+- No `Init`: the zero state is the empty table, with no buckets until the
+  first insert (`amc` allocates 4).
