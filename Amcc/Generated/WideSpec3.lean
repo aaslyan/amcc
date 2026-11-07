@@ -1,4 +1,5 @@
 import Amcc.Generated.Wide
+import Amcc.Gen.InlaryVarProof
 import Amcc.Generated.WideSpec1
 import Amcc.Generated.WideSpec2
 import Amcc.Gen.XrefIx
@@ -23,6 +24,7 @@ open CSubset Amcc.Gen Amcc.Logic
 theorem Desk_slot_lk_Find : lookupFun program (ctx_Desk_slot.fn "Find") = .ok (Inlary.findDef ctx_Desk_slot 3) := by rfl
 theorem Desk_slot_lk_qFind : lookupFun program (ctx_Desk_slot.fn "qFind") = .ok (Inlary.qFindDef ctx_Desk_slot) := by rfl
 theorem Desk_slot_lk_N : lookupFun program (ctx_Desk_slot.fn "N") = .ok (Inlary.nDef ctx_Desk_slot 3) := by rfl
+theorem Desk_slot_lk_Max : lookupFun program (ctx_Desk_slot.fn "Max") = .ok (Inlary.maxDef ctx_Desk_slot 3) := by rfl
 
 /-- `Desk_slot_N`: `Inlary.n_spec` for this field. -/
 theorem Desk_slot_N : type_of% (@Inlary.n_spec ctx_Desk_slot 3 program Desk_slot_lk_N) :=
@@ -35,6 +37,10 @@ theorem Desk_slot_Find : type_of% (@Inlary.find_spec ctx_Desk_slot 3 program Des
 /-- `Desk_slot_qFind`: `Inlary.qFind_spec` for this field. -/
 theorem Desk_slot_qFind : type_of% (@Inlary.qFind_spec ctx_Desk_slot program Desk_slot_lk_qFind) :=
   @Inlary.qFind_spec ctx_Desk_slot program Desk_slot_lk_qFind
+
+/-- `Desk_slot_Max`: `Inlary.max_spec` for this field. -/
+theorem Desk_slot_Max : type_of% (@Inlary.max_spec ctx_Desk_slot 3 program Desk_slot_lk_Max) :=
+  @Inlary.max_spec ctx_Desk_slot 3 program Desk_slot_lk_Max
 
 /-- No path below element `i` overlaps one below element `j ≠ i`: `Inlary.elem_disj`. -/
 theorem Desk_slot_disj (o : Path) {i j : Nat} (hij : i ≠ j) (s u : List PathStep) :

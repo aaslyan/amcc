@@ -75,6 +75,7 @@ import Amcc.Gen.ThashGrow
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
 import Amcc.Gen.InlaryProof
+import Amcc.Gen.InlaryVarProof
 import Amcc.Gen.TaryC
 import Amcc.Gen.TaryGrow
 import Amcc.Gen.TaryWrite

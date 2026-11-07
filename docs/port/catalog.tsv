@@ -184,26 +184,26 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Bheap	Upheap	23	emitted		
 3	Bheap	curs	23	todo		
 3	Bheap	unordcurs	23	todo		
-3	Inlary	AllocMem	20	todo		Allocate space for one element. If no memory available, return NULL.
-3	Inlary	Cmp	20	todo		
-3	Inlary	EmptyQ	20	todo		Return true if index is empty
-3	Inlary	Eq	20	todo		
-3	Inlary	Fill	20	todo		Set all elements of fixed array to value RHS
-3	Inlary	Find	20	todo		Look up row by row id. Return NULL if out of range
-3	Inlary	Getary	20	todo		
-3	Inlary	Init	20	todo		
-3	Inlary	Max	20	todo		
-3	Inlary	N	20	emitted		Return number of items in the array
-3	Inlary	Print	20	todo		
-3	Inlary	ReadStrptrMaybe	20	todo		Read array from string
-3	Inlary	RemoveAll	20	todo		Destroy all elements of Inlary
-3	Inlary	RemoveLast	20	todo		Delete last element of array. Do nothing if array is empty.
-3	Inlary	RowidFind	20	todo		find row by row id
-3	Inlary	Setary	20	todo		Set contents of fixed array to RHS; Input length is trimmed as necessary
-3	Inlary	Uninit	20	todo		
+3	Inlary	AllocMem	20	proved	inlary-rest	Allocate space for one element. If no memory available, return NULL.
+3	Inlary	Cmp	20	excluded	inlary-rest	
+3	Inlary	EmptyQ	20	proved	inlary-rest	Return true if index is empty
+3	Inlary	Eq	20	excluded	inlary-rest	
+3	Inlary	Fill	20	excluded	inlary-rest	Set all elements of fixed array to value RHS
+3	Inlary	Find	20	proved	inlary-rest	Look up row by row id. Return NULL if out of range
+3	Inlary	Getary	20	excluded	inlary-rest	
+3	Inlary	Init	20	excluded	inlary-rest	
+3	Inlary	Max	20	proved	inlary-rest	
+3	Inlary	N	20	proved	inlary-rest	Return number of items in the array
+3	Inlary	Print	20	todo	ssim-inlary	
+3	Inlary	ReadStrptrMaybe	20	todo	ssim-inlary	Read array from string
+3	Inlary	RemoveAll	20	proved	inlary-rest	Destroy all elements of Inlary
+3	Inlary	RemoveLast	20	proved	inlary-rest	Delete last element of array. Do nothing if array is empty.
+3	Inlary	RowidFind	20	excluded	inlary-rest	find row by row id
+3	Inlary	Setary	20	excluded	inlary-rest	Set contents of fixed array to RHS; Input length is trimmed as necessary
+3	Inlary	Uninit	20	excluded	inlary-rest	
 3	Inlary	curs	20	todo		
 3	Inlary	qFind	20	proved		'quick' Access row by row id. No bounds checking in release.
-3	Inlary	rowid_Get	20	todo		Compute row id of element given element's address
+3	Inlary	rowid_Get	20	proved	inlary-rest	Compute row id of element given element's address
 4	Charset	Match	23	todo		
 4	Lpool	AllocMem	10	todo		
 4	Lpool	FreeMem	10	todo		Free block of memory previously returned by Lpool.

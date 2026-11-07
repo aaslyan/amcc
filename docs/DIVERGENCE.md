@@ -879,6 +879,30 @@ one probe, which stops at the key or at the first empty slot.
   `amc` skips it under the root), `RowidFind` (C++ reflection), `qLast`
   (`amc`'s generator is empty), `curs` (card `cursors`).
 
+### 4.16 `Inlary`'s counted form (card `inlary-rest`)
+
+* **Storage `E f[max]` and `u32 f_n`.** `amc` keeps a counted `Inlary`
+  (`min < max`) in raw storage (`u128 f_data[…]`) and constructs elements in
+  place; C has no placement, so the room is an ordinary array whose unused
+  elements are zero. A schema with `min:0 max:k` that AMCC used to read as a
+  fixed array of `k` (`scripts/ssim/pool.ssim`) now gets `amc`'s counted
+  form: `N` is the count and `Find` checks it.
+* **`0 < min < max` is rejected** (`amc`'s `Init` preallocates `min`
+  elements; AMCC's zero state is empty). No corpus field has it.
+* **`rowid_Get` by a loop**: CSubset has no pointer subtraction, so it
+  compares `&f[_i]` with the row for every `_i < max` and returns the match;
+  a pointer to no element gives `0` (`amc`: undefined). `O(max)`.
+* **Types**: `N`, `Max`, `rowid_Get` return `u32`; `AllocMem` returns `E *`,
+  `qFind` a pointer and takes a `u32`; `Find` keeps `amc`'s `u64`. `Max`
+  takes no parent, as the fixed form's `N` already does.
+* **The destructor is `Unxref`**, as for `Lary` (§4.15).
+* Not generated: `Cmp`, `Eq` (need a `ccmp` and element comparison, which
+  AMCC does not generate), `Fill` (struct assignment is not in CSubset),
+  `Getary`, `Setary` (an `aryptr` of elements; CSubset's span is of bytes),
+  `Init` (zero is empty), `Uninit` (no destructors), `RowidFind` (C++
+  reflection); `Print`, `ReadStrptrMaybe` (an `ssim` card), `curs` (card
+  `cursors`).
+
 ---
 
 ## The honest summary

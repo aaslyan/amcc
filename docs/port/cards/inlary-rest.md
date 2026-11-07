@@ -12,7 +12,7 @@
 | reference template | `Lary` (`Amcc/Gen/Lary.lean`, `LaryRemove.lean`, `LaryAlloc.lean`): `AllocMem`/`AllocMaybe`/`Alloc`, `RemoveLast` calling `Unxref`, `RemoveAll`; the existing `Inlary` (`Amcc/Gen/InlaryProof.lean`): `elemP`, `ev_addr_elem`, `find_spec` |
 | shared files touched | `Schema.lean` (the `Inlary` arm, the pool order), `Statements.lean` (an `inlary-rest` section, the `Inlary` arms), `scripts/randschema.py`, `docs/API.md`, `docs/DIVERGENCE.md` |
 | budget | S1–S2 1.5 h, S3 0.5 h, S4 5 h, S5 1 h |
-| status | `S0` |
+| status | `proved` (2026-11-07; report `docs/port/reports/inlary-rest.md`) |
 
 ## 1. Scope
 
@@ -196,11 +196,11 @@ Counted (`RepN c bound m o n`, `ArrOk c bound m o`):
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] gates passed (`lake build`, `statements.sh`, `schema-proofs.sh --random 1 2 3 4 5`, `smoke.sh`, `fuzz.sh` with and without `FAULT=7`)
-- [ ] `docs/API.md` `Inlary` additions; `docs/DIVERGENCE.md` §4.16
-- [ ] report `docs/port/reports/inlary-rest.md`
+- [x] catalog rows set
+- [x] every theorem in §5.1 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] gates passed (`lake build`, `statements.sh`, `schema-proofs.sh --random 1 2 3 4 5`, `smoke.sh`, `fuzz.sh` with and without `FAULT=7`)
+- [x] `docs/API.md` `Inlary` additions; `docs/DIVERGENCE.md` §4.16
+- [x] report `docs/port/reports/inlary-rest.md`
 
 ## 8. Files to read
 

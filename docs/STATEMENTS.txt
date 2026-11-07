@@ -672,6 +672,76 @@ Amcc.Gen.Fbuf.writeAll_spec :
                           Amcc.Gen.Fbuf.Rep fld K k m' o (Amcc.Gen.Fbuf.writeM K v sv) ∧
                             Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
 
+Amcc.Gen.Inlary.allocMaybe_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "AllocMaybe") = Except.ok (Amcc.Gen.Inlary.allocMaybeDef c structs) →
+      CSubset.lookupFun p (c.fn "AllocMem") = Except.ok (Amcc.Gen.Inlary.allocMemDef c bound) →
+        Amcc.Gen.Tpool.ZOk c structs p →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Inlary.RepN c bound m o n →
+                Amcc.Gen.Inlary.ArrOk c bound m o →
+                  (n < bound →
+                      ∀ (w : List CSubset.PathStep × CSubset.Expr × CSubset.Value),
+                        w ∈ Amcc.Gen.Tpool.Zw structs c.elem →
+                          (CSubset.readMem m
+                                (Amcc.Gen.pathApp (Amcc.Gen.Inlary.elemP o c.fld n) w.fst)).isSome =
+                            true) →
+                    ∀ (d : Nat),
+                      ∃ m' v,
+                        Amcc.Logic.callAt p (d + 1) m (c.fn "AllocMaybe") (Amcc.Gen.argsV c o) =
+                            Except.ok (m', some v) ∧
+                          Amcc.Gen.Inlary.AllocMaybePost c structs bound m o n m' v
+
+Amcc.Gen.Inlary.allocMem_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "AllocMem") = Except.ok (Amcc.Gen.Inlary.allocMemDef c bound) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o n →
+            Amcc.Gen.Inlary.ArrOk c bound m o →
+              ∀ (d : Nat),
+                n = bound ∧
+                    Amcc.Logic.callAt p d m (c.fn "AllocMem") (Amcc.Gen.argsV c o) =
+                      Except.ok (m, some CSubset.Value.null) ∨
+                  n < bound ∧
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (c.fn "AllocMem") (Amcc.Gen.argsV c o) =
+                          Except.ok
+                            (m', some (CSubset.Value.ptr (Amcc.Gen.Inlary.elemP o c.fld n))) ∧
+                        Amcc.Gen.Inlary.RepN c bound m' o (n + 1) ∧
+                          Amcc.Gen.Inlary.ArrOk c bound m' o ∧
+                            Amcc.Logic.PWrites
+                              (fun x => x = CSubset.fldPath o (Amcc.Gen.Inlary.nF c)) m m'
+
+Amcc.Gen.Inlary.alloc_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tpool.allocDef c) →
+      CSubset.lookupFun p (c.fn "AllocMaybe") =
+          Except.ok (Amcc.Gen.Inlary.allocMaybeDef c structs) →
+        CSubset.lookupFun p (c.fn "AllocMem") = Except.ok (Amcc.Gen.Inlary.allocMemDef c bound) →
+          Amcc.Gen.Tpool.ZOk c structs p →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+              Amcc.Gen.OwnerAt c o →
+                Amcc.Gen.Inlary.RepN c bound m o n →
+                  Amcc.Gen.Inlary.ArrOk c bound m o →
+                    (n < bound →
+                        ∀ (w : List CSubset.PathStep × CSubset.Expr × CSubset.Value),
+                          w ∈ Amcc.Gen.Tpool.Zw structs c.elem →
+                            (CSubset.readMem m
+                                  (Amcc.Gen.pathApp (Amcc.Gen.Inlary.elemP o c.fld n)
+                                    w.fst)).isSome =
+                              true) →
+                      ∀ (d : Nat),
+                        n = bound ∧
+                            Amcc.Logic.callAt p (d + 2) m (c.fn "Alloc") (Amcc.Gen.argsV c o) =
+                              Except.error (CSubset.Err.trap Amcc.Gen.trapNoMem) ∨
+                          ∃ m' q,
+                            Amcc.Logic.callAt p (d + 2) m (c.fn "Alloc") (Amcc.Gen.argsV c o) =
+                                Except.ok (m', some (CSubset.Value.ptr q)) ∧
+                              Amcc.Gen.Inlary.AllocMaybePost c structs bound m o n m'
+                                (CSubset.Value.ptr q)
+
 Amcc.Gen.Inlary.elem_disj :
   ∀ {o : CSubset.Path} {f : CSubset.Ident} {i j : Nat},
     i ≠ j →
@@ -679,6 +749,33 @@ Amcc.Gen.Inlary.elem_disj :
         (Amcc.Gen.pathApp (Amcc.Gen.Inlary.elemP o f i) s).overlaps
             (Amcc.Gen.pathApp (Amcc.Gen.Inlary.elemP o f j) t) =
           false
+
+Amcc.Gen.Inlary.emptyQ_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "EmptyQ") = Except.ok (Amcc.Gen.Inlary.emptyQDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o n →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "EmptyQ") (Amcc.Gen.argsV c o) =
+                Except.ok (m, some (CSubset.Value.bool (decide (n = 0))))
+
+Amcc.Gen.Inlary.findV_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Inlary.findVDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o n →
+            Amcc.Gen.Inlary.ArrOk c bound m o →
+              ∀ (i : UInt64) (d : Nat),
+                Amcc.Logic.callAt p d m (c.fn "Find")
+                    (Amcc.Gen.argsV c o ++ [CSubset.Value.u64 i]) =
+                  Except.ok
+                    (m,
+                      some
+                        (if i.toNat < n then
+                          CSubset.Value.ptr (Amcc.Gen.Inlary.elemP o c.fld i.toNat)
+                        else CSubset.Value.null))
 
 Amcc.Gen.Inlary.find_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
@@ -764,6 +861,23 @@ Amcc.Gen.Inlary.insert_keeps :
                                         [CSubset.Value.ptr q]) =
                                     Except.error (CSubset.Err.trap k)
 
+Amcc.Gen.Inlary.max_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Max") = Except.ok (Amcc.Gen.Inlary.maxDef c bound) →
+      ∀ (m : CSubset.Mem) (d : Nat),
+        Amcc.Logic.callAt p d m (c.fn "Max") [] =
+          Except.ok (m, some (CSubset.Value.u32 bound.toUInt32))
+
+Amcc.Gen.Inlary.nV_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Inlary.nVDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o n →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "N") (Amcc.Gen.argsV c o) =
+                Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat n)))
+
 Amcc.Gen.Inlary.n_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
     CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Inlary.nDef c bound) →
@@ -785,6 +899,88 @@ Amcc.Gen.Inlary.qFind_spec :
                         (Amcc.Gen.argsV c o ++ [CSubset.Value.u32 i]) =
                       Except.ok
                         (m, some (CSubset.Value.ptr (Amcc.Gen.Inlary.elemP o c.fld i.toNat)))
+
+Amcc.Gen.Inlary.removeAll_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program} {u : CSubset.Ident},
+    CSubset.lookupFun p (c.fn "RemoveAll") = Except.ok (Amcc.Gen.Inlary.removeAllDef c (some u)) →
+      CSubset.lookupFun p (c.fn "RemoveLast") =
+          Except.ok (Amcc.Gen.Inlary.removeLastDef c (some u)) →
+        CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Inlary.RepN c bound m o n →
+                Amcc.Gen.Inlary.ArrOk c bound m o →
+                  ∀ {d : Nat},
+                    (∀ (m : CSubset.Mem) (n : Nat),
+                        Amcc.Gen.Inlary.RepN c bound m o n →
+                          Amcc.Gen.Inlary.ArrOk c bound m o →
+                            0 < n →
+                              ∃ m1,
+                                Amcc.Logic.callAt p d m u
+                                      [CSubset.Value.ptr (Amcc.Gen.Inlary.elemP o c.fld (n - 1))] =
+                                    Except.ok (m1, none) ∧
+                                  Amcc.Gen.Inlary.RepN c bound m1 o n ∧
+                                    Amcc.Gen.Inlary.ArrOk c bound m1 o) →
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 2) m (c.fn "RemoveAll") (Amcc.Gen.argsV c o) =
+                            Except.ok (m', none) ∧
+                          Amcc.Gen.Inlary.RepN c bound m' o 0 ∧ Amcc.Gen.Inlary.ArrOk c bound m' o
+
+Amcc.Gen.Inlary.removeAll_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "RemoveAll") = Except.ok (Amcc.Gen.Inlary.removeAllDef c none) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o n →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (c.fn "RemoveAll") (Amcc.Gen.argsV c o) =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Inlary.RepN c bound m' o 0 ∧
+                    Amcc.Logic.PWrites (fun x => x = CSubset.fldPath o (Amcc.Gen.Inlary.nF c)) m m'
+
+Amcc.Gen.Inlary.removeLast_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program} {u : CSubset.Ident},
+    CSubset.lookupFun p (c.fn "RemoveLast") = Except.ok (Amcc.Gen.Inlary.removeLastDef c (some u)) →
+      CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef c) →
+        ∀ {m m1 : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Inlary.RepN c bound m o n →
+              Amcc.Gen.Inlary.ArrOk c bound m o →
+                0 < n →
+                  ∀ {d : Nat},
+                    Amcc.Logic.callAt p d m u
+                          [CSubset.Value.ptr (Amcc.Gen.Inlary.elemP o c.fld (n - 1))] =
+                        Except.ok (m1, none) →
+                      Amcc.Gen.Inlary.RepN c bound m1 o n →
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 1) m (c.fn "RemoveLast") (Amcc.Gen.argsV c o) =
+                              Except.ok (m', none) ∧
+                            Amcc.Gen.Inlary.RepN c bound m' o (n - 1) ∧
+                              Amcc.Logic.PWrites
+                                (fun x => x = CSubset.fldPath o (Amcc.Gen.Inlary.nF c)) m1 m'
+
+Amcc.Gen.Inlary.removeLast_empty :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program} {u : CSubset.Ident},
+    CSubset.lookupFun p (c.fn "RemoveLast") = Except.ok (Amcc.Gen.Inlary.removeLastDef c (some u)) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o 0 →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "RemoveLast") (Amcc.Gen.argsV c o) = Except.ok (m, none)
+
+Amcc.Gen.Inlary.removeLast_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "RemoveLast") = Except.ok (Amcc.Gen.Inlary.removeLastDef c none) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o n →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (c.fn "RemoveLast") (Amcc.Gen.argsV c o) =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Inlary.RepN c bound m' o (n - 1) ∧
+                    Amcc.Logic.PWrites (fun x => x = CSubset.fldPath o (Amcc.Gen.Inlary.nF c)) m m'
 
 Amcc.Gen.Inlary.remove_keeps :
   ∀ {p : CSubset.Program} {ci : Amcc.Gen.FieldCtx} (S : Amcc.Gen.Xref.IxSpec p ci) {O : CSubset.Path}
@@ -810,6 +1006,28 @@ Amcc.Gen.Inlary.remove_keeps :
                               Except.ok (m', none) ∧
                             S.Rep m' (Amcc.Gen.Inlary.elemP O f i) (S.del vi q) ∧
                               S.Rep m' (Amcc.Gen.Inlary.elemP O f j) vj
+
+Amcc.Gen.Inlary.repN_reads :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {m m' : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+    Amcc.Gen.Inlary.RepN c bound m o n →
+      CSubset.readMem m' (CSubset.fldPath o (Amcc.Gen.Inlary.nF c)) =
+          CSubset.readMem m (CSubset.fldPath o (Amcc.Gen.Inlary.nF c)) →
+        Amcc.Gen.Inlary.RepN c bound m' o n
+
+Amcc.Gen.Inlary.rowidGet_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "rowid_Get") = Except.ok (Amcc.Gen.Inlary.rowidGetDef c bound) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {n : Nat},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Inlary.RepN c bound m o n →
+            Amcc.Gen.Inlary.ArrOk c bound m o →
+              ∀ {k : Nat},
+                k < bound →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (c.fn "rowid_Get")
+                        (Amcc.Gen.argsV c o ++
+                          [CSubset.Value.ptr (Amcc.Gen.Inlary.elemP o c.fld k)]) =
+                      Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat k)))
 
 Amcc.Gen.Lary.allocMaybe_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},

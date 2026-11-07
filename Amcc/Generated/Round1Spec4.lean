@@ -1,4 +1,5 @@
 import Amcc.Generated.Round1
+import Amcc.Gen.InlaryVarProof
 import Amcc.Generated.Round1Spec1
 import Amcc.Gen.XrefIx
 import Amcc.Gen.XrefBheap
@@ -22,6 +23,7 @@ open CSubset Amcc.Gen Amcc.Logic
 theorem Root_group_lk_Find : lookupFun program (ctx_Root_group.fn "Find") = .ok (Inlary.findDef ctx_Root_group 2) := by rfl
 theorem Root_group_lk_qFind : lookupFun program (ctx_Root_group.fn "qFind") = .ok (Inlary.qFindDef ctx_Root_group) := by rfl
 theorem Root_group_lk_N : lookupFun program (ctx_Root_group.fn "N") = .ok (Inlary.nDef ctx_Root_group 2) := by rfl
+theorem Root_group_lk_Max : lookupFun program (ctx_Root_group.fn "Max") = .ok (Inlary.maxDef ctx_Root_group 2) := by rfl
 
 /-- `Root_group_N`: `Inlary.n_spec` for this field. -/
 theorem Root_group_N : type_of% (@Inlary.n_spec ctx_Root_group 2 program Root_group_lk_N) :=
@@ -34,6 +36,10 @@ theorem Root_group_Find : type_of% (@Inlary.find_spec ctx_Root_group 2 program R
 /-- `Root_group_qFind`: `Inlary.qFind_spec` for this field. -/
 theorem Root_group_qFind : type_of% (@Inlary.qFind_spec ctx_Root_group program Root_group_lk_qFind) :=
   @Inlary.qFind_spec ctx_Root_group program Root_group_lk_qFind
+
+/-- `Root_group_Max`: `Inlary.max_spec` for this field. -/
+theorem Root_group_Max : type_of% (@Inlary.max_spec ctx_Root_group 2 program Root_group_lk_Max) :=
+  @Inlary.max_spec ctx_Root_group 2 program Root_group_lk_Max
 
 /-- No path below element `i` overlaps one below element `j ≠ i`: `Inlary.elem_disj`. -/
 theorem Root_group_disj (o : Path) {i j : Nat} (hij : i ≠ j) (s u : List PathStep) :
