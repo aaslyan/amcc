@@ -7,7 +7,7 @@ Drawn from the in-scope reftypes and records: a root holding a pool per row
 ctype; row ctypes with a key, scalar fields, up-pointers to earlier row
 ctypes, plain pointers (Ptr) and struct-valued fields; an inline array of
 two elements (Inlary of a ctype) whose elements own indexes; index fields
-(Llist, Rbtree, Thash, Bheap, Tary) on the root or on a ctype an element
+(Llist, Rbtree, Thash, Bheap, Tary, Lary) on the root or on a ctype an element
 points up to; an xref for every index field,
 with a random insertion condition and the up-pointer as its via; inline
 strings (Smallstr, rpascal or rightpad) on row ctypes, drawn from a second
@@ -108,6 +108,13 @@ def main():
         attrs.append("dmmeta.tary  field:Root.rec  aliased:N")
     for r in rows:
         fields.append(("Root", f"{r.lower()}_pool", r, "Tpool"))
+    # card `lary`: level arrays of records, on the root and on a row ctype
+    # (a stream of their own, so the other draws of a seed are unchanged)
+    lrnd = random.Random(seed * 15485863 + 7)
+    if lrnd.random() < 0.5:
+        fields.append(("Root", "lrec", "Rec", "Lary"))
+    if lrnd.random() < 0.4:
+        fields.append((lrnd.choice(rows), "lrec", "Rec", "Lary"))
     srnd = random.Random(seed * 7919 + 1)
     xrnd = random.Random(seed * 15485863 + 5)
     for r in rows:

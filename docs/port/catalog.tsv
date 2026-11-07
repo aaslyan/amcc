@@ -38,19 +38,19 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 1	Fbuf	WriteMsg	13	excluded	fbuf	Msgbuf only (length-framed messages are not generated)
 1	Fbuf	WriteReserve	13	excluded	fbuf	growth: the buffer is of fixed capacity; WriteAll returns false when full
 1	Fbuf	Msg	13	proved	fbuf	AMCC's: the current message as a span (GetMsg returns bool)
-2	Lary	AllocMem	388	todo		Allocate space for one element. If no memory available, return NULL.
-2	Lary	EmptyQ	388	todo		Return true if index is empty
-2	Lary	Find	388	todo		Look up row by row id. Return NULL if out of range
-2	Lary	Init	388	todo		
-2	Lary	Last	388	todo		Return pointer to last element of array, or NULL if array is empty
-2	Lary	N	388	todo		Return number of items in the pool
-2	Lary	RemoveAll	388	todo		Remove all elements from Lary
-2	Lary	RemoveLast	388	todo		Delete last element of array. Do nothing if array is empty.
-2	Lary	RowidFind	388	todo		find row by row id
-2	Lary	Uninit	388	todo		
+2	Lary	AllocMem	388	proved	lary	Allocate space for one element. If no memory available, return NULL.
+2	Lary	EmptyQ	388	proved	lary	Return true if index is empty
+2	Lary	Find	388	proved	lary	Look up row by row id. Return NULL if out of range
+2	Lary	Init	388	excluded	lary	
+2	Lary	Last	388	proved	lary	Return pointer to last element of array, or NULL if array is empty
+2	Lary	N	388	proved	lary	Return number of items in the pool
+2	Lary	RemoveAll	388	proved	lary	Remove all elements from Lary
+2	Lary	RemoveLast	388	proved	lary	Delete last element of array. Do nothing if array is empty.
+2	Lary	RowidFind	388	excluded	lary	find row by row id
+2	Lary	Uninit	388	excluded	lary	
 2	Lary	curs	388	todo		
-2	Lary	qFind	388	todo		'quick' Access row by row id. No bounds checking.
-2	Lary	qLast	388	todo		Return reference to last element of array. No bounds checking
+2	Lary	qFind	388	proved	lary	'quick' Access row by row id. No bounds checking.
+2	Lary	qLast	388	excluded	lary	Return reference to last element of array. No bounds checking
 2	Thash	AbsReserve	236	proved		Reserve enough room for exacty N elements. Return success code.
 2	Thash	Cascdel	236	todo		Delete all rows reachable through the hash index
 2	Thash	EmptyQ	236	todo		Return true if hash is empty

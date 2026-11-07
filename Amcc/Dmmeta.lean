@@ -1152,7 +1152,8 @@ checks and generates from the sorted schema. -/
 def Ctype.layoutDeps (c : Ctype) : List Ident :=
   -- A `Tary` holds a pointer to an array of its elements, and C wants the
   -- element type complete there, so it orders like an embedding.
-  c.fields.filterMap (fun f => if f.reftype.layoutDep || f.reftype == .Tary then some f.arg else none)
+  -- (card `lary`: so does a `Lary`'s level pointer.)
+  c.fields.filterMap (fun f => if f.reftype.layoutDep || f.reftype == .Tary || f.reftype == .Lary then some f.arg else none)
 
 /-- One round of the stable sort: the first ctype all of whose embedded ctypes
 are placed (or are not declared here). -/

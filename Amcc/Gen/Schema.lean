@@ -5,6 +5,7 @@ import Amcc.Gen.Thash
 import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
 import Amcc.Gen.Ptrary
+import Amcc.Gen.Lary
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -164,6 +165,7 @@ def generated : Reftype → Bool
   | .Varlen => true
   -- card `fbuf`
   | .Fbuf => true
+  | .Lary => true   -- card `lary`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -208,6 +210,8 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Ptrary => .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
+  -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
+  | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))
   | .Inlary =>
     match (d.find? ix.field.arg).bind Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
     | none, some n => .ok (Inlary.emit c n)
@@ -300,8 +304,10 @@ def genSchema (d0 : Db) : Except String Program := do
       Templates.Layout.addFields ix.ctx.elem em.elemFields (Templates.Layout.addFields ix.ctx.owner em.ownerFields ss)) base
   -- pass 2: the functions, against the final structs
   let emits ← ixs.mapM (emitField full structs unxrefOf)
-  let pools := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype == .Tpool)
-  let rest := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype != .Tpool)
+  -- card `lary`: a `Lary` comes after the xrefs, as a pool does
+  let isPool (r : Reftype) : Bool := r == .Tpool || r == .Lary
+  let pools := (ixs.zip emits).filter (fun (ix, _) => isPool ix.field.reftype)
+  let rest := (ixs.zip emits).filter (fun (ix, _) => !isPool ix.field.reftype)
   let xfuns := xrefs.flatMap (fun (e, xs) => [xrefMaybeDef e xs, unxrefDef e xs])
   -- card `ssim-read`: an `i64` sorts unsigned in the ordered indexes
   for a in full.attrs do

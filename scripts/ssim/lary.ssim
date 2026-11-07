@@ -1,0 +1,30 @@
+dmmeta.ctype  ctype:Db     comment:"Root: two level arrays and a pool of books"
+dmmeta.ctype  ctype:Order  comment:"An order, in a hash and a list"
+dmmeta.ctype  ctype:Tick   comment:"A tick, in no index"
+dmmeta.ctype  ctype:Book   comment:"A pooled row owning a level array"
+dmmeta.ctype  ctype:Level  comment:"A price level of a book"
+
+dmmeta.field  field:Order.id     arg:u64   reftype:Pkey   comment:"Unique id: the hash's key"
+dmmeta.field  field:Order.qty    arg:u32   reftype:Val    comment:"Payload"
+dmmeta.field  field:Order.open   arg:bool  reftype:Val    comment:"Listed in Db.zd_open"
+
+dmmeta.field  field:Tick.t       arg:u64   reftype:Val    comment:"Payload"
+dmmeta.field  field:Tick.px      arg:u32   reftype:Val    comment:"Payload"
+
+dmmeta.field  field:Level.px     arg:u64   reftype:Val    comment:"Price"
+dmmeta.field  field:Level.qty    arg:u64   reftype:Val    comment:"Quantity"
+
+dmmeta.field  field:Book.id      arg:u64   reftype:Pkey   comment:"Book id"
+dmmeta.field  field:Book.level   arg:Level reftype:Lary   comment:"The book's levels (row-owned)"
+
+dmmeta.field  field:Db.order     arg:Order reftype:Lary   comment:"Order rows: the element has xrefs"
+dmmeta.field  field:Db.tick      arg:Tick  reftype:Lary   comment:"Tick rows: no xrefs"
+dmmeta.field  field:Db.book_pool arg:Book  reftype:Tpool  comment:"Book rows"
+dmmeta.field  field:Db.ind_order arg:Order reftype:Thash  comment:"Orders by id"
+dmmeta.field  field:Db.zd_open   arg:Order reftype:Llist  comment:"Open orders"
+
+dmmeta.thash  field:Db.ind_order  hashfld:Order.id  unique:Y
+dmmeta.xref   field:Db.ind_order  inscond:true  via:""
+dmmeta.xref   field:Db.zd_open    inscond:row.open  via:""
+
+amcc.root  ctype:Db  comment:""
