@@ -663,6 +663,7 @@ Amcc.Gen.BheapC.Bh.upheap_spec :
                                               (Amcc.Gen.BheapModel.up (t.kf m) x A i).snd ∧
                                             Amcc.Logic.PWrites (t.walkW R b) m m' ∧
                                               (m.Fresh → m'.Fresh)
+
 Amcc.Gen.Cascdel.getOrCreate_created :
   ∀ {c : Amcc.Gen.FieldCtx} {del al xm key : CSubset.Ident} {kt : CSubset.ScalarTy}
     {p : CSubset.Program},
