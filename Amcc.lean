@@ -24,6 +24,9 @@ import Amcc.Gen.SmallstrProof
 import Amcc.Gen.PtraryProof
 import Amcc.Gen.BheapSet
 import Amcc.Gen.PtraryHIns
+-- card `cursors`
+import Amcc.Gen.CursAI
+import Amcc.Gen.CursL
 
 /-!
 # AMCC — a verified schema-to-C generator

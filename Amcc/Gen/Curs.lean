@@ -90,13 +90,15 @@ def arrFuns (nArgs : List Expr) : List FunDef := [aResetDef c k, aValidQDef c k 
 def lStruct (del : Bool) : StructDef :=
   { name := sN c k, fields := [("row", .ptr (.strct c.elem))] ++ (if del then [("next", .ptr (.strct c.elem))] else []) }
 
-/-- `delcurs`: the row after `_r`, when there is one. -/
+/-- `delcurs`: the row after `_r`, when there is one. Every cursor function
+reads the structure before it writes the cursor, so that its proof needs
+nothing of where the cursor lives. -/
 def lPrefetch : List Stmt :=
   [when (notNull "_r" c.elem) [callTo "_n" (c.fn "Next") [rv "_r"], set (cf "next") (rv "_n")]]
 
 def lResetDef (del : Bool) : FunDef :=
   resetDef c k ([ptrL "_r" c.elem] ++ (if del then [ptrL "_n" c.elem] else []))
-    ([callTo "_r" (c.fn "First") c.args, set (cf "row") (rv "_r")] ++ (if del then lPrefetch c else []))
+    ([callTo "_r" (c.fn "First") c.args] ++ (if del then lPrefetch c else []) ++ [set (cf "row") (rv "_r")])
 
 def lValidQDef : FunDef := fnC c k "ValidQ" (some (.scalar .bool)) [] [ret (ne (rc "row") c.enul)]
 def lAccessDef : FunDef := fnC c k "Access" (some c.eT) [] [ret (rc "row")]
@@ -104,7 +106,7 @@ def lAccessDef : FunDef := fnC c k "Access" (some c.eT) [] [ret (rc "row")]
 def lNextDef (del : Bool) : FunDef :=
   if del then
     fnC c k "Next" none [ptrL "_r" c.elem, ptrL "_n" c.elem]
-      ([set (lv "_r") (rc "next"), set (cf "row") (rv "_r")] ++ lPrefetch c)
+      ([set (lv "_r") (rc "next")] ++ lPrefetch c ++ [set (cf "row") (rv "_r")])
   else
     fnC c k "Next" none [ptrL "_r" c.elem, ptrL "_n" c.elem]
       [set (lv "_r") (rc "row"), callTo "_n" (c.fn "Next") [rv "_r"], set (cf "row") (rv "_n")]
