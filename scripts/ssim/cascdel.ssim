@@ -13,7 +13,7 @@ dmmeta.field  field:Tag.id          arg:u32     reftype:Pkey      comment:"Tag i
 
 dmmeta.field  field:Parent.id        arg:u64    reftype:Pkey      comment:"Parent id"
 dmmeta.field  field:Parent.zd_child  arg:Child  reftype:Llist     comment:"The parent's children (row-owned)"
-dmmeta.field  field:Parent.c_child   arg:Child  reftype:Ptrary    comment:"The parent's children, as an array (row-owned; no xref over a Ptrary yet, so no cascdel)"
+dmmeta.field  field:Parent.c_child   arg:Child  reftype:Ptrary    comment:"The parent's children, as an array (row-owned)"
 dmmeta.field  field:Parent.ind_kind  arg:Child  reftype:Thash     comment:"The parent's children by kind (row-owned, unique:N)"
 
 dmmeta.field  field:Db.parent_pool  arg:Parent  reftype:Tpool  comment:"Parent rows"
@@ -38,11 +38,13 @@ dmmeta.xref  field:Db.ind_tag        inscond:true       via:""
 dmmeta.xref  field:Db.ind_tagid      inscond:true       via:""
 dmmeta.xref  field:Parent.zd_child   inscond:true       via:Child.p_parent
 dmmeta.xref  field:Parent.ind_kind   inscond:true       via:Child.p_parent
+dmmeta.xref  field:Parent.c_child    inscond:true       via:Child.p_parent
 
 dmmeta.cascdel  field:Db.ind_child      comment:""
 dmmeta.cascdel  field:Db.zd_live        comment:""
 dmmeta.cascdel  field:Db.ind_tag        comment:""
 dmmeta.cascdel  field:Parent.zd_child   comment:""
 dmmeta.cascdel  field:Parent.ind_kind   comment:""
+dmmeta.cascdel  field:Parent.c_child    comment:""
 
 amcc.root  ctype:Db  comment:""

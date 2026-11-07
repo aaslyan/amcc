@@ -65,7 +65,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Thash	Reserve	236	proved		Reserve enough room in the hash for N more elements. Return success code.
 2	Thash	Uninit	236	excluded	cascdel	
 2	Thash	curs	236	todo	cursors	
-2	Ptrary	Cascdel	135	todo	cascdel	Delete all elements pointed to by the index.
+2	Ptrary	Cascdel	135	proved	cascdel	Delete all elements pointed to by the index.
 2	Ptrary	EmptyQ	135	proved	ptrary	Return true if index is empty
 2	Ptrary	Find	135	proved	ptrary	Look up row by row id. Return NULL if out of range
 2	Ptrary	First	135	proved	ptrary-rest	
