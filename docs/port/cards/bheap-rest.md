@@ -61,10 +61,10 @@ Divergences (each a line in `docs/DIVERGENCE.md` §4.16):
 2. **`ReheapFirst` calls `Reheap`** on the first row (its `Upheap` from 0
    returns at once, so the steps are `amc`'s), and on an empty heap returns
    `0` with nothing written (`amc`: undefined).
-3. **`Set` and `SetIfBetter` are generated for every `Bheap`** and do not
-   consult the `inscond`: `Set` is `amc`'s `inscond:true` case (key, then
-   `Reheap`). `amc` generates them only for a non-trivial `inscond`
-   (`NeedSetQ`), whose `Remove` branch is left to card `bheap-set-inscond`.
+3. **`Set` and `SetIfBetter` are generated for every `Bheap`** and
+   read the field's `inscond` (`true` without an xref); `amc` generates them
+   only for a non-trivial one (`NeedSetQ`). When it fails, the old key is put
+   back around `Remove` (which does not read it), so the result is `amc`'s.
    Their names are the field's (`<owner>_<field>_Set`), not the sort
    field's (`amc`: `<sortfld>_Set`).
 4. **`ElemLt` and `ElemLtval` take no parent** (`amc`'s only `(void)` it).
@@ -103,7 +103,10 @@ uint32_t Reheap(parent, E *row) {
   row->idx = _ni; _a = elems; (*_a)[_ni] = row; return _ni;
 }
 uint32_t ReheapFirst(parent)         { if (n == 0) return 0; _a = elems; _r = (*_a)[_z]; _ni = Reheap(parent, _r); return _ni; }
-void     Set(parent, E *row, K new_key)  { row->key = new_key; Reheap(parent, row); }
+void     Set(parent, E *row, K new_key)  {
+  _k = row->key; row->key = new_key;
+  if (inscond) Reheap(parent, row); else { row->key = _k; Remove(parent, row); row->key = new_key; }
+}
 void     SetIfBetter(parent, E *row, K new_key) {
   _b = true; if (row->in) { _b = ElemLtval(row, new_key); _b = !_b; }
   if (_b) Set(parent, row, new_key);
