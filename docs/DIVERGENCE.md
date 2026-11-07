@@ -1029,3 +1029,25 @@ three unverified links in a chain whose middle is machine-checked.
   emits them, and `First`/`Last`, only for `heaplike:Y`, and so does AMCC.
 - Not generated: `Getary` (an `aryptr<E*>`; CSubset's span is of bytes),
   `Uninit` (AMCC runs no destructors).
+
+### 4.23 Byte arrays in the ssim line (card `ssim-arrays`)
+
+- A `Varlen` tail of bytes and a fixed `Inlary` of bytes are string fields
+  of the line, as `amc`'s `Inlary_Print` (`rhs << Getary`) makes them: one
+  attribute `f:<bytes>`. Reading takes at most the capacity of quote-safe
+  bytes (or `""`/`''`); a longer value or one with a byte `amc` would quote
+  is refused, where `amc` truncates and succeeds. The printer refuses a row
+  whose array holds such a byte (§3.10, 2); a fixed array prints all its
+  bytes, so it prints only when all are quote-safe (a zero byte is not).
+- A fixed byte `Inlary` reads zero-padded: the bytes after the value are
+  zero (the line reader resets every field first, §3.10, 4; `amc` copies
+  into a fresh row, the same).
+- The tail's ssim field reader is `C_f_ReadSsimMaybe`: the name
+  `C_f_ReadStrptrMaybe` is `Varlen`'s setter (card `varlen`), which takes
+  any bytes.
+- Rejected in a `cfmt` ctype: an `Inlary` of anything but bytes
+  (`amc.inlary_not_printed`, as `amc` without `cfmt.sep`, which AMCC does
+  not read); a counted byte `Inlary` (`min < max`: AMCC keeps no count for
+  an `Inlary` of a scalar); a `Tary` whose element has a `cfmt` (`amc`
+  prints it `t.0:"<tuple>"  t.1:…`, quoted tuples outside the unquoted
+  subset). `Tary.Print` and `Tary.ReadStrptrMaybe` are not generated.

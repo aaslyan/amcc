@@ -14,7 +14,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 1	Varlen	Getary	39	proved	varlen	Access var-length portion as an aryptr. Length is determined from one of the fields.
 1	Varlen	Init	39	proved	varlen	
 1	Varlen	N	39	proved	varlen	Return number of elements in varlen field
-1	Varlen	Print	39	todo	varlen-ssim	
+1	Varlen	Print	39	proved	ssim-arrays	a byte tail as one string attribute of C_Print (amc Inlary_Print: rhs << Getary)
 1	Varlen	ReadStrptrMaybe	39	proved	varlen	
 1	Varlen	curs	39	excluded	varlen	replaced by Getary and a loop over the span; no reference results in CSubset
 1	Fbuf	BeginRead	13	excluded	fbuf	file-descriptor I/O (epoll, Iohook): out of CSubset
@@ -141,8 +141,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Tary	Last	69	proved	tary-rest	Return pointer to last element of array, or NULL if array is empty
 3	Tary	Max	69	proved	tary-rest	Return max. number of items in the array
 3	Tary	N	69	proved		Return number of items in the array
-3	Tary	Print	69	todo	tary-ssim	
-3	Tary	ReadStrptrMaybe	69	todo	tary-ssim	
+3	Tary	Print	69	excluded	ssim-arrays	Tary elements are records: amc prints t.N:"<tuple>", quoted tuples outside the unquoted subset; a Tary of a cfmt element is rejected in a cfmt ctype
+3	Tary	ReadStrptrMaybe	69	excluded	ssim-arrays	as Tary.Print: one quoted tuple per element attribute
 3	Tary	Remove	69	proved	tary-rest	Remove item by index. If index outside of range, do nothing.
 3	Tary	RemoveAll	69	proved		
 3	Tary	RemoveLast	69	proved	tary-rest	Delete last element of array. Do nothing if array is empty.
@@ -194,8 +194,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Inlary	Init	20	excluded	inlary-rest	
 3	Inlary	Max	20	proved	inlary-rest	
 3	Inlary	N	20	proved	inlary-rest	Return number of items in the array
-3	Inlary	Print	20	todo	ssim-inlary	
-3	Inlary	ReadStrptrMaybe	20	todo	ssim-inlary	Read array from string
+3	Inlary	Print	20	proved	ssim-arrays	a fixed byte array (min = max) as one string attribute of C_Print; other elements rejected in a cfmt ctype (amc.inlary_not_printed)
+3	Inlary	ReadStrptrMaybe	20	proved	ssim-arrays	fixed byte array: at most N quote-safe bytes, zero-padded; C_a_ReadStrptrMaybe
 3	Inlary	RemoveAll	20	proved	inlary-rest	Destroy all elements of Inlary
 3	Inlary	RemoveLast	20	proved	inlary-rest	Delete last element of array. Do nothing if array is empty.
 3	Inlary	RowidFind	20	excluded	inlary-rest	find row by row id

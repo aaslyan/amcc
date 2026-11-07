@@ -34,6 +34,8 @@ def dflt : Kind → Val
   | .i64 => .int 0
   | .bool => .bool false
   | .str _ => .str []
+  | .tail _ => .str []
+  | .fixed n => .str (List.replicate n 0)
 
 def dflts (fs : List Fld) : Row := fs.map (fun f => dflt f.kind)
 
@@ -56,6 +58,13 @@ def readVal : Kind → List UInt8 → Option Val
     else if w = [78] ∨ w = [48] then some (.bool false) else none
   | .str n, w =>
     if w.length ≤ n ∧ findP (fun c => !isSafe c) w = w.length then some (.str w) else none
+  -- card `ssim-arrays`: a tail reads as a string of its capacity
+  | .tail n, w =>
+    if w.length ≤ n ∧ findP (fun c => !isSafe c) w = w.length then some (.str w) else none
+  -- card `ssim-arrays`: a fixed byte array reads zero-padded to its size
+  | .fixed n, w =>
+    if w.length ≤ n ∧ findP (fun c => !isSafe c) w = w.length
+    then some (.str (w ++ List.replicate (n - w.length) 0)) else none
 
 /-- The value after the first `:`, with `""` and `''` read as empty. -/
 def unquote (v : List UInt8) : List UInt8 :=
@@ -135,6 +144,8 @@ def ValidV : Kind → Val → Prop
   | .i64, .int i => -2 ^ 63 ≤ i ∧ i < 2 ^ 63
   | .bool, .bool _ => True
   | .str n, .str w => w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true
+  | .tail n, .str w => w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true
+  | .fixed n, .str w => w.length = n ∧ ∀ c ∈ w, isSafe c = true
   | _, _ => False
 
 /-- A valid row of format `fs`. -/
@@ -169,5 +180,22 @@ private def exFs : List Fld :=
 #guard printLine (b "S") exFs [.num 7, .str [], .int (-3), .bool false] =
   some (b "S  id:7  sym:\"\"  off:-3  on:N")
 #guard printLine (b "S") exFs [.num 7, .str (b "a b"), .int (-3), .bool false] = none
+
+-- card `ssim-arrays`: a `Varlen` tail is a string field of its capacity
+private def exTail : List Fld := [⟨b "id", "id", .u32⟩, ⟨b "text", "text", .tail 5⟩]
+
+#guard readLine (b "M") exTail (b "M id:1 text:hello") [] = (true, [.num 1, .str (b "hello")])
+#guard readLine (b "M") exTail (b "M text:toolong id:1") [] = (false, dflts exTail)
+#guard readLine (b "M") exTail (b "M text:\"\"") [] = (true, dflts exTail)
+#guard printLine (b "M") exTail [.num 1, .str []] = some (b "M  id:1  text:\"\"")
+#guard printLine (b "M") exTail [.num 1, .str (b "a\"b")] = none
+
+-- a fixed byte array of 3: zero-padded on reading, printed whole
+private def exFixed : List Fld := [⟨b "code", "code", .fixed 3⟩]
+
+#guard readLine (b "C") exFixed (b "C code:ab") [] = (true, [.str [97, 98, 0]])
+#guard readLine (b "C") exFixed (b "C code:abcd") [] = (false, dflts exFixed)
+#guard printLine (b "C") exFixed [.str (b "xyz")] = some (b "C  code:xyz")
+#guard printLine (b "C") exFixed [.str [97, 98, 0]] = none
 
 end Amcc.Gen.SsimModel
