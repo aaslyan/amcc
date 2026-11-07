@@ -140,7 +140,16 @@ def fbufSpecs : List Name :=
    ``Amcc.Gen.Fbuf.writeAll_n, ``Amcc.Gen.Fbuf.getMsg_msg, ``Amcc.Gen.Fbuf.writeAll_fits,
    ``Amcc.Gen.Fbuf.getMsg_line, ``Amcc.Gen.Fbuf.getMsg_none_line, ``Amcc.Gen.Fbuf.skipMsg_line]
 
+/-- card `inlary-rest`: `Max`, and the counted `Inlary` (`Gen/InlaryVarProof.lean`). -/
+def inlaryRestSpecs : List Name :=
+  [``Amcc.Gen.Inlary.max_spec, ``Amcc.Gen.Inlary.nV_spec, ``Amcc.Gen.Inlary.emptyQ_spec,
+   ``Amcc.Gen.Inlary.findV_spec, ``Amcc.Gen.Inlary.rowidGet_spec, ``Amcc.Gen.Inlary.allocMem_spec,
+   ``Amcc.Gen.Inlary.allocMaybe_spec, ``Amcc.Gen.Inlary.alloc_spec, ``Amcc.Gen.Inlary.removeLast_spec,
+   ``Amcc.Gen.Inlary.removeLast_empty, ``Amcc.Gen.Inlary.removeLast_after, ``Amcc.Gen.Inlary.removeAll_spec,
+   ``Amcc.Gen.Inlary.removeAll_after, ``Amcc.Gen.Inlary.repN_reads]
+
 def isSpec (n : Name) : Bool :=
+  inlaryRestSpecs.contains n ||   -- card `inlary-rest`
   fbufSpecs.contains n ||
   varlenSpecs.contains n ||
   spanSpecs.contains n ||

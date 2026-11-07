@@ -130,7 +130,7 @@ def program : Program :=
       (Rbtree.emit tr_Group_rb_bucket.c tr_Group_rb_bucket.key tr_Group_rb_bucket.kt).funs ++
       (Llist.emit ctx_Bucket_zd_item).funs ++
       (Llist.emit ctx_Owner_zd_item).funs ++
-      (Inlary.emit ctx_Root_group 2).funs ++
+      (Inlary.emitF ctx_Root_group 2).funs ++
       (Thash.emit th_Root_ind_item.c th_Root_ind_item.key th_Root_ind_item.kt).funs ++
       (Thash.emit th_Root_ind_owner.c th_Root_ind_owner.key th_Root_ind_owner.kt).funs ++
       (Ohash.emit oh_Root_ind_oitem.c oh_Root_ind_oitem.key oh_Root_ind_oitem.kt).funs ++
@@ -220,6 +220,7 @@ def program : Program :=
 * `Root_group_Find` — Inlary `Root.group`, operation `Find` — call specification in `Round1Spec4`
 * `Root_group_qFind` — Inlary `Root.group`, operation `qFind` — call specification in `Round1Spec4`
 * `Root_group_N` — Inlary `Root.group`, operation `N` — call specification in `Round1Spec4`
+* `Root_group_Max` — Inlary `Root.group`, operation `Max` — call specification in `Round1Spec4`
 * `Root_ind_item_Hash` — Thash `Root.ind_item`, operation `Hash` — call specification in `Round1Spec5`
 * `Root_ind_item_AbsReserve` — Thash `Root.ind_item`, operation `AbsReserve` — call specification in `Round1Spec5`
 * `Root_ind_item_Reserve` — Thash `Root.ind_item`, operation `Reserve` — call specification in `Round1Spec5`

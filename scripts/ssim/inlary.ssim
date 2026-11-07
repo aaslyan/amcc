@@ -1,0 +1,39 @@
+dmmeta.ctype  ctype:Db     comment:"Root: counted inline arrays, a fixed one, and a pool of books"
+dmmeta.ctype  ctype:Order  comment:"An order, in a hash and a list"
+dmmeta.ctype  ctype:Tick   comment:"A tick, in no index"
+dmmeta.ctype  ctype:Half   comment:"One of two fixed halves"
+dmmeta.ctype  ctype:Book   comment:"A pooled row owning a counted inline array"
+dmmeta.ctype  ctype:Level  comment:"A price level of a book"
+
+dmmeta.field  field:Order.id     arg:u64   reftype:Pkey   comment:"Unique id: the hash's key"
+dmmeta.field  field:Order.qty    arg:u32   reftype:Val    comment:"Payload"
+dmmeta.field  field:Order.open   arg:bool  reftype:Val    comment:"Listed in Db.zd_open"
+
+dmmeta.field  field:Tick.t       arg:u64   reftype:Val    comment:"Payload"
+dmmeta.field  field:Tick.px      arg:u32   reftype:Val    comment:"Payload"
+
+dmmeta.field  field:Half.side    arg:u32   reftype:Val    comment:"Payload"
+
+dmmeta.field  field:Level.px     arg:u64   reftype:Val    comment:"Price"
+dmmeta.field  field:Level.qty    arg:u64   reftype:Val    comment:"Quantity"
+
+dmmeta.field  field:Book.id      arg:u64   reftype:Pkey   comment:"Book id"
+dmmeta.field  field:Book.level   arg:Level reftype:Inlary comment:"The book's levels (row-owned, counted)"
+
+dmmeta.field  field:Db.order     arg:Order reftype:Inlary comment:"Order rows: counted, the element has xrefs"
+dmmeta.field  field:Db.tick      arg:Tick  reftype:Inlary comment:"Tick rows: counted, no xrefs"
+dmmeta.field  field:Db.half      arg:Half  reftype:Inlary comment:"Two halves: fixed"
+dmmeta.field  field:Db.book_pool arg:Book  reftype:Tpool  comment:"Book rows"
+dmmeta.field  field:Db.ind_order arg:Order reftype:Thash  comment:"Orders by id"
+dmmeta.field  field:Db.zd_open   arg:Order reftype:Llist  comment:"Open orders"
+
+dmmeta.inlary  field:Book.level  min:0  max:5   comment:""
+dmmeta.inlary  field:Db.order    min:0  max:12  comment:""
+dmmeta.inlary  field:Db.tick     min:0  max:3   comment:""
+dmmeta.inlary  field:Db.half     min:2  max:2   comment:""
+
+dmmeta.thash  field:Db.ind_order  hashfld:Order.id  unique:Y
+dmmeta.xref   field:Db.ind_order  inscond:true  via:""
+dmmeta.xref   field:Db.zd_open    inscond:row.open  via:""
+
+amcc.root  ctype:Db  comment:""

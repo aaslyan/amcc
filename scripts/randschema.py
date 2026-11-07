@@ -144,6 +144,15 @@ def main():
             fields.append((o, name, frnd.choice(["char", "u8"]), "Fbuf"))
             attrs.append(f"dmmeta.fbuf  field:{o}.{name}  max:{frnd.randint(1, 24)}  fbuftype:{ty}"
                          "  insready:\"\"  inseof:\"\"  iotype:nofd  comment:\"\"")
+    # card `inlary-rest`: a counted inline array (min 0 < max), from a fifth stream
+    irnd = random.Random(seed * 104729 + 5)
+    if irnd.random() < 0.5:
+        out.append('dmmeta.ctype  ctype:Slot  comment:"An element of a counted inline array"')
+        fields.append(("Slot", "v", irnd.choice(["u64", "u32"]), "Val"))
+        o = irnd.choice(rows + ["Root"])
+        fields.append((o, "slot", "Slot", "Inlary"))
+        attrs.append(f"dmmeta.inlary  field:{o}.slot  min:0  max:{irnd.randint(1, 8)}  comment:\"\"")
+
     # card `varlen`: a byte tail, last on its row, from a third stream
     vrnd = random.Random(seed * 104729 + 3)
     for r in rows:

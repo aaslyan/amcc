@@ -26,7 +26,7 @@ namespace Generated.wide
  "Slot_rb_fill_LowerBound", "Slot_rb_fill_InsertImpl", "Slot_rb_fill_RemoveImpl", "Slot_rb_fill_Insert",
  "Slot_rb_fill_Remove", "Slot_rb_fill_First", "Slot_rb_fill_Last", "Slot_rb_fill_Next", "Slot_rb_fill_Prev",
  "Slot_rb_fill_InTreeQ", "Slot_rb_fill_N", "Slot_rb_fill_EmptyQ", "Slot_rb_fill_FirstGe", "Slot_rb_fill_Find",
- "Desk_slot_Find", "Desk_slot_qFind", "Desk_slot_N", "Desk_zd_order_Insert", "Desk_zd_order_Remove",
+ "Desk_slot_Find", "Desk_slot_qFind", "Desk_slot_N", "Desk_slot_Max", "Desk_zd_order_Insert", "Desk_zd_order_Remove",
  "Desk_zd_order_First", "Desk_zd_order_Last", "Desk_zd_order_Next", "Desk_zd_order_Prev", "Desk_zd_order_RemoveFirst",
  "Desk_zd_order_InLlistQ", "Desk_zd_order_N", "Desk_zd_order_EmptyQ", "Desk_zd_order_RemoveAll", "Desk_zd_order_qLast",
  "Desk_zd_spare_Insert", "Desk_zd_spare_Remove", "Desk_zd_spare_First", "Desk_zd_spare_Last", "Desk_zd_spare_Next",

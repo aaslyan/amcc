@@ -159,7 +159,7 @@ def program : Program :=
       (Llist.emit ctx_Slot_zd_fill).funs ++
       (Atree.emit ctx_Slot_tr_fill "qty" CSubset.ScalarTy.u64).funs ++
       (Rbtree.emit tr_Slot_rb_fill.c tr_Slot_rb_fill.key tr_Slot_rb_fill.kt).funs ++
-      (Inlary.emit ctx_Desk_slot 3).funs ++
+      (Inlary.emitF ctx_Desk_slot 3).funs ++
       (Llist.emit ctx_Desk_zd_order).funs ++
       (Llist.emit ctx_Desk_zd_spare).funs ++
       (Bheap.emit bh_Desk_bh_spare.c bh_Desk_bh_spare.key).funs ++
@@ -247,6 +247,7 @@ def program : Program :=
 * `Desk_slot_Find` — Inlary `Desk.slot`, operation `Find` — call specification in `WideSpec3`
 * `Desk_slot_qFind` — Inlary `Desk.slot`, operation `qFind` — call specification in `WideSpec3`
 * `Desk_slot_N` — Inlary `Desk.slot`, operation `N` — call specification in `WideSpec3`
+* `Desk_slot_Max` — Inlary `Desk.slot`, operation `Max` — call specification in `WideSpec3`
 * `Desk_zd_order_Insert` — Llist `Desk.zd_order`, operation `Insert` — call specification in `WideSpec4`
 * `Desk_zd_order_Remove` — Llist `Desk.zd_order`, operation `Remove` — call specification in `WideSpec4`
 * `Desk_zd_order_First` — Llist `Desk.zd_order`, operation `First` — call specification in `WideSpec4`

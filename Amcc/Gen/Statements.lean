@@ -281,6 +281,38 @@ def laryOps (t : String) (unx : Option String) : List (String × String × Bool)
   , ("RemoveLast", s!"Lary.removeLastDef ctx_{t} ({pr unx})"), ("RemoveAll", s!"Lary.removeAllDef ctx_{t} ({pr unx})") ].map
     (fun (op, tm) => (op, tm, false))
 
+/-! ### card `inlary-rest`: `Max`, and the counted `Inlary` -/
+
+/-- A counted `Inlary`'s functions for the field tagged `t`, bound `n`, with
+its element's `Unxref` if it has xrefs (card `inlary-rest`). -/
+def inlaryVarOps (t : String) (n : Nat) (unx : Option String) : List (String × String × Bool) :=
+  [ ("Max", s!"Inlary.maxDef ctx_{t} {n}"), ("N", s!"Inlary.nVDef ctx_{t}"), ("EmptyQ", s!"Inlary.emptyQDef ctx_{t}")
+  , ("Find", s!"Inlary.findVDef ctx_{t}"), ("qFind", s!"Inlary.qFindDef ctx_{t}")
+  , ("AllocMem", s!"Inlary.allocMemDef ctx_{t} {n}"), ("AllocMaybe", s!"Inlary.allocMaybeDef ctx_{t} structs")
+  , ("Alloc", s!"Tpool.allocDef ctx_{t}"), ("RemoveLast", s!"Inlary.removeLastDef ctx_{t} ({pr unx})")
+  , ("RemoveAll", s!"Inlary.removeAllDef ctx_{t} ({pr unx})"), ("rowid_Get", s!"Inlary.rowidGetDef ctx_{t} {n}") ].map
+    (fun (op, tm) => (op, tm, false))
+
+/-- Whether an `Inlary` field is counted (`min < max`; card `inlary-rest`). -/
+def inlaryCounted (d : Dmmeta.Db) (ix : Indexed) : Bool :=
+  ix.field.reftype == .Inlary && (Inlary.counted? d ix.ownerName ix.field.name).isSome
+
+/-- A counted `Inlary`'s call specifications (card `inlary-rest`): the name,
+the theorem, and its arguments after the field and the bound (`!S`: `structs`
+before the bound, `!Z`: `ZOk`, `!U`: the element's `Unxref`, else a lookup). -/
+def inlaryVarSpecs (xr : Bool) : List (String × String × List String) :=
+  [ ("Max", "max_spec", ["Max"]), ("N", "nV_spec", ["N"]), ("EmptyQ", "emptyQ_spec", ["EmptyQ"])
+  , ("Find", "findV_spec", ["Find"]), ("rowid_Get", "rowidGet_spec", ["rowid_Get"])
+  , ("AllocMem", "allocMem_spec", ["AllocMem"])
+  , ("AllocMaybe", "allocMaybe_spec", ["!S", "AllocMaybe", "AllocMem", "!Z"])
+  , ("Alloc", "alloc_spec", ["!S", "Alloc", "AllocMaybe", "AllocMem", "!Z"]) ] ++
+  (if xr then
+    [ ("RemoveLast", "removeLast_after", ["!U", "RemoveLast", "qFind"])
+    , ("RemoveLastEmpty", "removeLast_empty", ["!U", "RemoveLast"])
+    , ("RemoveAll", "removeAll_after", ["!U", "RemoveAll", "RemoveLast", "qFind"]) ]
+  else
+    [ ("RemoveLast", "removeLast_spec", ["RemoveLast"]), ("RemoveAll", "removeAll_spec", ["RemoveAll"]) ])
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -325,8 +357,15 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
       let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
       some ⟨ix, .Lary, laryOps t unx⟩
     | .Inlary =>
+      -- card `inlary-rest`: a counted `Inlary`'s functions
+      if inlaryCounted d ix then
+        let xrefs := (xrefsByElem d ixs).toOption.getD []
+        let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
+        (inlaryBound d ix).map fun n => ⟨ix, .Inlary, inlaryVarOps t n unx⟩
+      else
       (inlaryBound d ix).map fun n => ⟨ix, .Inlary, [("Find", s!"Inlary.findDef ctx_{t} {n}", false),
-        ("qFind", s!"Inlary.qFindDef ctx_{t}", false), ("N", s!"Inlary.nDef ctx_{t} {n}", false)]⟩
+        ("qFind", s!"Inlary.qFindDef ctx_{t}", false), ("N", s!"Inlary.nDef ctx_{t} {n}", false),
+        ("Max", s!"Inlary.maxDef ctx_{t} {n}", false)]⟩   -- card `inlary-rest`: `Max`
     | .Smallstr =>
       (smallstrLen d ix).map fun n =>
         ⟨ix, .Smallstr, (smallstrOps t n).map (fun (op, tm) => (op, tm, false))⟩
@@ -863,6 +902,36 @@ def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
     | _ => false
   | _ => false
 
+/-- A counted `Inlary`'s call specifications, `qFind` and the frame rule
+(card `inlary-rest`); the elements' disjointness and the indexes inside them
+follow in `inlarySection`. -/
+def inlaryVarSection (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) (n : Nat) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let xrefs := (xrefsByElem d ixs).toOption.getD []
+  let xr := xrefs.any (fun q => q.1 == ix.ctx.elem)
+  let mut out := s!"theorem {t}_zok : Tpool.ZOk ctx_{t} structs program := by decide\n\n"
+  for (nm, thm, as) in inlaryVarSpecs xr do
+    let lead := if as.contains "!S" then s!"ctx_{t} structs {n}" else s!"ctx_{t} {n}"
+    let args := " ".intercalate ((as.filter (· != "!S")).map (fun a =>
+      if a == "!Z" then s!"{t}_zok" else if a == "!U" then s!"{ix.ctx.elem}_Unxref".quote else s!"{t}_lk_{a}"))
+    let term := s!"@Inlary.{thm} {lead} program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn nm}`: `Inlary.{thm}` for this field. -/
+theorem {t}_{nm} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- `{ix.ctx.fn "qFind"}`: `Inlary.qFind_spec` for this field. -/
+theorem {t}_qFind : type_of% (@Inlary.qFind_spec ctx_{t} program {t}_lk_qFind) :=
+  @Inlary.qFind_spec ctx_{t} program {t}_lk_qFind
+
+/-- What the count at `o` depends on: `Inlary.repN_reads` for this field. -/
+theorem {t}_reads : type_of% (@Inlary.repN_reads ctx_{t} {n}) :=
+  @Inlary.repN_reads ctx_{t} {n}
+
+"
+  return out
+
 /-- The indexes inside an `Inlary` field's elements that have an `IxSpec`. -/
 def inlaryInner (d : Dmmeta.Db) (ixs : List Indexed) (ix : Indexed) : List Indexed :=
   ixs.filter (fun j => j.ctx.owner == ix.ctx.elem && hasIxSpec d j)
@@ -876,9 +945,12 @@ def inlarySection (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   let n := (inlaryBound d ix).getD 0
   let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Inlary`, {n} elements) -/\n\n"
   out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
-  for (op, term) in [("N", s!"@Inlary.n_spec ctx_{t} {n} program {t}_lk_N"),
+  -- card `inlary-rest`: a counted `Inlary`'s specifications instead
+  if inlaryCounted d ix then out := out ++ inlaryVarSection d ixs pf n
+  for (op, term) in (if inlaryCounted d ix then [] else [("N", s!"@Inlary.n_spec ctx_{t} {n} program {t}_lk_N"),
       ("Find", s!"@Inlary.find_spec ctx_{t} {n} program {t}_lk_Find (by decide)"),
-      ("qFind", s!"@Inlary.qFind_spec ctx_{t} program {t}_lk_qFind")] do
+      ("qFind", s!"@Inlary.qFind_spec ctx_{t} program {t}_lk_qFind"),
+      ("Max", s!"@Inlary.max_spec ctx_{t} {n} program {t}_lk_Max")]) do
     out := out ++ s!"/-- `{ix.ctx.fn op}`: `Inlary.{op.decapitalize}_spec` for this field. -/
 theorem {t}_{op} : type_of% ({term}) :=
   {term}
@@ -1146,7 +1218,10 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
     match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
-    | none, some n => some s!"(Inlary.emit ctx_{t} {n}).funs"
+    | none, some n =>
+      -- card `inlary-rest`: `Max`; the counted form
+      if inlaryCounted d ix then some s!"(Inlary.emitV ctx_{t} structs {n} ({pr (unxrefOf ix.ctx.elem)})).funs"
+      else some s!"(Inlary.emitF ctx_{t} {n}).funs"
     | _, _ => none
   | .Smallstr =>
     (smallstrLen d ix).map fun n =>
@@ -1959,8 +2034,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     if xrefs.any (fun q => q.1 == e) then some s!"{e}_Unxref" else none
   let withFuns := ixs.filter (fun ix => (emitTerm d unxrefOf ix).isSome)
   -- card `lary`: a `Lary` is emitted with the pools, after the xrefs
-  let rest := withFuns.filter (fun ix => ix.field.reftype != .Tpool && ix.field.reftype != .Lary)
-  let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool || ix.field.reftype == .Lary)
+  -- (card `inlary-rest`: and a counted `Inlary`)
+  let rest := withFuns.filter (fun ix => ix.field.reftype != .Tpool && ix.field.reftype != .Lary && !inlaryCounted d ix)
+  let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool || ix.field.reftype == .Lary || inlaryCounted d ix)
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
   let ssimCs := cfmtCtypes d
   let libNames := (p.funs.map (·.name)).filter isLibFun
@@ -2084,6 +2160,7 @@ end Generated.{stem}
     if pf.rt == .Inlary then
       let js := (inlaryInner d ixs pf.ix).filterMap (fun j =>
         numbered.findSome? (fun (k, q) => if tag q.ix == tag j then some (k + 1) else none))
+      "import Amcc.Gen.InlaryVarProof\n" ++   -- card `inlary-rest`
       String.join (js.eraseDups.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
     else if pf.rt == .Smallstr then

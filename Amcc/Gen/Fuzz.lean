@@ -450,7 +450,13 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
   let viaIx : List XrefIx := xrefs.flatMap (·.2) |>.filter (fun x => x.via.isSome)
   let guarded : List String := viaIx.flatMap (fun x =>
     ["Insert", "Remove", "RemoveFirst", "InsertMaybe"].map x.ix.ctx.fn)
-  { funs := p.funs.filter (fun fd => !helperOps.any (endsWithOp fd.name) && !guarded.contains fd.name)
+  -- card `inlary-rest`: a counted `Inlary` (the one with a `rowid_Get`) fills
+  -- in a few operations, and its trapping `Alloc` would then end the run;
+  -- `AllocMaybe`'s `NULL` is the path drawn
+  let fullTraps : List String := p.funs.filterMap (fun fd =>
+    if endsWithOp fd.name "rowid_Get" then some (fd.name.dropRight 9 ++ "Alloc") else none)
+  { funs := p.funs.filter (fun fd => !helperOps.any (endsWithOp fd.name) && !guarded.contains fd.name &&
+      !fullTraps.contains fd.name)
   , fields := d.ctypes.filterMap (fun c =>
       if c.scalar.isSome then none
       else

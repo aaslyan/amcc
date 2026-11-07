@@ -550,6 +550,39 @@ every index inside its `Inlary` elements (`<Owner>_<f>_<Index>_insertKeeps`,
 `…_removeKeeps`), so a client treats `owner.arr[i].tree` as a field indexed
 by `i` — two symmetric halves in an `Inlary` of 2 never disturb each other.
 
+### `Inlary`: `Max`, and the counted form (`Amcc/Gen/InlaryVar.lean`, `InlaryVarProof.lean`; card `inlary-rest`)
+
+`Max()` returns the room `max` for both forms (`max_spec`). With `min = 0 <
+max` (`amc`'s pool form) the field is counted: the room `E f[max]` as above,
+and `<f>_n` on the owner. The model is the count; the live elements are
+`elemP o f i`, `i < n`, each an ordinary owner as above (`elem_disj` and the
+inner indexes' laws are stated for it too). `0 < min < max` is rejected.
+
+`RepN c bound m o n`: `<f>_n` reads `n`, `n ≤ max < 2^31`; it reads that field
+only (`repN_reads`). `ArrOk c bound m o`: every element of the room is
+readable — what taking an element's address needs, kept out of `RepN`.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `max_spec` | `Max()` | `max` | unchanged | nothing |
+| `nV_spec` | `N(o)` | `n` | unchanged | nothing |
+| `emptyQ_spec` | `EmptyQ(o)` | `n = 0` | unchanged | nothing |
+| `findV_spec` | `Find(o, i)`, `ArrOk` | `elemP o f i` when `i < n`, else `NULL` | unchanged | nothing |
+| `qFind_spec` | `qFind(o, i)`, `i < max` | `elemP o f i` | unchanged | nothing |
+| `rowidGet_spec` | `rowid_Get(o, elemP o f k)`, `k < max`, `ArrOk` | `k` | unchanged | nothing |
+| `allocMem_spec` | `AllocMem(o)`, `ArrOk` | `NULL` when `n = max`; else `elemP o f n` | `RepN … (n+1)`, `ArrOk` | `<f>_n` only |
+| `allocMaybe_spec` | `AllocMaybe(o)`, `ArrOk`, element `n`'s leaves readable | as `AllocMem` (`AllocMaybePost`) | the new element's leaves are `Tary.zrow` | `<f>_n` and those leaves |
+| `alloc_spec` | `Alloc(o)` | a trap exactly when `n = max`; else as `AllocMaybe` | | |
+| `removeLast_spec` | `RemoveLast(o)`, no xrefs | — | `RepN … (n-1)` | `<f>_n` only |
+| `removeLast_after` | `RemoveLast(o)`, xrefs, `n > 0`, `ArrOk` | from whatever `<E>_Unxref(elemP o f (n-1))` left (`RepN m1 … n`) | `RepN … (n-1)` | `<f>_n`, after the `Unxref` |
+| `removeLast_empty` | `RemoveLast(o)`, xrefs, `n = 0` | — | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)`, no xrefs | — | `RepN … 0` | `<f>_n` only |
+| `removeAll_after` | `RemoveAll(o)`, xrefs | given that `Unxref` on the last element keeps `RepN` and `ArrOk` | `RepN … 0`, `ArrOk` | — |
+
+Hypotheses: `OwnerAt c o`, `RepN`, the lookups; `ZOk` for `AllocMaybe` and
+`Alloc`. No view (card `inlary-view`); a counted `Inlary`'s emptiness inside
+a new `Tpool` row is not stated.
+
 ## `Ptr` (`Amcc.Gen.Ptr`, `Amcc/Gen/PtrProof.lean`)
 
 | Theorem | Call | Result | New state | Writes |
