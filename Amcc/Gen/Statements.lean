@@ -2119,10 +2119,11 @@ theorem {c}_{nm} (d : Nat) : type_of% ({term}) :=
   {term}
 
 "
+  -- card `ssim-arrays`: the theorem is named for the reader (a tail's is `C_f_ReadSsimMaybe`)
   for (f, i) in fs.zipIdx do
     let term := s!"@SsimProof.readField_spec program d {c}_readers.lib \"{c}\" (fmt_{c}[{i}]'(by decide)) ({c}_readers.field _ (List.getElem_mem _)) ({c}_readers.str _ (List.getElem_mem _))"
     out := out ++ s!"/-- `{c}.{String.fromUTF8! ⟨f.name.toArray⟩}`: `SsimProof.readField_spec`. -/
-theorem {c}_{f.c}_ReadStrptrMaybe (d : Nat) : type_of% ({term}) :=
+theorem {Templates.Ssim.fieldReadName c f} (d : Nat) : type_of% ({term}) :=
   {term}
 
 "

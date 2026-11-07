@@ -1,5 +1,6 @@
 import Amcc.Gen.SsimLibProof
 import Amcc.Gen.SmallstrStrptr
+import Amcc.Gen.VarlenProof
 
 /-!
 # The generated ssim readers' call specifications (card `ssim-read`)
@@ -40,6 +41,8 @@ and width, or an `rpascal` string (`Smallstr.Rep`). -/
 def FldRep (m : Mem) (o : Path) (f : Fld) (v : Val) : Prop :=
   match f.kind with
   | .str n => ∃ w, v = .str w ∧ Amcc.Gen.Smallstr.Rep f.c n m o w
+  -- card `ssim-arrays`: a tail (`Varlen.Rep`)
+  | .tail n => ∃ w, v = .str w ∧ Amcc.Gen.Varlen.Rep f.c n m o w
   | k => ValidV k v ∧ ∃ x, scalarOf k v = some x ∧ rdP m o f.c = some x
 
 /-- What a field's reader may write: the field, and a string's count. -/
@@ -363,6 +366,129 @@ theorem str_ex {owner : Ident} {f : Fld} {N : Nat} (hN : N < 256)
     rw [if_neg (fun h => hle (by omega))]
     exact ⟨rfl, by simp [outV, hle']⟩
 
+/-! ### card `ssim-arrays`: a `Varlen` tail -/
+
+def tFrame (o : Path) (sv okV uV nV iV : Value) : Env :=
+  [("row", .ptr o), ("s", sv), ("_ok", okV), ("_u", uV), ("_n", nV), ("_i", iV)]
+
+theorem tailLim_iff {K n : Nat} (hn : n < 4294967296) : n ≤ tailLim K ↔ n ≤ K := by
+  unfold tailLim; omega
+
+/-- **The tail reader's body**: within the capacity and quote-safe, the
+tail becomes the span's bytes (copied forward, the row's own array as the
+source included) and it returns `true`; otherwise nothing is written. -/
+theorem tail_ex {f : Fld} {K : Nat}
+    (hU : lookupFun q "ssim_find_unsafe" = .ok findUnsafeDef)
+    {m : Mem} {o P : Path} {bs : List UInt8} {a n : Nat} {v0 : List UInt8}
+    (hR : Amcc.Gen.Varlen.Rep f.c K m o v0)
+    (hB : readMem m P = some (.arr (bs.map .u8))) (hin : a + n ≤ bs.length) (hn : n < 4294967296) :
+    Ex q (cl q (d + 1)) (tailBody f K)
+      (m.toStore (tFrame o (.span P a n) (.bool false) (.u32 0) (.u32 0) (.u32 0)))
+      (fun σ out => match readVal (.tail K) (win bs a n) with
+        | some _ => Amcc.Gen.Varlen.Rep f.c K σ.toMem o (win bs a n) ∧
+            PWrites (Amcc.Gen.Smallstr.Foot o f.c) m σ.toMem ∧ outV out = some (.bool true)
+        | none => σ.toMem = m ∧ outV out = some (.bool false)) := by
+  obtain ⟨bs0, k0, hA, hc, hl0, -, -⟩ := hR
+  have hwl := win_length hin
+  have hL32 : (UInt32.ofNat (tailLim K)).toNat = tailLim K :=
+    UInt32.toNat_ofNat_of_lt' (show tailLim K < 4294967296 by unfold tailLim; omega)
+  have hn32 : (UInt32.ofNat n).toNat = n := UInt32.toNat_ofNat_of_lt' hn
+  simp only [readVal]
+  unfold tailBody
+  refine ex_cons (x_set_var rfl (me_bin (o := .le) (by decide) (by decide) (me_spanLen (ev_var rfl)) rfl rfl)) ?_
+  by_cases hle : n ≤ K
+  · have hle' : decide (UInt32.ofNat n ≤ UInt32.ofNat (tailLim K)) = true := by
+      simp only [UInt32.le_iff_toNat_le, hL32, hn32, decide_eq_true_eq]; exact (tailLim_iff hn).mpr hle
+    refine ex_cond (β := true) ((ev_var rfl).trans (by rw [hle'])) ?_
+    simp only [if_true]
+    refine ex_blk ?_
+    refine ex_cons (x_call_some (x := "_u") rfl (by simp [List.mapM, ev_var]; rfl)
+      (findUnsafe_mspec' hU hB hin hn)) ?_
+    refine ex_cons (x_set_var rfl (me_bin (o := .eq) (by decide) (by decide) (ev_var rfl)
+      (me_spanLen (ev_var rfl)) rfl)) ?_
+    have hfl := findP_le (fun c => !isSafe c) (win bs a n)
+    have hiff : (UInt32.ofNat (findP (fun c => !isSafe c) (win bs a n)) == UInt32.ofNat n) = true ↔
+        findP (fun c => !isSafe c) (win bs a n) = (win bs a n).length := by
+      rw [hwl, beq_iff_eq]
+      constructor
+      · intro e
+        have := congrArg UInt32.toNat e
+        rwa [UInt32.toNat_ofNat_of_lt' (show findP (fun c => !isSafe c) (win bs a n) < 4294967296 by omega), hn32] at this
+      · intro e; rw [e]
+    by_cases hs : findP (fun c => !isSafe c) (win bs a n) = (win bs a n).length
+    · refine ex_cond (β := true) ((ev_var rfl).trans (by rw [hiff.mpr hs])) ?_
+      simp only [if_true]
+      refine ex_blk ?_
+      refine ex_cons (x_set_var rfl (me_spanLen (ev_var rfl))) ?_
+      have hbt := hiff.mpr hs
+      generalize hsbd : win bs a n = sb at hs hwl hbt
+      have hsb : sb.length = n := hwl
+      let uv : Value := .u32 (UInt32.ofNat (findP (fun c => !isSafe c) sb))
+      let I : Nat → CSubset.Store → Prop := fun i σ => ∃ mi iv,
+        σ = mi.toStore (tFrame o (.span P a n) (.bool true) uv (.u32 (UInt32.ofNat n)) iv) ∧
+        rdP mi o f.c = some (.arr ((Amcc.Gen.Smallstr.cpy bs0 sb 0 i).map .u8)) ∧
+        PWrites (· = fldPath o f.c) m mi
+      refine ex_forN_inv (evalIndex_var rfl) I (fun i σ hi hIi => ?_)
+        ⟨m, .u32 0, by rw [hle', hbt]; rfl, by rw [Amcc.Gen.Smallstr.cpy_zero]; exact hA, PWrites.refl _ m⟩
+        (fun σ' hIn => ?_)
+      · obtain ⟨mi, iv, rfl, hAi, hWi⟩ := hIi
+        rw [hn32] at hi
+        have hi32 : (UInt32.ofNat i).toNat = i :=
+          UInt32.toNat_ofNat_of_lt' (show i < 4294967296 by omega)
+        have hlen : (UInt32.ofNat i).toNat < ((Amcc.Gen.Smallstr.cpy bs0 sb 0 i).map Value.u8).length := by
+          rw [List.length_map, Amcc.Gen.Smallstr.cpy_length (by omega) (by omega), hl0, hi32]; omega
+        have he : evalExpr (mi.toStore ((tFrame o (.span P a n) (.bool true) uv (.u32 (UInt32.ofNat n)) iv).set
+            "_i" (.u32 (UInt32.ofNat i)))) (.spanAt (.rd (.var "s")) (.rd (.var "_i")))
+            = .ok (.u8 (sb.getD i 0)) := by
+          rw [evalExpr_spanAt_ok (ev_var rfl) (ev_var rfl), ← hsbd]
+          subst hsbd
+          exact Amcc.Gen.Varlen.src_spanAt hB hin hA hc hWi hAi (by omega) hi hn _
+        refine ex_cons (Amcc.Gen.Smallstr.x_set_fidx (x := "row") (i := "_i") rfl hAi rfl hlen he) ?_
+        refine ex_nil ⟨rfl, _, .u32 (UInt32.ofNat i), rfl, ?_, hWi.wrP rfl _⟩
+        have hs' := Amcc.Gen.Smallstr.cpy_succ (bs := bs0) (sb := sb) (j := 0) (i := i) (by omega) (by omega)
+        simp only [Nat.zero_add] at hs'
+        rw [rdP_wrP_self (by rw [hAi]; rfl), hi32, ← List.map_set, hs']
+      · obtain ⟨mN, iv, rfl, hAN, hWN⟩ := hIn
+        rw [hn32] at hAN
+        have hcN : rdP mN o (Amcc.Gen.Smallstr.cntF f.c) = some (.u32 k0) := by
+          rw [← hc]
+          exact hWN.2 _ (fun w hw => hw ▸ fldPath_ne_disjoint (Amcc.Gen.Smallstr.cnt_ne f.c).symm)
+            (by unfold rdP at hc; rw [hc]; rfl)
+        refine ex_cons (x_set_pq (x := "row") (f := Amcc.Gen.Smallstr.cntF f.c) rfl hcN
+          (w := .u32 (UInt32.ofNat n)) (ev_var rfl)) ?_
+        refine ex_ret (by simp only [execAt, ev_var, bind, Except.bind]; rfl) ?_
+        rw [if_pos ⟨by omega, hs⟩]
+        refine ⟨⟨Amcc.Gen.Smallstr.cpy bs0 sb 0 n, UInt32.ofNat n, ?_, ?_, ?_, ?_, ?_⟩, ?_, by simp [outV]⟩
+        · show rdP (wrP mN o _ _) o f.c = _
+          rw [rdP_wrP_fld _ _ (Amcc.Gen.Smallstr.cnt_ne f.c).symm]; exact hAN
+        · exact rdP_wrP_self (by rw [hcN]; rfl) _
+        · rw [Amcc.Gen.Smallstr.cpy_length (by omega) (by omega), hl0]
+        · rw [hn32]; exact hle
+        · have ht := Amcc.Gen.Smallstr.cpy_take (bs := bs0) (sb := sb) (j := 0) (i := n) (by omega) (by omega)
+          simp only [Nat.zero_add, List.take_zero, List.nil_append] at ht
+          rw [hn32, ht, List.take_of_length_le (by omega)]
+        · exact (PWrites.mono (W' := Amcc.Gen.Smallstr.Foot o f.c) (fun w hw => Or.inl hw) hWN).wrP
+            (q := o) (f := Amcc.Gen.Smallstr.cntF f.c) (Or.inr rfl) _
+    · have hb : (UInt32.ofNat (findP (fun c => !isSafe c) (win bs a n)) == UInt32.ofNat n) = false := by
+        cases e : (UInt32.ofNat (findP (fun c => !isSafe c) (win bs a n)) == UInt32.ofNat n)
+        · rfl
+        · exact absurd (hiff.mp e) hs
+      refine ex_cond (β := false) ((ev_var rfl).trans (by rw [hb])) ?_
+      simp only [Bool.false_eq_true, if_false]
+      refine ex_cons rfl ?_
+      refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+      rw [if_neg (fun h => hs h.2)]
+      exact ⟨rfl, by simp [outV, hb]⟩
+  · have hle' : decide (UInt32.ofNat n ≤ UInt32.ofNat (tailLim K)) = false := by
+      simp only [UInt32.le_iff_toNat_le, hL32, hn32, decide_eq_false_iff_not]
+      exact fun h => hle ((tailLim_iff hn).mp h)
+    refine ex_cond (β := false) ((ev_var rfl).trans (by rw [hle'])) ?_
+    simp only [Bool.false_eq_true, if_false]
+    refine ex_cons rfl ?_
+    refine ex_ret (by simp only [execAt, bind, Except.bind]; rfl) ?_
+    rw [if_neg (fun h => hle (by omega))]
+    exact ⟨rfl, by simp [outV, hle']⟩
+
 /-! ## Names and paths -/
 
 /-- **The name test**: `isBytes e w` is true exactly when the window is `w`. -/
@@ -660,6 +786,40 @@ theorem readField_spec (hL : Lib q) {owner : Ident} {f : Fld}
         subst hv
         simp only [FldRep, hk]
         exact ⟨_, rfl, hpost.1⟩
+  | tail K =>
+    -- card `ssim-arrays`
+    simp only [FldRep, hk] at hF
+    obtain ⟨w0, -, hR⟩ := hF
+    have hfr : buildFrame m (fieldReadDef owner f) [.ptr o, .span P a n]
+        = .ok (tFrame o (.span P a n) (.bool false) (.u32 0) (.u32 0) (.u32 0)) := by
+      unfold fieldReadDef; rw [hk]; rfl
+    have hb : (fieldReadDef owner f).body = Stmt.block (tailBody f K) := by
+      unfold fieldReadDef; rw [hk]
+    obtain ⟨m', rv, hc, hpost⟩ := callAt_ex (d := d + 1) (R := fun m' rv =>
+        match readVal (.tail K) (win bs a n) with
+        | some _ => Amcc.Gen.Varlen.Rep f.c K m' o (win bs a n) ∧
+            PWrites (Amcc.Gen.Smallstr.Foot o f.c) m m' ∧ rv = some (.bool true)
+        | none => m' = m ∧ rv = some (.bool false)) hlk hfr hb
+      (tail_ex (q := q) (d := d) hL.unsafeF hR hB hin hn)
+    refine ⟨m', ?_, ?_, ?_⟩
+    · rw [hc]
+      cases e : readVal (.tail K) (win bs a n) <;> rw [e] at hpost
+      · rw [hpost.2]; rfl
+      · rw [hpost.2.2]; rfl
+    · cases e : readVal (.tail K) (win bs a n) <;> rw [e] at hpost
+      · rw [hpost.1]; exact PWrites.refl _ _
+      · exact hpost.2.1
+    · cases e : readVal (.tail K) (win bs a n) with
+      | none => rw [e] at hpost; exact hpost.1
+      | some v =>
+        rw [e] at hpost
+        have hv : v = .str (win bs a n) := by
+          simp only [readVal] at e; split at e
+          · cases e; rfl
+          · cases e
+        subst hv
+        simp only [FldRep, hk]
+        exact ⟨_, rfl, hpost.1⟩
 
 /-! ## The row -/
 
@@ -687,11 +847,15 @@ theorem FldRep_frame {W : Path → Prop} {m m' : Mem} (h : PWrites W m m') {o : 
     unfold rdP at hx ⊢
     rw [h.2 _ (fun w hw => (hW w hw).2) (by rw [hx]; rfl), hx]
   unfold FldRep at hF ⊢
-  split at hF
-  · next N hk =>
+  cases hk : f.kind <;> rw [hk] at hF
+  case str N =>
     obtain ⟨w, hv, bs, k, h1, h2, h3, h4⟩ := hF
     exact ⟨w, hv, bs, k, hrd _ h1, hrc _ h2, h3, h4⟩
-  · obtain ⟨hv, x, hx, hr⟩ := hF
+  case tail N =>
+    obtain ⟨w, hv, bs, k, h1, h2, h3, h4⟩ := hF
+    exact ⟨w, hv, bs, k, hrd _ h1, hrc _ h2, h3, h4⟩
+  all_goals
+    obtain ⟨hv, x, hx, hr⟩ := hF
     exact ⟨hv, x, hx, hrd _ hr⟩
 
 theorem distinct_apart {fs : List Fld} (hD : Distinct fs) {i j : Nat} (hij : i ≠ j)
@@ -1263,6 +1427,13 @@ theorem reset_one {owner : Ident} {f : Fld}
     · simp only [FldRep, hk, dflt]
       exact ⟨[], rfl, Amcc.Gen.Smallstr.init_rep h1 h3.size h2⟩
     · exact Amcc.Gen.Smallstr.init_writes m o _
+  | tail K =>
+    -- card `ssim-arrays`: `row->n_f = 0`
+    simp only [FldRep, hk] at hF
+    obtain ⟨w, -, bs, k, h1, h2, h3, -⟩ := hF
+    refine ⟨_, x_set_pq (x := "row") hrow h2 rfl, ?_, (PWrites.refl _ _).wrP (Or.inr rfl) _⟩
+    simp only [FldRep, hk, dflt]
+    exact ⟨[], rfl, Amcc.Gen.Varlen.init_rep h1 h3 h2⟩
   | _ =>
     simp only [FldRep, hk] at hF
     obtain ⟨-, x, -, hx⟩ := hF

@@ -169,7 +169,12 @@ def cascdelSpecs : List Name :=
    ``Amcc.Gen.Cascdel.getOrCreate_found, ``Amcc.Gen.Cascdel.getOrCreate_created,
    ``Amcc.Gen.Cascdel.getOrCreate_refused, ``Amcc.Gen.Cascdel.getOrCreate_noMem]
 
+/-- card `ssim-arrays`: the tail and byte-array fields of the ssim line. -/
+def ssimArraysSpecs : List Name :=
+  [``Amcc.Gen.SsimModel.readVal_tail]
+
 def isSpec (n : Name) : Bool :=
+  ssimArraysSpecs.contains n ||   -- card `ssim-arrays`
   cascdelSpecs.contains n ||   -- card `cascdel`
   inlaryRestSpecs.contains n ||   -- card `inlary-rest`
   fbufSpecs.contains n ||

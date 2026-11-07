@@ -34,6 +34,7 @@ def dflt : Kind → Val
   | .i64 => .int 0
   | .bool => .bool false
   | .str _ => .str []
+  | .tail _ => .str []
 
 def dflts (fs : List Fld) : Row := fs.map (fun f => dflt f.kind)
 
@@ -55,6 +56,9 @@ def readVal : Kind → List UInt8 → Option Val
     if w = [89] ∨ w = [49] then some (.bool true)
     else if w = [78] ∨ w = [48] then some (.bool false) else none
   | .str n, w =>
+    if w.length ≤ n ∧ findP (fun c => !isSafe c) w = w.length then some (.str w) else none
+  -- card `ssim-arrays`: a tail reads as a string of its capacity
+  | .tail n, w =>
     if w.length ≤ n ∧ findP (fun c => !isSafe c) w = w.length then some (.str w) else none
 
 /-- The value after the first `:`, with `""` and `''` read as empty. -/
@@ -135,6 +139,7 @@ def ValidV : Kind → Val → Prop
   | .i64, .int i => -2 ^ 63 ≤ i ∧ i < 2 ^ 63
   | .bool, .bool _ => True
   | .str n, .str w => w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true
+  | .tail n, .str w => w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true
   | _, _ => False
 
 /-- A valid row of format `fs`. -/
@@ -169,5 +174,14 @@ private def exFs : List Fld :=
 #guard printLine (b "S") exFs [.num 7, .str [], .int (-3), .bool false] =
   some (b "S  id:7  sym:\"\"  off:-3  on:N")
 #guard printLine (b "S") exFs [.num 7, .str (b "a b"), .int (-3), .bool false] = none
+
+-- card `ssim-arrays`: a `Varlen` tail is a string field of its capacity
+private def exTail : List Fld := [⟨b "id", "id", .u32⟩, ⟨b "text", "text", .tail 5⟩]
+
+#guard readLine (b "M") exTail (b "M id:1 text:hello") [] = (true, [.num 1, .str (b "hello")])
+#guard readLine (b "M") exTail (b "M text:toolong id:1") [] = (false, dflts exTail)
+#guard readLine (b "M") exTail (b "M text:\"\"") [] = (true, dflts exTail)
+#guard printLine (b "M") exTail [.num 1, .str []] = some (b "M  id:1  text:\"\"")
+#guard printLine (b "M") exTail [.num 1, .str (b "a\"b")] = none
 
 end Amcc.Gen.SsimModel

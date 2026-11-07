@@ -398,6 +398,20 @@ theorem printVal_read {k : Kind} {v : Val} (h : ValidV k v) :
         ⟨fun e => absurd (h.2 c hc) (by rw [e]; decide), fun e => absurd (h.2 c hc) (by rw [e]; decide)⟩),
         readVal_str, if_pos h]
       exact ⟨rfl, hw, fun c hc => isSafe_not_ws (h.2 c hc)⟩
+  · next n w =>
+    -- card `ssim-arrays`: a tail reads as a string field
+    rw [show readVal (.tail n) = readVal (.str n) from rfl]
+    simp only [printVal, strOut]
+    by_cases hw : w = []
+    · subst hw
+      rw [if_pos rfl]
+      refine ⟨?_, by simp, by simp; decide⟩
+      simp only [unquote, true_or, if_true]
+      rw [readVal_str, if_pos ⟨by simp, by simp⟩]
+    · rw [if_neg hw, unquote_of (fun c hc =>
+        ⟨fun e => absurd (h.2 c hc) (by rw [e]; decide), fun e => absurd (h.2 c hc) (by rw [e]; decide)⟩),
+        readVal_str, if_pos h]
+      exact ⟨rfl, hw, fun c hc => isSafe_not_ws (h.2 c hc)⟩
 
 /-! ## The printed line -/
 
@@ -692,9 +706,9 @@ theorem read_print {tag : List UInt8} {fs : List Fld} (hF : FmtOk tag fs) {r : R
     cases e : r[i] with
     | str w =>
       rw [e] at this
-      cases hk : fs[i].kind <;> simp only [hk, ValidV] at this
-      simp only [unsafeVal, List.any_eq_false, Bool.not_eq_true']
-      intro c hc; simpa using this.2 c hc
+      cases hk : fs[i].kind <;> simp only [hk, ValidV] at this <;>
+      · simp only [unsafeVal, List.any_eq_false, Bool.not_eq_true']
+        intro c hc; simpa using this.2 c hc
     | _ => rfl
   refine ⟨_, by unfold printLine; rw [if_neg hsafe], ?_⟩
   rw [readLine_eq hF.tag_ne, printLine_tokens hF hv (by unfold printLine; rw [if_neg hsafe])]
@@ -862,5 +876,13 @@ theorem print_none_iff (tag : List UInt8) (fs : List Fld) (r : Row) :
     intro w hw c hc hs
     apply h
     exact List.any_eq_true.mpr ⟨_, hw, List.any_eq_true.mpr ⟨c, hc, by simp [hs]⟩⟩
+
+/-! ## card `ssim-arrays` -/
+
+/-- **A `Varlen` tail reads at most its capacity of bytes, every one
+quote-safe**: what a string field of that capacity reads. -/
+theorem readVal_tail (n : Nat) (w : List UInt8) :
+    readVal (.tail n) w = if w.length ≤ n ∧ ∀ c ∈ w, isSafe c = true then some (.str w) else none :=
+  readVal_str n w
 
 end Amcc.Gen.SsimModel

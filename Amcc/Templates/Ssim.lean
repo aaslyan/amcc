@@ -1,4 +1,5 @@
 import Amcc.Templates.Smallstr
+import Amcc.Templates.Varlen
 import Amcc.Gen.SsimLib
 
 /-!
@@ -29,6 +30,9 @@ inductive Kind where
   | u8 | u32 | u64 | i64 | bool
   /-- An `rpascal` string of capacity `n`. -/
   | str (n : Nat)
+  /-- card `ssim-arrays`: a `Varlen` tail of bytes of capacity `n` (the
+  array and its `u32` count `n_f`), read and printed as a string. -/
+  | tail (n : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-- A readable field: its name in the line, its C name, its kind. -/
@@ -50,8 +54,12 @@ def names (owner : Ident) : Names where
   readField  := owner ++ "_ReadFieldMaybe"
   print      := owner ++ "_Print"
 
-/-- `C_f_ReadStrptrMaybe`. -/
-def fieldReadName (owner : Ident) (f : Fld) : Ident := owner ++ "_" ++ f.c ++ "_ReadStrptrMaybe"
+/-- `C_f_ReadStrptrMaybe`; for a `Varlen` tail `C_f_ReadSsimMaybe` (card
+`ssim-arrays`: the tail's own `ReadStrptrMaybe` is the unchecked setter). -/
+def fieldReadName (owner : Ident) (f : Fld) : Ident :=
+  match f.kind with
+  | .tail _ => owner ++ "_" ++ f.c ++ "_ReadSsimMaybe"
+  | _ => owner ++ "_" ++ f.c ++ "_ReadStrptrMaybe"
 
 private def rv (x : Ident) : Expr := .rd (.var x)
 private def setv (x : Ident) (e : Expr) : Stmt := .assign (.var x) e
@@ -114,6 +122,30 @@ def strBody (owner : Ident) (f : Fld) (n : Nat) : List Stmt :=
       .skip,
     .ret (some (rv "_ok")) ]
 
+/-! ### card `ssim-arrays`: a `Varlen` tail -/
+
+/-- The tail's count, `row->n_f`. -/
+def tailCnt (c : Ident) : LVal := rowFld (Templates.Varlen.names "" c).count
+
+/-- The largest length the tail reader accepts, as a `u32` literal: the
+capacity, or every `u32` length when the capacity is larger. -/
+def tailLim (n : Nat) : Nat := min n 4294967295
+
+/-- A tail: at most `n` bytes, every one quote-safe, then copied forward and
+counted (`Varlen`'s `ReadStrptrMaybe`, inline). -/
+def tailBody (f : Fld) (n : Nat) : List Stmt :=
+  [ setv "_ok" (.bin .le (.spanLen (rv "s")) (u32l (tailLim n))),
+    .cond (rv "_ok") (Stmt.block [
+      .call (some "_u") "ssim_find_unsafe" [rv "s"],
+      setv "_ok" (.bin .eq (rv "_u") (.spanLen (rv "s"))),
+      .cond (rv "_ok") (Stmt.block [
+        setv "_n" (.spanLen (rv "s")),
+        .forN "_i" (.var "_n") (Stmt.block [
+          .assign (.idx (rowFld f.c) (.var "_i")) (.spanAt (rv "s") (rv "_i"))]),
+        .assign (tailCnt f.c) (rv "_n")]) .skip])
+      .skip,
+    .ret (some (rv "_ok")) ]
+
 /-- `bool C_f_ReadStrptrMaybe(C *row, amcc_span s)`: the value `s` into the
 field; `false`, and nothing written, when `s` is not a value of its kind. -/
 def fieldReadDef (owner : Ident) (f : Fld) : FunDef :=
@@ -129,6 +161,8 @@ def fieldReadDef (owner : Ident) (f : Fld) : FunDef :=
                 numBody f "span_parse_i64_ok" "span_parse_i64" none .u64)
     | .bool => (base ++ [LocalDef.zeroed "_c" .u8], boolBody f)
     | .str n => (base ++ [LocalDef.zeroed "_u" .u32], strBody owner f n)
+    | .tail n => (base ++ [LocalDef.zeroed "_u" .u32, LocalDef.zeroed "_n" .u32,
+                           LocalDef.zeroed "_i" .u32], tailBody f n)
   { name := fieldReadName owner f, params := [("row", .ptr (.strct owner)), ("s", .span)],
     ret := some (.scalar .bool), locals, body := Stmt.block body }
 
@@ -158,6 +192,7 @@ def resetStmt (owner : Ident) (f : Fld) : Stmt :=
   | .u64 | .i64 => .assign (rowFld f.c) (.lit (.u64 0))
   | .bool => .assign (rowFld f.c) (.lit (.bool false))
   | .str _ => .call none (Templates.Smallstr.names owner f.c).init [rv "row"]
+  | .tail _ => .assign (tailCnt f.c) (.lit (.u32 0))
 
 /-- `_t = amcc_span_sub(_t, _i, _t.n - _i);`: drop the first `_i` bytes. -/
 def dropT (i : Ident) : Stmt :=
@@ -219,6 +254,9 @@ def putBytes (bs : List UInt8) : List Stmt :=
 def strSpan (owner c : Ident) : Expr :=
   .spanOf (rowFld c) (u32l 0) (.cast .u32 (.rd (rowFld (Templates.Smallstr.names owner c).count)))
 
+/-- The tail `c` as a span (card `ssim-arrays`). -/
+def tailSpan (c : Ident) : Expr := .spanOf (rowFld c) (u32l 0) (.rd (tailCnt c))
+
 /-- A string with a byte `amc` would quote: the row is not printed. -/
 def unsafeCheck (owner : Ident) (f : Fld) : List Stmt :=
   match f.kind with
@@ -227,6 +265,9 @@ def unsafeCheck (owner : Ident) (f : Fld) : List Stmt :=
       .cond (.bin .ne (rv "_u")
           (.cast .u32 (.rd (rowFld (Templates.Smallstr.names owner f.c).count))))
         (.ret (some (u32l 0))) .skip ]
+  | .tail _ =>
+    [ .call (some "_u") "ssim_find_unsafe" [tailSpan f.c],
+      .cond (.bin .ne (rv "_u") (.rd (tailCnt f.c))) (.ret (some (u32l 0))) .skip ]
   | _ => []
 
 /-- `  name:value` -/
@@ -239,6 +280,7 @@ def printField (owner : Ident) (f : Fld) : List Stmt :=
   | .bool => [putAt "_p" (.cond (.rd (rowFld f.c)) (u8l 89) (u8l 78)),
               setv "_p" (.bin .add (rv "_p") (u32l 1))]
   | .str _ => [.call (some "_p") "ssim_put_str" [rv "out", rv "_p", strSpan owner f.c]]
+  | .tail _ => [.call (some "_p") "ssim_put_str" [rv "out", rv "_p", tailSpan f.c]]
 
 /-- `uint32_t C_Print(C *row, uint8_t (*out)[1024])`: the row as one line
 from `(*out)[0]`, its length returned; `0`, when a string holds a byte `amc`
@@ -253,6 +295,7 @@ def printDef (owner : Ident) (tag : List UInt8) (fs : List Fld) : FunDef :=
 def maxWidth : Kind → Nat
   | .u8 => 3 | .u32 => 10 | .u64 => 20 | .i64 => 20 | .bool => 1
   | .str n => max n 2
+  | .tail n => max n 2
 
 /-- The longest line. -/
 def maxLine (tag : List UInt8) (fs : List Fld) : Nat :=
@@ -279,11 +322,34 @@ def kindOf (d : Db) (owner : Dmmeta.Ident) (f : Field) : Option (Option Kind) :=
     some (match d.smallstr? owner f.name with
       | some (n, .rpascal, _, _) => some (.str n)
       | _ => none)
+  -- card `ssim-arrays`: a tail of bytes reads and prints as a string
+  | .Varlen =>
+    some (if f.arg == "u8" || f.arg == "char"
+      then some (.tail (Templates.Varlen.capOf d owner f.name)) else none)
+  | _ => none
+
+/-- card `ssim-arrays`: why an array field of a `cfmt` ctype cannot be
+printed, if it cannot. `amc` rejects an `Inlary` of anything but bytes in a
+`cfmt` ctype without a separator (`amc.inlary_not_printed`), and prints a
+`Tary` whose elements have a `cfmt` one quoted tuple per element. -/
+def arrayReject? (d : Db) (owner : Dmmeta.Ident) (f : Field) : Option String :=
+  match f.reftype with
+  | .Inlary =>
+    if f.arg == "u8" || f.arg == "char" then
+      some s!"cfmt {owner}: Inlary {f.name} of bytes is not read or printed this round"
+    else some s!"cfmt {owner}: Inlary {f.name} of {f.arg} cannot be printed without a separator (amc.inlary_not_printed)"
+  | .Tary =>
+    if d.cfmts.contains f.arg then
+      some s!"cfmt {owner}: Tary {f.name} of {f.arg} would print each element as a quoted tuple"
+    else none
   | _ => none
 
 /-- A `cfmt` ctype's readable fields, or why it cannot be read. -/
 def fieldsOf (d : Db) (c : Ctype) : Except String (List Fld) :=
   c.fields.foldlM (fun acc f =>
+    match arrayReject? d c.name f with
+    | some e => .error e
+    | none =>
     match kindOf d c.name f with
     | none => .ok acc
     | some none => .error s!"cfmt {c.name}: field {f.name} cannot be read or printed"
