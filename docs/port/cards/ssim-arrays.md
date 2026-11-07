@@ -119,7 +119,7 @@ bool C_a_ReadStrptrMaybe(C *row, amcc_span s) {      /* fixed, N bytes */
   if (_ok) { _u = ssim_find_unsafe(s); _ok = _u == s.n;
     if (_ok) { _n = s.n; for (_i = 0; _i < N; ++_i) { if (_i < _n) row->a[_i] = s.p[_i]; else row->a[_i] = 0; } } }
   return _ok; }
-/* C_ReadStrptrMaybe's reset:  row->n_f = 0;   C_a_ReadStrptrMaybe(row, amcc_span_sub(s, 0, 0)); */
+/* C_ReadStrptrMaybe's reset:  row->n_f = 0;   C_a_ReadStrptrMaybe(row, amcc_span_of(row->a, 0, 0)); */
 /* C_Print: the refusal on amcc_span_of(row->f, 0, row->n_f) / amcc_span_of(row->a, 0, N),
    then ssim_put_str on the same span */
 ```
@@ -134,7 +134,8 @@ The existing statements, unchanged, now cover the new kinds (they are
 universally quantified over the format): `SsimProof.readField_spec`,
 `readFieldMaybe_spec`, `readStrptr_spec`, `SsimPrint.print_spec`,
 `print_spec'`, `printLine_len`. Internal: `SsimProof.tail_ex`, `fixed_ex`
-(the readers' bodies), `SsimPrint.me_tailSpan`, `me_fixedSpan`.
+(the readers' bodies), `fsrc_spanAt` (the source byte in round `i`, the row's own
+array included), `me_spanOfFld`, `SsimPrint.me_tailSpan`.
 ### 5.2 Index / xref (L5): n/a (no index).
 ### 5.3 View (L6): n/a (card `ssim-read` has none).
 ### 5.4 Laws (L7): n/a beyond §5.5.

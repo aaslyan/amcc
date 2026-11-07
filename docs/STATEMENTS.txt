@@ -3868,6 +3868,13 @@ Amcc.Gen.SsimModel.readVal_bool :
     Amcc.Gen.SsimModel.readVal Templates.Ssim.Kind.bool w = some (Amcc.Gen.SsimModel.Val.bool b) ↔
       b = true ∧ (w = [89] ∨ w = [49]) ∨ b = false ∧ (w = [78] ∨ w = [48])
 
+Amcc.Gen.SsimModel.readVal_fixed :
+  ∀ (n : Nat) (w : List UInt8),
+    Amcc.Gen.SsimModel.readVal (Templates.Ssim.Kind.fixed n) w =
+      if w.length ≤ n ∧ ∀ (c : UInt8), c ∈ w → Amcc.Gen.SsimLib.isSafe c = true then
+        some (Amcc.Gen.SsimModel.Val.str (w ++ List.replicate (n - w.length) 0))
+      else none
+
 Amcc.Gen.SsimModel.readVal_i64 :
   ∀ (w : List UInt8),
     Amcc.Gen.SsimModel.readVal Templates.Ssim.Kind.i64 w =
@@ -3888,6 +3895,13 @@ Amcc.Gen.SsimModel.readVal_num :
 Amcc.Gen.SsimModel.readVal_str :
   ∀ (n : Nat) (w : List UInt8),
     Amcc.Gen.SsimModel.readVal (Templates.Ssim.Kind.str n) w =
+      if w.length ≤ n ∧ ∀ (c : UInt8), c ∈ w → Amcc.Gen.SsimLib.isSafe c = true then
+        some (Amcc.Gen.SsimModel.Val.str w)
+      else none
+
+Amcc.Gen.SsimModel.readVal_tail :
+  ∀ (n : Nat) (w : List UInt8),
+    Amcc.Gen.SsimModel.readVal (Templates.Ssim.Kind.tail n) w =
       if w.length ≤ n ∧ ∀ (c : UInt8), c ∈ w → Amcc.Gen.SsimLib.isSafe c = true then
         some (Amcc.Gen.SsimModel.Val.str w)
       else none

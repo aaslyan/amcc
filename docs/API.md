@@ -1023,6 +1023,24 @@ by `Smallstr.Rep`); a span `(P, a, n)` reads `win bs a n` with
 | `read_missing` | a field no attribute names holds its default |
 | `print_none_iff`, `printLine_len` | the printer refuses exactly the rows with an unsafe string byte; a printed line is at most `maxLine` bytes |
 
+### ssim lines: byte arrays (card `ssim-arrays`)
+
+Two more readable field kinds (`Templates.Ssim.Kind`), both a string in the
+line, `f:<bytes>` (`""` when empty), the value `.str w` in the model:
+
+| field | kind | reads | prints |
+| --- | --- | --- | --- |
+| `Varlen` of `u8`/`char`, capacity `K` | `tail K` | at most `K` quote-safe bytes, by `bool C_f_ReadSsimMaybe(C *row, amcc_span s)` (the tail's `C_f_ReadStrptrMaybe` is `Varlen`'s unchecked setter) | the tail |
+| `Inlary` of `u8`/`char`, `min = max = N` | `fixed N` | at most `N` quote-safe bytes, the rest of the array zero, by `C_a_ReadStrptrMaybe` | all `N` bytes |
+
+A tail is `Varlen.Rep` in `RowRep`; a fixed array is its `N` bytes
+(`N < 2^32`). The call specifications and requirement properties of `ssim
+lines` above are stated for every format and so cover these kinds; new:
+`SsimModel.readVal_tail` (as `readVal_str`), `SsimModel.readVal_fixed` (at
+most `N` safe bytes, zero-padded to `N`). Rejected in a `cfmt` ctype: an
+`Inlary` of other elements, a counted byte `Inlary`, a `Tary` whose element
+has a `cfmt` (`docs/DIVERGENCE.md` §4.23).
+
 ## `Cascdel` and `Thash.GetOrCreate` (`Amcc.Gen.Cascdel`, `Amcc/Gen/CascdelProof.lean`, card `cascdel`)
 
 `<O>_<f>_Cascdel(parent)` is emitted for an index with a `dmmeta.cascdel`
