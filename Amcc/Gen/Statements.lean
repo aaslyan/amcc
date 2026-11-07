@@ -369,6 +369,10 @@ def taryRestOps (t : String) (rowOwned : Bool) : List (String × String × Bool)
    ++ (if rowOwned then [("Setary", s!"Tary.setaryDef ctx_{t} structs")] else [])).map
     (fun (op, tm) => (op, tm, false))
 
+/-- card `tier3-small`: a `Ptr` under an xref (`Ptr.emitX`). -/
+def ptrIndexed (d : Dmmeta.Db) (ix : Indexed) : Bool :=
+  ix.field.reftype == .Ptr && (d.attr? .xref ix.ownerName ix.field.name).isSome
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -402,7 +406,10 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ("Alloc", s!"Tpool.allocDef ctx_{t}", false), ("Delete", s!"Tpool.deleteDef ctx_{t} ({pr unx})", false),
         ("Reserve", s!"Tpool.reserveDef ctx_{t}", false)]⟩
     | .Bheap => some ⟨ix, .Bheap, bheapOps.map (fun (op, tm, i) => (op, tm.replace "B." s!"bh_{t}.", i))⟩
-    | .Ptr => some ⟨ix, .Ptr, [("Get", s!"Ptr.getDef ctx_{t}", false), ("Set", s!"Ptr.setDef ctx_{t}", false)]⟩
+    | .Ptr => some ⟨ix, .Ptr, [("Get", s!"Ptr.getDef ctx_{t}", false), ("Set", s!"Ptr.setDef ctx_{t}", false)]
+        -- card `tier3-small`: under an xref, the index's two functions
+        ++ (if ptrIndexed d ix then [("InsertMaybe", s!"Ptr.insertMaybeDef ctx_{t}", false),
+          ("Remove", s!"Ptr.removeDef ctx_{t}", false)] else [])⟩
     -- card `tier3-small`
     | .Bitfld => some ⟨ix, .Bitfld, [("Get", s!"Bitfld.getDef bf_{t}", false), ("Set", s!"Bitfld.setDef bf_{t}", false)]⟩
     | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
@@ -769,6 +776,25 @@ theorem {t}_SetWrites : type_of% (@Ptr.set_writes ctx_{t}) :=
 "
   return out
 
+/-! ### card `tier3-small`: a `Ptr` under an xref -/
+
+/-- A `Ptr` index's `Valid`, by `decide`, and `InsertMaybe`'s and `Remove`'s
+cases (`Ptr.insertMaybe_ok`, …) for this field. -/
+def ptrIxSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"theorem {t}_valid : Ptr.Valid ctx_{t} := by decide\n\n"
+  for (op, thm, lk, v) in [("InsertMaybeOk", "insertMaybe_ok", "InsertMaybe", true),
+      ("InsertMaybeFull", "insertMaybe_full", "InsertMaybe", false), ("RemoveHit", "remove_hit", "Remove", true),
+      ("RemoveMiss", "remove_miss", "Remove", false)] do
+    let term := s!"@Ptr.{thm} ctx_{t} program{if v then s!" {t}_valid" else ""} {t}_lk_{lk}"
+    out := out ++ s!"/-- `{ix.ctx.fn lk}`: `Ptr.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-! ### card `tier3-small`: a `Bitfld` -/
 
 /-- One `Bitfld` field's section: `Valid` by `decide`, the lookups, and
@@ -996,6 +1022,7 @@ def ixDepth : Dmmeta.Reftype → Option Nat
   | .Thash => some 2
   | .Bheap => some 1
   | .Ptrary => some 1   -- card `ptrary-rest`: `Insert` calls `Reserve`
+  | .Ptr => some 0   -- card `tier3-small`
   | _ => none
 
 /-- An index has an `IxSpec`: a list, a tree, a hash (an open one is unique;
@@ -1037,6 +1064,9 @@ def ixSpecTerm (d : Dmmeta.Db) (ix : Indexed) (key : String) : String :=
     s!"Xref.ptraryHIx ph_{t} program {t}_valid {t}_lk_Insert {t}_lk_Reserve {t}_lk_Remove"
   else if ix.field.reftype == .Ptrary then
     s!"Xref.ptraryIx pa_{t} program {t}_valid rfl {t}_lk_Insert {t}_lk_Reserve {t}_lk_Remove"
+  -- card `tier3-small`
+  else if ix.field.reftype == .Ptr then
+    s!"Xref.ptrIx ctx_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Remove"
   else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
 
 /-- The field context term of an index's `IxSpec`. -/
@@ -1331,7 +1361,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Rbtree => rbtreeSection pf
   | .Tpool => tpoolSection d ixs pf
   | .Thash => thashSection d pf
-  | .Ptr => ptrSection pf
+  | .Ptr => ptrSection pf ++ (if ptrIndexed d pf.ix then ptrIxSection pf else "")   -- card `tier3-small`
   | .Bitfld => bitfldSection pf   -- card `tier3-small`
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
@@ -1373,7 +1403,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
     if isHeapPtrary d ix then some s!"(PtraryHeap.emit ctx_{t}).funs" else   -- card `ptrary-rest`
     some s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs"
   | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
-  | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
+  | .Ptr => some (if ptrIndexed d ix then s!"(Ptr.emitX ctx_{t}).funs" else s!"(Ptr.emit ctx_{t}).funs")
   | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
@@ -2181,6 +2211,7 @@ def cascdelTerm (ix : Indexed) (del : Ident) : String :=
   match ix.field.reftype with
   | .Llist => s!"Cascdel.llistDef ctx_{t} {del.quote}"
   | .Ptrary => s!"Cascdel.ptraryDef ctx_{t} {del.quote}"
+  | .Ptr => s!"Cascdel.ptrDef ctx_{t} {del.quote}"   -- card `tier3-small`
   | _ => s!"Cascdel.thashDef ctx_{t} {del.quote}"
 
 /-- One `Cascdel`'s section: `Cascdel.llist_after`, `ptrary_after` or
@@ -2190,8 +2221,9 @@ def cascdelSection (d : Dmmeta.Db) (ix : Indexed) (del : Ident) : String :=
   let (thm, field, lks) := match ix.field.reftype with
     | .Llist => ("llist_after", s!"ctx_{t}", [s!"{t}_lk_First"])
     | .Ptrary => ("ptrary_after", s!"pa_{t}", [s!"{t}_lk_qLast"])
+    | .Ptr => ("ptr_after", s!"ctx_{t}", [])   -- card `tier3-small`
     | _ => ("thash_after", if (strKeyOf d ix).isSome || isNuHash d ix then s!"th_{t}" else s!"th_{t}.toG", [])
-  let fc := if ix.field.reftype == .Llist then field else s!"{field}.c"
+  let fc := if ix.field.reftype == .Llist || ix.field.reftype == .Ptr then field else s!"{field}.c"
   let term := s!"@Cascdel.{thm} {field} {del.quote} program {" ".intercalate ([s!"{t}_lk_Cascdel"] ++ lks)}"
   s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`{ix.field.reftype.name}`): `Cascdel` (card `cascdel`) -/
 
@@ -2427,6 +2459,7 @@ end Generated.{stem}
     else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\n"   -- card `tary-rest`
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
+    else if pf.rt == .Ptr && ptrIndexed d pf.ix then "import Amcc.Gen.PtrIx\n"   -- card `tier3-small`
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

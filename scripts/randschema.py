@@ -13,7 +13,8 @@ with a random insertion condition and the up-pointer as its via; inline
 strings (Smallstr, rpascal or rightpad) on row ctypes, drawn from a second
 stream so that the rest of a seed's schema is as before; byte tails (Varlen)
 last on row ctypes, from a third; byte buffers (Fbuf) from a fourth;
-`dmmeta.cascdel` on some xref'd lists and chained hashes, from a sixth. Field names
+`dmmeta.cascdel` on some xref'd lists and chained hashes, from a sixth; bitfields
+and a `Ptr` under an xref, from a seventh (card `tier3-small`). Field names
 repeat across owners on purpose (amc names owner fields by field name).
 """
 import random
@@ -175,6 +176,29 @@ def main():
         o = irnd.choice(rows + ["Root"])
         fields.append((o, "slot", "Slot", "Inlary"))
         attrs.append(f"dmmeta.inlary  field:{o}.slot  min:0  max:{irnd.randint(1, 8)}  comment:\"\"")
+
+    # card `tier3-small`: a word with bitfields, and a Ptr under an xref (with a cascdel
+    # half the time), from a seventh stream
+    brnd = random.Random(seed * 104729 + 13)
+    if brnd.random() < 0.6:
+        o = brnd.choice(rows + ["Root"])
+        t = brnd.choice(["u64", "u32", "u8"])
+        bits = {"u64": 64, "u32": 32, "u8": 8}[t]
+        fields.append((o, "word", t, "Val"))
+        for k in range(brnd.randint(1, 3)):
+            w = brnd.randint(1, bits)
+            off = brnd.randint(0, bits - w)
+            fields.append((o, f"bf{k}", brnd.choice(["u64", "u32", "u8", "bool"]), "Bitfld"))
+            attrs.append(f"dmmeta.bitfld  field:{o}.bf{k}  offset:{off}  width:{w}  srcfield:{o}.word  comment:\"\"")
+    for r in rows:
+        if brnd.random() < 0.4:
+            o = brnd.choice(["Root"] + [t for _, t in ups[r]])
+            name = f"c1_{r.lower()}"
+            fields.append((o, name, r, "Ptr"))
+            via = '""' if o == "Root" else f"{r}.{next(f for f, t in ups[r] if t == o)}"
+            xrefs.append(f"dmmeta.xref  field:{o}.{name}  inscond:true  via:{via}")
+            if brnd.random() < 0.5:
+                attrs.append(f"dmmeta.cascdel  field:{o}.{name}  comment:\"\"")
 
     # card `varlen`: a byte tail, last on its row, from a third stream
     vrnd = random.Random(seed * 104729 + 3)
