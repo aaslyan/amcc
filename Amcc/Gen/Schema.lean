@@ -10,6 +10,7 @@ import Amcc.Gen.Lary
 import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
 import Amcc.Gen.Cascdel
+import Amcc.Gen.Bitfld
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -172,6 +173,7 @@ def generated : Reftype → Bool
   -- card `fbuf`
   | .Fbuf => true
   | .Lary => true   -- card `lary`
+  | .Bitfld => true   -- card `tier3-small`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -193,6 +195,14 @@ def bheapCond (d : Db) (ix : Indexed) : Expr :=
     | .ok c => condExpr d ix.field.arg c
     | .error _ => bl true
   | _ => bl true
+
+/-- card `tier3-small`: a `Bitfld` resolved (`Gen/Bitfld.lean`); the checker
+has placed the run inside an integer source field. -/
+def bitfldOf (d : Db) (ix : Indexed) : Option Bitfld.Bf := do
+  let (off, w, x) ← d.bitfld? ix.ownerName ix.field.name
+  let st ← scalarField d ix.ownerName x
+  let ft ← (d.find? ix.field.arg).bind Ctype.scalar
+  pure { c := ix.ctx, src := mangle x, st, ft, off, w }
 
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
@@ -227,6 +237,10 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     if d.ptraryHeap ix.ownerName ix.field.name then .ok (PtraryHeap.emit c)
     else .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
   | .Ptr => .ok (Ptr.emit c)
+  -- card `tier3-small`
+  | .Bitfld => match bitfldOf d ix with
+    | some b => .ok (Bitfld.emit b)
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: Bitfld without a usable dmmeta.bitfld"
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
   | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))

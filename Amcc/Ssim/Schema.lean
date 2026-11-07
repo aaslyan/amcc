@@ -234,7 +234,15 @@ def attrHeads : List AttrHead :=
   -- card `cascdel`
   , { head := "dmmeta.cascdel", tag := .cascdel
     , read := fun _ => .ok .cascdel
-    , write := fun _ => [] } ]
+    , write := fun _ => [] }
+  -- card `tier3-small`
+  , { head := "dmmeta.bitfld", tag := .bitfld
+    , read := fun t => do
+        let (c, f) ← splitQual (← need t "srcfield")
+        .ok (.bitfld (← readNat (← need t "offset")) (← readNat (← need t "width")) c f)
+    , write := fun a => match a with
+        | .bitfld o w c f => [⟨"offset", toString o⟩, ⟨"width", toString w⟩, ⟨"srcfield", qual c f⟩]
+        | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the
 registry has an entry per `AttrTag`, pinned in `Ssim.Checks`. -/
