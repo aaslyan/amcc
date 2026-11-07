@@ -663,6 +663,149 @@ Amcc.Gen.BheapC.Bh.upheap_spec :
                                               (Amcc.Gen.BheapModel.up (t.kf m) x A i).snd ∧
                                             Amcc.Logic.PWrites (t.walkW R b) m m' ∧
                                               (m.Fresh → m'.Fresh)
+Amcc.Gen.Cascdel.getOrCreate_created :
+  ∀ {c : Amcc.Gen.FieldCtx} {del al xm key : CSubset.Ident} {kt : CSubset.ScalarTy}
+    {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "GetOrCreate") =
+        Except.ok (Amcc.Gen.Cascdel.getOrCreateDef c del al xm key kt) →
+      ∀ {m m1 m3 : CSubset.Mem} {kv w0 : CSubset.Value} {q : CSubset.Path} {d : Nat},
+        Amcc.Logic.callAt p d m (c.fn "Find") [kv] = Except.ok (m, some CSubset.Value.null) →
+          Amcc.Logic.callAt p d m al [] = Except.ok (m1, some (CSubset.Value.ptr q)) →
+            Amcc.Logic.rdP m1 q key = some w0 →
+              Amcc.Logic.callAt p d (Amcc.Logic.wrP m1 q key kv) xm [CSubset.Value.ptr q] =
+                  Except.ok (m3, some (CSubset.Value.bool true)) →
+                Amcc.Logic.callAt p (d + 1) m (c.fn "GetOrCreate") [kv] =
+                  Except.ok (m3, some (CSubset.Value.ptr q))
+
+Amcc.Gen.Cascdel.getOrCreate_found :
+  ∀ {c : Amcc.Gen.FieldCtx} {del al xm key : CSubset.Ident} {kt : CSubset.ScalarTy}
+    {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "GetOrCreate") =
+        Except.ok (Amcc.Gen.Cascdel.getOrCreateDef c del al xm key kt) →
+      ∀ {m : CSubset.Mem} {kv : CSubset.Value} {r : CSubset.Path} {d : Nat},
+        Amcc.Logic.callAt p d m (c.fn "Find") [kv] = Except.ok (m, some (CSubset.Value.ptr r)) →
+          Amcc.Logic.callAt p (d + 1) m (c.fn "GetOrCreate") [kv] =
+            Except.ok (m, some (CSubset.Value.ptr r))
+
+Amcc.Gen.Cascdel.getOrCreate_noMem :
+  ∀ {c : Amcc.Gen.FieldCtx} {del al xm key : CSubset.Ident} {kt : CSubset.ScalarTy}
+    {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "GetOrCreate") =
+        Except.ok (Amcc.Gen.Cascdel.getOrCreateDef c del al xm key kt) →
+      ∀ {m : CSubset.Mem} {kv : CSubset.Value} {d k : Nat},
+        Amcc.Logic.callAt p d m (c.fn "Find") [kv] = Except.ok (m, some CSubset.Value.null) →
+          Amcc.Logic.callAt p d m al [] = Except.error (CSubset.Err.trap k) →
+            Amcc.Logic.callAt p (d + 1) m (c.fn "GetOrCreate") [kv] =
+              Except.error (CSubset.Err.trap k)
+
+Amcc.Gen.Cascdel.getOrCreate_refused :
+  ∀ {c : Amcc.Gen.FieldCtx} {del al xm key : CSubset.Ident} {kt : CSubset.ScalarTy}
+    {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "GetOrCreate") =
+        Except.ok (Amcc.Gen.Cascdel.getOrCreateDef c del al xm key kt) →
+      ∀ {m m1 m3 m4 : CSubset.Mem} {kv w0 : CSubset.Value} {q : CSubset.Path} {d : Nat},
+        Amcc.Logic.callAt p d m (c.fn "Find") [kv] = Except.ok (m, some CSubset.Value.null) →
+          Amcc.Logic.callAt p d m al [] = Except.ok (m1, some (CSubset.Value.ptr q)) →
+            Amcc.Logic.rdP m1 q key = some w0 →
+              Amcc.Logic.callAt p d (Amcc.Logic.wrP m1 q key kv) xm [CSubset.Value.ptr q] =
+                  Except.ok (m3, some (CSubset.Value.bool false)) →
+                Amcc.Logic.callAt p d m3 del [CSubset.Value.ptr q] = Except.ok (m4, none) →
+                  Amcc.Logic.callAt p (d + 1) m (c.fn "GetOrCreate") [kv] =
+                    Except.error (CSubset.Err.trap Amcc.Gen.Cascdel.trapCreate)
+
+Amcc.Gen.Cascdel.llist_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Cascdel") = Except.ok (Amcc.Gen.Cascdel.llistDef c del) →
+      CSubset.lookupFun p (c.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef c) →
+        ∀ {o : CSubset.Path},
+          Amcc.Gen.OwnerAt c o →
+            ∀ {d : Nat} (I : CSubset.Mem → List CSubset.Path → Prop),
+              (∀ (m : CSubset.Mem) (qs : List CSubset.Path), I m qs → Amcc.Gen.Llist.Rep c m o qs) →
+                (∀ (m : CSubset.Mem) (q : CSubset.Path) (qs : List CSubset.Path),
+                    I m (q :: qs) →
+                      ∃ m',
+                        Amcc.Logic.callAt p d m del [CSubset.Value.ptr q] = Except.ok (m', none) ∧
+                          I m' qs) →
+                  ∀ {m : CSubset.Mem} {qs : List CSubset.Path},
+                    I m qs →
+                      qs.length < 2 ^ 32 →
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 1) m (c.fn "Cascdel") (Amcc.Gen.argsV c o) =
+                              Except.ok (m', none) ∧
+                            I m' []
+
+Amcc.Gen.Cascdel.ptrary_after :
+  ∀ {t : Amcc.Gen.PtraryC.Pa} {del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "Cascdel") = Except.ok (Amcc.Gen.Cascdel.ptraryDef t.c del) →
+      CSubset.lookupFun p (t.c.fn "qLast") = Except.ok (Amcc.Gen.Ptrary.qLastDef t.c) →
+        ∀ {o : CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            ∀ {d : Nat} (I : CSubset.Mem → List CSubset.Path → Prop),
+              (∀ (m : CSubset.Mem) (A : List CSubset.Path), I m A → t.Rep m o A) →
+                (∀ (m : CSubset.Mem) (A : List CSubset.Path) (h : A ≠ []),
+                    I m A →
+                      ∃ m',
+                        Amcc.Logic.callAt p d m del [CSubset.Value.ptr (A.getLast h)] =
+                            Except.ok (m', none) ∧
+                          I m' A.dropLast) →
+                  ∀ {m : CSubset.Mem} {A : List CSubset.Path},
+                    I m A →
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (t.c.fn "Cascdel") (Amcc.Gen.argsV t.c o) =
+                            Except.ok (m', none) ∧
+                          I m' []
+
+Amcc.Gen.Cascdel.rep_stable :
+  ∀ {t : Amcc.Gen.ThashC.G} {m mi : CSubset.Mem} {o : CSubset.Path} {rsi : List CSubset.Path}
+    {nb B : Nat},
+    Amcc.Logic.rdP m o t.bN = some (CSubset.Value.u32 (UInt32.ofNat nb)) →
+      Amcc.Gen.ThashC.Th.IsPow nb →
+        Amcc.Logic.rdP m o t.bE =
+            some (CSubset.Value.ptr { root := CSubset.Root.blk B, steps := [] }) →
+          t.Rep mi o rsi →
+            Amcc.Logic.rdP mi o t.bN = Amcc.Logic.rdP m o t.bN →
+              Amcc.Logic.rdP mi o t.bE = Amcc.Logic.rdP m o t.bE →
+                (∀ (r : CSubset.Path),
+                    r ∈ rsi → Amcc.Logic.rdP mi r t.hv = Amcc.Logic.rdP m r t.hv) →
+                  ∃ chs,
+                    mi.hp.get? B =
+                        some
+                          (CSubset.Value.arr
+                            (List.map (fun ch => Amcc.Gen.RbtreeC.encPtr ch.head?) chs)) ∧
+                      chs.length = nb ∧
+                        (∀ (i : Nat) (h : i < chs.length) (r : CSubset.Path),
+                            r ∈ chs[i] →
+                              r ∈ rsi ∧
+                                ∃ hh,
+                                  Amcc.Logic.rdP m r t.hv = some (CSubset.Value.u32 hh) ∧
+                                    hh.toNat % nb = i) ∧
+                          ∀ (r : CSubset.Path), r ∈ rsi → ∃ i h, r ∈ chs[i]
+
+Amcc.Gen.Cascdel.thash_after :
+  ∀ {t : Amcc.Gen.ThashC.G} {del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "Cascdel") = Except.ok (Amcc.Gen.Cascdel.thashDef t.c del) →
+      ∀ {o : CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          ∀ {d : Nat} {m : CSubset.Mem} (I : CSubset.Mem → List CSubset.Path → Prop),
+            (∀ (m' : CSubset.Mem) (rs : List CSubset.Path),
+                I m' rs →
+                  t.Rep m' o rs ∧
+                    Amcc.Logic.rdP m' o t.bN = Amcc.Logic.rdP m o t.bN ∧
+                      Amcc.Logic.rdP m' o t.bE = Amcc.Logic.rdP m o t.bE ∧
+                        ∀ (r : CSubset.Path),
+                          r ∈ rs → Amcc.Logic.rdP m' r t.hv = Amcc.Logic.rdP m r t.hv) →
+              (∀ (m' : CSubset.Mem) (rs : List CSubset.Path) (q : CSubset.Path),
+                  I m' rs →
+                    q ∈ rs →
+                      ∃ m'',
+                        Amcc.Logic.callAt p d m' del [CSubset.Value.ptr q] = Except.ok (m'', none) ∧
+                          I m'' (rs.erase q)) →
+                ∀ {rs : List CSubset.Path},
+                  I m rs →
+                    ∃ m',
+                      Amcc.Logic.callAt p (d + 1) m (t.c.fn "Cascdel") (Amcc.Gen.argsV t.c o) =
+                          Except.ok (m', none) ∧
+                        I m' []
 
 Amcc.Gen.Delete.delete_spec :
   ∀ {p : CSubset.Program} {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef}

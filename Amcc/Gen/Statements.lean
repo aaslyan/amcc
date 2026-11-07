@@ -2066,6 +2066,70 @@ theorem {c}_{nm} : type_of% ({term}) :=
 "
   return out
 
+/-! ### card `cascdel` -/
+
+/-- The indexes whose `Cascdel` is emitted, with the `Delete` it calls. -/
+def cascdelIxs (d : Dmmeta.Db) (ixs : List Indexed) : List (Indexed × Ident) :=
+  (cascdels d ixs).filter (fun (ix, del) => (cascdelDef ix del).isSome)
+
+/-- A `Cascdel`'s definition, as text. -/
+def cascdelTerm (ix : Indexed) (del : Ident) : String :=
+  let t := tag ix
+  match ix.field.reftype with
+  | .Llist => s!"Cascdel.llistDef ctx_{t} {del.quote}"
+  | .Ptrary => s!"Cascdel.ptraryDef ctx_{t} {del.quote}"
+  | _ => s!"Cascdel.thashDef ctx_{t} {del.quote}"
+
+/-- One `Cascdel`'s section: `Cascdel.llist_after`, `ptrary_after` or
+`thash_after` for the field (the chained hash as a `ThashC.G`). -/
+def cascdelSection (d : Dmmeta.Db) (ix : Indexed) (del : Ident) : String :=
+  let t := tag ix
+  let (thm, field, lks) := match ix.field.reftype with
+    | .Llist => ("llist_after", s!"ctx_{t}", [s!"{t}_lk_First"])
+    | .Ptrary => ("ptrary_after", s!"pa_{t}", [s!"{t}_lk_qLast"])
+    | _ => ("thash_after", if (strKeyOf d ix).isSome || isNuHash d ix then s!"th_{t}" else s!"th_{t}.toG", [])
+  let fc := if ix.field.reftype == .Llist then field else s!"{field}.c"
+  let term := s!"@Cascdel.{thm} {field} {del.quote} program {" ".intercalate ([s!"{t}_lk_Cascdel"] ++ lks)}"
+  s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`{ix.field.reftype.name}`): `Cascdel` (card `cascdel`) -/
+
+theorem {t}_lk_Cascdel : lookupFun program ({fc}.fn \"Cascdel\") = .ok ({cascdelTerm ix del}) := by rfl
+
+/-- `{ix.ctx.fn "Cascdel"}`: `Cascdel.{thm}` for this field, every row given to `{del}`. -/
+theorem {t}_Cascdel : type_of% ({term}) :=
+  {term}
+
+"
+
+/-- The `GetOrCreate`s, with `Schema.getOrCreateOf`'s arguments. -/
+def getOrCreateIxs (d : Dmmeta.Db) (ixs : List Indexed) :
+    List (Indexed × (Ident × Ident × Ident × Ident × ScalarTy)) :=
+  ixs.filterMap fun ix => (getOrCreateOf d ixs ix).map (ix, ·)
+
+/-- A `GetOrCreate`'s definition, as text. -/
+def getOrCreateTerm (ix : Indexed) (a : Ident × Ident × Ident × Ident × ScalarTy) : String :=
+  let (del, al, xm, k, kt) := a
+  s!"Cascdel.getOrCreateDef ctx_{tag ix} {del.quote} {al.quote} {xm.quote} {k.quote} ({pr kt})"
+
+/-- One `GetOrCreate`'s section: its four cases, each from its callees'
+answers (`Find`'s, `Alloc`'s, `XrefMaybe`'s, `Delete`'s). -/
+def getOrCreateSection (ix : Indexed) (a : Ident × Ident × Ident × Ident × ScalarTy) : String := Id.run do
+  let t := tag ix
+  let (del, al, xm, k, kt) := a
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Thash`): `GetOrCreate` (card `cascdel`) -/
+
+theorem {t}_lk_GetOrCreate : lookupFun program (ctx_{t}.fn \"GetOrCreate\") = .ok ({getOrCreateTerm ix a}) := by rfl
+
+"
+  for (nm, thm) in [("GetOrCreateFound", "getOrCreate_found"), ("GetOrCreateCreated", "getOrCreate_created"),
+      ("GetOrCreateRefused", "getOrCreate_refused"), ("GetOrCreateNoMem", "getOrCreate_noMem")] do
+    let term := s!"@Cascdel.{thm} ctx_{t} {del.quote} {al.quote} {xm.quote} {k.quote} ({pr kt}) program {t}_lk_GetOrCreate"
+    out := out ++ s!"/-- `{ix.ctx.fn "GetOrCreate"}`: `Cascdel.{thm}` for this field. -/
+theorem {t}_{nm} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- **The schema's Lean files**, as (file name, text), named as the modules
 `Amcc.Generated.<Stem>…` this repository builds them as:
 * `<Stem>.lean`: the spec, the schema, the fields, the program, and which
@@ -2100,6 +2164,10 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
     ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
     ++ pools.filterMap (emitTerm d unxrefOf)
+    ++ (let cs := cascdelIxs d ixs   -- card `cascdel`
+        if cs.isEmpty then [] else [s!"[{", ".intercalate (cs.map (fun (ix, del) => cascdelTerm ix del))}]"])
+    ++ (let gs := getOrCreateIxs d ixs
+        if gs.isEmpty then [] else [s!"[{", ".intercalate (gs.map (fun (ix, a) => getOrCreateTerm ix a))}]"])
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
@@ -2135,14 +2203,23 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let numbered := (List.range ps.length).zip ps
   let fieldSpec (x : XrefIx) : Option Nat :=
     numbered.findSome? (fun (k, pf) => if tag pf.ix == tag x.ix then some (k + 1) else none)
+  let fieldSpec' (ix : Indexed) : Option Nat :=
+    numbered.findSome? (fun (k, pf) => if tag pf.ix == tag ix then some (k + 1) else none)
   let xcov := (xrefs.filter (fun (_, xs) => xrefCovered xs)).zipIdx.map (fun ((e, xs), i) => (e, xs, ps.length + i + 1))
   let scov := ssimCs.zipIdx.map (fun ((c, _, fs), i) => (c, fs, ps.length + xcov.length + i + 1))
+  -- card `cascdel`: one module per `Cascdel`, after the others
+  let late : List (Indexed × String × String × String) :=
+    (cascdelIxs d ixs).map (fun (ix, del) => (ix, "Cascdel", "cascading delete", cascdelSection d ix del)) ++
+    (getOrCreateIxs d ixs).map (fun (ix, a) => (ix, "GetOrCreate", "find-or-create", getOrCreateSection ix a))
+  let ccov := late.zipIdx.map (fun ((ix, op, what, txt), i) =>
+    (ix, op, what, txt, ps.length + xcov.length + scov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
       (fun _ => scov.findSome? (fun (c, fs, k) =>
         if f == s!"{c}_ReadStrptrMaybe" || f == s!"{c}_ReadFieldMaybe" || f == s!"{c}_Print" ||
           fs.any (fun fl => f == Templates.Ssim.fieldReadName c fl) then some k else none))
+      |>.orElse (fun _ => ccov.findSome? (fun (ix, op, _, _, k) => if f == ix.ctx.fn op then some k else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -2295,11 +2372,29 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ ssimSection c fs ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let cspecs := ccov.map (fun (ix, op, what, txt, k) =>
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ String.join ((fieldSpec' ix).toList.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
+      s!"import Amcc.Gen.CascdelProof
+
+/-!
+# `{stem}`: `{ix.ownerName}.{ix.field.name}`'s {what} (`{op}`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ txt ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

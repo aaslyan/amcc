@@ -985,3 +985,35 @@ by `Smallstr.Rep`); a span `(P, a, n)` reads `win bs a n` with
 | `read_perm` | attributes with distinct names read the same in any order |
 | `read_missing` | a field no attribute names holds its default |
 | `print_none_iff`, `printLine_len` | the printer refuses exactly the rows with an unsafe string byte; a printed line is at most `maxLine` bytes |
+
+## `Cascdel` and `Thash.GetOrCreate` (`Amcc.Gen.Cascdel`, `Amcc/Gen/CascdelProof.lean`, card `cascdel`)
+
+`<O>_<f>_Cascdel(parent)` is emitted for an index with a `dmmeta.cascdel`
+record (a `Llist`, a chained `Thash`; a `unique:Y` `Ptrary` once an xref over
+a `Ptrary` is accepted): every row of the index goes to the element's root
+`Tpool`'s `Delete`. What `Delete` does to the rest of the database is
+`delete_spec`'s and depends on every index of the element, so each theorem
+takes it as a hypothesis on an invariant `I` the client picks (`I m xs`: at
+least, the index holds `xs`); a schema's Lean file states it per field as
+`<f>_Cascdel`.
+
+| Theorem | Hypothesis on `Delete` (`del`) | Result |
+| --- | --- | --- |
+| `llist_after` | from `I m (q :: qs)`, `del(q)` returns with `I m' qs` | `Cascdel` returns with `I m' []` (`qs.length < 2^32`) |
+| `ptrary_after` | from `I m A`, `A ≠ []`, `del(A.getLast)` returns with `I m' A.dropLast` | `I m' []` |
+| `thash_after` | from `I m rs`, `q ∈ rs`, `del(q)` returns with `I m' (rs.erase q)`; and `I` keeps the bucket count, the bucket pointer and the rows' stored hashes as at the call | `I m' []` |
+
+`<O>_<f>_GetOrCreate(key)` is emitted for a chained root `Thash` with a
+scalar key, an xref over it, and a root `Tpool` of its element (no `Varlen`
+tail), as `amc` emits it whenever the pool and the xref exist. Each case is
+stated from its callees' answers, which their own theorems give
+(`ThashC.G.find_spec_nu`, `Tpool.alloc_ok`/`alloc_trap`, `Xref.xrefMaybe_spec`,
+`Delete.delete_spec`); a schema states the four per field as
+`<f>_GetOrCreateFound`, `…Created`, `…Refused`, `…NoMem`.
+
+| Theorem | When | Result |
+| --- | --- | --- |
+| `getOrCreate_found` | `Find(key)` answers `r` | returns `r`, memory unchanged |
+| `getOrCreate_created` | `Find` answers `NULL`, `Alloc` row `q` (its key readable), `XrefMaybe(q)` with the key written returns `true` at `m3` | returns `q` at `m3` |
+| `getOrCreate_refused` | as above, `XrefMaybe` returns `false`, then `Delete(q)` | traps, code 7 (`amc`: `vrfy`, `create_error`) |
+| `getOrCreate_noMem` | `Find` answers `NULL`, `Alloc` traps | traps with `Alloc`'s code |

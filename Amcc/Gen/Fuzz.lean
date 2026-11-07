@@ -358,6 +358,17 @@ def keyWrite (sh : List StrHash) (st : St) (fd : FunDef) (vs : List Value) : Boo
   -- next `Alloc` would clear its flag
   sh.any (fun h => (fd.name == h.ins || fd.name == s!"{h.elem}_XrefMaybe") && vs.any (fun v => st.freed.contains v))
 
+/-- card `cascdel`: the rows a `Cascdel` may have given back, over-approximated
+by every live row of its element (the struct its index's `Remove` takes). -/
+def cascFreed (p : Program) (st : St) (fd : FunDef) : List Value :=
+  match p.funs.find? (fun g => g.name == fd.name.dropRight 7 ++ "Remove") with
+  | some g =>
+    match g.params.getLast? with
+    | some (_, .ptr (.strct e)) => (List.range st.hs.size).filterMap (fun i =>
+        if st.live[i]! && st.hs[i]!.s == e then some st.hs[i]!.v else none)
+    | _ => []
+  | none => []
+
 /-- Run one operation. `none` when the semantics rejects it. A trap is not a
 rejection — it is the program stopping, which C does too — so it comes back
 as the answer `trap k`, and the caller ends the sequence there. -/
@@ -371,7 +382,9 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
     | .ok (m', r) =>
       let freed := match r with
         | some v => st.freed.filter (· != v)
-        | none => if fd.name.endsWith "_Delete" then vs.take 1 ++ st.freed else st.freed
+        | none => if fd.name.endsWith "_Delete" then vs.take 1 ++ st.freed
+            else if fd.name.endsWith "_Cascdel" then cascFreed p st fd ++ st.freed   -- card `cascdel`
+            else st.freed
       if !strptrOracle fd st.m m' vs || !strHashOracle sh st fd m' vs r
           || !varlenOracle fd st.m m' vs r || !fbufOracle p fd st.m m' vs r then
         some ({ st with m := m', freed }, "requirement")
@@ -380,8 +393,10 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
     -- path; drawn, it would end every sequence early, so it is not drawn
     -- card `tary-rest`: a position past the end is a precondition (`amc`
     -- exits), not drawn
+    -- (card `cascdel`: and so is `GetOrCreate`'s refusal, another unique key taken)
     | .error (.trap k) =>
       if fd.name.endsWith "_FindX" && k == Thash.trapKey then none
+      else if fd.name.endsWith "_GetOrCreate" && k == Cascdel.trapCreate then none
       else if k == Tary.trapBadIndex && (fd.name.endsWith "_AllocNAt" || fd.name.endsWith "_AllocAt") then none
       else some (st, s!"trap {k}")
     | .error _ => none

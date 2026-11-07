@@ -986,3 +986,25 @@ three unverified links in a chain whose middle is machine-checked.
 - Both answer an empty table (`n == 0`) at once.
 - No `Init`: the zero state is the empty table, with no buckets until the
   first insert (`amc` allocates 4).
+
+### 4.20 `Cascdel`, `Thash.GetOrCreate` (card `cascdel`)
+
+- `Cascdel` is emitted, as in `amc`, only with `dmmeta.cascdel`; it is a
+  function the client calls (`amc` calls it from the owner's destructor;
+  AMCC runs none). Its rows go to the element's `Tpool` under the root
+  (`amc`: the first pool of any kind); the index must be one of the
+  element's xrefs that `Unxref` reaches, else `Delete` would not take the
+  row out and the record is rejected.
+- `Llist`: `n` rounds of `First` and `Delete` in place of `while (First())`.
+- `Thash`: the head of bucket `b` while bucket `b` is non-empty (at most `n`
+  times), bucket by bucket; `amc` walks each chain with a saved `next`.
+  `Delete` takes the head out, so the next head is `amc`'s `next`: the same
+  order.
+- `Ptrary`: the last row `n` times, the row's own `Remove` (from `Unxref`)
+  taking it out; `amc` clears `n` and the flags first so that `Remove` finds
+  nothing ("somewhat of a hack"). Same order, last to first. Not accepted
+  yet: AMCC rejects an xref over a `Ptrary` (card `ptrary-rest`).
+- `GetOrCreate` returns `E *` and traps (code 7) where `amc` returns a
+  reference and `vrfy` throws; only for a root hash with a scalar key (a
+  row-owned hash would need the new row's up-pointer; a string key a copy).
+- No `Uninit` for `Thash`: AMCC runs no destructors.

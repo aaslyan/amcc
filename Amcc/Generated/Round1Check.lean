@@ -56,6 +56,7 @@ namespace Generated.round1
  "Item_Unxref", "Bucket_XrefMaybe", "Bucket_Unxref", "Owner_XrefMaybe", "Owner_Unxref", "Root_item_pool_AllocMaybe",
  "Root_item_pool_Alloc", "Root_item_pool_Delete", "Root_item_pool_Reserve", "Root_bucket_pool_AllocMaybe",
  "Root_bucket_pool_Alloc", "Root_bucket_pool_Delete", "Root_bucket_pool_Reserve", "Root_owner_pool_AllocMaybe",
- "Root_owner_pool_Alloc", "Root_owner_pool_Delete", "Root_owner_pool_Reserve"]
+ "Root_owner_pool_Alloc", "Root_owner_pool_Delete", "Root_owner_pool_Reserve", "Root_ind_item_GetOrCreate",
+ "Root_ind_owner_GetOrCreate"]
 
 end Generated.round1

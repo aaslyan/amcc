@@ -230,7 +230,11 @@ def attrHeads : List AttrHead :=
     , write := fun a => match a with
         | .fbuf n ty io rd eof => [⟨"max", toString n⟩, ⟨"fbuftype", ty⟩, ⟨"insready", rd⟩,
             ⟨"inseof", eof⟩, ⟨"iotype", io⟩]
-        | _ => [] } ]
+        | _ => [] }
+  -- card `cascdel`
+  , { head := "dmmeta.cascdel", tag := .cascdel
+    , read := fun _ => .ok .cascdel
+    , write := fun _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the
 registry has an entry per `AttrTag`, pinned in `Ssim.Checks`. -/

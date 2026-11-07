@@ -156,7 +156,15 @@ def inlaryRestSpecs : List Name :=
    ``Amcc.Gen.Inlary.removeLast_empty, ``Amcc.Gen.Inlary.removeLast_after, ``Amcc.Gen.Inlary.removeAll_spec,
    ``Amcc.Gen.Inlary.removeAll_after, ``Amcc.Gen.Inlary.repN_reads]
 
+/-- card `cascdel`: `Cascdel` of a `Llist`, a `Ptrary`, a chained `Thash`, and
+`Thash.GetOrCreate`'s four cases (`Gen/CascdelProof.lean`; `rep_stable` is caught by its prefix). -/
+def cascdelSpecs : List Name :=
+  [``Amcc.Gen.Cascdel.llist_after, ``Amcc.Gen.Cascdel.ptrary_after, ``Amcc.Gen.Cascdel.thash_after,
+   ``Amcc.Gen.Cascdel.getOrCreate_found, ``Amcc.Gen.Cascdel.getOrCreate_created,
+   ``Amcc.Gen.Cascdel.getOrCreate_refused, ``Amcc.Gen.Cascdel.getOrCreate_noMem]
+
 def isSpec (n : Name) : Bool :=
+  cascdelSpecs.contains n ||   -- card `cascdel`
   inlaryRestSpecs.contains n ||   -- card `inlary-rest`
   fbufSpecs.contains n ||
   varlenSpecs.contains n ||

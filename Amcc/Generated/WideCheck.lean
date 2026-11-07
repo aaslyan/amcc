@@ -74,6 +74,7 @@ namespace Generated.wide
  "Exch_order_pool_Alloc", "Exch_order_pool_Delete", "Exch_order_pool_Reserve", "Exch_desk_pool_AllocMaybe",
  "Exch_desk_pool_Alloc", "Exch_desk_pool_Delete", "Exch_desk_pool_Reserve", "Exch_acct_pool_AllocMaybe",
  "Exch_acct_pool_Alloc", "Exch_acct_pool_Delete", "Exch_acct_pool_Reserve", "Exch_fill_pool_AllocMaybe",
- "Exch_fill_pool_Alloc", "Exch_fill_pool_Delete", "Exch_fill_pool_Reserve"]
+ "Exch_fill_pool_Alloc", "Exch_fill_pool_Delete", "Exch_fill_pool_Reserve", "Exch_ind_order_GetOrCreate",
+ "Exch_ind_acct_GetOrCreate"]
 
 end Generated.wide

@@ -8,6 +8,7 @@ import Amcc.Gen.Ptrary
 import Amcc.Gen.Lary
 import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
+import Amcc.Gen.Cascdel
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -295,6 +296,50 @@ def xrefsByElem (d : Db) (ixs : List Indexed) : Except String (List (CSubset.Ide
     | _ => pure ()
   return out
 
+/-! ### card `cascdel` -/
+
+/-- The indexes with a `dmmeta.cascdel` record, each with the `Delete` its
+`Cascdel` calls: that of the element's root `Tpool` (`Dmmeta.cascdelPool?`). -/
+def cascdels (d : Db) (ixs : List Indexed) : List (Indexed × CSubset.Ident) :=
+  ixs.filterMap fun ix =>
+    if !d.cascdelQ ix.ownerName ix.field.name then none else
+    (d.cascdelPool? ix.field.arg).bind fun pf =>
+      (ixs.find? (fun j => j.field.reftype == .Tpool && j.ctx.glob.isSome && j.field.name == pf)).map
+        fun j => (ix, j.ctx.fn "Delete")
+
+/-- An index's `Cascdel`, by its reftype. -/
+def cascdelDef (ix : Indexed) (del : CSubset.Ident) : Option FunDef :=
+  match ix.field.reftype with
+  | .Llist => some (Cascdel.llistDef ix.ctx del)
+  | .Ptrary => some (Cascdel.ptraryDef ix.ctx del)
+  | .Thash => if ix.openHash then none else some (Cascdel.thashDef ix.ctx del)
+  | _ => none
+
+/-- `Thash.GetOrCreate`'s arguments for an index (card `cascdel`), when `amc`
+would emit it and the subset can: a chained root `Thash` with a scalar key,
+an xref over it, and a root `Tpool` of its element without a `Varlen` tail
+— the pool's `Delete` and
+`Alloc`, the element's `XrefMaybe`, the key and its type. -/
+def getOrCreateOf (d : Db) (ixs : List Indexed) (ix : Indexed) :
+    Option (CSubset.Ident × CSubset.Ident × CSubset.Ident × CSubset.Ident × ScalarTy) :=
+  if ix.field.reftype != .Thash || ix.openHash || ix.ctx.glob.isNone || !d.xrefReaches ix.ownerName ix.field.name
+    || (thashStrKey? d ix.ownerName ix.field.name).isSome
+    -- `amc`'s `CanGetOrCreateQ`: no `Varlen` tail on the element
+    || (d.find? ix.field.arg).any (fun e => e.fields.any (·.reftype == .Varlen)) then none else
+  match d.attr? .thash ix.ownerName ix.field.name with
+  | some (.thash ct x _ _) =>
+    match scalarField d ct x, d.cascdelPool? ix.field.arg with
+    | some kt, some pf =>
+      (ixs.find? (fun j => j.field.reftype == .Tpool && j.ctx.glob.isSome && j.field.name == pf)).map fun j =>
+        (j.ctx.fn "Delete", j.ctx.fn "Alloc", s!"{ix.ctx.elem}_XrefMaybe", mangle x, kt)
+    | _, _ => none
+  | _ => none
+
+/-- Every `GetOrCreate` (card `cascdel`). -/
+def getOrCreates (d : Db) (ixs : List Indexed) : List FunDef :=
+  ixs.filterMap fun ix => (getOrCreateOf d ixs ix).map fun (del, al, xm, k, kt) =>
+    Cascdel.getOrCreateDef ix.ctx del al xm k kt
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
   let d := d0.layoutSorted
@@ -340,7 +385,10 @@ def genSchema (d0 : Db) : Except String Program := do
   let p : Program :=
     { structs
     , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
-    , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs) ++ ssim }
+    , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs)
+        ++ (cascdels full ixs).filterMap (fun (ix, del) => cascdelDef ix del)   -- card `cascdel`
+        ++ getOrCreates full ixs
+        ++ ssim }
   -- `span_eq`, for a string-keyed `Thash` (card `thash-strkey`)
   return if ssim.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p
 

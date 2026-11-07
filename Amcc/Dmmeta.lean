@@ -306,6 +306,8 @@ inductive AttrTag where
   | ptrary
   /-- `dmmeta.fbuf` — a byte buffer's capacity and kind (card `fbuf`). -/
   | fbuf
+  /-- `dmmeta.cascdel` — the index gets `Cascdel`, deleting its rows (card `cascdel`). -/
+  | cascdel
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -325,6 +327,7 @@ def AttrTag.name : AttrTag → String
   | xref     => "xref"
   | ptrary   => "ptrary"
   | fbuf     => "fbuf"
+  | cascdel  => "cascdel"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -374,6 +377,8 @@ inductive AttrData where
   | ptrary   (unique heaplike : Bool)
   /-- `max:`, `fbuftype:`, `iotype:`, `insready:`, `inseof:` as written (card `fbuf`). -/
   | fbuf     (max : Nat) (fbuftype iotype insready inseof : String)
+  /-- No payload (card `cascdel`). -/
+  | cascdel
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -386,6 +391,7 @@ def AttrData.tag : AttrData → AttrTag
   | .xref ..     => .xref
   | .ptrary ..   => .ptrary
   | .fbuf ..     => .fbuf
+  | .cascdel     => .cascdel
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -487,6 +493,25 @@ def fbuf? (d : Db) (owner f : Ident) : Option (Nat × String) :=
   match d.attr? .fbuf owner f with
   | some (.fbuf n ty _ _ _) => some (n, ty)
   | _ => none
+
+/-! ### card `cascdel` -/
+
+/-- Whether an index has a `dmmeta.cascdel` record. -/
+def cascdelQ (d : Db) (owner f : Ident) : Bool := (d.attr? .cascdel owner f).isSome
+
+/-- The pool a cascading delete gives element `e`'s rows back to: the first
+`Tpool` of `e` on the root (`amc`'s `FirstInst`, among the pools AMCC has). -/
+def cascdelPool? (d : Db) (e : Ident) : Option Ident :=
+  match d.root with
+  | none => none
+  | some r => ((d.find? r).bind (fun c => c.fields.find? (fun x => x.reftype == .Tpool && x.arg == e))).map (·.name)
+
+/-- Whether an index is one of its element's xrefs that `Unxref` reaches: it
+has a `dmmeta.xref` record, and is under the root or has a `via`. -/
+def xrefReaches (d : Db) (owner f : Ident) : Bool :=
+  match d.attr? .xref owner f with
+  | some (.xref _ via) => d.root == some owner || !via.isEmpty
+  | _ => false
 
 /-- A joined record belongs to the table it was asked for. Needed wherever a
 view has to rule out the wrong payload. -/
@@ -764,6 +789,8 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
        else [s!"{owner}.{fname}: Fbuf max {n} is not a legal buffer size"])
       ++ (if ty == "Bytebuf" || ty == "Linebuf" then []
           else [s!"{owner}.{fname}: fbuftype {ty} is not generated (Bytebuf, Linebuf)"])
+  -- card `cascdel`: checked against the schema by `checkRecords`
+  | .cascdel => []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1051,6 +1078,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .xref, r => r.isxref
   | .ptrary, r => r == .Ptrary
   | .fbuf, r => r == .Fbuf
+  -- card `cascdel`
+  | .cascdel, r => r == .Llist || r == .Thash || r == .Ptrary
 
 /-- A scalar field of `ctype`, read by a sort, a hash or a condition. -/
 def scalarField (d : Db) (ctype f : Ident) : Option CSubset.ScalarTy := do
@@ -1108,6 +1137,15 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         ++ (if u || !o then [] else [s!"{loc}: open:Y requires unique:Y"])
       | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
       | .fbuf .. => []
+      -- card `cascdel`
+      | .cascdel =>
+        (if f.reftype == .Thash && d.thashOpen a.ctype a.field then
+          [s!"{loc}: cascdel on an open:Y Thash is not generated this round"] else [])
+        ++ (if f.reftype == .Ptrary && !d.ptraryUnique a.ctype a.field then
+          [s!"{loc}: Ptrary with unique:N cannot be cascdel"] else [])
+        ++ (if (d.cascdelPool? f.arg).isSome then [] else [s!"{loc}: the element {f.arg} has no Tpool under the root"])
+        ++ (if d.xrefReaches a.ctype a.field then [] else
+          [s!"{loc}: {a.ctype}.{a.field} has no dmmeta.xref that Unxref reaches, so Delete would not take the row out"])
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
       -- card `ptrary`: `amc` requires heaplike:Y to be unique:Y (`amc.heaplike`)
       | .ptrary u h =>
