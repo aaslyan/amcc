@@ -1029,3 +1029,28 @@ three unverified links in a chain whose middle is machine-checked.
   emits them, and `First`/`Last`, only for `heaplike:Y`, and so does AMCC.
 - Not generated: `Getary` (an `aryptr<E*>`; CSubset's span is of bytes),
   `Uninit` (AMCC runs no destructors).
+
+### 4.24 `Bitfld`, `Ptr` as an index, and the rest of tier 3 (card `tier3-small`)
+
+- `Bitfld`: `Get` and `Set` reach the run by `/ 2^offset` and
+  `* 2^offset`, not by `>>` and `<<` (CSubset has no shifts); the masks are
+  literals of the source's type, and `~(mask << offset)` is the literal
+  `keep`. The checker asks for an unsigned source field (`u8`, `u32`, `u64`)
+  of the same ctype and `offset + width` within its width; `amc` only checks
+  `width <= 64`. No `fbigend` source (AMCC has none).
+- `Ptr` under an xref: the row keeps a flag `$xfname_in`, which `Unxref`
+  tests as for every AMCC index; `amc` keeps none, and its `Remove` compares
+  the pointer (AMCC's does too). `XrefMaybe` calls `InsertMaybe`, as
+  `amc`'s, and folds its answer into its own. Its proof covers a row going
+  into an empty `Ptr` (`Xref.ptrIx`'s `Ok`): `XrefMaybe` does not check the
+  `Ptr` before writing, so a `Ptr` already holding another row makes it
+  return `false` with the other indexes written, which is `amc`'s behavior
+  and not §4.8's all-or-nothing. `InsertMaybe`'s own specification covers
+  both answers. `Set` still writes the field alone and leaves the flags.
+- `Ptr.Cascdel` calls the pool's `Delete` on the row and leaves the field to
+  `Delete`'s `Unxref` (`amc` then also sets it to `NULL`).
+- Not generated: `Init` of `Ptr`, `Upptr`, `Tpool` (a new row is zero);
+  `Val.Init`/`Bitfld.Init` (`dflt`; card `dflt`); `Tpool.AllocMem`,
+  `FreeMem`, `ReserveMem` (`amc`'s pool internals, §4.7); `Val.N`,
+  `Val.RowidFind` (reflection); `Base.*` (AMCC does not clone a base's
+  fields; `Castbase`/`Castdown` are pointer casts).

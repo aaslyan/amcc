@@ -12,7 +12,7 @@
 | reference templates | `Ptrary` under an xref (`Xref.ptraryIx`, `Amcc/Gen/XrefIx.lean`); `Ptr` (`Amcc/Gen/PtrProof.lean`); `Cascdel.ptrary_after` (`Amcc/Gen/CascdelProof.lean`) |
 | shared files touched | `Dmmeta.lean`, `Ssim/Schema.lean`, `Gen/Schema.lean`, `Gen/Seq.lean` (the `Ptr` namespace), `Gen/XrefIx.lean`, `Gen/Cascdel.lean`, `Gen/CascdelProof.lean`, `Statements.lean`, `Gen/Fuzz.lean`, `scripts/randschema.py`, `scripts/Statements.lean`, `docs/API.md`, `docs/DIVERGENCE.md` (§4.24) |
 | budget | 8 h in all |
-| status | in progress |
+| status | `proved` (2026-11-07; report `docs/port/reports/tier3-small.md`) |
 
 ## 1. Scope
 
@@ -139,10 +139,11 @@ the run is reached by `/ 2^off` and `* 2^off`, constants checked in range.
 
 ### 5.2 `Ptr` (`Amcc/Gen/PtrIx.lean`, namespace `Amcc.Gen.Ptr`)
 
-- `insertMaybe_spec`: the field is `NULL` or `row` → returns `true`, the
-  field is `row`, the row's flag set; else returns `false`, memory unchanged.
-- `remove_spec`: the field is `row` → `NULL` and the flag clear; else
-  memory unchanged.
+- `insertMaybe_ok`: the field is `NULL` or `row` (apart from the owner) →
+  returns `true`, the field is `row`, the row's flag set;
+  `insertMaybe_full`: the field holds another row → `false`, memory unchanged.
+- `remove_hit`: the field is `row` → `NULL` and the flag clear;
+  `remove_miss`: else memory unchanged.
 - `Xref.ptrIx`: the `IxSpec`. `Ok o v q` is `v = []`: `XrefMaybe`'s
   specification takes the slot empty (§2 of `DIVERGENCE` §4.24).
 - `Cascdel.ptr_after`: as `ptrary_after`, for the one row.
@@ -163,8 +164,8 @@ the run is reached by `/ 2^off` and `* 2^off`, constants checked in range.
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] every theorem in §5 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] gates passed
-- [ ] `docs/API.md`, `docs/DIVERGENCE.md` §4.24
-- [ ] report `docs/port/reports/tier3-small.md`
+- [x] catalog rows set
+- [x] every theorem in §5 exists, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] gates passed
+- [x] `docs/API.md`, `docs/DIVERGENCE.md` §4.24
+- [x] report `docs/port/reports/tier3-small.md`

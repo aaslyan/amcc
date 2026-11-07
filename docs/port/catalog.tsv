@@ -106,22 +106,22 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Llist	delcurs	117	todo		
 2	Llist	qLast	117	proved	llist-rest	Return reference to last element in the index. No bounds checking.
 3	Val	Get	2794	proved		
-3	Val	Init	2794	todo		
-3	Val	N	2794	todo		
-3	Val	RowidFind	2794	todo		
+3	Val	Init	2794	todo	dflt	
+3	Val	N	2794	excluded	tier3-small	
+3	Val	RowidFind	2794	excluded	tier3-small	
 3	Val	Set	2794	proved		
-3	Base	Castbase	398	todo		
-3	Base	Castdown	398	todo		
-3	Base	CopyIn	398	todo		Copy fields in to row
-3	Base	CopyOut	398	todo		Copy fields out of row
-3	Upptr	Init	241	todo		
-3	Ptr	Cascdel	214	todo		
-3	Ptr	Init	214	todo		
-3	Ptr	InsertMaybe	214	todo		
-3	Ptr	Remove	214	todo		Remove element from index. If element is not in index, do nothing.
-3	Bitfld	Get	75	todo		
-3	Bitfld	Init	75	todo		
-3	Bitfld	Set	75	todo		
+3	Base	Castbase	398	excluded	tier3-small	
+3	Base	Castdown	398	excluded	tier3-small	
+3	Base	CopyIn	398	excluded	tier3-small	Copy fields in to row
+3	Base	CopyOut	398	excluded	tier3-small	Copy fields out of row
+3	Upptr	Init	241	excluded	tier3-small	
+3	Ptr	Cascdel	214	proved	tier3-small	
+3	Ptr	Init	214	excluded	tier3-small	
+3	Ptr	InsertMaybe	214	proved	tier3-small	
+3	Ptr	Remove	214	proved	tier3-small	Remove element from index. If element is not in index, do nothing.
+3	Bitfld	Get	75	proved	tier3-small	
+3	Bitfld	Init	75	todo	dflt	
+3	Bitfld	Set	75	proved	tier3-small	
 3	Tary	AbsReserve	69	proved		Make sure N elements fit in array. Process dies if out of memory
 3	Tary	Addary	69	todo	elem-span	
 3	Tary	Alloc	69	proved		
@@ -155,11 +155,11 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Tary	qFind	69	proved		'quick' Access row by row id. No bounds checking.
 3	Tary	qLast	69	proved	tary-rest	Return reference to last element of array. No bounds checking
 3	Tary	rowid_Get	69	excluded	tary-rest	Return row id of specified element
-3	Tpool	AllocMem	40	todo		
-3	Tpool	FreeMem	40	todo		
-3	Tpool	Init	40	todo		
+3	Tpool	AllocMem	40	excluded	tier3-small	
+3	Tpool	FreeMem	40	excluded	tier3-small	
+3	Tpool	Init	40	excluded	tier3-small	
 3	Tpool	Reserve	40	proved		
-3	Tpool	ReserveMem	40	todo		
+3	Tpool	ReserveMem	40	excluded	tier3-small	
 3	Bheap	Cascdel	23	todo	bheap-cascdel	
 3	Bheap	Compact	23	todo	bheap-compact	Return unneeded memory to allocator
 3	Bheap	Dealloc	23	proved	bheap-rest	
