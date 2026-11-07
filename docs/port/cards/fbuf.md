@@ -12,7 +12,7 @@
 | reference template | `Templates/Varlen.lean` + `Gen/VarlenProof.lean` |
 | shared files touched | `Dmmeta.lean` (an `fbuf` attribute table: `AttrTag`, `AttrData`, `needsAttr`, `fits`, its check; appended arms), `Ssim/Schema.lean` (the `dmmeta.fbuf` head), `Ssim/Checks.lean` if it pins the head count, `Gen/Schema.lean` (`generated`, an `emitField` arm), `Gen/Statements.lean` (an `Fbuf` section), `scripts/Statements.lean`, `Core.lean`, `docs/API.md`, `docs/DIVERGENCE.md` (§3.12), `docs/port/catalog.tsv` |
 | budget | S1–S2 2 h, S3 1 h, S4 6 h, S5 1 h |
-| status | S0 |
+| status | S6 (proved; report `docs/port/reports/fbuf.md`) |
 
 ## 1. Scope
 
@@ -26,13 +26,13 @@
   also `ScanMsg` (internal), `GetMsg`, and `Msg` (AMCC's: the current
   message as a span, §2).
 - Rejected, with these messages:
-  - `"C.f: Fbuf without dmmeta.fbuf"` (the generic missing-record error);
+  - `"C.f: Fbuf needs a dmmeta.fbuf record"` (the generic missing-record error);
   - `fbuftype:Msgbuf` or `BytebufExtern`: `"C.f: fbuftype <T> is not generated (Bytebuf, Linebuf)"`
     (`Msgbuf` frames by a message's length field, which AMCC has not
     modelled; `BytebufExtern` calls a user's `ScanMsg`);
   - another `arg`: `"C.f: Fbuf of <arg>: only u8 or char buffers are generated"`;
-  - `max` not a legal array size (0, or ≥ 2^31 so `end + n` cannot wrap):
-    `"C.f: Fbuf max <n> is not a legal buffer size"`;
+  - `max` not a legal array size (0, or ≥ 2^32; `end + n ≤ max` then cannot
+    wrap): `"C.f: Fbuf max <n> is not a legal buffer size"`;
   - a declared field with one of the generated names (`f_start`, …):
     `"C.f: field <g> collides with the buffer's state"`.
 - `iotype`, `insready`, `inseof` are read and not used: everything they
@@ -140,6 +140,16 @@ the sum), `getMsg_msg` (after `GetMsg` returns `true`, `Msg` reads the line).
 - `skipMsg_line`: after `GetMsg` true and `SkipMsg`, the bytes are what
   followed the delimiter.
 ### 5.6 Strengthenings: none.
+### 5.7 As proved (`Gen/FbufProof.lean`)
+As listed, plus `rep_msgOk`. Statement notes: `init_spec` and
+`removeAll_spec` conclude `RepAt … 0` (the start is 0); `writeAll_spec`,
+`writeAll_n`, `writeAll_fits` are at depth `d + 1` (they call `Shift`),
+`getMsg_*` at `d + 2`; `scanMsg_spec`/`getMsg_spec` take the
+`span_find_byte` lookup as `k = .linebuf → …`, so a `Bytebuf`-only program
+needs none. Internal: `Raw` (the six fields) and its one-field writes,
+`src_apart` (a `u8` array apart from `f_elems` is apart from all six fields),
+`win_drop`, `win_cpy_shift`, `win_cpy_append`, `findByte_append`,
+`msgOk_append`.
 
 ## 6. Tests
 
@@ -157,11 +167,11 @@ the sum), `getMsg_msg` (after `GetMsg` returns `true`, `Msg` reads the line).
 
 ## 7. Acceptance checklist
 
-- [ ] every catalog row in §0 is `proved` or `excluded` with a reason
-- [ ] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
-- [ ] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`, `smoke.sh`)
-- [ ] `docs/API.md` section added; `docs/DIVERGENCE.md` §3.12 added
-- [ ] report written (`docs/port/reports/fbuf.md`)
+- [x] every catalog row in §0 is `proved` or `excluded` with a reason
+- [x] every theorem in §5 exists under its name, no `sorry`/`admit`/`native_decide`/new `axiom`
+- [x] S5 gate passed (full build, `schema-proofs.sh --random 1 2 3 4 5`, `fuzz.sh`, `statements.sh`, `smoke.sh`)
+- [x] `docs/API.md` section added; `docs/DIVERGENCE.md` §3.12 added
+- [x] report written (`docs/port/reports/fbuf.md`)
 
 ## 8. Files to read
 

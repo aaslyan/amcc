@@ -553,6 +553,42 @@ Laws and requirement properties:
 Hypotheses: the function's `lookupFun`, `K < 2^32` (by `decide` per field),
 `Rep f K m o v`, and `SpanRep` for the source.
 
+## `Fbuf` (`Amcc.Gen.Fbuf`, `Amcc/Gen/FbufProof.lean`, card `fbuf`)
+
+A buffer `f` of capacity `K` and kind `k` (`Bytebuf`, `Linebuf`) is six
+fields on its row (`docs/DIVERGENCE.md` §3.12). `Rep f K k m o v`, with
+`v : FB = {bytes, eof, msg}`: the valid bytes `elems[start, end)`, the
+end-of-input flag, the current message's length; `MsgOk`: a `Bytebuf`'s
+message is a prefix of the bytes, a `Linebuf`'s is the bytes before the
+first `'\n'` (`findByte 10`). Every call writes only the six fields (`Foot`).
+
+| Theorem | Call | Result | New value |
+| --- | --- | --- | --- |
+| `init_spec` | `Init(o)`, any readable state | — | `{[], false, none}` |
+| `max_spec` | `Max()` | `.u32 K` | — |
+| `n_spec` | `N(o)` | `.u32 bytes.length` | unchanged |
+| `removeAll_spec` | `RemoveAll(o)` | — | `{[], eof, none}` |
+| `shift_spec` | `Shift(o)` (internal) | — | unchanged, `start = 0` |
+| `skipBytes_spec` | `SkipBytes(o, n)` | — | `skipBytesM v n` (`bytes.drop n`, no message) |
+| `skipMsg_spec` | `SkipMsg(o)` | — | `skipMsgM k v` (past the message and a line's `'\n'`) |
+| `writeAll_spec` | `WriteAll(o, s)`, `s` apart from `f_elems` | `.bool (bytes.length + s.length ≤ K)` | `writeM K v s` |
+| `scanMsg_spec` | `ScanMsg(o)` (internal) | — | `scanM k K v` |
+| `getMsg_spec` | `GetMsg(o)` | `.bool (getM k K v).msg.isSome` | `getM k K v` |
+| `msg_spec` | `Msg(o)` | a span reading `bytes.take (msg.getD 0)` | unchanged |
+
+Laws and requirement properties: `n_le_max`, `rep_msgOk`, `writeAll_n` (after
+a write that fits, `N` is the sum), `writeAll_fits` (`true` iff it fits, then
+the bytes are `bytes ++ s`, else unchanged), `getMsg_msg` (`Msg` after
+`GetMsg` reads the message), and for a `Linebuf`: `getMsg_line` (`true`: the
+message has no `'\n'` and one follows it), `getMsg_none_line` (`false`: no
+`'\n'` in the bytes), `skipMsg_line` (`GetMsg` then `SkipMsg` leaves the
+bytes after the `'\n'`).
+
+Hypotheses: the functions' `lookupFun`s (`WriteAll` needs `Shift`'s, a
+`Linebuf`'s `ScanMsg` `span_find_byte`'s), `K < 2^32`, `Rep`, and
+`SpanRep` for a source. `WriteAll` is stated at depth `d + 1`, `GetMsg` at
+`d + 2` (their callees).
+
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 
 Proved once, for every element ctype and any list of indexes over it. An

@@ -341,6 +341,337 @@ Amcc.Gen.Empty.cleared_zeroOn :
         Amcc.Gen.Empty.ZeroLeaves structs c.elem s fs →
           Amcc.Gen.Empty.ZeroOn m (Amcc.Gen.pathApp (Amcc.Gen.Tpool.rowP b) s) fs
 
+Amcc.Gen.Fbuf.getMsg_line :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).getMsg =
+        Except.ok (Templates.Fbuf.getMsgDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).scanMsg =
+          Except.ok
+            (Templates.Fbuf.scanMsgDef (Templates.Fbuf.names owner fld) owner
+              Templates.Fbuf.Kind.linebuf K) →
+        CSubset.lookupFun p "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef →
+          K < 2 ^ 32 →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+              Amcc.Gen.Fbuf.Rep fld K Templates.Fbuf.Kind.linebuf m o v →
+                ∀ (d : Nat),
+                  (Amcc.Gen.Fbuf.getM Templates.Fbuf.Kind.linebuf K v).msg.isSome = true →
+                    ∃ m' n,
+                      Amcc.Logic.callAt p (d + 2) m (Templates.Fbuf.names owner fld).getMsg
+                            [CSubset.Value.ptr o] =
+                          Except.ok (m', some (CSubset.Value.bool true)) ∧
+                        Amcc.Gen.Fbuf.Rep fld K Templates.Fbuf.Kind.linebuf m' o
+                            { bytes := v.bytes,
+                              eof := (Amcc.Gen.Fbuf.getM Templates.Fbuf.Kind.linebuf K v).eof,
+                              msg := some n } ∧
+                          v.bytes[n]? = some 10 ∧ ∀ (j : Nat), j < n → v.bytes[j]? ≠ some 10
+
+Amcc.Gen.Fbuf.getMsg_msg :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program} (k : Templates.Fbuf.Kind),
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).getMsg =
+        Except.ok (Templates.Fbuf.getMsgDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).scanMsg =
+          Except.ok (Templates.Fbuf.scanMsgDef (Templates.Fbuf.names owner fld) owner k K) →
+        (k = Templates.Fbuf.Kind.linebuf →
+            CSubset.lookupFun p "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef) →
+          CSubset.lookupFun p (Templates.Fbuf.names owner fld).msg =
+              Except.ok (Templates.Fbuf.msgDef (Templates.Fbuf.names owner fld) owner) →
+            K < 2 ^ 32 →
+              ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+                Amcc.Gen.Fbuf.Rep fld K k m o v →
+                  ∀ (d : Nat),
+                    ∃ m',
+                      Amcc.Logic.callAt p (d + 2) m (Templates.Fbuf.names owner fld).getMsg
+                            [CSubset.Value.ptr o] =
+                          Except.ok
+                            (m', some (CSubset.Value.bool (Amcc.Gen.Fbuf.getM k K v).msg.isSome)) ∧
+                        ∃ P off,
+                          Amcc.Logic.callAt p (d + 2) m' (Templates.Fbuf.names owner fld).msg
+                                [CSubset.Value.ptr o] =
+                              Except.ok
+                                (m',
+                                  some
+                                    (CSubset.Value.span P off
+                                      ((Amcc.Gen.Fbuf.getM k K v).msg.getD 0))) ∧
+                            Amcc.Gen.Smallstr.SpanRep m' P off
+                              ((Amcc.Gen.Fbuf.getM k K v).msg.getD 0)
+                              (List.take ((Amcc.Gen.Fbuf.getM k K v).msg.getD 0)
+                                (Amcc.Gen.Fbuf.getM k K v).bytes)
+
+Amcc.Gen.Fbuf.getMsg_none_line :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).getMsg =
+        Except.ok (Templates.Fbuf.getMsgDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).scanMsg =
+          Except.ok
+            (Templates.Fbuf.scanMsgDef (Templates.Fbuf.names owner fld) owner
+              Templates.Fbuf.Kind.linebuf K) →
+        CSubset.lookupFun p "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef →
+          K < 2 ^ 32 →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+              Amcc.Gen.Fbuf.Rep fld K Templates.Fbuf.Kind.linebuf m o v →
+                ∀ (d : Nat),
+                  (Amcc.Gen.Fbuf.getM Templates.Fbuf.Kind.linebuf K v).msg.isSome = false →
+                    ∃ m',
+                      Amcc.Logic.callAt p (d + 2) m (Templates.Fbuf.names owner fld).getMsg
+                            [CSubset.Value.ptr o] =
+                          Except.ok (m', some (CSubset.Value.bool false)) ∧
+                        ¬10 ∈ v.bytes
+
+Amcc.Gen.Fbuf.getMsg_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program} (k : Templates.Fbuf.Kind),
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).getMsg =
+        Except.ok (Templates.Fbuf.getMsgDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).scanMsg =
+          Except.ok (Templates.Fbuf.scanMsgDef (Templates.Fbuf.names owner fld) owner k K) →
+        (k = Templates.Fbuf.Kind.linebuf →
+            CSubset.lookupFun p "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef) →
+          K < 2 ^ 32 →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+              Amcc.Gen.Fbuf.Rep fld K k m o v →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p (d + 2) m (Templates.Fbuf.names owner fld).getMsg
+                          [CSubset.Value.ptr o] =
+                        Except.ok
+                          (m', some (CSubset.Value.bool (Amcc.Gen.Fbuf.getM k K v).msg.isSome)) ∧
+                      Amcc.Gen.Fbuf.Rep fld K k m' o (Amcc.Gen.Fbuf.getM k K v) ∧
+                        Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
+Amcc.Gen.Fbuf.init_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).init =
+        Except.ok (Templates.Fbuf.initDef (Templates.Fbuf.names owner fld) owner) →
+      ∀ (k : Templates.Fbuf.Kind) {m : CSubset.Mem} {o : CSubset.Path} {bs : Amcc.Gen.Fbuf.Str}
+        {s e ml : UInt32} {ev mv : Bool},
+        Amcc.Gen.Fbuf.Raw fld m o bs s e ml ev mv →
+          List.length bs = K →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).init
+                      [CSubset.Value.ptr o] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Fbuf.RepAt fld K k m' o { bytes := [], eof := false, msg := none } 0 ∧
+                    Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
+Amcc.Gen.Fbuf.max_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).max =
+        Except.ok (Templates.Fbuf.maxDef (Templates.Fbuf.names owner fld) K) →
+      ∀ (m : CSubset.Mem) (d : Nat),
+        Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).max [] =
+          Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat K)))
+
+Amcc.Gen.Fbuf.msg_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).msg =
+        Except.ok (Templates.Fbuf.msgDef (Templates.Fbuf.names owner fld) owner) →
+      ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+        Amcc.Gen.Fbuf.Rep fld K k m o v →
+          ∀ (d : Nat),
+            ∃ P off,
+              Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).msg [CSubset.Value.ptr o] =
+                  Except.ok (m, some (CSubset.Value.span P off (v.msg.getD 0))) ∧
+                Amcc.Gen.Smallstr.SpanRep m P off (v.msg.getD 0) (List.take (v.msg.getD 0) v.bytes)
+
+Amcc.Gen.Fbuf.n_le_max :
+  ∀ {fld : CSubset.Ident} {K : Nat} {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path}
+    {v : Amcc.Gen.Fbuf.FB}, Amcc.Gen.Fbuf.Rep fld K k m o v → List.length v.bytes ≤ K
+
+Amcc.Gen.Fbuf.n_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).size =
+        Except.ok (Templates.Fbuf.sizeDef (Templates.Fbuf.names owner fld) owner) →
+      ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+        Amcc.Gen.Fbuf.Rep fld K k m o v →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).size [CSubset.Value.ptr o] =
+              Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat (List.length v.bytes))))
+
+Amcc.Gen.Fbuf.removeAll_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).removeAll =
+        Except.ok (Templates.Fbuf.removeAllDef (Templates.Fbuf.names owner fld) owner) →
+      ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+        Amcc.Gen.Fbuf.Rep fld K k m o v →
+          ∀ (d : Nat),
+            ∃ m',
+              Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).removeAll
+                    [CSubset.Value.ptr o] =
+                  Except.ok (m', none) ∧
+                Amcc.Gen.Fbuf.RepAt fld K k m' o { bytes := [], eof := v.eof, msg := none } 0 ∧
+                  Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
+Amcc.Gen.Fbuf.rep_msgOk :
+  ∀ {fld : CSubset.Ident} {K : Nat} {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path}
+    {v : Amcc.Gen.Fbuf.FB}, Amcc.Gen.Fbuf.Rep fld K k m o v → Amcc.Gen.Fbuf.MsgOk k v.bytes v.msg
+
+Amcc.Gen.Fbuf.scanMsg_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program} (k : Templates.Fbuf.Kind),
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).scanMsg =
+        Except.ok (Templates.Fbuf.scanMsgDef (Templates.Fbuf.names owner fld) owner k K) →
+      (k = Templates.Fbuf.Kind.linebuf →
+          CSubset.lookupFun p "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef) →
+        K < 2 ^ 32 →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+            Amcc.Gen.Fbuf.Rep fld K k m o v →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p (d + 1) m (Templates.Fbuf.names owner fld).scanMsg
+                        [CSubset.Value.ptr o] =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Fbuf.Rep fld K k m' o (Amcc.Gen.Fbuf.scanM k K v) ∧
+                      Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
+Amcc.Gen.Fbuf.shift_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).shift =
+        Except.ok (Templates.Fbuf.shiftDef (Templates.Fbuf.names owner fld) owner) →
+      ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+        Amcc.Gen.Fbuf.Rep fld K k m o v →
+          ∀ (d : Nat),
+            ∃ m',
+              Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).shift [CSubset.Value.ptr o] =
+                  Except.ok (m', none) ∧
+                Amcc.Gen.Fbuf.RepAt fld K k m' o v 0 ∧
+                  Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
+Amcc.Gen.Fbuf.skipBytes_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).skipBytes =
+        Except.ok (Templates.Fbuf.skipBytesDef (Templates.Fbuf.names owner fld) owner) →
+      K < 2 ^ 32 →
+        ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+          Amcc.Gen.Fbuf.Rep fld K k m o v →
+            ∀ (n : UInt32) (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).skipBytes
+                      [CSubset.Value.ptr o, CSubset.Value.u32 n] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Fbuf.Rep fld K k m' o (Amcc.Gen.Fbuf.skipBytesM v n.toNat) ∧
+                    Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
+Amcc.Gen.Fbuf.skipMsg_line :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).getMsg =
+        Except.ok (Templates.Fbuf.getMsgDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).scanMsg =
+          Except.ok
+            (Templates.Fbuf.scanMsgDef (Templates.Fbuf.names owner fld) owner
+              Templates.Fbuf.Kind.linebuf K) →
+        CSubset.lookupFun p "span_find_byte" = Except.ok Amcc.Gen.SpanLib.findByteDef →
+          CSubset.lookupFun p (Templates.Fbuf.names owner fld).skipMsg =
+              Except.ok
+                (Templates.Fbuf.skipMsgDef (Templates.Fbuf.names owner fld) owner
+                  Templates.Fbuf.Kind.linebuf) →
+            K < 2 ^ 32 →
+              ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+                Amcc.Gen.Fbuf.Rep fld K Templates.Fbuf.Kind.linebuf m o v →
+                  ∀ (d : Nat),
+                    (Amcc.Gen.Fbuf.getM Templates.Fbuf.Kind.linebuf K v).msg.isSome = true →
+                      ∃ m' m'',
+                        Amcc.Logic.callAt p (d + 2) m (Templates.Fbuf.names owner fld).getMsg
+                              [CSubset.Value.ptr o] =
+                            Except.ok (m', some (CSubset.Value.bool true)) ∧
+                          Amcc.Logic.callAt p (d + 2) m' (Templates.Fbuf.names owner fld).skipMsg
+                                [CSubset.Value.ptr o] =
+                              Except.ok (m'', none) ∧
+                            Amcc.Gen.Fbuf.Rep fld K Templates.Fbuf.Kind.linebuf m'' o
+                              {
+                                bytes :=
+                                  List.drop (Amcc.Gen.SpanLib.findByte 10 v.bytes + 1) v.bytes,
+                                eof := (Amcc.Gen.Fbuf.getM Templates.Fbuf.Kind.linebuf K v).eof,
+                                msg := none }
+
+Amcc.Gen.Fbuf.skipMsg_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program} (k : Templates.Fbuf.Kind),
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).skipMsg =
+        Except.ok (Templates.Fbuf.skipMsgDef (Templates.Fbuf.names owner fld) owner k) →
+      K < 2 ^ 32 →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+          Amcc.Gen.Fbuf.Rep fld K k m o v →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Templates.Fbuf.names owner fld).skipMsg
+                      [CSubset.Value.ptr o] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Fbuf.Rep fld K k m' o (Amcc.Gen.Fbuf.skipMsgM k v) ∧
+                    Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
+Amcc.Gen.Fbuf.writeAll_fits :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).shift =
+        Except.ok (Templates.Fbuf.shiftDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).writeAll =
+          Except.ok (Templates.Fbuf.writeAllDef (Templates.Fbuf.names owner fld) owner K) →
+        K < 2 ^ 32 →
+          ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+            Amcc.Gen.Fbuf.Rep fld K k m o v →
+              ∀ {P : CSubset.Path} {off len : Nat} {sv : Amcc.Gen.Fbuf.Str},
+                Amcc.Gen.Smallstr.SpanRep m P off len sv →
+                  P ≠ CSubset.fldPath o (Amcc.Gen.Fbuf.fE fld) →
+                    ∀ (d : Nat),
+                      ∃ m' b,
+                        Amcc.Logic.callAt p (d + 1) m (Templates.Fbuf.names owner fld).writeAll
+                              [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                            Except.ok (m', some (CSubset.Value.bool b)) ∧
+                          (b = true ↔ List.length v.bytes + List.length sv ≤ K) ∧
+                            (b = true →
+                                Amcc.Gen.Fbuf.Rep fld K k m' o
+                                  { bytes := v.bytes ++ sv, eof := v.eof, msg := v.msg }) ∧
+                              (b = false → Amcc.Gen.Fbuf.Rep fld K k m' o v)
+
+Amcc.Gen.Fbuf.writeAll_n :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).shift =
+        Except.ok (Templates.Fbuf.shiftDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).writeAll =
+          Except.ok (Templates.Fbuf.writeAllDef (Templates.Fbuf.names owner fld) owner K) →
+        CSubset.lookupFun p (Templates.Fbuf.names owner fld).size =
+            Except.ok (Templates.Fbuf.sizeDef (Templates.Fbuf.names owner fld) owner) →
+          K < 2 ^ 32 →
+            ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+              Amcc.Gen.Fbuf.Rep fld K k m o v →
+                ∀ {P : CSubset.Path} {off len : Nat} {sv : Amcc.Gen.Fbuf.Str},
+                  Amcc.Gen.Smallstr.SpanRep m P off len sv →
+                    P ≠ CSubset.fldPath o (Amcc.Gen.Fbuf.fE fld) →
+                      List.length v.bytes + List.length sv ≤ K →
+                        ∀ (d : Nat),
+                          ∃ m',
+                            Amcc.Logic.callAt p (d + 1) m (Templates.Fbuf.names owner fld).writeAll
+                                  [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                                Except.ok (m', some (CSubset.Value.bool true)) ∧
+                              Amcc.Logic.callAt p (d + 1) m' (Templates.Fbuf.names owner fld).size
+                                  [CSubset.Value.ptr o] =
+                                Except.ok
+                                  (m',
+                                    some
+                                      (CSubset.Value.u32
+                                        (UInt32.ofNat (List.length v.bytes + List.length sv))))
+
+Amcc.Gen.Fbuf.writeAll_spec :
+  ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Templates.Fbuf.names owner fld).shift =
+        Except.ok (Templates.Fbuf.shiftDef (Templates.Fbuf.names owner fld) owner) →
+      CSubset.lookupFun p (Templates.Fbuf.names owner fld).writeAll =
+          Except.ok (Templates.Fbuf.writeAllDef (Templates.Fbuf.names owner fld) owner K) →
+        K < 2 ^ 32 →
+          ∀ {k : Templates.Fbuf.Kind} {m : CSubset.Mem} {o : CSubset.Path} {v : Amcc.Gen.Fbuf.FB},
+            Amcc.Gen.Fbuf.Rep fld K k m o v →
+              ∀ {P : CSubset.Path} {off len : Nat} {sv : Amcc.Gen.Fbuf.Str},
+                Amcc.Gen.Smallstr.SpanRep m P off len sv →
+                  P ≠ CSubset.fldPath o (Amcc.Gen.Fbuf.fE fld) →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (Templates.Fbuf.names owner fld).writeAll
+                              [CSubset.Value.ptr o, CSubset.Value.span P off len] =
+                            Except.ok
+                              (m',
+                                some
+                                  (CSubset.Value.bool
+                                    (decide (List.length v.bytes + List.length sv ≤ K)))) ∧
+                          Amcc.Gen.Fbuf.Rep fld K k m' o (Amcc.Gen.Fbuf.writeM K v sv) ∧
+                            Amcc.Logic.PWrites (Amcc.Gen.Fbuf.Foot o fld) m m'
+
 Amcc.Gen.Inlary.elem_disj :
   ∀ {o : CSubset.Path} {f : CSubset.Ident} {i j : Nat},
     i ≠ j →

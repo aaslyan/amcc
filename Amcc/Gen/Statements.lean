@@ -229,6 +229,31 @@ def varlenOps (t : String) (n : Nat) : List (String × String) :=
   , ("Getary", s!"Templates.Varlen.getaryDef {nm} ctx_{t}.owner ctx_{t}.fld")
   , ("ReadStrptrMaybe", s!"Templates.Varlen.readStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
 
+/-! ### card `fbuf`: a byte buffer's functions -/
+
+/-- A `Fbuf` field's kind, capacity and direction (`none`: not generated). -/
+def fbufOf (d : Dmmeta.Db) (ix : Indexed) : Option (Templates.Fbuf.Kind × Nat × Bool) :=
+  (Templates.Fbuf.resolve d ix.ownerName ix.field).toOption
+
+def fbufKindTerm : Templates.Fbuf.Kind → String
+  | .bytebuf => "Templates.Fbuf.Kind.bytebuf"
+  | .linebuf => "Templates.Fbuf.Kind.linebuf"
+
+/-- `Fbuf`'s functions for the field tagged `t`. -/
+def fbufOps (t : String) (k : Templates.Fbuf.Kind) (n : Nat) (input : Bool) : List (String × String) :=
+  let nm := s!"(Templates.Fbuf.names ctx_{t}.owner ctx_{t}.fld)"
+  let o := s!"ctx_{t}.owner"
+  let kt := fbufKindTerm k
+  [ ("Init", s!"Templates.Fbuf.initDef {nm} {o}"), ("Max", s!"Templates.Fbuf.maxDef {nm} {n}")
+  , ("N", s!"Templates.Fbuf.sizeDef {nm} {o}"), ("RemoveAll", s!"Templates.Fbuf.removeAllDef {nm} {o}")
+  , ("Shift", s!"Templates.Fbuf.shiftDef {nm} {o}"), ("SkipBytes", s!"Templates.Fbuf.skipBytesDef {nm} {o}")
+  , ("SkipMsg", s!"Templates.Fbuf.skipMsgDef {nm} {o} {kt}")
+  , ("WriteAll", s!"Templates.Fbuf.writeAllDef {nm} {o} {n}") ] ++
+  (if input then
+    [ ("ScanMsg", s!"Templates.Fbuf.scanMsgDef {nm} {o} {kt} {n}")
+    , ("GetMsg", s!"Templates.Fbuf.getMsgDef {nm} {o}"), ("Msg", s!"Templates.Fbuf.msgDef {nm} {o}") ]
+  else [])
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -275,6 +300,9 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ⟨ix, .Smallstr, (smallstrOps t n).map (fun (op, tm) => (op, tm, false))⟩
     -- card `varlen`
     | .Varlen => some ⟨ix, .Varlen, (varlenOps t (varlenCap d ix)).map (fun (op, tm) => (op, tm, false))⟩
+    -- card `fbuf`
+    | .Fbuf => (fbufOf d ix).map fun (k, n, i) =>
+        ⟨ix, .Fbuf, (fbufOps t k n i).map (fun (op, tm) => (op, tm, false))⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -851,6 +879,59 @@ theorem {t}_{nm'} : type_of% ({term}) :=
 "
   return out
 
+/-- One `Fbuf` field's section (card `fbuf`): the lookups by `amc`'s names, and
+each theorem of `Amcc.Gen.Fbuf` for the field. -/
+def fbufSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let (k, n, input) := (fbufOf d ix).getD (.bytebuf, 0, false)
+  let kt := fbufKindTerm k
+  let line := k == .linebuf
+  let nm := s!"(Templates.Fbuf.names ctx_{t}.owner ctx_{t}.fld)"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Fbuf`, {n} bytes) -/\n\n"
+  for (op, tm, _) in pf.ops do
+    let acc := match op with
+      | "Init" => "init" | "Max" => "max" | "N" => "size" | "RemoveAll" => "removeAll"
+      | "Shift" => "shift" | "SkipBytes" => "skipBytes" | "SkipMsg" => "skipMsg"
+      | "WriteAll" => "writeAll" | "ScanMsg" => "scanMsg" | "GetMsg" => "getMsg" | _ => "msg"
+    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program {nm}.{acc} = .ok ({tm}) := by rfl\n"
+  if input && line then
+    out := out ++ s!"theorem {t}_lk_find : lookupFun program \"span_find_byte\" = .ok Amcc.Gen.SpanLib.findByteDef := by rfl\n"
+  out := out ++ "\n"
+  let base := s!"ctx_{t}.owner ctx_{t}.fld {n} program"
+  let lk (op : String) := s!"{t}_lk_{op}"
+  let hF := if line then s!"(fun _ => {t}_lk_find)" else "(fun h => Templates.Fbuf.Kind.noConfusion h)"
+  let thms : List (String × String × String) :=
+    [ ("Init", "init_spec", s!"{base} {lk "Init"} {kt}"), ("Max", "max_spec", s!"{base} {lk "Max"}")
+    , ("N", "n_spec", s!"{base} {lk "N"}"), ("RemoveAll", "removeAll_spec", s!"{base} {lk "RemoveAll"}")
+    , ("Shift", "shift_spec", s!"{base} {lk "Shift"}")
+    , ("SkipBytes", "skipBytes_spec", s!"{base} {lk "SkipBytes"} (by decide)")
+    , ("SkipMsg", "skipMsg_spec", s!"{base} {kt} {lk "SkipMsg"} (by decide)")
+    , ("WriteAll", "writeAll_spec", s!"{base} {lk "Shift"} {lk "WriteAll"} (by decide)")
+    , ("NLeMax", "n_le_max", s!"ctx_{t}.fld {n}"), ("RepMsgOk", "rep_msgOk", s!"ctx_{t}.fld {n}")
+    , ("WriteAllN", "writeAll_n", s!"{base} {lk "Shift"} {lk "WriteAll"} {lk "N"} (by decide)")
+    , ("WriteAllFits", "writeAll_fits", s!"{base} {lk "Shift"} {lk "WriteAll"} (by decide)") ] ++
+    (if input then
+      [ ("ScanMsg", "scanMsg_spec", s!"{base} {kt} {lk "ScanMsg"} {hF} (by decide)")
+      , ("GetMsg", "getMsg_spec", s!"{base} {kt} {lk "GetMsg"} {lk "ScanMsg"} {hF} (by decide)")
+      , ("Msg", "msg_spec", s!"{base} {lk "Msg"}")
+      , ("GetMsgMsg", "getMsg_msg", s!"{base} {kt} {lk "GetMsg"} {lk "ScanMsg"} {hF} {lk "Msg"} (by decide)") ] ++
+      (if line then
+        [ ("GetMsgLine", "getMsg_line", s!"{base} {lk "GetMsg"} {lk "ScanMsg"} {t}_lk_find (by decide)")
+        , ("GetMsgNoneLine", "getMsg_none_line", s!"{base} {lk "GetMsg"} {lk "ScanMsg"} {t}_lk_find (by decide)")
+        , ("SkipMsgLine", "skipMsg_line",
+            s!"{base} {lk "GetMsg"} {lk "ScanMsg"} {t}_lk_find {lk "SkipMsg"} (by decide)") ]
+      else [])
+    else [])
+  for (nm', thm, args) in thms do
+    let term := s!"@Fbuf.{thm} {args}"
+    out := out ++ s!"/-- `{ix.ownerName}.{ix.field.name}`: `Fbuf.{thm}` for this field. -/
+theorem {t}_{nm'} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- A proved field's section, by its reftype. -/
 def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   match pf.rt with
@@ -864,6 +945,8 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Smallstr => smallstrSection d pf
   -- card `varlen`
   | .Varlen => varlenSection d pf
+  -- card `fbuf`
+  | .Fbuf => fbufSection d pf
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -903,6 +986,11 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Varlen =>
     some (s!"Templates.Varlen.defsFor (Templates.Varlen.names ctx_{t}.owner ctx_{t}.fld) " ++
       s!"ctx_{t}.owner ctx_{t}.fld {varlenCap d ix}")
+  -- card `fbuf`
+  | .Fbuf =>
+    (fbufOf d ix).map fun (k, n, i) =>
+      s!"Templates.Fbuf.defsFor (Templates.Fbuf.names ctx_{t}.owner ctx_{t}.fld) " ++
+        s!"ctx_{t}.owner {fbufKindTerm k} {n} {i}"
   | _ => none
 
 /-- The check file: the generator re-run on the spec, its output compared with
@@ -1825,6 +1913,8 @@ end Generated.{stem}
       "import Amcc.Gen.SmallstrProof\nimport Amcc.Gen.SmallstrStrptr\n"
     -- card `varlen`
     else if pf.rt == .Varlen then "import Amcc.Gen.VarlenProof\n"
+    -- card `fbuf`
+    else if pf.rt == .Fbuf then "import Amcc.Gen.FbufProof\n"
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}

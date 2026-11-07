@@ -12,7 +12,7 @@ points up to; an xref for every index field,
 with a random insertion condition and the up-pointer as its via; inline
 strings (Smallstr, rpascal or rightpad) on row ctypes, drawn from a second
 stream so that the rest of a seed's schema is as before; byte tails (Varlen)
-last on row ctypes, from a third. Field names
+last on row ctypes, from a third; byte buffers (Fbuf) from a fourth. Field names
 repeat across owners on purpose (amc names owner fields by field name).
 """
 import random
@@ -124,6 +124,16 @@ def main():
             fields.append((r, "code", "char", "Smallstr"))
             attrs.append(f"dmmeta.smallstr  field:{r}.code  length:{srnd.randint(1, 12)}"
                          "  strtype:rightpad  pad:\"' '\"  strict:N")
+    # card `fbuf`: byte buffers on rows and the root, from a fourth stream
+    # (before the tails, which must stay last)
+    frnd = random.Random(seed * 15485863 + 5)
+    for o in rows + ["Root"]:
+        if frnd.random() < 0.3:
+            name = frnd.choice(["in_buf", "out_buf"])
+            ty = frnd.choice(["Bytebuf", "Linebuf"])
+            fields.append((o, name, frnd.choice(["char", "u8"]), "Fbuf"))
+            attrs.append(f"dmmeta.fbuf  field:{o}.{name}  max:{frnd.randint(1, 24)}  fbuftype:{ty}"
+                         "  insready:\"\"  inseof:\"\"  iotype:nofd  comment:\"\"")
     # card `varlen`: a byte tail, last on its row, from a third stream
     vrnd = random.Random(seed * 104729 + 3)
     for r in rows:

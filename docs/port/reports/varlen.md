@@ -66,4 +66,4 @@ name in `scripts/Statements.lean` (`varlenSpecs`).
 
 - `Print` (card `varlen-ssim`); tails of `u32` and of message structs, with
   `dmmeta.lenfld` (card `varlen-elem`).
-- A root handle in the fuzzer, so root-owned per-row functions are drawn.
+- (Done in card `fbuf`: the fuzzer's root handle; `varlen.ssim` now calls 31/31 functions.)

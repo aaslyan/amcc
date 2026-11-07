@@ -120,7 +120,17 @@ def varlenSpecs : List Name :=
    ``Amcc.Gen.Varlen.readStrptr_ok, ``Amcc.Gen.Varlen.readStrptr_long,
    ``Amcc.Gen.Varlen.readStrptr_src, ``Amcc.Gen.Varlen.readStrptr_self]
 
+/-- `Fbuf`'s theorems (card `fbuf`, `Gen/FbufProof.lean`). -/
+def fbufSpecs : List Name :=
+  [``Amcc.Gen.Fbuf.init_spec, ``Amcc.Gen.Fbuf.max_spec, ``Amcc.Gen.Fbuf.n_spec,
+   ``Amcc.Gen.Fbuf.removeAll_spec, ``Amcc.Gen.Fbuf.shift_spec, ``Amcc.Gen.Fbuf.skipBytes_spec,
+   ``Amcc.Gen.Fbuf.skipMsg_spec, ``Amcc.Gen.Fbuf.msg_spec, ``Amcc.Gen.Fbuf.writeAll_spec,
+   ``Amcc.Gen.Fbuf.scanMsg_spec, ``Amcc.Gen.Fbuf.getMsg_spec, ``Amcc.Gen.Fbuf.n_le_max, ``Amcc.Gen.Fbuf.rep_msgOk,
+   ``Amcc.Gen.Fbuf.writeAll_n, ``Amcc.Gen.Fbuf.getMsg_msg, ``Amcc.Gen.Fbuf.writeAll_fits,
+   ``Amcc.Gen.Fbuf.getMsg_line, ``Amcc.Gen.Fbuf.getMsg_none_line, ``Amcc.Gen.Fbuf.skipMsg_line]
+
 def isSpec (n : Name) : Bool :=
+  fbufSpecs.contains n ||
   varlenSpecs.contains n ||
   spanSpecs.contains n ||
   spanLibSpecs.contains n ||
