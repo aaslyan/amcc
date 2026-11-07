@@ -4,8 +4,12 @@ import Amcc.Gen.Rbtree
 import Amcc.Gen.Thash
 import Amcc.Gen.Ohash
 import Amcc.Gen.Seq
+import Amcc.Gen.Ptrary
+import Amcc.Gen.Lary
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
+import Amcc.Templates.Varlen
+import Amcc.Templates.Fbuf
 import Amcc.Templates.Ssim
 
 /-!
@@ -156,6 +160,12 @@ def rootGlobal (r : CSubset.Ident) : CSubset.Ident := "g_" ++ mangle r
 def generated : Reftype → Bool
   | .Val | .Pkey | .Upptr | .Ptr | .Llist | .Atree | .Rbtree | .Thash | .Bheap | .Tary | .Inlary | .Tpool
   | .Smallstr => true
+  | .Ptrary => true   -- card `ptrary`
+  -- card `varlen`
+  | .Varlen => true
+  -- card `fbuf`
+  | .Fbuf => true
+  | .Lary => true   -- card `lary`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -196,8 +206,12 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
       let (k, t) ← keyOf .thash
       if ix.openHash then .ok (Ohash.emit c k t) else .ok (Thash.emit c k t u)
   | .Tary => .ok (Tary.emit c structs)
+  -- card `ptrary`: an array of row pointers; `unique:N` keeps no flag
+  | .Ptrary => .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
   | .Ptr => .ok (Ptr.emit c)
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
+  -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
+  | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))
   | .Inlary =>
     match (d.find? ix.field.arg).bind Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
     | none, some n => .ok (Inlary.emit c n)
@@ -215,6 +229,22 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
             funs := Templates.Smallstr.defsFor nm c.owner c.fld n }
     | some _ => .ok {}
     | none => .error s!"{ix.ownerName}.{ix.field.name}: Smallstr without dmmeta.smallstr"
+  | .Varlen =>
+    -- card `varlen`: the tail inline, its array and count on the owner
+    -- (`Templates/Varlen.lean`)
+    match Templates.Varlen.reject? d ix.ownerName ix.field with
+    | some e => .error e
+    | none =>
+      let n := Templates.Varlen.capOf d ix.ownerName ix.field.name
+      let nm := Templates.Varlen.names c.owner c.fld
+      .ok { ownerFields := Templates.Varlen.ownerFields nm c.fld n
+            funs := Templates.Varlen.defsFor nm c.owner c.fld n }
+  | .Fbuf => do
+    -- card `fbuf`: the buffer inline, its state on the owner (`Templates/Fbuf.lean`)
+    let (k, n, input) ← Templates.Fbuf.resolve d ix.ownerName ix.field
+    let nm := Templates.Fbuf.names c.owner c.fld
+    .ok { ownerFields := Templates.Fbuf.ownerFields nm n
+          funs := Templates.Fbuf.defsFor nm c.owner k n input }
   | r => .error s!"{ix.ownerName}.{ix.field.name}: reftype {r.name} is not generated this round"
 
 /-- The xrefs over each element ctype, in file order of their records. -/
@@ -274,8 +304,10 @@ def genSchema (d0 : Db) : Except String Program := do
       Templates.Layout.addFields ix.ctx.elem em.elemFields (Templates.Layout.addFields ix.ctx.owner em.ownerFields ss)) base
   -- pass 2: the functions, against the final structs
   let emits ← ixs.mapM (emitField full structs unxrefOf)
-  let pools := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype == .Tpool)
-  let rest := (ixs.zip emits).filter (fun (ix, _) => ix.field.reftype != .Tpool)
+  -- card `lary`: a `Lary` comes after the xrefs, as a pool does
+  let isPool (r : Reftype) : Bool := r == .Tpool || r == .Lary
+  let pools := (ixs.zip emits).filter (fun (ix, _) => isPool ix.field.reftype)
+  let rest := (ixs.zip emits).filter (fun (ix, _) => !isPool ix.field.reftype)
   let xfuns := xrefs.flatMap (fun (e, xs) => [xrefMaybeDef e xs, unxrefDef e xs])
   -- card `ssim-read`: an `i64` sorts unsigned in the ordered indexes
   for a in full.attrs do

@@ -1,0 +1,16 @@
+dmmeta.ctype  ctype:Hub        comment:"Root: a hub of connections"
+dmmeta.ctype  ctype:Conn       comment:"A connection with an input and an output buffer"
+
+dmmeta.field  field:Conn.id        arg:u64   reftype:Pkey    comment:"Connection id"
+dmmeta.field  field:Conn.in        arg:char  reftype:Fbuf    comment:"Input lines (Linebuf, 32)"
+dmmeta.field  field:Conn.out       arg:u8    reftype:Fbuf    comment:"Output bytes (Bytebuf, 16)"
+
+dmmeta.field  field:Hub.conn_pool  arg:Conn  reftype:Tpool   comment:"Connection pool"
+dmmeta.field  field:Hub.zd_conn    arg:Conn  reftype:Llist   comment:"Connections in order"
+dmmeta.field  field:Hub.in_raw     arg:u8    reftype:Fbuf    comment:"Raw input (Bytebuf, 24)"
+
+dmmeta.fbuf  field:Conn.in      max:32  fbuftype:Linebuf  insready:""  inseof:""  iotype:nofd  comment:""
+dmmeta.fbuf  field:Conn.out     max:16  fbuftype:Bytebuf  insready:""  inseof:""  iotype:nofd  comment:""
+dmmeta.fbuf  field:Hub.in_raw   max:24  fbuftype:Bytebuf  insready:""  inseof:""  iotype:nofd  comment:""
+dmmeta.llist   field:Hub.zd_conn  havetail:Y  havecount:Y
+amcc.root  ctype:Hub  comment:""

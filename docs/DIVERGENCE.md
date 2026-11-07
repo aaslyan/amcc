@@ -609,6 +609,55 @@ and `algo_lib`:
 - **`i64` is a builtin** stored as its two's complement `u64`; an `i64` sort
   key is rejected (the ordered indexes compare unsigned).
 
+### 3.11 `Varlen`: the tail is inline (card `varlen`)
+
+In `amc` a `Varlen` field is the bytes after a message struct:
+`$name_Addr` is `(u8*)&parent + sizeof(parent)` and the element count comes
+from the message's length field (`dmmeta.lenfld`) or a `$name_end` offset.
+AMCC's memory is a tree of typed values with nothing past the end of a
+struct, so (`Templates/Varlen.lean`):
+
+- **The tail is stored inline**: `uint8_t f[K]` and a count `uint32_t n_f`
+  added to the owner. `K` is the field's `dmmeta.inlary` `max`, else 1024.
+  No `sizeof` arithmetic and no length field; the count is AMCC's.
+- **`ReadStrptrMaybe(row, s)` refuses `|s| > K`** (returns `false`, row
+  unchanged) and otherwise sets the tail to `s`; `amc` appends to the
+  growing message buffer and always returns `true`.
+- **`Getary` returns a read-only `amcc_span`**, not a writable `aryptr`.
+- **`Addr` returns `&row->f[0]`**, of no further use without pointer
+  arithmetic, which CSubset lacks.
+- **`Init` resets the count for every tail**, the last one included (`amc`
+  resets only a non-last field's `$name_end`).
+- **Elements are bytes** (`arg:u8` or `char`); other element types are
+  rejected. **`curs` is not emitted**: a loop over `Getary`'s span does the
+  same walk. `Print` is card `varlen-ssim`.
+
+### 3.12 `Fbuf`: an inline buffer without file descriptors (card `fbuf`)
+
+`amc`'s `Fbuf` is a heap array between a file descriptor and its reader or
+writer. AMCC generates the part that only moves bytes and the window
+(`Templates/Fbuf.lean`):
+
+- **The buffer is inline, `max` bytes**: `f_elems[max]`, `f_start`, `f_end`,
+  `f_msglen` (`u32`), `f_eof`, `f_msgvalid` on the owner. No `Realloc`,
+  `Uninit` or `WriteReserve` (growth); `Init` allocates nothing; `Max` is the
+  constant, `u32`. No `err` field: `E2BIG` is only `eof = true`.
+- **No file descriptors**: `BeginRead`, `BeginWrite`, `EndRead`, `EndWrite`,
+  `Refill`, `Outflow`, the `Iohook` and the `insready`/`inseof` lists are not
+  emitted; `iotype`, `insready` and `inseof` are read and ignored. `GetMsg`
+  never refills.
+- **`GetMsg` returns `bool`** and **`Msg` returns the message as an
+  `amcc_span`** (empty when there is none): CSubset has no null span for
+  `amc`'s `ret.elems == NULL`.
+- **`WriteAll` takes an `amcc_span`**; a source inside the buffer's own
+  array is not specified. Its fit test subtracts from `max`.
+- **A `Linebuf`'s `ScanMsg` scans from the start of the valid bytes** with
+  `span_find_byte`, not from the saved `msglen` (same result). The
+  delimiter is `'\n'` (AMCC does not read `dflt`; every corpus `Linebuf`
+  uses `'\n'`).
+- `Bytebuf` and `Linebuf` only; `Msgbuf` (length-framed) and
+  `BytebufExtern` (a user's `ScanMsg`) are rejected, and so is `WriteMsg`.
+
 ---
 
 ## 4. The schema generator of round 1 (`Amcc/Gen/`)
@@ -788,6 +837,47 @@ so the xref proofs can tell the slot array's fields from every row's and
 owner's (`IxSpec.auxF`). The algorithm's proofs are ported from the exchange's
 proved order index (`Amcc/Gen/OhashModel.lean`); `Find` and `InsertMaybe` share
 one probe, which stops at the key or at the first empty slot.
+
+### 4.14 `Ptrary` (card `ptrary`)
+
+* `Remove` with `unique:Y` compacts the array (every entry but the row, in
+  order, to the front) as `unique:N`'s does, where `amc` scans backward for
+  the one occurrence and shifts what follows with `memmove`. With the row in
+  the array once — what its flag means — the array left is the same; the
+  cost is O(n) either way. One loop proof serves both uniquenesses.
+* `ScanInsertMaybe`'s scan does not stop at the first match (the subset has
+  no `break`); the answer and the array are the same.
+* `Reserve` grows by allocate, copy, free (§4.6), to `max(2·max, 4)` as
+  `amc`'s does; a refused allocation traps (`amc`: `FatalErrorExit`).
+* `qFind` and `qLast` return the pointer, `amc` a reference; `N` returns a
+  `u32`, `amc` an `i32`.
+* `Init` is not generated: zero is the empty array (`PtraryC.Pa.rep_zero`).
+* A `dmmeta.xref` over a `Ptrary` is rejected, `heaplike:Y` too (cards
+  `ptrary-xref`, `ptrary-heaplike`); `Cascdel`, `Getary`, `Uninit` and the
+  cursors are not generated yet.
+
+### 4.15 `Lary` (card `lary`)
+
+* **No preallocation; one block per level.** `amc`'s `Init` carves levels
+  0–3 out of one block by pointer arithmetic, which CSubset does not have.
+  AMCC's zero state is empty (every level pointer `NULL`) and `AllocMem`
+  allocates level `k` (`2^k` elements) as its own block when it first needs
+  it. Addresses are stable either way.
+* **The level is found by a loop**, `_s` doubling while `_s ≤ _j` (at most
+  31 rounds), not `bsr`: CSubset has no shifts or bit scans. Same level and
+  index.
+* **At most `2^31 - 1` rows** (levels 0–30): `AllocMem` returns `NULL` at that
+  count; `amc`'s `i32` count would overflow there.
+* **Types**: `AllocMem` returns `E *` (not `void *`), `qFind` a pointer (not a
+  reference); indexes are `u32`. Out of range, `qFind` is an error of the
+  semantics (`amc`: undefined).
+* **The destructor is `Unxref`.** When the element has xrefs, `RemoveLast`
+  calls `<E>_Unxref` on the last row (`amc` runs the row's destructor, which
+  takes it out of its indexes) and `RemoveAll` runs `RemoveLast` `n` times;
+  without xrefs `RemoveAll` sets `n = 0`, as `amc` does without a destructor.
+* Not generated: `Init` (zero is empty), `Uninit` (AMCC runs no destructors;
+  `amc` skips it under the root), `RowidFind` (C++ reflection), `qLast`
+  (`amc`'s generator is empty), `curs` (card `cursors`).
 
 ---
 

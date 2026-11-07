@@ -301,6 +301,11 @@ inductive AttrTag where
   /-- `dmmeta.xref` — when a row enters an index, and through which
   up-pointer its parent is reached. -/
   | xref
+  /-- `dmmeta.ptrary` — whether a `Ptrary` holds a row at most once, and
+  whether it is heap-like (card `ptrary`). -/
+  | ptrary
+  /-- `dmmeta.fbuf` — a byte buffer's capacity and kind (card `fbuf`). -/
+  | fbuf
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -318,6 +323,8 @@ def AttrTag.name : AttrTag → String
   | llist    => "llist"
   | tary     => "tary"
   | xref     => "xref"
+  | ptrary   => "ptrary"
+  | fbuf     => "fbuf"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -363,6 +370,10 @@ inductive AttrData where
   /-- `inscond:` as written (a condition on `row`), and `via:` — empty, or a
   qualified `<ctype>.<field>` naming the element's `Upptr` to the parent. -/
   | xref     (inscond : String) (via : String)
+  /-- `unique:` and `heaplike:` (card `ptrary`). -/
+  | ptrary   (unique heaplike : Bool)
+  /-- `max:`, `fbuftype:`, `iotype:`, `insready:`, `inseof:` as written (card `fbuf`). -/
+  | fbuf     (max : Nat) (fbuftype iotype insready inseof : String)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -373,6 +384,8 @@ def AttrData.tag : AttrData → AttrTag
   | .llist ..    => .llist
   | .tary ..     => .tary
   | .xref ..     => .xref
+  | .ptrary ..   => .ptrary
+  | .fbuf ..     => .fbuf
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -392,6 +405,9 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Rbtree   => some .sortfld
   | .Bheap    => some .sortfld
   | .Thash    => some .thash
+  | .Ptrary   => some .ptrary
+  -- card `fbuf`
+  | .Fbuf     => some .fbuf
   | _         => none
 
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
@@ -460,6 +476,17 @@ def thashUnique (d : Db) (owner f : Ident) : Bool :=
   match d.attr? .thash owner f with
   | some (.thash _ _ u _) => u
   | _ => true
+
+/-- Whether a `Ptrary` is `unique:Y` (card `ptrary`). -/
+def ptraryUnique (d : Db) (owner f : Ident) : Bool :=
+  match d.attr? .ptrary owner f with
+  | some (.ptrary u _) => u
+  | _ => true
+/-- A `Fbuf` field's capacity and kind (card `fbuf`). -/
+def fbuf? (d : Db) (owner f : Ident) : Option (Nat × String) :=
+  match d.attr? .fbuf owner f with
+  | some (.fbuf n ty _ _ _) => some (n, ty)
+  | _ => none
 
 /-- A joined record belongs to the table it was asked for. Needed wherever a
 view has to rule out the wrong payload. -/
@@ -730,7 +757,13 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
           else [])
   -- The records that name other fields are checked against the schema by
   -- `checkRecords`, which has the whole `Db`.
-  | .sortfld .. | .thash .. | .llist .. | .tary .. | .xref .. => []
+  | .sortfld .. | .thash .. | .llist .. | .tary .. | .xref .. | .ptrary .. => []
+  -- card `fbuf`: the buffer is `max` bytes inline, and `end + n` must not wrap
+  | .fbuf n ty _ _ _ =>
+      (if 0 < n && n < CSubset.Wf.u32Bound then []
+       else [s!"{owner}.{fname}: Fbuf max {n} is not a legal buffer size"])
+      ++ (if ty == "Bytebuf" || ty == "Linebuf" then []
+          else [s!"{owner}.{fname}: fbuftype {ty} is not generated (Bytebuf, Linebuf)"])
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1007,6 +1040,8 @@ def splitQual? (s : String) : Option (Ident × Ident) :=
 def AttrTag.fits : AttrTag → Reftype → Bool
   -- `Thash` too: the fixed-bucket template of earlier rounds reads its bucket
   -- count from an `inlary` record. It goes when that template is retired.
+  -- card `varlen`: a `Varlen` field's capacity (`Templates/Varlen.lean`)
+  | .inlary, .Varlen => true
   | .inlary, r => r == .Inlary || r == .Thash
   | .smallstr, r => r == .Smallstr
   | .sortfld, r => r == .Atree || r == .Rbtree || r == .Bheap
@@ -1014,6 +1049,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .llist, r => r == .Llist
   | .tary, r => r == .Tary
   | .xref, r => r.isxref
+  | .ptrary, r => r == .Ptrary
+  | .fbuf, r => r == .Fbuf
 
 /-- A scalar field of `ctype`, read by a sort, a hash or a condition. -/
 def scalarField (d : Db) (ctype f : Ident) : Option CSubset.ScalarTy := do
@@ -1070,7 +1107,12 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         -- card `thash-nonunique`: `unique:N` for the chained hash
         ++ (if u || !o then [] else [s!"{loc}: open:Y requires unique:Y"])
       | .llist t n => if t && n then [] else [s!"{loc}: only havetail:Y havecount:Y is supported"]
+      | .fbuf .. => []
       | .tary al => if al then [s!"{loc}: aliased:Y (copying from an aryptr) is not generated this round"] else []
+      -- card `ptrary`: `amc` requires heaplike:Y to be unique:Y (`amc.heaplike`)
+      | .ptrary u h =>
+        if h && !u then [s!"{loc}: heaplike:Y requires unique:Y"]
+        else if h then [s!"{loc}: heaplike:Y is not generated this round"] else []
       | .xref ic via =>
         -- card `thash-g-ixspec`: an xref over a string-keyed hash is accepted
         (match Cond.parse ic with
@@ -1110,7 +1152,8 @@ checks and generates from the sorted schema. -/
 def Ctype.layoutDeps (c : Ctype) : List Ident :=
   -- A `Tary` holds a pointer to an array of its elements, and C wants the
   -- element type complete there, so it orders like an embedding.
-  c.fields.filterMap (fun f => if f.reftype.layoutDep || f.reftype == .Tary then some f.arg else none)
+  -- (card `lary`: so does a `Lary`'s level pointer.)
+  c.fields.filterMap (fun f => if f.reftype.layoutDep || f.reftype == .Tary || f.reftype == .Lary then some f.arg else none)
 
 /-- One round of the stable sort: the first ctype all of whose embedded ctypes
 are placed (or are not declared here). -/
@@ -1573,6 +1616,22 @@ def r1With (a : Attr) : Db := { r1Base with attrs := r1Base.attrs.map (fun b =>
                          , { name := "R", fields := [{ name := "t", arg := "E", reftype := .Tary }] } ]
              , attrs := [{ ctype := "R", field := "t", data := .tary true }] }
   == ["tary R.t: aliased:Y (copying from an aryptr) is not generated this round"]
+-- card `ptrary`: a ptrary record is required; unique:Y and unique:N are read,
+-- heaplike:Y is not generated, and needs unique:Y
+#guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ] }
+  == ["R.p: Ptrary needs a dmmeta.ptrary record"]
+#guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary false false }] } == []
+#guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary true true }] }
+  == ["ptrary R.p: heaplike:Y is not generated this round"]
+#guard check { ctypes := [ { name := "E", fields := [{ name := "a", arg := "u64", reftype := .Val }] }
+                         , { name := "R", fields := [{ name := "p", arg := "E", reftype := .Ptrary }] } ]
+             , attrs := [{ ctype := "R", field := "p", data := .ptrary false true }] }
+  == ["ptrary R.p: heaplike:Y requires unique:Y"]
 -- an inline array whose minimum exceeds its maximum
 #guard check { ctypes := [{ name := "R", fields := [{ name := "a", arg := "u32", reftype := .Inlary }] }]
              , attrs := [{ ctype := "R", field := "a", data := .inlary 3 2 }] }

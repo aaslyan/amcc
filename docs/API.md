@@ -399,6 +399,50 @@ room for more than one row past `max`. The frame (fact 5): `rep_frame` —
 the block). As an xref index (`Xref.bheapIx`, `Amcc/Gen/XrefBheap.lean`) a
 heap is not unique; its insert may trap.
 
+## `Ptrary` (`Amcc.Gen.PtraryC`, `Amcc/Gen/PtraryC.lean` … `PtraryProof.lean`, card `ptrary`)
+
+Proved once, for every field (`t : PtraryC.Pa`: its `FieldCtx` and whether it
+is `unique:Y`, `t.uniq`); a schema's Lean file states each one for each of
+its `Ptrary` fields, with `decide` for `t.Valid` (the flag's name and the
+owner's three are distinct), `rfl` lookups, and `rfl` for `t.uniq`.
+
+`t.Rep m o A` — memory `m` holds the rows `A`, **in order**, at owner `o`:
+`<f>_n = |A|`, `<f>_max = mx ≤ 2^30`, `<f>_elems` `NULL` (`mx = 0`) or a block
+of `mx` pointers whose first `|A|` are `A` (`Arr`); with `unique:Y`, `A` has
+no duplicates, every row's `$xfname_in_ary` is `true`, and the owner and the
+rows are separate (`SepOn o A`). A `unique:N` array reads nothing of its
+rows, and a row may be in it more than once. `opW m o S`: the owner's three
+fields, the flags of the rows `S`, and the block.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `insert_spec` | `Insert(o, q)`; `unique:Y`: `q`'s flag `false`, `SepOn o (q :: A)` | — | `Rep … (A ++ [q])`; with `max ≥ |A| + 1` before, `max` unchanged | `opW m o (· = q)` (a new block is fresh); or a trap when the growth it needs is refused, only when `max < |A| + 1` |
+| `insert_reserved` | as above, `max = mx`, `|A| + 1 ≤ mx` | — | `Rep … (A ++ [q])`, `max` unchanged | as above; **never traps** |
+| `insert_in` | `Insert(o, q)`, `unique:Y`, `q`'s flag `true` | — | unchanged | nothing |
+| `insertMaybe_spec` | `InsertMaybe(o, q)`, `unique:Y`, as `insert_spec` | `true` | as `Insert` | as `Insert`, or its trap |
+| `insertMaybe_in` | `InsertMaybe(o, q)`, `q`'s flag `true` | `false` | unchanged | nothing |
+| `scanInsertMaybe_spec` | `ScanInsertMaybe(o, q)`, `unique:N`, `q ∉ A` | `true` | as `Insert` | as `Insert`, or its trap |
+| `scanInsertMaybe_in` | `ScanInsertMaybe(o, q)`, `q ∈ A` | `false` | unchanged | nothing |
+| `remove_spec` | `Remove(o, q)`; `unique:Y`: `q ∈ A` | — | `Rep … (A.filter (· != q))`; `unique:Y`: `q`'s flag `false`; `elems`, `max` unchanged | `opW m o (· = q)`; never traps |
+| `remove_erase` | `Remove(o, q)`, `unique:Y`, `q ∈ A` | — | `Rep … (A.erase q)`, `q`'s flag `false` | as above |
+| `remove_out` | `Remove(o, q)`, `unique:Y`, `q`'s flag `false` | — | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)` | — | `Rep … []`; `unique:Y`: every row of `A` has its flag `false` | `opW m o (· ∈ A)` |
+| `reserve_spec` | `Reserve(o, r)`, `|A| + r ≤ 2^29` | — | `Rep … A`; `max ≥ |A| + 1` when `r > 0`; memory unchanged when `max ≥ |A| + r` before | the owner's fields and the old block (a new block is fresh); or a trap when the allocator refuses, only when `max < |A| + r` |
+| `find_spec` | `Find(o, i)` | `encPtr A[i]?` (`NULL` past the last) | unchanged | nothing |
+| `qFind_spec` | `qFind(o, i)`, `i < |A|` | `A[i]` | unchanged | nothing |
+| `qLast_spec` | `qLast(o)`, `A ≠ []` | `A.getLast` | unchanged | nothing |
+| `n_spec`, `emptyQ_spec` | `N(o)`, `EmptyQ(o)` | `|A|`, `A.isEmpty` | unchanged | nothing |
+| `inAryQ_spec` | `InAryQ(q)`, `unique:Y` | `q`'s flag | unchanged | nothing |
+| `rep_zero` | — | — | the owner's zeros (`Empty.taryZ`) are `Rep … []`: a new row's array is empty | — |
+| `rep_frame` | — | — | `Rep … A` depends only on `repFp`: the owner's three, the rows' flags, the block | — |
+
+Hypotheses: `t.Valid`, the lookups, `OwnerAt t.c o`, `t.Rep m o A`; for
+`Insert`, `InsertMaybe`, `ScanInsertMaybe` and `Reserve`, `m.Fresh` and room
+below `2^29`. `Reserve` is `Bheap`'s code: one doubling, to `max(2·max, 4)`.
+A `Ptrary` is not an xref index this round (`dmmeta.xref` on one is
+rejected; card `ptrary-xref`), nor a view index: clients call it directly.
+`heaplike:Y` is rejected (card `ptrary-heaplike`).
+
 ## `Tary` (`Amcc.Gen.Tary`, `Amcc/Gen/TaryC.lean`, `TaryGrow.lean`, `TaryWrite.lean`)
 
 Proved once, for every field (`c : FieldCtx`, `structs` the program's
@@ -434,6 +478,41 @@ Hypotheses: `OwnerAt c o`, `RepB`, the lookups; for growth `m.Fresh` and
 `ZOk`. Growth moves the elements (a pointer into a `Tary` does not survive an
 `Alloc` that grows), as `amc`'s does; `AbsReserve` grows to `max(2·max, n,
 4)` by allocate, copy, free.
+
+## `Lary` (`Amcc.Gen.Lary`, `Amcc/Gen/LaryC.lean`, `LaryRemove.lean`, `LaryAlloc.lean`; card `lary`)
+
+`amc`'s pool with permanent pointers: level `k` is a block of `2^k`
+elements, row `i` is element `off i = i + 1 - 2^(lev i)` of level
+`lev i = log2 (i+1)`, and a level never moves. Proved once, for every field
+(`c`, `structs`); a schema's Lean file states each for each of its `Lary`
+fields (`decide` for `Tpool.ZOk`, `rfl` lookups).
+
+A row is its leaves (`Tary.Row`, `Tary.leaves`), as for `Tary`.
+`RepL c structs m o Ls es`: `Ls[k]` is level `k`'s block (`|Ls| ≤ 31`),
+`<f>_lary[k]` reads it and `NULL` past `|Ls|`; each level holds `2^k`
+elements with readable leaves, apart from the owner and from each other;
+`<f>_n = |es| ≤ 2^31 - 1`; row `i` is `es[i]`. `atL Ls i`: row `i`'s address
+(`RepL.atL_row`). `opW c o`: the owner's `n` and level pointers.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `n_spec` | `N(o)` | `|es|` | unchanged | nothing |
+| `emptyQ_spec` | `EmptyQ(o)` | `|es| = 0` | unchanged | nothing |
+| `qFind_spec` | `qFind(o, i)`, `i < |es|` | `atL Ls i` | unchanged | nothing |
+| `find_spec` | `Find(o, i)` | `atL Ls i` when `i < |es|`, else `NULL` | unchanged | nothing |
+| `last_spec` | `Last(o)` | `NULL` when empty, else `atL Ls (|es| - 1)` | unchanged | nothing |
+| `allocMem_spec` | `AllocMem(o)`, `m.Fresh` | `AllocPost`: `NULL` only at `2^31 - 1` rows or when the new row's level had to be allocated and was refused; else `atL Ls' |es|` | `RepL … Ls' (es ++ [r])`, `r` what the slot held; `Ls' = Ls` or `Ls ++ [m.next]` (earlier rows keep their addresses) | `opW c o` |
+| `allocMaybe_spec` | `AllocMaybe(o)` | as `AllocMem` (`AllocMaybePost`) | the new row is `zrow` | `opW c o` and the new row's leaves |
+| `alloc_spec` | `Alloc(o)` | a trap exactly where `AllocMaybe` returns `NULL`; else as `AllocMaybe` | | |
+| `removeLast_spec` | `RemoveLast(o)`, no xrefs | — | `RepL … Ls es.dropLast` | `<f>_n` only |
+| `removeLast_after` | `RemoveLast(o)`, xrefs, `es` not empty | from whatever `<E>_Unxref(atL Ls (|es|-1))` left (`RepL m1 … es1`, `|es1| = |es|`) | `RepL … Ls es1.dropLast` | `<f>_n`, after the `Unxref` |
+| `removeLast_empty` | `RemoveLast(o)`, xrefs, empty | — | unchanged | nothing |
+| `removeAll_spec` | `RemoveAll(o)`, no xrefs | — | `RepL … Ls []` (levels stay for reuse) | `<f>_n` only |
+| `removeAll_after` | `RemoveAll(o)`, xrefs | given that `Unxref` on the last row of any non-empty array returns with as many rows | `RepL … Ls []` | — |
+| `rep_reads` | — | — | `RepL` depends only on `<f>_n`, the level pointers and the level blocks | — |
+
+Hypotheses: `OwnerAt c o`, `RepL`, the lookups; for `AllocMem` and the
+others that allocate `m.Fresh` and `ZOk`. No view yet (card `lary-view`).
 
 ## `Inlary` of a ctype (`Amcc.Gen.Inlary`, `Amcc/Gen/InlaryProof.lean`)
 
@@ -541,6 +620,72 @@ Requirement properties (lengths in `Nat`) and the aliasing cases:
 Hypotheses: as for the four above (`lookupFun`, `N < 256`, `Rep f N m o v`),
 and `SpanRep` for the source. `AddStrptr` from its own array straddling the
 count is not specified (`docs/DIVERGENCE.md` §3.9).
+
+## `Varlen` (`Amcc.Gen.Varlen`, `Amcc/Gen/VarlenProof.lean`, card `varlen`)
+
+A byte tail `f` of capacity `K` on `C`: `uint8_t f[K]` and `uint32_t n_f` on
+the row (`docs/DIVERGENCE.md` §3.11). `Rep f K m o v`: the array is `K`
+bytes, the count is `|v| ≤ K`, the first `|v|` bytes are `v`.
+`readM K v s = if |s| ≤ K then s else v`. `SpanRep` is `Smallstr`'s.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `init_spec`, `init_rep` | `Init(o)` | — | `Rep … []` (any `K` bytes, a readable count) | `n_f` (`init_writes`) |
+| `n_spec` | `N(o)` | `.u32 v.length` | unchanged | nothing |
+| `addr_spec` | `Addr(o)`, `0 < K` | `.ptr (elemP o f 0)` | unchanged | nothing |
+| `getary_spec`, `getary_rep` | `Getary(o)` | `.span (fldPath o f) 0 v.length`, reading `v` | unchanged | nothing |
+| `readStrptr_spec` | `ReadStrptrMaybe(o, s)`, any source | `.bool (decide (s.length ≤ K))` | `Rep … (readM K v s)` | `f`, `n_f` |
+
+Laws and requirement properties:
+
+| Theorem | Says |
+| --- | --- |
+| `n_init` | `N` after `Init` is 0 |
+| `rep_length_le` | `v.length ≤ K` |
+| `readStrptr_getary` | after a successful `ReadStrptrMaybe(s)`, `Getary` returns a span reading `s` |
+| `readStrptr_ok` | `s.length ≤ K`: returns `true`, the tail is `s` |
+| `readStrptr_long` | `K < s.length`: returns `false`, memory unchanged |
+| `readStrptr_src` | a source apart from the row's `f` reads the same bytes after the call |
+| `readStrptr_self` | from bytes `a … a + b - 1` of its own tail: the tail becomes `(v.drop a).take b` |
+
+Hypotheses: the function's `lookupFun`, `K < 2^32` (by `decide` per field),
+`Rep f K m o v`, and `SpanRep` for the source.
+
+## `Fbuf` (`Amcc.Gen.Fbuf`, `Amcc/Gen/FbufProof.lean`, card `fbuf`)
+
+A buffer `f` of capacity `K` and kind `k` (`Bytebuf`, `Linebuf`) is six
+fields on its row (`docs/DIVERGENCE.md` §3.12). `Rep f K k m o v`, with
+`v : FB = {bytes, eof, msg}`: the valid bytes `elems[start, end)`, the
+end-of-input flag, the current message's length; `MsgOk`: a `Bytebuf`'s
+message is a prefix of the bytes, a `Linebuf`'s is the bytes before the
+first `'\n'` (`findByte 10`). Every call writes only the six fields (`Foot`).
+
+| Theorem | Call | Result | New value |
+| --- | --- | --- | --- |
+| `init_spec` | `Init(o)`, any readable state | — | `{[], false, none}` |
+| `max_spec` | `Max()` | `.u32 K` | — |
+| `n_spec` | `N(o)` | `.u32 bytes.length` | unchanged |
+| `removeAll_spec` | `RemoveAll(o)` | — | `{[], eof, none}` |
+| `shift_spec` | `Shift(o)` (internal) | — | unchanged, `start = 0` |
+| `skipBytes_spec` | `SkipBytes(o, n)` | — | `skipBytesM v n` (`bytes.drop n`, no message) |
+| `skipMsg_spec` | `SkipMsg(o)` | — | `skipMsgM k v` (past the message and a line's `'\n'`) |
+| `writeAll_spec` | `WriteAll(o, s)`, `s` apart from `f_elems` | `.bool (bytes.length + s.length ≤ K)` | `writeM K v s` |
+| `scanMsg_spec` | `ScanMsg(o)` (internal) | — | `scanM k K v` |
+| `getMsg_spec` | `GetMsg(o)` | `.bool (getM k K v).msg.isSome` | `getM k K v` |
+| `msg_spec` | `Msg(o)` | a span reading `bytes.take (msg.getD 0)` | unchanged |
+
+Laws and requirement properties: `n_le_max`, `rep_msgOk`, `writeAll_n` (after
+a write that fits, `N` is the sum), `writeAll_fits` (`true` iff it fits, then
+the bytes are `bytes ++ s`, else unchanged), `getMsg_msg` (`Msg` after
+`GetMsg` reads the message), and for a `Linebuf`: `getMsg_line` (`true`: the
+message has no `'\n'` and one follows it), `getMsg_none_line` (`false`: no
+`'\n'` in the bytes), `skipMsg_line` (`GetMsg` then `SkipMsg` leaves the
+bytes after the `'\n'`).
+
+Hypotheses: the functions' `lookupFun`s (`WriteAll` needs `Shift`'s, a
+`Linebuf`'s `ScanMsg` `span_find_byte`'s), `K < 2^32`, `Rep`, and
+`SpanRep` for a source. `WriteAll` is stated at depth `d + 1`, `GetMsg` at
+`d + 2` (their callees).
 
 ## `xref` (`Amcc.Gen.Xref`, `Amcc/Gen/XrefProof.lean`, `Amcc/Gen/XrefIx.lean`)
 

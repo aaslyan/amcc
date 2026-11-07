@@ -222,6 +222,65 @@ def smallstrOps (t : String) (n : Nat) : List (String × String) :=
   , ("SetStrptr", s!"Templates.Smallstr.setStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}")
   , ("AddStrptr", s!"Templates.Smallstr.addStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
 
+/-! ### `Ptrary`'s functions (card `ptrary`) -/
+
+/-- `Ptrary`'s functions for a field of uniqueness `u`: the operation and the
+term that builds it from the field's `pa` (written `P`). -/
+def ptraryOps (u : Bool) : List (String × String) :=
+  [ ("Reserve", "Ptrary.reserveDef P.c"), ("Insert", "Ptrary.insertDef P.c P.uniq") ]
+  ++ (if u then [("InsertMaybe", "Ptrary.insertMaybeDef P.c")] else [("ScanInsertMaybe", "Ptrary.scanInsertMaybeDef P.c")])
+  ++ [ ("Remove", "Ptrary.removeDef P.c P.uniq"), ("RemoveAll", "Ptrary.removeAllDef P.c P.uniq")
+     , ("Find", "Ptrary.findDef P.c"), ("qFind", "Ptrary.qFindDef P.c"), ("qLast", "Ptrary.qLastDef P.c")
+     , ("N", "Ptrary.nDef P.c"), ("EmptyQ", "Ptrary.emptyQDef P.c") ]
+  ++ (if u then [("InAryQ", "Ptrary.inAryQDef P.c")] else [])
+/-! ### card `varlen`: a `Varlen` tail's five functions -/
+
+/-- The capacity of a `Varlen` field. -/
+def varlenCap (d : Dmmeta.Db) (ix : Indexed) : Nat :=
+  Templates.Varlen.capOf d ix.ownerName ix.field.name
+
+/-- `Varlen`'s functions for the field tagged `t` of capacity `n`. -/
+def varlenOps (t : String) (n : Nat) : List (String × String) :=
+  let nm := s!"(Templates.Varlen.names ctx_{t}.owner ctx_{t}.fld)"
+  [ ("Init", s!"Templates.Varlen.initDef {nm} ctx_{t}.owner")
+  , ("N", s!"Templates.Varlen.sizeDef {nm} ctx_{t}.owner")
+  , ("Addr", s!"Templates.Varlen.addrDef {nm} ctx_{t}.owner ctx_{t}.fld")
+  , ("Getary", s!"Templates.Varlen.getaryDef {nm} ctx_{t}.owner ctx_{t}.fld")
+  , ("ReadStrptrMaybe", s!"Templates.Varlen.readStrptrDef {nm} ctx_{t}.owner ctx_{t}.fld {n}") ]
+
+/-! ### card `fbuf`: a byte buffer's functions -/
+
+/-- A `Fbuf` field's kind, capacity and direction (`none`: not generated). -/
+def fbufOf (d : Dmmeta.Db) (ix : Indexed) : Option (Templates.Fbuf.Kind × Nat × Bool) :=
+  (Templates.Fbuf.resolve d ix.ownerName ix.field).toOption
+
+def fbufKindTerm : Templates.Fbuf.Kind → String
+  | .bytebuf => "Templates.Fbuf.Kind.bytebuf"
+  | .linebuf => "Templates.Fbuf.Kind.linebuf"
+
+/-- `Fbuf`'s functions for the field tagged `t`. -/
+def fbufOps (t : String) (k : Templates.Fbuf.Kind) (n : Nat) (input : Bool) : List (String × String) :=
+  let nm := s!"(Templates.Fbuf.names ctx_{t}.owner ctx_{t}.fld)"
+  let o := s!"ctx_{t}.owner"
+  let kt := fbufKindTerm k
+  [ ("Init", s!"Templates.Fbuf.initDef {nm} {o}"), ("Max", s!"Templates.Fbuf.maxDef {nm} {n}")
+  , ("N", s!"Templates.Fbuf.sizeDef {nm} {o}"), ("RemoveAll", s!"Templates.Fbuf.removeAllDef {nm} {o}")
+  , ("Shift", s!"Templates.Fbuf.shiftDef {nm} {o}"), ("SkipBytes", s!"Templates.Fbuf.skipBytesDef {nm} {o}")
+  , ("SkipMsg", s!"Templates.Fbuf.skipMsgDef {nm} {o} {kt}")
+  , ("WriteAll", s!"Templates.Fbuf.writeAllDef {nm} {o} {n}") ] ++
+  (if input then
+    [ ("ScanMsg", s!"Templates.Fbuf.scanMsgDef {nm} {o} {kt} {n}")
+    , ("GetMsg", s!"Templates.Fbuf.getMsgDef {nm} {o}"), ("Msg", s!"Templates.Fbuf.msgDef {nm} {o}") ]
+  else [])
+/-- `Lary`'s functions for the field tagged `t` (card `lary`), with its
+element's `Unxref` if it has xrefs: the operation and the term. -/
+def laryOps (t : String) (unx : Option String) : List (String × String × Bool) :=
+  [ ("N", s!"Lary.nDef ctx_{t}"), ("EmptyQ", s!"Lary.emptyQDef ctx_{t}"), ("qFind", s!"Lary.qFindDef ctx_{t}")
+  , ("Find", s!"Lary.findDef ctx_{t}"), ("Last", s!"Lary.lastDef ctx_{t}"), ("AllocMem", s!"Lary.allocMemDef ctx_{t}")
+  , ("AllocMaybe", s!"Lary.allocMaybeDef ctx_{t} structs"), ("Alloc", s!"Tpool.allocDef ctx_{t}")
+  , ("RemoveLast", s!"Lary.removeLastDef ctx_{t} ({pr unx})"), ("RemoveAll", s!"Lary.removeAllDef ctx_{t} ({pr unx})") ].map
+    (fun (op, tm) => (op, tm, false))
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -260,12 +319,26 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
         ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]⟩
+    -- card `lary`
+    | .Lary =>
+      let xrefs := (xrefsByElem d ixs).toOption.getD []
+      let unx : Option String := if xrefs.any (fun q => q.1 == ix.ctx.elem) then some s!"{ix.ctx.elem}_Unxref" else none
+      some ⟨ix, .Lary, laryOps t unx⟩
     | .Inlary =>
       (inlaryBound d ix).map fun n => ⟨ix, .Inlary, [("Find", s!"Inlary.findDef ctx_{t} {n}", false),
         ("qFind", s!"Inlary.qFindDef ctx_{t}", false), ("N", s!"Inlary.nDef ctx_{t} {n}", false)]⟩
     | .Smallstr =>
       (smallstrLen d ix).map fun n =>
         ⟨ix, .Smallstr, (smallstrOps t n).map (fun (op, tm) => (op, tm, false))⟩
+    -- card `ptrary`
+    | .Ptrary =>
+      let u := d.ptraryUnique ix.ownerName ix.field.name
+      some ⟨ix, .Ptrary, (ptraryOps u).map (fun (op, tm) => (op, tm.replace "P." s!"pa_{t}.", false))⟩
+    -- card `varlen`
+    | .Varlen => some ⟨ix, .Varlen, (varlenOps t (varlenCap d ix)).map (fun (op, tm) => (op, tm, false))⟩
+    -- card `fbuf`
+    | .Fbuf => (fbufOf d ix).map fun (k, n, i) =>
+        ⟨ix, .Fbuf, (fbufOps t k n i).map (fun (op, tm) => (op, tm, false))⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -475,6 +548,8 @@ def emptyRep (d : Dmmeta.Db) (j : Indexed) (P : String) : Option (String × Stri
     else some (s!"th_{t}.Rep m ({P}) []", s!"Empty.Th.rep_zero (t := th_{t})")
   | .Bheap => some (s!"bh_{t}.Rep m ({P}) []", s!"Empty.Bh.rep_zero (t := bh_{t})")
   | .Tary => some (s!"Tary.RepB ctx_{t} structs m ({P}) none 0 []", s!"Empty.Tary.rep_zero (c := ctx_{t})")
+  -- card `ptrary`: the owner fields are `Tary`'s
+  | .Ptrary => some (s!"pa_{t}.Rep m ({P}) []", s!"PtraryC.Pa.rep_zero (t := pa_{t})")
   | _ => none
 
 /-- The owner fields an index's emptiness reads, with their zeros. -/
@@ -621,6 +696,105 @@ theorem {t}_reads : type_of% (@Tary.rep_reads ctx_{t} structs) :=
 /-- A leaf of row `i` written through `{ix.ctx.fn "Find"}`'s pointer: `Tary.wrP_row` for this field. -/
 theorem {t}_WriteRow : type_of% (@Tary.wrP_row ctx_{t} structs program {t}_zok) :=
   @Tary.wrP_row ctx_{t} structs program {t}_zok
+
+"
+  return out
+
+/-! ### `Ptrary` (card `ptrary`) -/
+
+/-- `Ptrary`'s call specifications for uniqueness `u`: the name, the theorem
+(in `PtraryC.Pa`), and its arguments after the field (`!V`: `Valid`, `!U`:
+the uniqueness, by `rfl`; else a lookup). -/
+def ptrarySpecs (u : Bool) : List (String × String × List String) :=
+  [ ("Reserve", "reserve_spec", ["!V", "Reserve"]), ("Insert", "insert_spec", ["!V", "Insert", "Reserve"])
+  , ("InsertReserved", "insert_reserved", ["!V", "Insert", "Reserve"])
+  , ("Remove", "remove_spec", ["!V", "Remove"]), ("RemoveAll", "removeAll_spec", ["!V", "RemoveAll"])
+  , ("Find", "find_spec", ["Find"]), ("qFind", "qFind_spec", ["qFind"]), ("qLast", "qLast_spec", ["qLast"])
+  , ("N", "n_spec", ["N"]), ("EmptyQ", "emptyQ_spec", ["EmptyQ"]) ]
+  ++ (if u then
+    [ ("InsertIn", "insert_in", ["Insert", "!U"]), ("RemoveErase", "remove_erase", ["!V", "Remove", "!U"])
+    , ("RemoveOut", "remove_out", ["Remove", "!U"])
+    , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Insert", "Reserve", "!U"])
+    , ("InsertMaybeIn", "insertMaybe_in", ["InsertMaybe", "Insert", "!U"]), ("InAryQ", "inAryQ_spec", ["InAryQ"]) ]
+  else
+    [ ("ScanInsertMaybe", "scanInsertMaybe_spec", ["!V", "ScanInsertMaybe", "Insert", "Reserve", "!U"])
+    , ("ScanInsertMaybeIn", "scanInsertMaybe_in", ["ScanInsertMaybe"]) ])
+
+/-- The function a `Ptrary` specification is about. -/
+def ptraryFun : String → String
+  | "InsertReserved" | "InsertIn" => "Insert"
+  | "RemoveErase" | "RemoveOut" => "Remove"
+  | "InsertMaybeIn" => "InsertMaybe"
+  | "ScanInsertMaybeIn" => "ScanInsertMaybe"
+  | op => op
+
+/-- One `Ptrary` field's section. -/
+def ptrarySection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let pa := s!"pa_{t}"
+  let u := d.ptraryUnique ix.ownerName ix.field.name
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Ptrary`, unique:{if u then "Y" else "N"}) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : {pa}.Valid := by decide\n\n"
+  out := out ++ lookups pf s!"{pa}.c" ++ "\n"
+  for (op, thm, as) in ptrarySpecs u do
+    let args := " ".intercalate (as.map (fun a =>
+      if a == "!V" then s!"{t}_valid" else if a == "!U" then "rfl" else s!"{t}_lk_{a}"))
+    let term := if as.head? == some "!V" then
+        s!"@PtraryC.Pa.{thm} {pa} {t}_valid program {" ".intercalate ((args.splitOn " ").drop 1)}"
+      else s!"@PtraryC.Pa.{thm} {pa} program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn (ptraryFun op)}`: `PtraryC.Pa.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- What the array at `o` depends on: `PtraryC.Pa.rep_frame` for this field. -/
+theorem {t}_reads : type_of% (@PtraryC.Pa.rep_frame {pa}) :=
+  @PtraryC.Pa.rep_frame {pa}
+
+"
+  return out
+
+/-- `Lary`'s call specifications (card `lary`): the name, the function, the
+theorem, and its arguments after the field (`!Z`: `ZOk`, `!U`: the
+element's `Unxref`, else a lookup); the removals by whether the element has
+xrefs. -/
+def larySpecs (xr : Bool) : List (String × String × String × List String) :=
+  [ ("N", "N", "n_spec", ["N"]), ("EmptyQ", "EmptyQ", "emptyQ_spec", ["EmptyQ"])
+  , ("qFind", "qFind", "qFind_spec", ["qFind"]), ("Find", "Find", "find_spec", ["Find", "qFind"])
+  , ("Last", "Last", "last_spec", ["Last", "Find", "qFind"])
+  , ("AllocMem", "AllocMem", "allocMem_spec", ["AllocMem", "!Z"])
+  , ("AllocMaybe", "AllocMaybe", "allocMaybe_spec", ["AllocMaybe", "AllocMem", "!Z"])
+  , ("Alloc", "Alloc", "alloc_spec", ["Alloc", "AllocMaybe", "AllocMem", "!Z"]) ] ++
+  (if xr then
+    [ ("RemoveLast", "RemoveLast", "removeLast_after", ["!U", "RemoveLast", "qFind"])
+    , ("RemoveLastEmpty", "RemoveLast", "removeLast_empty", ["!U", "RemoveLast"])
+    , ("RemoveAll", "RemoveAll", "removeAll_after", ["!U", "RemoveAll", "RemoveLast", "qFind"]) ]
+  else
+    [ ("RemoveLast", "RemoveLast", "removeLast_spec", ["RemoveLast"])
+    , ("RemoveAll", "RemoveAll", "removeAll_spec", ["RemoveAll"]) ])
+
+/-- One `Lary` field's section (card `lary`). -/
+def larySection (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let xrefs := (xrefsByElem d ixs).toOption.getD []
+  let xr := xrefs.any (fun q => q.1 == ix.ctx.elem)
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Lary`) -/\n\n"
+  out := out ++ s!"theorem {t}_zok : Tpool.ZOk ctx_{t} structs program := by decide\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  for (nm, f, thm, as) in larySpecs xr do
+    let args := " ".intercalate (as.map (fun a =>
+      if a == "!Z" then s!"{t}_zok" else if a == "!U" then s!"{ix.ctx.elem}_Unxref".quote else s!"{t}_lk_{a}"))
+    let term := s!"@Lary.{thm} ctx_{t} structs program {args}"
+    out := out ++ s!"/-- `{ix.ctx.fn f}`: `Lary.{thm}` for this field. -/
+theorem {t}_{nm} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- What the level array at `o` depends on: `Lary.rep_reads` for this field. -/
+theorem {t}_reads : type_of% (@Lary.rep_reads ctx_{t} structs) :=
+  @Lary.rep_reads ctx_{t} structs
 
 "
   return out
@@ -831,6 +1005,98 @@ theorem {t}_{nm'} : type_of% ({term}) :=
 "
   return out
 
+/-- One `Varlen` field's section (card `varlen`): the lookups by `amc`'s
+names, and each theorem of `Amcc.Gen.Varlen` for the field. -/
+def varlenSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let n := varlenCap d ix
+  let nm := s!"(Templates.Varlen.names ctx_{t}.owner ctx_{t}.fld)"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Varlen`, {n} bytes) -/\n\n"
+  for (op, tm, _) in pf.ops do
+    let acc := match op with
+      | "Init" => "init" | "N" => "size" | "Addr" => "addr" | "Getary" => "getary"
+      | _ => "readStrptr"
+    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program {nm}.{acc} = .ok ({tm}) := by rfl\n"
+  out := out ++ "\n"
+  let base := s!"ctx_{t}.owner ctx_{t}.fld"
+  let lkR := s!"{t}_lk_ReadStrptrMaybe"
+  for (nm', thm, args) in [("Init", "init_spec", s!"{base} program {t}_lk_Init"),
+      ("InitRep", "init_rep", s!"ctx_{t}.fld {n}"), ("InitWrites", "init_writes", s!"ctx_{t}.fld"),
+      ("N", "n_spec", s!"{base} {n} program {t}_lk_N"),
+      ("Addr", "addr_spec", s!"{base} {n} program {t}_lk_Addr"),
+      ("Getary", "getary_spec", s!"{base} {n} program {t}_lk_Getary"),
+      ("GetaryRep", "getary_rep", s!"ctx_{t}.fld {n}"),
+      ("ReadStrptrMaybe", "readStrptr_spec", s!"{base} {n} program {lkR} (by decide)"),
+      ("NInit", "n_init", s!"{base} program {t}_lk_N"),
+      ("ReadStrptrGetary", "readStrptr_getary",
+        s!"{base} {n} program {lkR} {t}_lk_Getary (by decide)"),
+      ("RepLengthLe", "rep_length_le", s!"ctx_{t}.fld {n}"),
+      ("ReadStrptrOk", "readStrptr_ok", s!"{base} {n} program {lkR} (by decide)"),
+      ("ReadStrptrLong", "readStrptr_long", s!"{base} {n} program {lkR} (by decide)"),
+      ("ReadStrptrSrc", "readStrptr_src", s!"{base} {n} program {lkR} (by decide)"),
+      ("ReadStrptrSelf", "readStrptr_self", s!"{base} {n} program {lkR} (by decide)")] do
+    let term := s!"@Varlen.{thm} {args}"
+    out := out ++ s!"/-- `{ix.ownerName}.{ix.field.name}`: `Varlen.{thm}` for this field. -/
+theorem {t}_{nm'} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
+/-- One `Fbuf` field's section (card `fbuf`): the lookups by `amc`'s names, and
+each theorem of `Amcc.Gen.Fbuf` for the field. -/
+def fbufSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let (k, n, input) := (fbufOf d ix).getD (.bytebuf, 0, false)
+  let kt := fbufKindTerm k
+  let line := k == .linebuf
+  let nm := s!"(Templates.Fbuf.names ctx_{t}.owner ctx_{t}.fld)"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Fbuf`, {n} bytes) -/\n\n"
+  for (op, tm, _) in pf.ops do
+    let acc := match op with
+      | "Init" => "init" | "Max" => "max" | "N" => "size" | "RemoveAll" => "removeAll"
+      | "Shift" => "shift" | "SkipBytes" => "skipBytes" | "SkipMsg" => "skipMsg"
+      | "WriteAll" => "writeAll" | "ScanMsg" => "scanMsg" | "GetMsg" => "getMsg" | _ => "msg"
+    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program {nm}.{acc} = .ok ({tm}) := by rfl\n"
+  if input && line then
+    out := out ++ s!"theorem {t}_lk_find : lookupFun program \"span_find_byte\" = .ok Amcc.Gen.SpanLib.findByteDef := by rfl\n"
+  out := out ++ "\n"
+  let base := s!"ctx_{t}.owner ctx_{t}.fld {n} program"
+  let lk (op : String) := s!"{t}_lk_{op}"
+  let hF := if line then s!"(fun _ => {t}_lk_find)" else "(fun h => Templates.Fbuf.Kind.noConfusion h)"
+  let thms : List (String × String × String) :=
+    [ ("Init", "init_spec", s!"{base} {lk "Init"} {kt}"), ("Max", "max_spec", s!"{base} {lk "Max"}")
+    , ("N", "n_spec", s!"{base} {lk "N"}"), ("RemoveAll", "removeAll_spec", s!"{base} {lk "RemoveAll"}")
+    , ("Shift", "shift_spec", s!"{base} {lk "Shift"}")
+    , ("SkipBytes", "skipBytes_spec", s!"{base} {lk "SkipBytes"} (by decide)")
+    , ("SkipMsg", "skipMsg_spec", s!"{base} {kt} {lk "SkipMsg"} (by decide)")
+    , ("WriteAll", "writeAll_spec", s!"{base} {lk "Shift"} {lk "WriteAll"} (by decide)")
+    , ("NLeMax", "n_le_max", s!"ctx_{t}.fld {n}"), ("RepMsgOk", "rep_msgOk", s!"ctx_{t}.fld {n}")
+    , ("WriteAllN", "writeAll_n", s!"{base} {lk "Shift"} {lk "WriteAll"} {lk "N"} (by decide)")
+    , ("WriteAllFits", "writeAll_fits", s!"{base} {lk "Shift"} {lk "WriteAll"} (by decide)") ] ++
+    (if input then
+      [ ("ScanMsg", "scanMsg_spec", s!"{base} {kt} {lk "ScanMsg"} {hF} (by decide)")
+      , ("GetMsg", "getMsg_spec", s!"{base} {kt} {lk "GetMsg"} {lk "ScanMsg"} {hF} (by decide)")
+      , ("Msg", "msg_spec", s!"{base} {lk "Msg"}")
+      , ("GetMsgMsg", "getMsg_msg", s!"{base} {kt} {lk "GetMsg"} {lk "ScanMsg"} {hF} {lk "Msg"} (by decide)") ] ++
+      (if line then
+        [ ("GetMsgLine", "getMsg_line", s!"{base} {lk "GetMsg"} {lk "ScanMsg"} {t}_lk_find (by decide)")
+        , ("GetMsgNoneLine", "getMsg_none_line", s!"{base} {lk "GetMsg"} {lk "ScanMsg"} {t}_lk_find (by decide)")
+        , ("SkipMsgLine", "skipMsg_line",
+            s!"{base} {lk "GetMsg"} {lk "ScanMsg"} {t}_lk_find {lk "SkipMsg"} (by decide)") ]
+      else [])
+    else [])
+  for (nm', thm, args) in thms do
+    let term := s!"@Fbuf.{thm} {args}"
+    out := out ++ s!"/-- `{ix.ownerName}.{ix.field.name}`: `Fbuf.{thm}` for this field. -/
+theorem {t}_{nm'} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- A proved field's section, by its reftype. -/
 def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   match pf.rt with
@@ -840,8 +1106,14 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Ptr => ptrSection pf
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
+  | .Lary => larySection d ixs pf   -- card `lary`
   | .Bheap => bheapSection pf
   | .Smallstr => smallstrSection d pf
+  | .Ptrary => ptrarySection d pf   -- card `ptrary`
+  -- card `varlen`
+  | .Varlen => varlenSection d pf
+  -- card `fbuf`
+  | .Fbuf => fbufSection d pf
   | _ => llistSection pf
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
@@ -867,6 +1139,9 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
         let T := if isNuHash d ix then s!"thg_{t}" else s!"th_{t}"
         some s!"(Thash.emit {T}.c {T}.key {T}.kt{u}).funs"
   | .Tary => some s!"(Tary.emit ctx_{t} structs).funs"
+  -- card `ptrary`
+  | .Ptrary => some s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs"
+  | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some s!"(Ptr.emit ctx_{t}).funs"
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
@@ -877,6 +1152,15 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
     (smallstrLen d ix).map fun n =>
       s!"Templates.Smallstr.defsFor (Templates.Smallstr.names ctx_{t}.owner ctx_{t}.fld) " ++
         s!"ctx_{t}.owner ctx_{t}.fld {n}"
+  -- card `varlen`
+  | .Varlen =>
+    some (s!"Templates.Varlen.defsFor (Templates.Varlen.names ctx_{t}.owner ctx_{t}.fld) " ++
+      s!"ctx_{t}.owner ctx_{t}.fld {varlenCap d ix}")
+  -- card `fbuf`
+  | .Fbuf =>
+    (fbufOf d ix).map fun (k, n, i) =>
+      s!"Templates.Fbuf.defsFor (Templates.Fbuf.names ctx_{t}.owner ctx_{t}.fld) " ++
+        s!"ctx_{t}.owner {fbufKindTerm k} {n} {i}"
   | _ => none
 
 /-- The check file: the generator re-run on the spec, its output compared with
@@ -1674,8 +1958,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let unxrefOf : CSubset.Ident → Option CSubset.Ident := fun e =>
     if xrefs.any (fun q => q.1 == e) then some s!"{e}_Unxref" else none
   let withFuns := ixs.filter (fun ix => (emitTerm d unxrefOf ix).isSome)
-  let rest := withFuns.filter (fun ix => ix.field.reftype != .Tpool)
-  let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool)
+  -- card `lary`: a `Lary` is emitted with the pools, after the xrefs
+  let rest := withFuns.filter (fun ix => ix.field.reftype != .Tpool && ix.field.reftype != .Lary)
+  let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool || ix.field.reftype == .Lary)
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
   let ssimCs := cfmtCtypes d
   let libNames := (p.funs.map (·.name)).filter isLibFun
@@ -1701,6 +1986,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     else if ix.field.reftype == .Bheap then
       let (k, kt) := sortKey d ix
       s!"def bh_{tag ix} : BheapC.Bh := \{ c := ctx_{tag ix}, key := {k.quote}, kt := {pr kt} }\n\n"
+    -- card `ptrary`
+    else if ix.field.reftype == .Ptrary then
+      s!"def pa_{tag ix} : PtraryC.Pa := \{ c := ctx_{tag ix}, uniq := {d.ptraryUnique ix.ownerName ix.field.name} }\n\n"
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -1800,6 +2088,14 @@ end Generated.{stem}
         (if js.isEmpty then "" else "import Amcc.Gen.XrefIx\nimport Amcc.Gen.XrefBheap\nimport Amcc.Gen.XrefOhash\n")
     else if pf.rt == .Smallstr then
       "import Amcc.Gen.SmallstrProof\nimport Amcc.Gen.SmallstrStrptr\n"
+    -- card `ptrary`: its proofs, and a pool's new row holding one empty
+    else if pf.rt == .Ptrary || (pf.rt == .Tpool && ixs.any (·.field.reftype == .Ptrary)) then
+      "import Amcc.Gen.PtraryProof\n"
+    -- card `varlen`
+    else if pf.rt == .Varlen then "import Amcc.Gen.VarlenProof\n"
+    -- card `fbuf`
+    else if pf.rt == .Fbuf then "import Amcc.Gen.FbufProof\n"
+    else if pf.rt == .Lary then "import Amcc.Gen.LaryAlloc\n"   -- card `lary`
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}
