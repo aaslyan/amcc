@@ -197,12 +197,17 @@ def Ns.fn (op : String) : Ident := s!"{z.owner}_{z.fld}_{op}"
 /-- The string as a span (`Getary`'s expression). -/
 def Ns.span : Expr := Templates.Ssim.strSpan z.owner z.fld
 
+/-- The parser `Getnum` calls, and the one `GetnumOk` calls. -/
+def Ns.parseFn : Ident := if z.signed then "span_parse_i64" else "span_parse_u64"
+def Ns.okFn : Ident := if z.signed then "span_parse_i64_ok" else "span_parse_u64_ok"
+
+/-- `v`, in the number's type. -/
+def Ns.ofV (e : Expr) : Expr := if z.t == .u64 then e else .cast z.t e
+
 /-- `T Getnum(row)`: the parse (`0` when it fails, so `0` for the empty string). -/
 def getnumDef : FunDef :=
   { name := z.fn "Getnum", params := [rowP z.owner], ret := some (.scalar z.t), locals := [u64L "v"],
-    body := blk
-      [ callTo "v" (if z.signed then "span_parse_i64" else "span_parse_u64") [z.span]
-      , ret (if z.t == .u64 then rv "v" else .cast z.t (rv "v")) ] }
+    body := blk [callTo "v" z.parseFn [z.span], ret (z.ofV (rv "v"))] }
 
 /-- `bool GetnumOk(row)`: empty, or a number of the type. -/
 def getnumOkDef : FunDef :=
@@ -210,7 +215,7 @@ def getnumOkDef : FunDef :=
     locals := [boolL "b"] ++ (if z.t == .u32 then [u64L "v"] else []),
     body := blk <|
       [ when (eq (.rd (rowF ("n_" ++ z.fld))) (u8l 0)) [ret (bl true)]
-      , callTo "b" (if z.signed then "span_parse_i64_ok" else "span_parse_u64_ok") [z.span] ]
+      , callTo "b" z.okFn [z.span] ]
       ++ (if z.t == .u32 then
           [ callTo "v" "span_parse_u64" [z.span]
           , ret (land (rv "b") (le (rv "v") (u64l (2 ^ 32 - 1)))) ]
