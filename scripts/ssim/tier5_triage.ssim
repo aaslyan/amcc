@@ -1,0 +1,28 @@
+dmmeta.ctype  ctype:Db    comment:"Root: a 64-bit bit set, a pool of rows, a pool of cells"
+dmmeta.ctype  ctype:Row   comment:"A row: a byte and a word bit set, a presence mask over its fields"
+dmmeta.ctype  ctype:Cell  comment:"A cell: two presence masks, one named nullable"
+
+dmmeta.field  field:Db.flags      arg:u64   reftype:Val    comment:"A 64-bit bit set under the root"
+dmmeta.field  field:Db.row_pool   arg:Row   reftype:Tpool  comment:"Rows"
+dmmeta.field  field:Db.cell_pool  arg:Cell  reftype:Tpool  comment:"Cells"
+
+dmmeta.field  field:Row.id        arg:u64   reftype:Val    comment:"Row id"
+dmmeta.field  field:Row.bits      arg:u8    reftype:Val    comment:"A byte bit set"
+dmmeta.field  field:Row.pmask     arg:u32   reftype:Val    comment:"Presence of the other fields"
+dmmeta.field  field:Row.wide      arg:u32   reftype:Val    comment:"A 32-bit bit set"
+dmmeta.field  field:Row.qty       arg:u32   reftype:Val    comment:"Quantity"
+
+dmmeta.field  field:Cell.a        arg:u64   reftype:Val    comment:""
+dmmeta.field  field:Cell.nullable arg:u8    reftype:Val    comment:"Which fields may be null"
+dmmeta.field  field:Cell.b        arg:u32   reftype:Val    comment:""
+dmmeta.field  field:Cell.pmask    arg:u64   reftype:Val    comment:"Which fields are present"
+
+dmmeta.fbitset  field:Db.flags   comment:""
+dmmeta.fbitset  field:Row.bits   comment:""
+dmmeta.fbitset  field:Row.wide   comment:""
+
+dmmeta.pmaskfld  field:Row.pmask      filter_print:N  comment:""
+dmmeta.pmaskfld  field:Cell.nullable  filter_print:N  comment:""
+dmmeta.pmaskfld  field:Cell.pmask     filter_print:N  comment:""
+
+amcc.root  ctype:Db  comment:""

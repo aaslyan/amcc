@@ -310,6 +310,10 @@ inductive AttrTag where
   | cascdel
   /-- `dmmeta.bitfld` — a run of bits inside an integer field (card `tier3-small`). -/
   | bitfld
+  /-- `dmmeta.fbitset` — an integer `Val` field is a bit set (card `tier5-triage`). -/
+  | fbitset
+  /-- `dmmeta.pmaskfld` — an integer `Val` field is a presence mask (card `tier5-triage`). -/
+  | pmaskfld
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -331,6 +335,8 @@ def AttrTag.name : AttrTag → String
   | fbuf     => "fbuf"
   | cascdel  => "cascdel"
   | bitfld   => "bitfld"
+  | fbitset  => "fbitset"
+  | pmaskfld => "pmaskfld"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -384,6 +390,10 @@ inductive AttrData where
   | cascdel
   /-- `offset:`, `width:`, and `srcfield:` split (card `tier3-small`). -/
   | bitfld   (offset width : Nat) (ctype field : Ident)
+  /-- No payload (card `tier5-triage`). -/
+  | fbitset
+  /-- `filter_print:` (card `tier5-triage`). -/
+  | pmaskfld (filterPrint : Bool)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -398,6 +408,8 @@ def AttrData.tag : AttrData → AttrTag
   | .fbuf ..     => .fbuf
   | .cascdel     => .cascdel
   | .bitfld ..   => .bitfld
+  | .fbitset     => .fbitset
+  | .pmaskfld .. => .pmaskfld
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -518,6 +530,23 @@ def bitfld? (d : Db) (owner f : Ident) : Option (Nat × Nat × Ident) :=
   match d.attr? .bitfld owner f with
   | some (.bitfld off w _ x) => some (off, w, x)
   | _ => none
+
+/-! ### card `tier5-triage`: `Bitset`, `Pmask` -/
+
+/-- Whether a field is a presence mask. -/
+def pmaskQ (d : Db) (owner f : Ident) : Bool := (d.attr? .pmaskfld owner f).isSome
+
+/-- Whether a field is a bit set: an `fbitset` record, or a presence mask
+(`amc` gives a mask one). -/
+def bitsetQ (d : Db) (owner f : Ident) : Bool := (d.attr? .fbitset owner f).isSome || d.pmaskQ owner f
+
+/-- The members of `owner`'s presence masks, in declaration order: every
+field but a `Base` and the masks themselves (`amc`'s `InPmaskQ`; AMCC has no
+length or type fields). Member `k` owns bit `k`. -/
+def pmaskMembers (d : Db) (owner : Ident) : List Ident :=
+  match d.find? owner with
+  | none => []
+  | some c => (c.fields.filter (fun x => x.reftype != .Base && !d.pmaskQ owner x.name)).map (·.name)
 
 /-- The pool a cascading delete gives element `e`'s rows back to: the first
 `Tpool` of `e` on the root (`amc`'s `FirstInst`, among the pools AMCC has). -/
@@ -813,6 +842,10 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   | .cascdel => []
   -- card `tier3-small`: the run's place in its source, by `checkRecords`
   | .bitfld _ w _ _ => if 0 < w then [] else [s!"{owner}.{fname}: bitfld width 0"]
+  -- card `tier5-triage`: the word and the members, by `checkRecords`
+  | .fbitset => []
+  | .pmaskfld fp =>
+      if fp then [s!"{owner}.{fname}: pmaskfld filter_print:Y is not generated this round"] else []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1109,6 +1142,9 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .cascdel, r => r == .Llist || r == .Thash || r == .Ptrary || r == .Ptr
   -- card `tier3-small`
   | .bitfld, r => r == .Bitfld
+  -- card `tier5-triage`: a bit set and a presence mask are one integer word
+  | .fbitset, r => r == .Val
+  | .pmaskfld, r => r == .Val
 
 /-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
 def bitfldBits : CSubset.ScalarTy → Nat
@@ -1197,6 +1233,15 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         ++ (match (d.find? f.arg).bind Ctype.scalar with
             | some _ => []
             | none => [s!"{loc}: a Bitfld's arg must be a scalar"])
+      -- card `tier5-triage`: one integer word; a mask has a bit per member
+      | .fbitset | .pmaskfld _ =>
+        match scalarField d a.ctype a.field with
+        | some .bool | none => [s!"{loc}: a bit set's word must be an integer field (u8, u32, u64)"]
+        | some t =>
+          let n := (d.pmaskMembers a.ctype).length
+          if a.data.tag == .pmaskfld && bitfldBits t < n then
+            [s!"{loc}: out of bits: {n} members in a {bitfldBits t}-bit mask"]
+          else []
       | .xref ic via =>
         -- card `thash-g-ixspec`: an xref over a string-keyed hash is accepted
         (match Cond.parse ic with

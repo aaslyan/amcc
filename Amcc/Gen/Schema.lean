@@ -11,6 +11,7 @@ import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
 import Amcc.Gen.Cascdel
 import Amcc.Gen.Bitfld
+import Amcc.Gen.Bitset
 import Amcc.Gen.Curs
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
@@ -182,7 +183,8 @@ def generated : Reftype → Bool
 /-- Every indexed or pooled field, resolved. -/
 def indexedFields (d : Db) : List Indexed :=
   d.ctypes.flatMap (fun o => o.fields.filterMap (fun f =>
-    if f.reftype == .Val || f.reftype == .Pkey || f.reftype == .Upptr then none
+    -- card `tier5-triage`: a `Val` that is a bit set has functions
+    if (f.reftype == .Val && !d.bitsetQ o.name f.name) || f.reftype == .Pkey || f.reftype == .Upptr then none
     else some
       { ctx := { owner := mangle o.name, elem := mangle f.arg, fld := mangle f.name
                , glob := if d.root == some o.name then some (rootGlobal o.name) else none
@@ -206,6 +208,24 @@ def bitfldOf (d : Db) (ix : Indexed) : Option Bitfld.Bf := do
   let st ← scalarField d ix.ownerName x
   let ft ← (d.find? ix.field.arg).bind Ctype.scalar
   pure { c := ix.ctx, src := mangle x, st, ft, off, w }
+
+/-- card `tier5-triage`: `amc`'s `$Present` for a mask: `Present` for one
+named `pmask`, otherwise its name in camel case (`strptr_PrintCamel`). -/
+def pmaskName (f : CSubset.Ident) : String :=
+  if f == "pmask" then "Present"
+  else String.join ((f.splitOn "_").map String.capitalize)
+
+/-- card `tier5-triage`: a bit set resolved (`Gen/Bitset.lean`), with its
+members when it is a presence mask; the checker has made the word an
+integer field. -/
+def bitsetOf (d : Db) (ix : Indexed) : Option (Bitset.Bs × List Pmask.Pm) := do
+  let t ← scalarField d ix.ownerName ix.field.name
+  let b : Bitset.Bs := { c := ix.ctx, t }
+  let ms : List Pmask.Pm := if d.pmaskQ ix.ownerName ix.field.name then
+      (d.pmaskMembers ix.ownerName).zipIdx.map (fun (m, k) =>
+        { b, m := mangle m, bit := k, nm := pmaskName ix.field.name })
+    else []
+  pure (b, ms)
 
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
@@ -245,6 +265,10 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Bitfld => match bitfldOf d ix with
     | some b => .ok (Bitfld.emit b)
     | none => .error s!"{ix.ownerName}.{ix.field.name}: Bitfld without a usable dmmeta.bitfld"
+  -- card `tier5-triage`: a `Val` here is a bit set (`indexedFields`)
+  | .Val => match bitsetOf d ix with
+    | some (b, ms) => .ok (Bitset.emit b ms)
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: a bit set's word must be an integer field"
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
   | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))
