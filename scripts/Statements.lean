@@ -250,12 +250,20 @@ def t5aSpecs : List Name :=
    ``Amcc.Gen.Fconst.setStrptr_spec, ``Amcc.Gen.Fconst.readStrptrMaybe_spec, ``Amcc.Gen.Fconst.toCstr_spec,
    ``Amcc.Gen.Fconst.print_spec]
 
-/-- card `t6b`: the load path (`Gen/SsimLoadProof.lean`). -/
+/-- card `t6b`: the load path (`Gen/SsimLoadProof.lean`); string fields
+compared (`Gen/FcmpProof.lean`, `Gen/CcmpSProof.lean`). -/
 def t6bSpecs : List Name :=
   [``Amcc.Gen.SsimLoad.insertStrptr_kept, ``Amcc.Gen.SsimLoad.insertStrptr_unread,
    ``Amcc.Gen.SsimLoad.insertStrptr_refused, ``Amcc.Gen.SsimLoad.insertStrptr_noMem,
    ``Amcc.Gen.SsimLoad.insertMaybe_kept, ``Amcc.Gen.SsimLoad.insertMaybe_refused,
-   ``Amcc.Gen.SsimLoad.insertMaybe_noMem, ``Amcc.Gen.SsimLoad.dispatch_hit, ``Amcc.Gen.SsimLoad.dispatch_miss]
+   ``Amcc.Gen.SsimLoad.insertMaybe_noMem, ``Amcc.Gen.SsimLoad.dispatch_hit, ``Amcc.Gen.SsimLoad.dispatch_miss,
+   ``Amcc.Gen.Fcmp.cmpW_le, ``Amcc.Gen.Fcmp.cmpW_one, ``Amcc.Gen.Fcmp.cmpW_two, ``Amcc.Gen.Fcmp.cmpW_irrefl,
+   ``Amcc.Gen.Fcmp.cmpW_trans, ``Amcc.Gen.Fcmp.cmpW_total, ``Amcc.Gen.Fcmp.cmp_mspec,
+   ``Amcc.Gen.Fcmp.fcmp_spec, ``Amcc.Gen.Fcmp.flt_spec,
+   ``Amcc.Gen.CcmpS.cmpK_le, ``Amcc.Gen.CcmpS.cmpK_refl, ``Amcc.Gen.CcmpS.cmpK_swap,
+   ``Amcc.Gen.CcmpS.cmpK_trans, ``Amcc.Gen.CcmpS.At.typed,
+   ``Amcc.Gen.CcmpS.cmp_spec, ``Amcc.Gen.CcmpS.eq_spec, ``Amcc.Gen.CcmpS.lt_spec,
+   ``Amcc.Gen.CcmpS.min_spec, ``Amcc.Gen.CcmpS.max_spec]
 
 def isSpec (n : Name) : Bool :=
   t6bSpecs.contains n ||   -- card `t6b`

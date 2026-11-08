@@ -245,7 +245,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 4	Count	Remove	0	excluded	tier4	no corpus field uses Count; as an xref reftype it needs an IxSpec in every xref proof
 5	Global	Init	59	excluded	tier5-triage	the root is a zero-initialised global; every generated field's Init is its zero (Tpool.Init, Ptr.Init: tier3-small)
 5	Global	InitReflection	59	excluded	tier5-triage	Load statically available data into tables, register tables and database.; reflection (registering tables with algo_lib by name)
-5	Global	InsertStrptrMaybe	59	todo	ssim-load	one ssim tuple dispatched by its type tag to its table's InsertMaybe (pure; after ssim-read)
+5	Global	InsertStrptrMaybe	59	proved	t6b	a ssim line dispatched by its first word to the table whose tag it is: <Root>_InsertStrptrMaybe (SsimLoad.dispatch_hit, dispatch_miss) over E_InsertStrptrMaybe (Alloc, ReadStrptrMaybe, XrefMaybe, Delete on refusal: SsimLoad.insertStrptr_*)
 5	Global	LoadSsimfileMaybe	59	excluded	tier5-triage	Load specified ssimfile.; file and directory I/O
 5	Global	LoadTuplesFd	59	excluded	tier5-triage	Load all finputs from given file descriptor.; file and directory I/O
 5	Global	LoadTuplesFile	59	excluded	tier5-triage	Load all finputs from given file.; file and directory I/O
@@ -327,9 +327,9 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Blkpool	Init	0	excluded	tier5-triage	allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
 5	Blkpool	ReserveBuffers	0	excluded	tier5-triage	Reserve NBUF buffers of specified size; allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
 5	Blkpool	SetBufferSize	0	excluded	tier5-triage	allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
-5	Cmp	Cmp	0	todo	fcmp	dmmeta.fcmp: a string field compared case-insensitively or in version order (Nextchar); needs Smallstr fields in a ccmp ctype; follow-up
-5	Cmp	Lt	0	todo	fcmp	dmmeta.fcmp: a string field compared case-insensitively or in version order (Nextchar); needs Smallstr fields in a ccmp ctype; follow-up
-5	Cmp	Nextchar	0	todo	fcmp	dmmeta.fcmp: a string field compared case-insensitively or in version order (Nextchar); needs Smallstr fields in a ccmp ctype; follow-up
+5	Cmp	Cmp	0	proved	t6b	dmmeta.fcmp on an rpascal Smallstr (versionsort:N): C_f_Cmp over the library span_cmp (Fcmp.fcmp_spec, cmp_mspec); also a ccmp ctype with string fields (CcmpS.*_spec)
+5	Cmp	Lt	0	proved	t6b	dmmeta.fcmp: C_f_Lt, span_cmp = 0 (Fcmp.flt_spec)
+5	Cmp	Nextchar	0	excluded	t6b	a private helper with an in-out index (CSubset has no address of a local): its case fold is the loop body of span_cmp, proved with Cmp and Lt; versionsort:Y (digit runs as numbers) is rejected
 5	Cppfunc	Get	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
 5	Cppfunc	Init	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
 5	Cppfunc	Set	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
@@ -395,7 +395,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Field2	ReadStrptrMaybe	0	proved	ssim-read	C_f_ReadStrptrMaybe per readable field: SsimProof.readField_spec
 5	Io	Input	0	excluded	tier5-triage	user-written per-record hook, called under try/catch
 5	Io	InputMaybe	0	excluded	tier5-triage	user-written per-record hook, called under try/catch
-5	Io	LoadStatic	0	todo	ssim-load	static tuples inserted at start-up through InsertStrptrMaybe
+5	Io	LoadStatic	0	excluded	t6b	static tuples are compiled-in C strings (gstatic); CSubset has no string constants. A client passes each line to <Root>_InsertStrptrMaybe
 5	Io	SaveSsimfile	0	excluded	tier5-triage	file I/O
 5	Ns	StaticCheck	0	excluded	tier5-triage	C++ static_assert of sizes and offsets; AMCC's layout is checked in Lean
 5	Numstr	ForAllStrings	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
@@ -413,8 +413,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Pool	AllocVarlen	0	excluded	tier5-triage	Allocate element & copy memory from input parameter. If out of memory, terminate process.; extra bytes past the row for a Varlen tail; AMCC's tail is inline with a fixed capacity (card varlen)
 5	Pool	AllocVarlenMaybe	0	excluded	tier5-triage	Allocate element & copy memory from input parameter. If out of memory, return NULL.; extra bytes past the row for a Varlen tail; AMCC's tail is inline with a fixed capacity (card varlen)
 5	Pool	Delete	0	proved	Tpool.allocMaybe_*, Lary.allocMaybe_spec, Delete.delete_spec	the pool tclass's functions, proved per pool (Tpool, Lary, counted Inlary)
-5	Pool	InsertMaybe	0	todo	ssim-load	a row from a value struct: Alloc, copy, XrefMaybe (UpdateMaybe: find by key first)
-5	Pool	UpdateMaybe	0	todo	ssim-load	Insert new value or update existing value; a row from a value struct: Alloc, copy, XrefMaybe (UpdateMaybe: find by key first)
+5	Pool	InsertMaybe	0	proved	t6b	E_InsertMaybe(rhs) for a pooled ctype of scalar fields in a schema with a cfmt: Alloc, the fields copied, XrefMaybe, Delete and NULL on refusal (SsimLoad.insertMaybe_*)
+5	Pool	UpdateMaybe	0	excluded	t6b	needs dmmeta.finput update:Y (not read), and amc takes the row out of its other indexes without putting it back; a client composes Find, the writes, and the indexes Remove/Insert
 5	Sort	HeapSort	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
 5	Sort	InsertionSort	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
 5	Sort	IntHeapSort	0	excluded	t5c	amc's heap and quick sort engines; AMCC's HeapSort and QuickSort run the proved insertion sort (DIVERGENCE 4.30)

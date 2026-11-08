@@ -1273,3 +1273,36 @@ three unverified links in a chain whose middle is machine-checked.
   `_`, a bit set or a `Bitfld`'s source (`amc` emits no functions there), a
   ctype with a `cfmt` (the ssim line would read and print the field by name,
   `amc`'s behaviour; not generated this round), a name given twice.
+
+### 4.32 A ssim line into a new row; string fields compared (card `t6b`)
+
+- `<E>_InsertStrptrMaybe(s)` (one per `cfmt` ctype with a root `Tpool`)
+  reads the line into the row `Alloc` gives, then calls `XrefMaybe`; on
+  either refusal the row goes to `Delete` and the call returns `NULL`.
+  `amc`'s `Global.InsertStrptrMaybe` reads into a value, calls the table's
+  user-written `InputMaybe` (usually `InsertMaybe`, a copy), and counts the
+  error; AMCC reads in place (no copy) and has no error counter or text.
+  `<Root>_InsertStrptrMaybe(s)` dispatches by the line's first word against
+  each table's tag in declaration order (`amc`: `GetTypeTag`, then a switch
+  on the `TableId` enum); a line no table takes returns `false`.
+- `<E>_InsertMaybe(rhs)` is generated in a schema with a `cfmt`, for a ctype
+  with a root `Tpool` whose fields are all scalar `Val`s; `amc` generates it
+  for every pool whose ctype can be copied. The copy is field by field
+  (`amc`'s `CopyIn`). A ctype with a string or array field gets none.
+- Not generated: `Io.LoadStatic` (static tuples as compiled-in strings) and
+  `Pool.UpdateMaybe` (`dmmeta.finput update:Y` is not read).
+- `dmmeta.fcmp` is read on an `rpascal` `Smallstr` only; `versionsort:Y`
+  and `extrn:Y` are rejected. The field gets `C_f_Cmp` and `C_f_Lt` over
+  the library `span_cmp` (`u8` `0`/`1`/`2`, as `Ctype.Cmp`); `amc`'s private
+  `Nextchar` is `span_cmp`'s case fold and is not emitted. Bytes compare
+  unsigned, the first difference deciding and a proper prefix below, as
+  `amc`'s loop; `casesens:N` folds `A`…`Z` to `a`…`z`.
+- A `ccmp` ctype may now hold `rpascal` `Smallstr` fields (card `t5c`
+  rejected them). Its `Cmp`, `Eq`, `Lt`, `Min`, `Max` run `span_cmp` once per
+  string field, then one expression; a string field without `fcmp` compares
+  in byte order (`amc`'s `strptr_Cmp`). `Eq` is "`Cmp` is `1`", so a
+  `casesens:N` field is equal without case (`amc`'s `Eq` compares bytes).
+  `Update`, `UpdateMin`, `UpdateMax` (a string is copied by a loop) and
+  `Hash` (`chash`) are not generated for such a ctype; `chash` is rejected.
+- The `Fconst` field in a `cfmt` ctype (card `t5a`'s rejection) stays
+  rejected; see `docs/port/reports/t6b.md`.
