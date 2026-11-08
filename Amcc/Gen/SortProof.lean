@@ -335,4 +335,129 @@ theorem ex_sort {m : Mem} {b L : Nat} {A : List Path} {loc : Env} {ks : List Stm
 
 end step
 
+/-! ## The array after a sort -/
+
+open Amcc.Gen.Rbtree (SepOn) in
+/-- **The array, after the block alone was written** to hold a permutation
+of its rows. -/
+theorem rep_mk {t : PtraryC.Pa} {m M : Mem} {o : Path} {A A' : List Path} {mx b : Nat}
+    (hn : rdP m o t.nN = some (.u32 (UInt32.ofNat A.length))) (hx : rdP m o t.mX = some (.u32 (UInt32.ofNat mx)))
+    (hE : rdP m o t.eE = some (.ptr ⟨.blk b, []⟩)) (hpos : 0 < mx) (hob : o.root ≠ .blk b) (hle : A.length ≤ mx)
+    (h30 : mx ≤ 2 ^ 30)
+    (hu : t.uniq = true → A.Nodup ∧ (∀ r ∈ A, rdP m r t.inl = some (.bool true)) ∧ SepOn o A)
+    (hArr : Arr m b mx A) (hArrM : Arr M b mx A') (hp : A'.Perm A) (hpw : PWrites (BlkW b) m M) :
+    t.Rep M o A' := by
+  have hrd : ∀ P : Path, P.root ≠ .blk b → (readMem m P).isSome → readMem M P = readMem m P := fun P hP hs =>
+    hpw.2 P (fun w hw => by rw [hw]; exact overlaps_of_root_ne (Ne.symm hP)) hs
+  have ho : ∀ f, (rdP m o f).isSome → rdP M o f = rdP m o f := fun f hs =>
+    hrd (fldPath o f) (by simpa [fldPath] using hob) hs
+  refine ⟨mx, by rw [ho _ (by rw [hn]; rfl), hn, hp.length_eq], by rw [ho _ (by rw [hx]; rfl), hx],
+    Or.inr ⟨hpos, b, by rw [ho _ (by rw [hE]; rfl), hE], hArrM, hob⟩, by rw [hp.length_eq]; exact hle, h30, fun h => ?_⟩
+  obtain ⟨hnd, hfl, hsep⟩ := hu h
+  obtain ⟨vs, h1, -, hpv, -⟩ := hArr
+  refine ⟨hp.symm.nodup hnd, fun r hr => ?_, fun a c ha hc => hsep a c ?_ ?_⟩
+  · have hrA := hp.mem_iff.mp hr
+    have hne : r.root ≠ .blk b := fld_not_ptrarr h1 hpv (f := t.inl) (by show (rdP m r t.inl).isSome; rw [hfl r hrA]; rfl)
+    rw [show rdP M r t.inl = rdP m r t.inl from hrd _ (by simpa [fldPath] using hne) (by show (rdP m r t.inl).isSome; rw [hfl r hrA]; rfl)]
+    exact hfl r hrA
+  · rcases ha with ha | ha
+    · exact Or.inl ha
+    · exact Or.inr (hp.mem_iff.mp ha)
+  · rcases hc with hc | hc
+    · exact Or.inl hc
+    · exact Or.inr (hp.mem_iff.mp hc)
+
+/-! ## The call specifications -/
+
+variable {p : Program}
+
+/-- The block a `Ptrary` points at, as a write set. -/
+theorem blkW_of {t : PtraryC.Pa} {m : Mem} {o : Path} {b : Nat} (hE : rdP m o t.eE = some (.ptr ⟨.blk b, []⟩))
+    {w : Path} (hw : BlkW b w) : t.blkW m o w := ⟨b, hE, hw⟩
+
+/-- **`Lt(a, b)`**: whether `a`'s key is below `b`'s. -/
+theorem lt_spec (hlk : lookupFun p (s.c.fn "Lt") = .ok (ltDef s)) {m : Mem} {qa qb : Path} {x y : Nat}
+    (ha : rdP m qa s.key = some (ofN s.kt x)) (hxa : x < 2 ^ fbits s.kt)
+    (hb : rdP m qb s.key = some (ofN s.kt y)) (hyb : y < 2 ^ fbits s.kt) (d : Nat) :
+    callAt p d m (s.c.fn "Lt") [.ptr qa, .ptr qb] = .ok (m, some (.bool (decide (x < y)))) :=
+  callAt_ret_read hlk rfl rfl (ev_bin_ok (by decide) (by decide) (ev_fv rfl ha hxa) (ev_fv rfl hb hyb)
+    (u64_lt (lt64 hxa) (lt64 hyb))) d
+
+/-- **`IntInsertionSort(elems, n)`**, on a block holding `A` (`n = |A|`):
+the block ends holding `sortL κ A`; nothing else is written. -/
+theorem intInsertionSort_spec (hlk : lookupFun p (s.c.fn "IntInsertionSort") = .ok (intInsertionSortDef s))
+    {m : Mem} {b L : Nat} {A : List Path} (hA : Arr m b L A) (hL : L ≤ 2 ^ 30) (hk : Keys s κ m A) (d : Nat) :
+    ∃ m', callAt p d m (s.c.fn "IntInsertionSort") [.ptr ⟨.blk b, []⟩, .u32 (UInt32.ofNat A.length)] = .ok (m', none) ∧
+      Arr m' b L (sortL κ A) ∧ PWrites (BlkW b) m m' := by
+  obtain ⟨m', r, h1, h2⟩ := callAt_ex (d := d) (R := fun m' r => r = none ∧ Arr m' b L (sortL κ A) ∧ PWrites (BlkW b) m m')
+    hlk (rfl : buildFrame m (intInsertionSortDef s) [.ptr ⟨.blk b, []⟩, .u32 (UInt32.ofNat A.length)] =
+      .ok [("elems", .ptr ⟨.blk b, []⟩), ("n", .u32 (UInt32.ofNat A.length)), ("_n", .u32 0), ("_a", .null),
+        ("_i", .u32 0), ("_j", .u32 0), ("_j1", .u32 0), ("_k", .u32 0), ("_go", .bool false), ("_x", .null),
+        ("_y", .null)]) rfl (by
+      refine s_var rfl (ev_var rfl) ?_
+      refine s_var rfl (ev_var rfl) ?_
+      refine ex_sort (κ := κ) hA hk hL rfl rfl (fun y hy => by simp [scr] at hy; rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl)
+        (fun M' loc' _ _ hinv => ex_nil ⟨rfl, hinv.1, hinv.2.2⟩))
+  obtain ⟨rfl, h3, h4⟩ := h2
+  exact ⟨m', h1, h3, h4⟩
+
+/-- **`InsertionSort()`** (and `HeapSort()`, `QuickSort()`: one body): the
+array ends holding `sortL κ A` — its rows, sorted by key; only the block is
+written. -/
+theorem sort_spec {u : Bool} {op : String} (hlk : lookupFun p (s.c.fn op) = .ok (sortDef s op))
+    {m : Mem} {o : Path} {A : List Path} (hown : OwnerAt s.c o)
+    (hr : ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m o A) (hk : Keys s κ m A) (d : Nat) :
+    ∃ m', callAt p d m (s.c.fn op) (argsV s.c o) = .ok (m', none) ∧
+      ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m' o (sortL κ A) ∧
+      PWrites (({ c := s.c, uniq := u } : PtraryC.Pa).blkW m o) m m' := by
+  let t : PtraryC.Pa := { c := s.c, uniq := u }
+  have hr' := hr
+  obtain ⟨mx, hn, hx, hc, hle, h30, hu⟩ := hr'
+  have hfr := frame_fnPV (c := s.c) hown (PtraryC.Pa.rep_glob t hr hown) (op := op) (ps := []) (r := none) (ls := sortLs s)
+    (body := [set (lv "_n") (s.c.rpf "n"), set (lv "_a") (s.c.rpf "elems")] ++ sortSS s) rfl
+    (by intro ld hld; simp [sortLs, Ptrary.arrL, ptrL, u32L, boolL, LocalDef.zeroed, nul] at hld
+        rcases hld with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩) (vs := []) rfl
+  rw [List.append_nil] at hfr
+  have hpar : (frameOfV s.c o [] [] (sortLs s)).get? "parent" = some (.ptr o) := by frame_get hown
+  have hsome : ∀ y ∈ ["_n", "_a"] ++ "_i" :: scr, ((frameOfV s.c o [] [] (sortLs s)).get? y).isSome := by
+    intro y hy; simp [scr] at hy
+    revert hown; unfold OwnerAt frameOfV
+    cases s.c.glob <;> intro hh <;>
+      rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [Env.get?, bp, nlv, initV, sortLs, Ptrary.arrL, u32L, boolL, ptrL, LocalDef.zeroed]
+  obtain ⟨vE, hvE⟩ : ∃ vE, rdP m o t.eE = some vE := by
+    rcases hc with ⟨-, h⟩ | ⟨-, b, h, -⟩ <;> exact ⟨_, h⟩
+  obtain ⟨m', r, h1, h2⟩ := callAt_ex (d := d)
+    (R := fun m' r => r = none ∧ t.Rep m' o (sortL κ A) ∧ PWrites (t.blkW m o) m m') hlk hfr rfl (by
+      refine s_var (hsome "_n" (by simp)) (ev_pq hpar hn) ?_
+      refine s_var (by rw [Env.isSome_get?_set]; exact hsome "_a" (by simp))
+        (ev_pq (by rw [Env.get?_set_ne _ (by decide)]; exact hpar) hvE) ?_
+      generalize hl : ((frameOfV s.c o [] [] (sortLs s)).set "_n" (.u32 (UInt32.ofNat A.length))).set "_a" vE = loc
+      have gn : loc.get? "_n" = some (.u32 (UInt32.ofNat A.length)) := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_self]
+        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_n" (by simp)); rw [hw]; rfl
+      have ga : loc.get? "_a" = some vE := by
+        rw [← hl, Env.get?_set_self, Env.get?_set_ne _ (by decide)]
+        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_a" (by simp)); rw [hw]; rfl
+      have gs : ∀ y ∈ "_i" :: scr, (loc.get? y).isSome := fun y hy => by
+        rw [← hl, Env.isSome_get?_set, Env.isSome_get?_set]; exact hsome y (by simp [hy])
+      rcases hc with ⟨h0, hnull⟩ | ⟨hpos, b, hE, hArr, hob⟩
+      · -- no block: no row
+        have hA0 : A = [] := List.eq_nil_of_length_eq_zero (by omega)
+        subst hA0
+        refine ex_forN_inv (n := 0) (evalIndex_var gn) (fun _ σ => σ.toMem = m) (fun i _ hi => absurd hi (by omega))
+          rfl (fun σ' h => ex_nil ⟨rfl, ?_, ?_⟩)
+        · show t.Rep (σ'.setLocal "_i" _).toMem o []
+          have : (σ'.setLocal "_i" (.u32 (UInt32.ofNat 0))).toMem = m := h
+          rw [this]; exact hr
+        · have : (σ'.setLocal "_i" (.u32 (UInt32.ofNat 0))).toMem = m := h
+          rw [this]; exact PWrites.refl _ _
+      · rw [hE] at hvE; cases hvE
+        refine ex_sort (κ := κ) hArr hk h30 ga gn gs (fun M' loc' _ _ hinv => ex_nil ⟨rfl, ?_, ?_⟩)
+        · exact rep_mk hn hx hE hpos hob hle h30 hu hArr hinv.1 (sortL_perm κ A) hinv.2.2
+        · exact PWrites.mono (fun w hw => blkW_of hE hw) hinv.2.2)
+  obtain ⟨rfl, h3, h4⟩ := h2
+  exact ⟨m', h1, h3, h4⟩
+
 end Amcc.Gen.Sort
