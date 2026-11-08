@@ -126,6 +126,8 @@ import Amcc.Gen.Delptr
 import Amcc.Gen.DelptrProof
 import Amcc.Gen.Init
 import Amcc.Gen.InitProof
+import Amcc.Gen.Bitcurs
+import Amcc.Gen.BitcursProof
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`

@@ -449,6 +449,13 @@ theorem {c}_{op} : type_of% ({term}) :=
 "
   return out
 
+/-! ### card `t6a`: a bit set's `bitcurs` -/
+
+/-- The cursor's four functions. -/
+def bitcursOps (t : String) : List (String × String × Bool) :=
+  [("Reset", "resetDef"), ("ValidQ", "validQDef"), ("Access", "accessDef"), ("Next", "nextDef")].map
+    (fun (op, dn) => (s!"bitcurs_{op}", s!"Bitcurs.{dn} bs_{t}", false))
+
 /-! ### card `t6a`: `Alias` -/
 
 /-- An alias's functions; the reader when the source has one. -/
@@ -536,7 +543,7 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Fbuf => (fbufOf d ix).map fun (k, n, i) =>
         ⟨ix, .Fbuf, (fbufOps t k n i).map (fun (op, tm) => (op, tm, false))⟩
     -- card `tier5-triage`: a `Val` here is a bit set
-    | .Val => some ⟨ix, .Val, bitsetOps t ix.ctx.glob.isNone⟩
+    | .Val => some ⟨ix, .Val, bitsetOps t ix.ctx.glob.isNone ++ bitcursOps t⟩   -- card `t6a`: `bitcurs`
     -- card `t6a`
     | .Alias => (aliasOf d ix).map fun _ => ⟨ix, .Alias, aliasOps d ix⟩
     | .Delptr => (delptrOf d ix).map fun _ => ⟨ix, .Delptr,
@@ -914,6 +921,23 @@ theorem {t}_SetWrites : type_of% (@Bitfld.set_writes bf_{t}) :=
   return out
 
 /-! ### card `t6a`: an alias's section -/
+
+/-! ### card `t6a`: a bit set's `bitcurs` -/
+
+/-- The cursor's call specifications (the lookups are the bit set's). -/
+def bitcursSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := ""
+  for (op, thm, v) in [("Reset", "reset_spec", true), ("ValidQ", "validQ_spec", true), ("Access", "access_spec", false),
+      ("Next", "next_spec", true)] do
+    let term := s!"@Bitcurs.{thm} bs_{t} program{if v then s!" {t}_valid" else ""} {t}_lk_bitcurs_{op}"
+    out := out ++ s!"/-- `{ix.ctx.fn s!"bitcurs_{op}"}`: `Bitcurs.{thm}` for this field. -/
+theorem {t}_bitcurs_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
 
 /-- One alias's section: the lookups, `Get`, `Set`, `Get` after `Set`, the
 footprint, and the reader. -/
@@ -1754,7 +1778,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Ptr => ptrSection pf ++ (if ptrIndexed d pf.ix then ptrIxSection pf else "")   -- card `tier3-small`
   | .Bitfld => bitfldSection pf   -- card `tier3-small`
   | .Charset => charsetSection d pf   -- card `tier4`
-  | .Val => bitsetSection d pf   -- card `tier5-triage`
+  | .Val => bitsetSection d pf ++ bitcursSection pf   -- card `tier5-triage` (card `t6a`: `bitcurs`)
   | .Alias => aliasSection d pf   -- card `t6a`
   | .Delptr => delptrSection pf   -- card `t6a`
   | .Inlary => inlarySection d ixs pf
@@ -1798,7 +1822,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Ptr => some (if ptrIndexed d ix then s!"(Ptr.emitX ctx_{t}).funs" else s!"(Ptr.emit ctx_{t}).funs")
   | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
   | .Charset => some s!"(Charset.emit ctx_{t} cs_{t}).funs"   -- card `tier4`
-  | .Val => some s!"(Bitset.emit bs_{t} pms_{t}).funs"   -- card `tier5-triage`
+  | .Val => some s!"(Bitset.emit bs_{t} pms_{t}).funs ++ Bitcurs.funs bs_{t}"   -- card `tier5-triage` (card `t6a`: `bitcurs`)
   | .Alias => some s!"(Alias.emit al_{t}).funs"   -- card `t6a`
   | .Delptr => some s!"(Delptr.emit dp_{t}).funs"   -- card `t6a`
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
@@ -2969,7 +2993,7 @@ end Generated.{stem}
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
     else if pf.rt == .Charset then "import Amcc.Gen.CharsetProof\n"   -- card `tier4`
-    else if pf.rt == .Val then "import Amcc.Gen.BitsetProof\n"   -- card `tier5-triage`
+    else if pf.rt == .Val then "import Amcc.Gen.BitsetProof\nimport Amcc.Gen.BitcursProof\n"   -- card `tier5-triage` (card `t6a`)
     else if pf.rt == .Alias then "import Amcc.Gen.AliasProof\n"   -- card `t6a`
     else if pf.rt == .Delptr then "import Amcc.Gen.DelptrProof\n"   -- card `t6a`
     else if pf.rt == .Ptr && ptrIndexed d pf.ix then "import Amcc.Gen.PtrIx\n"   -- card `tier3-small`

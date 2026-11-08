@@ -23,6 +23,7 @@ import Amcc.Gen.Fconst
 import Amcc.Gen.Alias
 import Amcc.Gen.Delptr
 import Amcc.Gen.Init
+import Amcc.Gen.Bitcurs
 
 /-!
 # A whole schema into one translation unit
@@ -385,7 +386,9 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     | none => .error s!"{ix.ownerName}.{ix.field.name}: Delptr of an unknown ctype"
   -- card `tier5-triage`: a `Val` here is a bit set (`indexedFields`)
   | .Val => match bitsetOf d ix with
-    | some (b, ms) => .ok (Bitset.emit b ms)
+    -- card `t6a`: and its `bitcurs`
+    | some (b, ms) => let e := Bitset.emit b ms
+      .ok { e with structs := e.structs ++ [Bitcurs.struct b], funs := e.funs ++ Bitcurs.funs b }
     | none => .error s!"{ix.ownerName}.{ix.field.name}: a bit set's word must be an integer field"
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`

@@ -5,6 +5,7 @@ dmmeta.ctype  ctype:Box   comment:"A value owned through a pointer"
 dmmeta.field  field:Db.verbose    arg:u8    reftype:Val    dflt:1     comment:"Verbosity"
 dmmeta.field  field:Db.v          arg:u8    reftype:Alias  comment:"Alias for verbose"
 dmmeta.field  field:Db.opt_pool   arg:Opt   reftype:Tpool  comment:"Options"
+dmmeta.field  field:Db.flags      arg:u64   reftype:Val    comment:"A 64-bit bit set, walked by bitcurs"
 dmmeta.field  field:Db.cfg        arg:u32   reftype:Delptr  comment:"A count, allocated on first use"
 
 dmmeta.field  field:Opt.name      arg:char  reftype:Smallstr  comment:"A name (rpascal, 8)"
@@ -13,10 +14,14 @@ dmmeta.field  field:Opt.help      arg:bool  reftype:Val    dflt:true  comment:"P
 dmmeta.field  field:Opt.limit     arg:u64   reftype:Val    dflt:1000000000000  comment:"A limit"
 dmmeta.field  field:Opt.d         arg:u32   reftype:Alias  comment:"Alias for debug"
 dmmeta.field  field:Opt.h         arg:bool  reftype:Alias  comment:"Alias for help"
+dmmeta.field  field:Opt.bits      arg:u8    reftype:Val    dflt:5  comment:"A byte bit set with a default"
 dmmeta.field  field:Opt.box       arg:Box   reftype:Delptr  comment:"A row owned by the option"
 
 dmmeta.field  field:Box.a         arg:u64   reftype:Val    comment:""
 dmmeta.field  field:Box.b         arg:u8    reftype:Val    dflt:0  comment:"A zero default: no Init"
+
+dmmeta.fbitset  field:Db.flags  comment:""
+dmmeta.fbitset  field:Opt.bits  comment:""
 
 dmmeta.falias  field:Db.v   srcfield:Db.verbose  comment:""
 dmmeta.falias  field:Opt.d  srcfield:Opt.debug   comment:""

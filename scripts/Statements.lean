@@ -250,7 +250,21 @@ def t5aSpecs : List Name :=
    ``Amcc.Gen.Fconst.setStrptr_spec, ``Amcc.Gen.Fconst.readStrptrMaybe_spec, ``Amcc.Gen.Fconst.toCstr_spec,
    ``Amcc.Gen.Fconst.print_spec]
 
+/-- card `t6a`: `Alias`, `Delptr`, `Ctype.Init`, `Bitset.bitcurs` (`Gen/AliasProof.lean`,
+`DelptrProof.lean`, `InitProof.lean`, `BitcursProof.lean`). -/
+def t6aSpecs : List Name :=
+  [``Amcc.Gen.Alias.get_spec, ``Amcc.Gen.Alias.set_spec, ``Amcc.Gen.Alias.set_writes, ``Amcc.Gen.Alias.get_set,
+   ``Amcc.Gen.Alias.readStrptrMaybe_spec,
+   ``Amcc.Gen.Delptr.access_some, ``Amcc.Gen.Delptr.access_new, ``Amcc.Gen.Delptr.access_refused,
+   ``Amcc.Gen.Delptr.delete_none, ``Amcc.Gen.Delptr.delete_some,
+   ``Amcc.Gen.Init.init_spec, ``Amcc.Gen.Init.init_reads, ``Amcc.Gen.Init.init_writes,
+   ``Amcc.Gen.Init.reads, ``Amcc.Gen.Init.writes,
+   ``Amcc.Gen.Bitcurs.nextB_le, ``Amcc.Gen.Bitcurs.nextB_set, ``Amcc.Gen.Bitcurs.nextB_least,
+   ``Amcc.Gen.Bitcurs.reset_spec, ``Amcc.Gen.Bitcurs.next_spec, ``Amcc.Gen.Bitcurs.validQ_spec,
+   ``Amcc.Gen.Bitcurs.access_spec]
+
 def isSpec (n : Name) : Bool :=
+  t6aSpecs.contains n ||   -- card `t6a`
   t5cSpecs.contains n ||   -- card `t5c`
   t5aSpecs.contains n ||   -- card `t5a`
   tier4Specs.contains n ||   -- card `tier4`
