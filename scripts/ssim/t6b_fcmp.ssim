@@ -1,0 +1,13 @@
+dmmeta.ctype  ctype:Db    comment:"Root: a pool of symbols"
+dmmeta.ctype  ctype:Sym   comment:"A symbol: its ticker compared byte by byte, its name without case"
+
+dmmeta.field  field:Sym.tick  arg:char  reftype:Smallstr  comment:"Ticker (rpascal, 8)"
+dmmeta.field  field:Sym.name  arg:char  reftype:Smallstr  comment:"Name (rpascal, 20)"
+dmmeta.field  field:Sym.lot   arg:u32   reftype:Val       comment:"Lot size"
+dmmeta.field  field:Db.sym_pool  arg:Sym  reftype:Tpool  comment:"Symbols"
+
+dmmeta.smallstr  field:Sym.tick  length:8   strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Sym.name  length:20  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.fcmp  field:Sym.tick  versionsort:N  casesens:Y  extrn:N  comment:""
+dmmeta.fcmp  field:Sym.name  versionsort:N  casesens:N  extrn:N  comment:""
+amcc.root  ctype:Db  comment:""

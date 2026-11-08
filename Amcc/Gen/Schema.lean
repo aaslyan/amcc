@@ -21,6 +21,7 @@ import Amcc.Templates.Fbuf
 import Amcc.Templates.Ssim
 import Amcc.Gen.Fconst
 import Amcc.Gen.SsimLoad
+import Amcc.Gen.Fcmp
 
 /-!
 # A whole schema into one translation unit
@@ -513,6 +514,18 @@ def loadsOf (d : Db) (ixs : List Indexed) (xelems : List CSubset.Ident) : List S
     some { elem := e, tag := cn.toUTF8.toList, al := j.ctx.fn "Alloc", del := j.ctx.fn "Delete"
          , xm := if xelems.contains e then some s!"{e}_XrefMaybe" else none, cp, ssim }
 
+/-! ### card `t6b`: a string field's comparison (`fcmp`) -/
+
+/-- The fields with a `dmmeta.fcmp` record. -/
+def fcmpFields (d : Db) : List Fcmp.Fc :=
+  d.attrs.filterMap fun a => match a.data with
+    | .fcmp _ cs => some { owner := mangle a.ctype, fld := mangle a.field, ci := !cs }
+    | _ => none
+
+/-- `span_cmp`, then each field's `Cmp` and `Lt`. -/
+def fcmpFuns (fs : List Fcmp.Fc) : List FunDef :=
+  if fs.isEmpty then [] else Fcmp.cmpDef :: fs.flatMap Fcmp.defs
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
   let d := (atreeAsRbtree d0).layoutSorted   -- card `tier4`
@@ -573,6 +586,7 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ ssim
         ++ fcs.flatMap Fconst.defs   -- card `t5a`
         ++ SsimLoad.funs (mangle r) (loadsOf full ixs (xrefs.map (·.1)))   -- card `t6b`
+        ++ fcmpFuns (fcmpFields full)   -- card `t6b`
     , consts := fcs.flatMap Fconst.consts }
   -- card `t5a`: a constant's name is no other C name
   let cnames := p.consts.map (·.name)

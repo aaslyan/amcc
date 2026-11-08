@@ -318,6 +318,8 @@ inductive AttrTag where
   | pmaskfld
   /-- `dmmeta.fsort` — an array field gets sort functions by a field of its element (card `t5c`). -/
   | fsort
+  /-- `dmmeta.fcmp` — a string field's comparison: case, version order (card `t6b`). -/
+  | fcmp
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -343,6 +345,7 @@ def AttrTag.name : AttrTag → String
   | fbitset  => "fbitset"
   | pmaskfld => "pmaskfld"
   | fsort    => "fsort"
+  | fcmp     => "fcmp"   -- card `t6b`
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -404,6 +407,8 @@ inductive AttrData where
   | pmaskfld (filterPrint : Bool)
   /-- `sorttype:` as written, and `sortfld:` split (card `t5c`). -/
   | fsort    (sorttype : String) (ctype field : Ident)
+  /-- `versionsort:` and `casesens:` (card `t6b`). -/
+  | fcmp     (versionsort casesens : Bool)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -422,6 +427,7 @@ def AttrData.tag : AttrData → AttrTag
   | .fbitset     => .fbitset
   | .pmaskfld .. => .pmaskfld
   | .fsort ..    => .fsort
+  | .fcmp ..     => .fcmp   -- card `t6b`
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -916,6 +922,9 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   | .fsort ty _ _ =>
       if ty == "InsertionSort" || ty == "HeapSort" || ty == "QuickSort" then []
       else [s!"{owner}.{fname}: fsort sorttype {ty} is not InsertionSort, HeapSort or QuickSort"]
+  -- card `t6b`: byte order, with or without case; version order is not generated
+  | .fcmp vs _ =>
+      if vs then [s!"{owner}.{fname}: fcmp versionsort:Y (digits compared as numbers) is not generated"] else []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1221,6 +1230,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .pmaskfld, r => r == .Val
   -- card `t5c`: an array of pointers (a `Tary` of rows is a follow-up)
   | .fsort, r => r == .Ptrary
+  -- card `t6b`: a string field
+  | .fcmp, r => r == .Smallstr
 
 /-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
 def bitfldBits : CSubset.ScalarTy → Nat
@@ -1355,6 +1366,11 @@ def checkRecord (d : Db) (a : Attr) : List String :=
             | some _ => []
             | none => [s!"{loc}: sort field {c}.{x} is not a scalar field"])
         ++ (if d.ptraryHeap a.ctype a.field then [s!"{loc}: a heap-like Ptrary is not sorted"] else [])
+      -- card `t6b`: an `rpascal` string
+      | .fcmp .. =>
+        match d.smallstr? a.ctype a.field with
+        | some (_, .rpascal, _, _) => []
+        | _ => [s!"{loc}: only an rpascal Smallstr is compared this round"]
 
 /-- Every record against the schema, and no field described twice by one
 table. -/

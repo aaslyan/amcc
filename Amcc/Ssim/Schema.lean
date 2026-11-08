@@ -273,6 +273,18 @@ def attrHeads : List AttrHead :=
         .ok (.fsort (← need t "sorttype") c f)
     , write := fun a => match a with
         | .fsort ty c f => [⟨"sorttype", ty⟩, ⟨"sortfld", qual c f⟩]
+        | _ => [] }
+  -- card `t6b`: `extrn:Y` (a user-written comparison) is rejected
+  , { head := "dmmeta.fcmp", tag := .fcmp
+    , read := fun t => do
+        let yn (k : String) (dflt : Bool) : Except String Bool := match t.get? k with
+          | some v => readBool v
+          | none => .ok dflt
+        if (← yn "extrn" false) then .error "dmmeta.fcmp: extrn:Y (a user-written comparison) is not generated"
+        else .ok (.fcmp (← yn "versionsort" false) (← yn "casesens" true))
+    , write := fun a => match a with
+        | .fcmp vs cs => [⟨"versionsort", if vs then "Y" else "N"⟩, ⟨"casesens", if cs then "Y" else "N"⟩,
+                          ⟨"extrn", "N"⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the
