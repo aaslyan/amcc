@@ -1103,3 +1103,33 @@ three unverified links in a chain whose middle is machine-checked.
   (the sorted cursor owns a copy of the heap freed by its destructor; AMCC
   runs no destructors; the walk in key order is `First`/`RemoveFirst`). No
   cursor for the open hash (`Ohash`).
+
+### 4.27 `Bitset`, `Pmask`, and the rest of tier 5 (card `tier5-triage`)
+
+- `Bitset` is generated for one integer word only: a `Val` of `u8`, `u32`
+  or `u64` with `dmmeta.fbitset`. `amc`'s array forms (a `Tary` or `Inlary`
+  of words, as `algo_lib.Bitset` and `algo.Charset`) are rejected
+  (`not a record for a Tary field`); card `bitset-ary`. No `u16`/`u128`
+  word (CSubset has neither).
+- `1 << s` is `2^(W-1) >> ((W-1) - s)` and `~x` is `(2^W - 1) ^ x` (CSubset
+  has `>>` but no `<<` or `~`); `(T)val << s` is `(T)val * (1 << s)`.
+  `Sum1s` and `Sup` loop over the `W` bits where `amc` calls
+  `algo::u64_Count1s` and `u64_BitScanReverse`. `N` and `Nbits` return
+  `u32` (`amc`: `int`) and take no parent (they read none; a fixed
+  `Inlary`'s `N` is the same); `amc`'s `Nbits` is named so in C as in `amc`.
+  `Sup` returns `u32` (`amc`: `i32`, never negative).
+- `qFind` is not generated: for one word it is a C++ reference to the field.
+  `OrBits`/`ClearBits` are not generated under the root, as in `amc`.
+- `Pmask`: members are `amc`'s default (every field but a `Base` and the
+  masks); `dmmeta.pmaskfld_member` is not read (an unknown table is an
+  error), and `filter_print:Y` is rejected (the ssim printer does not filter).
+  `amc`'s `Set` of a member also sets its presence bit, and its reader
+  marks it; AMCC's members have no `Set` of their own and `ReadStrptrMaybe`
+  does not mark the mask. `Present_GetBit` returns `u32` and takes no parent.
+- The rest of tier 5 is decided in `docs/port/reports/tier5-triage.md`:
+  excluded rows are C++-only (operators, constructors, destructors,
+  conversions, references), process and I/O (`Exec`, `Global.Main`,
+  `Load*`/`Save*`, `Step`), allocator internals (`Malloc`, `Sbrk`,
+  `Blkpool`, §4.7), threads (`ZSListMT`), function pointers (`Hook`),
+  floating point (`Dec.*Double`), the regex engine (`Regx`, `RegxSql`), and
+  user-written hooks; the others are follow-up cards.
