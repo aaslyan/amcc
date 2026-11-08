@@ -101,35 +101,34 @@ def getIntDef : FunDef :=
 def putAt (x : Ident) (e : Expr) : Stmt := .assign (.idx (.deref "out") (.var x)) e
 
 def printLocals : List LocalDef :=
-  [u64L "v", u64L "fr", u64L "p", u32L "k", u32L "j", u32L "r"]
+  [u64L "v", u64L "fr", u64L "p", u32L "k", u32L "r"] ++ (if q.fixed then [] else [u32L "j"])
 
-/-- The fraction's digits: `k` of them, `p = 10^(k-1)`, the leading one first. -/
-def fracDigits : Stmt :=
-  .forN "j" (.var "k") (blk
-    [ putAt "r" (.cast .u8 (add (.bin .mod (.bin .div (rv "fr") (rv "p")) (u64l 10)) (u64l 48)))
-    , set (lv "r") (add (rv "r") (u32l 1))
-    , set (lv "p") (.bin .div (rv "p") (u64l 10)) ])
+/-- `Print`'s sign: `-`, and the magnitude, for a negative `i64`. -/
+def printSign : List Stmt :=
+  if q.signed then
+    [when (le (u64l (2 ^ 63)) (rv "v"))
+      [putAt "pos" (u8l 45), set (lv "pos") (add (rv "pos") (u32l 1)), set (lv "v") (sub (u64l 0) (rv "v"))]]
+  else []
+
+/-- `Print` from the magnitude `v` on. The fraction's digits are those of
+`10^k + fr` (`ssim_put_u64`) with the leading `1` overwritten by the `.`. -/
+def printRest : List Stmt :=
+  [ set (lv "fr") (.bin .mod (rv "v") (u64l q.S))
+  , callTo "r" "ssim_put_u64" [rv "out", rv "pos", .bin .div (rv "v") (u64l q.S)]
+  , set (lv "p") (u64l q.S) ]
+  ++ (if q.fixed then [] else
+      [ when (eq (rv "fr") (u64l 0)) [ret (rv "r")]
+      , .forN "j" (.lit q.np) (blk [when (eq (.bin .mod (rv "fr") (u64l 10)) (u64l 0))
+          [set (lv "fr") (.bin .div (rv "fr") (u64l 10)), set (lv "p") (.bin .div (rv "p") (u64l 10))]]) ])
+  ++ [ set (lv "k") (rv "r")
+     , callTo "r" "ssim_put_u64" [rv "out", rv "r", add (rv "fr") (rv "p")]
+     , putAt "k" (u8l 46), ret (rv "r") ]
 
 /-- `uint32_t Print(row, out, pos)`. -/
 def printDef : FunDef :=
   { name := q.fn "Print", params := [rowP q.owner, ("out", SsimLib.lineTy), ("pos", .scalar .u32)],
-    ret := some (.scalar .u32), locals := printLocals,
-    body := blk <|
-      [set (lv "v") q.val]
-      ++ (if q.signed then
-          [when (le (u64l (2 ^ 63)) (rv "v"))
-            [putAt "pos" (u8l 45), set (lv "pos") (add (rv "pos") (u32l 1)), set (lv "v") (sub (u64l 0) (rv "v"))]]
-        else [])
-      ++ [ set (lv "fr") (.bin .mod (rv "v") (u64l q.S))
-         , callTo "r" "ssim_put_u64" [rv "out", rv "pos", .bin .div (rv "v") (u64l q.S)]
-         , set (lv "k") (u32l q.np)
-         , set (lv "p") (u64l (10 ^ (q.np - 1))) ]
-      ++ (if q.fixed then [] else
-          [ when (eq (rv "fr") (u64l 0)) [ret (rv "r")]
-          , .forN "j" (.lit q.np) (blk [when (eq (.bin .mod (rv "fr") (u64l 10)) (u64l 0))
-              [ set (lv "fr") (.bin .div (rv "fr") (u64l 10)), set (lv "k") (sub (rv "k") (u32l 1))
-              , set (lv "p") (.bin .div (rv "p") (u64l 10)) ]]) ])
-      ++ [ putAt "r" (u8l 46), set (lv "r") (add (rv "r") (u32l 1)), fracDigits, ret (rv "r") ] }
+    ret := some (.scalar .u32), locals := printLocals q,
+    body := blk ([set (lv "v") q.val] ++ printSign q ++ printRest q) }
 
 def readLocals : List LocalDef :=
   [u32L "n", u32L "i", LocalDef.zeroed "c" .u8, u32L "st", boolL "neg", boolL "dot", u32L "nf",

@@ -224,7 +224,7 @@ def Fd.w : Nat := Dmmeta.bitfldBits q.t
 /-- What the checker guarantees: a `u32` or `u64` field (`i64` is `u64`),
 `1 ≤ nplace` and `10^nplace` within the reader's limit. -/
 def Fd.Valid : Prop :=
-  (q.t = .u32 ∨ q.t = .u64) ∧ (q.signed = true → q.t = .u64) ∧ 1 ≤ q.np ∧ q.S ≤ q.L
+  (q.t = .u32 ∨ q.t = .u64) ∧ (q.signed = true → q.t = .u64) ∧ 1 ≤ q.np ∧ q.np ≤ 18 ∧ q.S ≤ q.L
 
 instance : Decidable q.Valid := by unfold Fd.Valid Fd.S Fd.L; infer_instance
 
@@ -243,7 +243,7 @@ theorem Fd.L_lt (hv : q.Valid) : q.L < 2 ^ q.w := by
     simp [this, Dmmeta.bitfldBits]
   · cases q.signed <;> simp [Dmmeta.bitfldBits]
 
-theorem Fd.S_lt (hv : q.Valid) : q.S < 2 ^ q.w := Nat.lt_of_le_of_lt hv.2.2.2 (Fd.L_lt hv)
+theorem Fd.S_lt (hv : q.Valid) : q.S < 2 ^ q.w := Nat.lt_of_le_of_lt hv.2.2.2.2 (Fd.L_lt hv)
 
 theorem Fd.t_ne (hv : q.Valid) : q.t ≠ .bool := by rcases hv.1 with h | h <;> rw [h] <;> decide
 
@@ -602,5 +602,428 @@ theorem get_spec (hlk : lookupFun q (b.fn "Get") = .ok (getDef b)) (hG : lookupF
   exact mr_ret (ev_var rfl) rfl
 
 end substr
+
+end Amcc.Gen.T5b
+
+namespace Amcc.Gen.T5b
+
+open CSubset Amcc.Logic Amcc.Exec Amcc.Gen Amcc.Gen.MemStep
+open Amcc.Gen.Bitfld (ofN)
+open Amcc.Gen.SsimLib (decStr decNZ wr lineTy)
+open Amcc.Gen.SsimPrint (wrM wr_wr wr_length putU64_spec readMem_wrM_self pwrites_wrM)
+
+/-! ## `fdec`: `Print` -/
+
+section fdecPrint
+
+/-- `k` decimal digits of `f`, leading zeros kept (`f < 10^k`). -/
+def padDec : Nat → Nat → List UInt8
+  | 0, _ => []
+  | k + 1, f => padDec k (f / 10) ++ [UInt8.ofNat (f % 10 + 48)]
+
+theorem padDec_length : ∀ k f, (padDec k f).length = k
+  | 0, _ => rfl
+  | k + 1, f => by simp [padDec, padDec_length k]
+
+/-- **`10^k + f` in decimal is `1` and `f`'s `k` digits.** -/
+theorem decStr_pow_add : ∀ (k f : Nat), f < 10 ^ k → decStr (10 ^ k + f) = 49 :: padDec k f
+  | 0, f, h => by
+    have : f = 0 := by simpa using h
+    subst this
+    simp only [Nat.pow_zero, Nat.add_zero, padDec]
+    unfold decStr; rw [if_neg (by decide), SsimLib.decNZ, if_neg (by decide), SsimLib.decNZ, if_pos rfl]; rfl
+  | k + 1, f, h => by
+    have hne : 10 ^ (k + 1) + f ≠ 0 := by have := Nat.pow_pos (n := k + 1) (show 0 < 10 by decide); omega
+    have hd : (10 ^ (k + 1) + f) / 10 = 10 ^ k + f / 10 := by
+      rw [Nat.pow_succ]; omega
+    have hm : (10 ^ (k + 1) + f) % 10 = f % 10 := by rw [Nat.pow_succ]; omega
+    have hlt : f / 10 < 10 ^ k := by rw [Nat.pow_succ] at h; omega
+    have hih := decStr_pow_add k (f / 10) hlt
+    have hne' : 10 ^ k + f / 10 ≠ 0 := by have := Nat.pow_pos (n := k) (show 0 < 10 by decide); omega
+    unfold decStr at hih ⊢
+    rw [if_neg hne, SsimLib.decNZ, if_neg hne, hd, hm]
+    rw [if_neg hne'] at hih
+    rw [hih]; rfl
+
+/-- One step of the trailing-zero strip: `(f, k)` to `(f / 10, k - 1)` when the last digit is `0`. -/
+def stripStep (x : Nat × Nat) : Nat × Nat := if x.1 % 10 = 0 then (x.1 / 10, x.2 - 1) else x
+
+/-- `j` steps of the strip. -/
+def stripZ : Nat → Nat × Nat → Nat × Nat
+  | 0, x => x
+  | j + 1, x => stripStep (stripZ j x)
+
+variable (q : Fd)
+
+/-- The fraction `f` (`< 10^nplace`) as printed: `.` and all `nplace` digits
+(`fixedfmt:Y`); without its trailing zeros, and nothing at all for `0`
+(`fixedfmt:N`). -/
+def fracText (f : Nat) : List UInt8 :=
+  if q.fixed then 46 :: padDec q.np f
+  else if f = 0 then []
+  else 46 :: padDec (stripZ q.np (f, q.np)).2 (stripZ q.np (f, q.np)).1
+
+/-- The sign and the magnitude of the field's value `s`. -/
+def Fd.neg (s : Nat) : Bool := q.signed && decide (2 ^ 63 ≤ s)
+def Fd.mag (s : Nat) : Nat := if q.neg s then 2 ^ 64 - s else s
+
+/-- **What `Print` writes for the value `s`**: `-` for a negative `i64`, the
+integer part, then the fraction (`fracText`). -/
+def decText (s : Nat) : List UInt8 :=
+  (if q.neg s then [45] else []) ++ decStr (q.mag s / q.S) ++ fracText q (q.mag s % q.S)
+
+#guard decText { owner := "", fld := "", t := .u64, signed := true, np := 2, fixed := false } 12345 = "123.45".toUTF8.toList
+#guard decText { owner := "", fld := "", t := .u64, signed := true, np := 2, fixed := false } 12300 = "123".toUTF8.toList
+#guard decText { owner := "", fld := "", t := .u64, signed := true, np := 2, fixed := false } (2 ^ 64 - 5) = "-0.05".toUTF8.toList
+#guard decText { owner := "", fld := "", t := .u32, signed := false, np := 3, fixed := true } 1230 = "1.230".toUTF8.toList
+#guard decText { owner := "", fld := "", t := .u32, signed := false, np := 3, fixed := true } 0 = "0.000".toUTF8.toList
+#guard decText { owner := "", fld := "", t := .u32, signed := false, np := 1, fixed := false } 0 = "0".toUTF8.toList
+
+/-! ### The strip, in `Nat` -/
+
+theorem stripZ_inv (f k : Nat) (hf : f ≠ 0) (hk : f < 10 ^ k) :
+    ∀ j, (stripZ j (f, k)).1 ≠ 0 ∧ (stripZ j (f, k)).1 < 10 ^ (stripZ j (f, k)).2
+  | 0 => ⟨hf, hk⟩
+  | j + 1 => by
+    obtain ⟨h1, h2⟩ := stripZ_inv f k hf hk j
+    simp only [stripZ, stripStep]
+    split
+    · next h =>
+      have hk1 : 1 ≤ (stripZ j (f, k)).2 := by
+        rcases Nat.eq_zero_or_pos (stripZ j (f, k)).2 with e | e
+        · rw [e] at h2; simp at h2; omega
+        · exact e
+      refine ⟨by omega, ?_⟩
+      have : 10 ^ (stripZ j (f, k)).2 = 10 ^ ((stripZ j (f, k)).2 - 1) * 10 := by
+        rw [← Nat.pow_succ]; congr 1; omega
+      simp only
+      omega
+    · exact ⟨h1, h2⟩
+
+theorem stripZ_le (f k : Nat) : ∀ j, (stripZ j (f, k)).2 ≤ k
+  | 0 => Nat.le_refl _
+  | j + 1 => by
+    have := stripZ_le f k j
+    simp only [stripZ, stripStep]; split <;> simp <;> omega
+
+theorem pow_div10 {k : Nat} (h : 1 ≤ k) : 10 ^ k / 10 = 10 ^ (k - 1) := by
+  have : 10 ^ k = 10 ^ (k - 1) * 10 := by rw [← Nat.pow_succ]; congr 1; omega
+  rw [this]; simp
+
+/-! ### The call -/
+
+variable {q} {p : Program} {m : Mem} {o : Path}
+
+/-- `Print`'s frame. -/
+def prF (o Q : Path) (posV vV frV pV kV rV : Value) (tl : Env) : Env :=
+  [("row", .ptr o), ("out", .ptr Q), ("pos", posV), ("v", vV), ("fr", frV), ("p", pV), ("k", kV), ("r", rV)] ++ tl
+
+theorem ex_sv {c : Cl} {as : List Stmt} {Q : CSubset.Store → Outcome → Prop} {loc : Env} {x : Ident}
+    {e : Expr} {v0 w : Value} (hx : loc.get? x = some v0) (he : ME m loc e w)
+    (k : Ex p c as (m.toStore (loc.set x w)) Q) : Ex p c (.assign (.var x) e :: as) (m.toStore loc) Q :=
+  ex_cons (x_set_var hx he) k
+
+theorem u64_ofNat_toNat {x : Nat} (h : x < 2 ^ 64) : (UInt64.ofNat x).toNat = x := UInt64.toNat_ofNat_of_lt' h
+
+/-- The writes after the integer part: `.` and the fraction's `k` digits of
+`f`, as `10^k + f` with its `1` overwritten. -/
+theorem print_tail (hlk64 : lookupFun p "ssim_put_u64" = .ok SsimLib.putU64Def) {d : Nat}
+    {Q : Path} {bs : List UInt8} {m1 : Mem} (hQ : readMem m1 Q = some (.arr (bs.map .u8)))
+    (hb : bs.length < 4294967296) {r f k : Nat} (hf : f < 10 ^ k) (hk : k ≤ 18)
+    (hr : r + 1 + k ≤ bs.length) {o : Path} {posV vV kV : Value} {tl : Env}
+    {R : Mem → Option Value → Prop}
+    (hR : ∀ m', readMem m' Q = some (.arr ((wr bs r (46 :: padDec k f)).map .u8)) → PWrites (· = Q) m1 m' →
+      R m' (some (u32v (r + 1 + k)))) :
+    Ex p (cl p (d + 1)) [set (lv "k") (rv "r"), callTo "r" "ssim_put_u64" [rv "out", rv "r", add (rv "fr") (rv "p")],
+        putAt "k" (u8l 46), ret (rv "r")]
+      (m1.toStore (prF o Q posV vV (.u64 (UInt64.ofNat f)) (.u64 (UInt64.ofNat (10 ^ k))) kV (u32v r) tl))
+      (fun σ o => R σ.toMem (outV o)) := by
+  have hpk : 10 ^ k ≤ 10 ^ 18 := Nat.pow_le_pow_right (by decide) hk
+  have hsum : 10 ^ k + f < 2 ^ 64 := by have : (10 : Nat) ^ 18 < 2 ^ 63 := by decide
+                                        omega
+  have hds := decStr_pow_add k f hf
+  have hdl : (decStr (10 ^ k + f)).length = k + 1 := by rw [hds]; simp [padDec_length]
+  refine ex_sv rfl (ev_var rfl) ?_
+  obtain ⟨m2, hc2, hQ2, hW2⟩ := putU64_spec (q := p) (d := d) hlk64 hQ (pos := r) (v := UInt64.ofNat (10 ^ k + f))
+    (by rw [u64_ofNat_toNat hsum, hdl]; omega) hb
+  have hadd : evalBin .add (.u64 (UInt64.ofNat f)) (.u64 (UInt64.ofNat (10 ^ k))) = .ok (.u64 (UInt64.ofNat (10 ^ k + f))) := by
+    simp only [evalBin, Except.ok.injEq, Value.u64.injEq]
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, u64_ofNat_toNat (by omega), u64_ofNat_toNat (by omega), u64_ofNat_toNat hsum]
+    omega
+  refine ex_cons (x_call_some (x := "r") rfl
+    (mapM_evalExpr_cons (ev_var rfl) (mapM_evalExpr_cons (ev_var rfl)
+      (mapM_evalExpr_cons (me_bin (by decide) (by decide) (ev_var rfl) (ev_var rfl) hadd) mapM_evalExpr_nil))) hc2) ?_
+  rw [u64_ofNat_toNat hsum] at hQ2 hc2
+  rw [hdl] at hc2
+  have hr32 : (UInt32.ofNat r).toNat = r := u32v_toNat (by omega)
+  have hlen : (wr bs r (decStr (10 ^ k + f))).length = bs.length := wr_length (by rw [hdl]; omega)
+  refine ex_cons (SsimPrint.x_set_didx (x := "out") (i := "k") rfl hQ2 rfl
+    (by rw [hr32, List.length_map, hlen]; omega) rfl) ?_
+  refine ex_ret (x_ret_some (ev_var rfl)) ?_
+  simp only [Mem.toStore_toMem, outV]
+  rw [u64_ofNat_toNat hsum, hdl, show r + (k + 1) = r + 1 + k by omega]
+  refine hR _ ?_ (hW2.trans ?_)
+  · rw [readMem_wrM_self hQ2, hr32, ← List.map_set, hds]
+    congr 2
+    unfold wr
+    have hT : (bs.take r).length = r := by simp; omega
+    rw [List.append_assoc, List.set_append_right _ _ (by omega), hT, Nat.sub_self]
+    simp [List.length_cons]
+  · exact pwrites_wrM (W := fun x => x = Q) (PWrites.refl _ _) rfl _
+
+theorem decStr_len_le (n : Nat) (h : n < 2 ^ 64) : (decStr n).length ≤ 20 :=
+  SsimPrint.decStr_len_lt (k := 20) (by omega) (by decide)
+
+/-- From the value `v` on: the integer part, then the fraction. -/
+theorem print_from (hv : q.Valid) (hlk64 : lookupFun p "ssim_put_u64" = .ok SsimLib.putU64Def) {d : Nat}
+    {Q : Path} {bs : List UInt8} {m1 : Mem} (hQ : readMem m1 Q = some (.arr (bs.map .u8)))
+    (hb : bs.length < 4294967296) {pos v : Nat} (hv64 : v < 2 ^ 64)
+    (hpos : pos + (decStr (v / q.S) ++ fracText q (v % q.S)).length ≤ bs.length) {o : Path} {tl : Env}
+    (htl : tl = if q.fixed then [] else [("j", .u32 0)]) {R : Mem → Option Value → Prop}
+    (hR : ∀ m', readMem m' Q = some (.arr ((wr bs pos (decStr (v / q.S) ++ fracText q (v % q.S))).map .u8)) →
+      PWrites (· = Q) m1 m' → R m' (some (u32v (pos + (decStr (v / q.S) ++ fracText q (v % q.S)).length)))) :
+    Ex p (cl p (d + 1)) (printRest q)
+      (m1.toStore (prF o Q (u32v pos) (.u64 (UInt64.ofNat v)) (.u64 0) (.u64 0) (.u32 0) (.u32 0) tl))
+      (fun σ o => R σ.toMem (outV o)) := by
+  obtain ⟨-, -, hnp1, hnp18, hSL⟩ := hv
+  have hS := Fd.S_pos (q := q)
+  have hL : q.L ≤ 2 ^ 64 - 1 := by unfold Fd.L; split; omega; split <;> omega
+  have hSlt : q.S < 2 ^ 64 := by omega
+  have hSu : (Nat.toUInt64 q.S).toNat = q.S := u64_ofNat_toNat hSlt
+  have hS0 : Nat.toUInt64 q.S ≠ 0 := by intro h; rw [h] at hSu; simp at hSu; omega
+  have hmod : ∀ a, a < 2 ^ 64 → evalBin .mod (.u64 (UInt64.ofNat a)) (.u64 (Nat.toUInt64 q.S)) =
+      .ok (.u64 (UInt64.ofNat (a % q.S))) := fun a ha => by
+    simp only [evalBin, evalDivMod, hS0, if_false, Except.ok.injEq, Value.u64.injEq]
+    apply UInt64.toNat_inj.mp
+    simp only [Bool.false_eq_true, if_false]
+    rw [UInt64.toNat_mod, u64_ofNat_toNat ha, hSu, u64_ofNat_toNat (by have := Nat.mod_lt a hS; omega)]
+  have hdiv : evalBin .div (.u64 (UInt64.ofNat v)) (.u64 (Nat.toUInt64 q.S)) =
+      .ok (.u64 (UInt64.ofNat (v / q.S))) := by
+    simp only [evalBin, evalDivMod, hS0, if_false, Except.ok.injEq, Value.u64.injEq]
+    apply UInt64.toNat_inj.mp
+    simp only [if_true]
+    rw [UInt64.toNat_div, u64_ofNat_toNat hv64, hSu, u64_ofNat_toNat (by have := Nat.div_le_self v q.S; omega)]
+  have hdl := decStr_len_le (v / q.S) (by have := Nat.div_le_self v q.S; omega)
+  have hfS : v % q.S < 10 ^ q.np := Nat.mod_lt _ hS
+  unfold printRest
+  simp only [List.cons_append, List.nil_append]
+  refine ex_sv rfl (me_bin (by decide) (by decide) (ev_var rfl) rfl (hmod v hv64)) ?_
+  obtain ⟨m2, hc2, hQ2, hW2⟩ := putU64_spec (q := p) (d := d) hlk64 hQ (pos := pos) (v := UInt64.ofNat (v / q.S))
+    (by rw [u64_ofNat_toNat (by have := Nat.div_le_self v q.S; omega)]; simp at hpos; omega) hb
+  rw [u64_ofNat_toNat (by have := Nat.div_le_self v q.S; omega)] at hc2 hQ2
+  refine ex_cons (x_call_some (x := "r") rfl
+    (mapM_evalExpr_cons (ev_var rfl) (mapM_evalExpr_cons (ev_var rfl)
+      (mapM_evalExpr_cons (me_bin (by decide) (by decide) (ev_var rfl) rfl hdiv) mapM_evalExpr_nil))) hc2) ?_
+  refine ex_sv rfl rfl ?_
+  have hl2 : (wr bs pos (decStr (v / q.S))).length = bs.length := wr_length (by simp at hpos; omega)
+  -- the rest, from the fraction `f` with `k` digits
+  have fin : ∀ (f k : Nat) (tl' : Env), f < 10 ^ k → k ≤ 18 → 46 :: padDec k f = fracText q (v % q.S) →
+      ∀ m3, readMem m3 Q = some (.arr ((wr bs pos (decStr (v / q.S))).map .u8)) → PWrites (· = Q) m1 m3 →
+      Ex p (cl p (d + 1)) [set (lv "k") (rv "r"), callTo "r" "ssim_put_u64" [rv "out", rv "r", add (rv "fr") (rv "p")],
+        putAt "k" (u8l 46), ret (rv "r")]
+        (m3.toStore (prF o Q (u32v pos) (.u64 (UInt64.ofNat v)) (.u64 (UInt64.ofNat f)) (.u64 (UInt64.ofNat (10 ^ k)))
+          (.u32 0) (u32v (pos + (decStr (v / q.S)).length)) tl'))
+        (fun σ o => R σ.toMem (outV o)) := by
+    intro f k tl' hf hk hft m3 hQ3 hW3
+    have hfl : (fracText q (v % q.S)).length = k + 1 := by rw [← hft]; simp [padDec_length]
+    refine print_tail hlk64 hQ3 (by rw [hl2]; exact hb) hf hk
+      (by rw [hl2]; simp at hpos; omega) (fun m' h1 h2 => ?_)
+    have e := hR m' (by
+      rw [h1, hft, ← wr_wr (by rw [hfl]; simp at hpos; omega)]) (hW3.trans h2)
+    rw [List.length_append, hfl, show pos + ((decStr (v / q.S)).length + (k + 1)) =
+      pos + (decStr (v / q.S)).length + 1 + k by omega] at e
+    exact e
+  cases hfx : q.fixed
+  · -- `fixedfmt:N`
+    simp only [Bool.false_eq_true, if_false, List.cons_append, List.nil_append]
+    simp only [hfx, Bool.false_eq_true, if_false] at htl
+    subst htl
+    have h0 : ∀ x : Nat, x < 2 ^ 64 → evalBin .eq (.u64 (UInt64.ofNat x)) (.u64 (Nat.toUInt64 0)) =
+        .ok (.bool (decide (x = 0))) := fun x hx => by
+      simp only [evalBin, Except.ok.injEq, Value.bool.injEq]
+      rw [Bool.eq_iff_iff]; simp only [beq_iff_eq, decide_eq_true_eq]
+      constructor
+      · intro h; have := congrArg UInt64.toNat h; rw [u64_ofNat_toNat hx] at this; simpa using this
+      · intro h; subst h; rfl
+    have hfl64 : v % q.S < 2 ^ 64 := by have := Nat.mod_lt v hS; omega
+    by_cases hf0 : v % q.S = 0
+    · refine ex_cond (β := true) (me_bin (by decide) (by decide) (ev_var rfl) rfl
+        (by rw [h0 _ hfl64, hf0]; rfl)) ?_
+      simp only [if_true]
+      refine ex_blk (ex_ret (x_ret_some (ev_var rfl)) ?_)
+      simp only [Mem.toStore_toMem, outV]
+      have hft : fracText q (v % q.S) = [] := by simp [fracText, hfx, hf0]
+      rw [hft, List.append_nil] at hR
+      exact hR m2 hQ2 hW2
+    · refine ex_cond (β := false) (me_bin (by decide) (by decide) (ev_var rfl) rfl
+        (by rw [h0 _ hfl64]; simp [hf0])) ?_
+      simp only [Bool.false_eq_true, if_false]
+      refine ex_cons rfl ?_
+      have hinv := stripZ_inv (v % q.S) q.np hf0 hfS
+      refine ex_forN_inv (n := q.np) rfl
+        (fun j σ => ∃ jV, σ = m2.toStore (prF o Q (u32v pos) (.u64 (UInt64.ofNat v))
+          (.u64 (UInt64.ofNat (stripZ j (v % q.S, q.np)).1)) (.u64 (UInt64.ofNat (10 ^ (stripZ j (v % q.S, q.np)).2)))
+          (.u32 0) (u32v (pos + (decStr (v / q.S)).length)) [("j", jV)]))
+        (fun j σ hj ⟨jV, hσ⟩ => ?_) ⟨.u32 0, rfl⟩ (fun σ ⟨jV, hσ⟩ => ?_)
+      · subst hσ
+        obtain ⟨h1, h2⟩ := hinv j
+        have hle := stripZ_le (v % q.S) q.np j
+        have hpk : 10 ^ (stripZ j (v % q.S, q.np)).2 ≤ 10 ^ 18 := Nat.pow_le_pow_right (by decide) (by omega)
+        have hp18 : (10 : Nat) ^ 18 < 2 ^ 64 := by decide
+        simp only [show stripZ (j + 1) (v % q.S, q.np) = stripStep (stripZ j (v % q.S, q.np)) from rfl]
+        generalize stripZ j (v % q.S, q.np) = x at h1 h2 hle hpk ⊢
+        obtain ⟨F, K⟩ := x
+        simp only at h1 h2 hle hpk
+        have hF : F < 2 ^ 64 := by omega
+        have hm10 : evalBin .mod (.u64 (UInt64.ofNat F)) (.u64 (Nat.toUInt64 10)) = .ok (.u64 (UInt64.ofNat (F % 10))) := by
+          simp only [evalBin, evalDivMod]
+          rw [if_neg (by decide)]; simp only [Bool.false_eq_true, if_false, Except.ok.injEq, Value.u64.injEq]
+          apply UInt64.toNat_inj.mp
+          rw [UInt64.toNat_mod, u64_ofNat_toNat hF, u64_ofNat_toNat (by omega)]; rw [u64_ofNat_toNat (by omega)]
+        have hd10 : ∀ x : Nat, x < 2 ^ 64 → evalBin .div (.u64 (UInt64.ofNat x)) (.u64 (Nat.toUInt64 10)) =
+            .ok (.u64 (UInt64.ofNat (x / 10))) := fun x hx => by
+          simp only [evalBin, evalDivMod]
+          rw [if_neg (by decide)]; simp only [if_true, Except.ok.injEq, Value.u64.injEq]
+          apply UInt64.toNat_inj.mp
+          rw [UInt64.toNat_div, u64_ofNat_toNat hx, u64_ofNat_toNat (by have := Nat.div_le_self x 10; omega),
+            u64_ofNat_toNat (by have := Nat.div_le_self x 10; omega)]
+        rw [toStore_setLocal]
+        by_cases hz : F % 10 = 0
+        · have hK1 : 1 ≤ K := by
+            rcases Nat.eq_zero_or_pos K with e | e
+            · rw [e] at h2; simp at h2; omega
+            · exact e
+          refine ex_cond (β := true) (me_bin (by decide) (by decide)
+            (me_bin (by decide) (by decide) (ev_var rfl) rfl hm10) rfl (by rw [h0 _ (by omega), hz]; rfl)) ?_
+          simp only [if_true]
+          refine ex_blk (ex_sv rfl (me_bin (by decide) (by decide) (ev_var rfl) rfl (hd10 F hF)) ?_)
+          refine ex_sv rfl (me_bin (by decide) (by decide) (ev_var rfl) rfl (hd10 _ (by omega))) ?_
+          refine ex_nil ⟨rfl, u32v j, ?_⟩
+          simp only [stripStep, hz, if_true, pow_div10 hK1]
+          rfl
+        · refine ex_cond (β := false) (me_bin (by decide) (by decide)
+            (me_bin (by decide) (by decide) (ev_var rfl) rfl hm10) rfl (by rw [h0 _ (by omega)]; simp [hz])) ?_
+          simp only [Bool.false_eq_true, if_false]
+          refine ex_cons rfl (ex_nil ⟨rfl, u32v j, ?_⟩)
+          simp only [stripStep, hz, if_false]
+          rfl
+      · subst hσ
+        rw [toStore_setLocal]
+        obtain ⟨h1, h2⟩ := hinv q.np
+        exact fin _ _ _ h2 (Nat.le_trans (stripZ_le _ _ _) hnp18) (by simp [fracText, hfx, hf0]) m2 hQ2 hW2
+  · simp only [if_true, List.nil_append]
+    exact fin (v % q.S) q.np _ hfS hnp18 (by simp [fracText, hfx]) m2 hQ2 hW2
+
+theorem me_val (hv : q.Valid) {loc : Env} (hrow : loc.get? "row" = some (.ptr o)) {s : Nat} (hs : s < 2 ^ q.w)
+    (hr : rdP m o q.fld = some (ofN q.t s)) : ME m loc q.val (.u64 (UInt64.ofNat s)) := by
+  unfold Fd.val
+  rcases hv.1 with h | h
+  · rw [if_neg (by rw [h]; decide)]
+    refine me_cast (ev_pq hrow hr) ?_
+    rw [Bitfld.cast_ofN (s := q.t) .u64 (by unfold Fd.w at hs; rw [h] at hs ⊢; exact hs)]; rfl
+  · rw [if_pos (by rw [h]; rfl)]
+    have := ev_pq (m := m) hrow hr
+    rw [h] at this; exact this
+
+/-- **`Print(out, pos)`**: the field's value `s` in decimal (`decText`) at
+`pos` of the caller's line, the position after it returned; only the line
+written. -/
+theorem print_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "Print") = .ok (printDef q))
+    (hlk64 : lookupFun p "ssim_put_u64" = .ok SsimLib.putU64Def)
+    {s : Nat} (hs : s < 2 ^ q.w) (hr : rdP m o q.fld = some (ofN q.t s))
+    {Q : Path} {bs : List UInt8} (hQ : readMem m Q = some (.arr (bs.map .u8)))
+    {pos : Nat} (hpos : pos + (decText q s).length ≤ bs.length) (hb : bs.length < 4294967296) (d : Nat) :
+    ∃ m', callAt p (d + 1) m (q.fn "Print") [.ptr o, .ptr Q, u32v pos] =
+        .ok (m', some (u32v (pos + (decText q s).length))) ∧
+      readMem m' Q = some (.arr ((wr bs pos (decText q s)).map .u8)) ∧ PWrites (· = Q) m m' := by
+  have hw64 : 2 ^ q.w ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide)
+    (by unfold Fd.w; rcases hv.1 with h | h <;> rw [h] <;> decide)
+  have hs64 : s < 2 ^ 64 := by omega
+  let tl : Env := if q.fixed then [] else [("j", .u32 0)]
+  have hfr : buildFrame m (printDef q) [.ptr o, .ptr Q, u32v pos] =
+      .ok (prF o Q (u32v pos) (.u64 0) (.u64 0) (.u64 0) (.u32 0) (.u32 0) tl) := by
+    simp only [tl]; cases h : q.fixed <;>
+      simp [buildFrame, printDef, printLocals, h, bindParams, rowP, u64L, u32L, LocalDef.zeroed, prF] <;> rfl
+  obtain ⟨m', rv, hc, h1, h2, h3⟩ := callAt_ex (d := d + 1) (fr := prF o Q (u32v pos) (.u64 0) (.u64 0) (.u64 0) (.u32 0) (.u32 0) tl)
+    (R := fun m' rv => rv = some (u32v (pos + (decText q s).length)) ∧
+      readMem m' Q = some (.arr ((wr bs pos (decText q s)).map .u8)) ∧ PWrites (· = Q) m m')
+    hlk hfr rfl (by
+      refine ex_sv rfl (me_val hv rfl hs hr) ?_
+      unfold printSign
+      cases hsg : q.signed
+      · simp only [Bool.false_eq_true, if_false, List.nil_append]
+        have hd : decText q s = decStr (s / q.S) ++ fracText q (s % q.S) := by
+          simp [decText, Fd.neg, Fd.mag, hsg]
+        rw [hd] at hpos ⊢
+        show Ex p (cl p (d + 1)) (printRest q) (m.toStore (prF o Q (u32v pos) (.u64 (UInt64.ofNat s))
+          (.u64 0) (.u64 0) (.u32 0) (.u32 0) tl)) _
+        exact print_from (o := o) (pos := pos) (v := s) (tl := tl) hv hlk64 hQ hb hs64 hpos rfl
+          (R := fun m' rv => rv = some (u32v (pos + (decStr (s / q.S) ++ fracText q (s % q.S)).length)) ∧
+            readMem m' Q = some (.arr ((wr bs pos (decStr (s / q.S) ++ fracText q (s % q.S))).map .u8)) ∧
+            PWrites (· = Q) m m')
+          (fun m' h1 h2 => ⟨rfl, h1, h2⟩)
+      · simp only [if_true, List.cons_append, List.nil_append]
+        have hcmp : evalBin .le (.u64 (Nat.toUInt64 (2 ^ 63))) (.u64 (UInt64.ofNat s)) =
+            .ok (.bool (decide (2 ^ 63 ≤ s))) := by
+          simp [evalBin, UInt64.le_iff_toNat_le, u64_ofNat_toNat hs64]
+        by_cases hneg : 2 ^ 63 ≤ s
+        · refine ex_cond (β := true) (me_bin (by decide) (by decide) rfl (ev_var rfl)
+            (by rw [hcmp, decide_eq_true hneg])) ?_
+          simp only [if_true]
+          refine ex_blk ?_
+          simp only [List.cons_append, List.nil_append]
+          have hd : decText q s = 45 :: (decStr ((2 ^ 64 - s) / q.S) ++ fracText q ((2 ^ 64 - s) % q.S)) := by
+            simp [decText, Fd.neg, Fd.mag, hsg, hneg]
+          rw [hd] at hpos ⊢
+          simp only [List.length_cons] at hpos
+          have hp32 : (UInt32.ofNat pos).toNat = pos := u32v_toNat (by omega)
+          refine ex_cons (SsimPrint.x_set_didx (x := "out") (i := "pos") rfl hQ rfl
+            (by rw [hp32, List.length_map]; omega) rfl) ?_
+          refine ex_sv rfl (me_bin (w := u32v (pos + 1)) (by decide) (by decide) (ev_var rfl) rfl (by
+            simp only [evalBin, Except.ok.injEq, Value.u32.injEq]
+            apply UInt32.toNat_inj.mp
+            rw [UInt32.toNat_add, hp32, u32v_toNat (by omega)]; simp)) ?_
+          refine ex_sv rfl (me_bin (w := .u64 (UInt64.ofNat (2 ^ 64 - s))) (by decide) (by decide) rfl (ev_var rfl) (by
+            simp only [evalBin, Except.ok.injEq, Value.u64.injEq]
+            apply UInt64.toNat_inj.mp
+            rw [UInt64.toNat_sub, u64_ofNat_toNat hs64, u64_ofNat_toNat (by omega)]; simp)) ?_
+          have hbs1 : (bs.map Value.u8).set (UInt32.ofNat pos).toNat (.u8 (Nat.toUInt8 45)) =
+              (wr bs pos [45]).map Value.u8 := by
+            have := SsimPrint.wr_snoc (bs := bs) (pos := pos) (w := []) (by simp; omega) 45
+            simp only [List.length_nil, Nat.add_zero, SsimPrint.wr_nil, List.nil_append] at this
+            rw [hp32, ← this, List.map_set]; rfl
+          have hQ1 := readMem_wrM_self hQ (.arr ((bs.map Value.u8).set (UInt32.ofNat pos).toNat (.u8 (Nat.toUInt8 45))))
+          rw [hbs1] at hQ1 ⊢
+          have hl1 : (wr bs pos [45]).length = bs.length := wr_length (by simp; omega)
+          show Ex p (cl p (d + 1)) (printRest q) ((wrM m Q (.arr ((wr bs pos [45]).map Value.u8))).toStore
+            (prF o Q (u32v (pos + 1)) (.u64 (UInt64.ofNat (2 ^ 64 - s))) (.u64 0) (.u64 0) (.u32 0) (.u32 0) tl)) _
+          refine print_from (o := o) (pos := pos + 1) (v := 2 ^ 64 - s) (tl := tl) hv hlk64 hQ1 (by rw [hl1]; exact hb)
+            (by omega) (by rw [hl1]; simp only [List.length_append] at hpos ⊢; omega) rfl
+            (R := fun m' rv => rv = some (u32v (pos + (45 :: (decStr ((2 ^ 64 - s) / q.S) ++
+                fracText q ((2 ^ 64 - s) % q.S))).length)) ∧
+              readMem m' Q = some (.arr ((wr bs pos (45 :: (decStr ((2 ^ 64 - s) / q.S) ++
+                fracText q ((2 ^ 64 - s) % q.S)))).map .u8)) ∧ PWrites (· = Q) m m')
+            (fun m' h1 h2 => ⟨?_, ?_, (pwrites_wrM (W := fun x => x = Q) (PWrites.refl _ _) rfl _).trans h2⟩)
+          · simp only [List.length_cons]; congr 2; omega
+          · rw [h1, show pos + 1 = pos + [(45 : UInt8)].length from rfl,
+              wr_wr (by simp only [List.length_append, List.length_singleton] at hpos ⊢; omega)]; rfl
+        · refine ex_cond (β := false) (me_bin (by decide) (by decide) rfl (ev_var rfl)
+            (by rw [hcmp, decide_eq_false hneg])) ?_
+          simp only [Bool.false_eq_true, if_false]
+          refine ex_cons rfl ?_
+          have hd : decText q s = decStr (s / q.S) ++ fracText q (s % q.S) := by
+            simp [decText, Fd.neg, Fd.mag, hsg, hneg]
+          rw [hd] at hpos ⊢
+          show Ex p (cl p (d + 1)) (printRest q) (m.toStore (prF o Q (u32v pos) (.u64 (UInt64.ofNat s))
+            (.u64 0) (.u64 0) (.u32 0) (.u32 0) tl)) _
+          exact print_from (o := o) (pos := pos) (v := s) (tl := tl) hv hlk64 hQ hb hs64 hpos rfl
+            (R := fun m' rv => rv = some (u32v (pos + (decStr (s / q.S) ++ fracText q (s % q.S)).length)) ∧
+              readMem m' Q = some (.arr ((wr bs pos (decStr (s / q.S) ++ fracText q (s % q.S))).map .u8)) ∧
+              PWrites (· = Q) m m')
+            (fun m' h1 h2 => ⟨rfl, h1, h2⟩))
+  exact ⟨m', by rw [hc, h1], h2, h3⟩
+
+end fdecPrint
 
 end Amcc.Gen.T5b

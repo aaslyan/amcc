@@ -1245,13 +1245,14 @@ def numLimit : Ident → Option (Nat × Bool)
   | "i64" => some (2 ^ 63 - 1, true)
   | _ => none
 
-/-- An `fdec` record: an integer field (`u32`, `u64`, `i64`), `10^nplace`
+/-- An `fdec` record: an integer field (`u32`, `u64`, `i64`), `nplace` at
+most 18 (`10^nplace + fraction` is printed as one `u64`) with `10^nplace`
 within its type, not a bit set, not in a `cfmt` ctype. -/
 def checkFdec (d : Db) (loc owner fname : Ident) (f : Field) (np : Nat) : List String :=
   (match numLimit f.arg with
    | none => [s!"{loc}: an fdec field must be u32, u64 or i64"]
    | some (L, _) =>
-     if 1 ≤ np && 10 ^ np ≤ L then [] else [s!"{loc}: nplace {np}: 10^nplace must be in 10..{L}"])
+     if 1 ≤ np && np ≤ 18 && 10 ^ np ≤ L then [] else [s!"{loc}: nplace {np} must be 1..18 with 10^nplace at most {L}"])
   ++ (if (d.attr? .fbitset owner fname).isSome || (d.attr? .pmaskfld owner fname).isSome then
        [s!"{loc}: an fdec field cannot be a bit set"] else [])
   ++ (if d.cfmts.contains owner then
