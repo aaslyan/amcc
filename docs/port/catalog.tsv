@@ -276,10 +276,10 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Exec	ToCmdline	6	excluded	tier5-triage	subprocess control (fork/exec/wait), exceptions
 5	Exec	Uninit	6	excluded	tier5-triage	subprocess control (fork/exec/wait), exceptions
 5	Exec	Wait	6	excluded	tier5-triage	Wait for subprocess to return; subprocess control (fork/exec/wait), exceptions
-5	Opt	Get	6	todo	msgs	optional tail of a length-framed message: needs lenfld
-5	Opt	Getary	6	todo	msgs	Access optional portion as an array of bytes; optional tail of a length-framed message: needs lenfld
-5	Opt	Print	6	todo	msgs	optional tail of a length-framed message: needs lenfld
-5	Opt	ReadStrptrMaybe	6	todo	msgs	optional tail of a length-framed message: needs lenfld
+5	Opt	Get	6	proved	t6c	Msgs.get_spec: the record inline, present by the length field (exact integer tests)
+5	Opt	Getary	6	excluded	t6c	Access optional portion as an array of bytes; the tail as bytes: a span is a window onto a u8 array, and the inline record is a value, not bytes
+5	Opt	Print	6	proved	t6c	Msgs.print_spec: the record's ssim line (C_Print) when present, else 0
+5	Opt	ReadStrptrMaybe	6	proved	t6c	Msgs.read_spec: C_ReadStrptrMaybe, then the owner's length set to cover it (record without its own lenfld)
 5	Alias	Get	4	proved	t6a	a second name for a field: Get reads the source (a scalar Val of the same ctype and type)
 5	Alias	ReadStrptrMaybe	4	proved	t6a	the source field's reader under the alias's name (when the owner has a cfmt)
 5	Alias	Set	4	proved	t6a	a second name for a field: Set writes the source alone
@@ -339,18 +339,18 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Ctype	EqEnum	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	EqOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	EqOpAryptr	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
-5	Ctype	FastDecode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
-5	Ctype	FastEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
-5	Ctype	FixEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
+5	Ctype	FastDecode	0	excluded	t6c	FAST: stop-bit integers, presence maps, operator dictionaries across messages, templates; no dmmeta.cfast in the corpus
+5	Ctype	FastEncode	0	excluded	t6c	FAST: stop-bit integers, presence maps, operator dictionaries across messages, templates; no dmmeta.cfast in the corpus
+5	Ctype	FixEncode	0	excluded	t6c	emitted by amc only for a dmmeta.cfast (FAST template) ctype; no cfast in the corpus; the FIX gateway lives in OpenACR
 5	Ctype	GeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	GetAnon	0	excluded	tier5-triage	command lines (argv positional fields, subprocess command lines)
-5	Ctype	GetMsgLength	0	todo	msgs	Message length (uses length field); length-framed messages: needs lenfld
-5	Ctype	GetMsgMemptr	0	todo	msgs	Memptr encompassing the message (uses length field); length-framed messages: needs lenfld
+5	Ctype	GetMsgLength	0	proved	t6c	Message length (uses length field); Msgs.len_spec: field * scale - extra, as uint32_t
+5	Ctype	GetMsgMemptr	0	excluded	t6c	Memptr encompassing the message (uses length field); a struct's bytes as a span: CSubset memory is typed, spans are only over u8 arrays
 5	Ctype	GtOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	Hash	0	proved	t5c	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
 5	Ctype	Init	0	proved	t6a	<C>_Init(parent) writes each non-zero dflt of a scalar Val; called by the client after Alloc (allocation theorems unchanged)
-5	Ctype	KafkaDecode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
-5	Ctype	KafkaEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
+5	Ctype	KafkaDecode	0	proved	t6c	Kafka.decode_spec (all-or-nothing); round trip Kafka.roundtrip, Kafka.decM_encM
+5	Ctype	KafkaEncode	0	proved	t6c	Kafka.encode_spec (u8/bool/u32/u64/i64 fields by version, big-endian, into the line); round trip Kafka.roundtrip
 5	Ctype	LeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	Lt	0	proved	t5c	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
 5	Ctype	LtOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)

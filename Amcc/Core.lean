@@ -129,6 +129,9 @@ import Amcc.Gen.Init
 import Amcc.Gen.InitProof
 import Amcc.Gen.Bitcurs
 import Amcc.Gen.BitcursProof
+-- card `t6c`
+import Amcc.Gen.MsgsProof
+import Amcc.Gen.KafkaProof
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`

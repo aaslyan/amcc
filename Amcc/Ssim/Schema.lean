@@ -129,6 +129,10 @@ structure Raw where
   fconsts : List Dmmeta.Fconst := []
   /-- card `t6a`: non-zero defaults. -/
   dflts : List (Ident × Ident × Nat) := []
+  /-- card `t6c`: `dmmeta.lenfld`, `dmmeta.ckafka`, `dmmeta.fkafka`. -/
+  lenflds : List Dmmeta.Lenfld := []
+  ckafkas : List Dmmeta.Ckafka := []
+  fkafkas : List Dmmeta.Fkafka := []
   deriving Inhabited
 
 /-- A builtin is not a declarable ctype: `Db.withBuiltins` supplies `u32`,
@@ -143,6 +147,12 @@ def builtinNames : List Ident := builtins.map Ctype.name
 and how to read and write its payload. `readTuple` and `ofDb` consult it
 rather than growing an arm per table, which is what makes the next attribute
 record a data change instead of a code change. -/
+
+/-- card `t6c`: a decimal integer, with an optional `-`. -/
+def readInt? (s : String) : Option Int :=
+  match s.toList with
+  | '-' :: cs => (digitsToNat? cs).map (fun n => -(n : Int))
+  | cs => (digitsToNat? cs).map (fun n => (n : Int))
 
 def readBool (s : String) : Except String Bool :=
   if s == "Y" then .ok true
@@ -388,6 +398,40 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
                                                         , comment := (t.get? "comment").getD "" }] }
       | none => .error s!"fconst {key}: value:{v} is not a decimal number (only decimal values are generated)"
     | _ => .error s!"fconst {key}: expected <ctype>.<field>/<name>"
+  -- card `t6c`: a message's length field; a ctype and a field on the Kafka wire
+  | "dmmeta.lenfld" =>
+    let (ctype, field) ← splitQual (← need t "field")
+    let num (k : String) (dflt : Int) : Except String Int := match t.get? k with
+      | none => .ok dflt
+      | some v => match readInt? v with
+        | some n => .ok n
+        | none => .error s!"dmmeta.lenfld {ctype}.{field}: {k}:{v} is not a decimal number"
+    let extra ← num "extra" 0
+    let scale ← num "scale" 1
+    if scale < 1 then .error s!"dmmeta.lenfld {ctype}.{field}: scale must be > 0 (amc.bad_scale)"
+    else if r.lenflds.any (·.ctype == ctype) then .error s!"dmmeta.lenfld {ctype}: declared twice"
+    else .ok { r with lenflds := r.lenflds ++ [{ ctype, field, extra, scale := scale.toNat }] }
+  | "dmmeta.ckafka" =>
+    let c ← need t "ctype"
+    if r.ckafkas.any (·.ctype == c) then .error s!"dmmeta.ckafka {c}: declared twice"
+    else .ok { r with ckafkas := r.ckafkas ++ [{ ctype := c, kind := ← need t "kind"
+                                               , root := (t.get? "root").getD ""
+                                               , valid := (t.get? "valid_versions").getD ""
+                                               , flexible := (t.get? "flexible_versions").getD ""
+                                               , comment := (t.get? "comment").getD "" }] }
+  | "dmmeta.fkafka" =>
+    let (ctype, field) ← splitQual (← need t "field")
+    let tag ← match t.get? "tag" with
+      | none => .ok 0
+      | some v => match digitsToNat? v.toList with
+        | some n => .ok n
+        | none => .error s!"dmmeta.fkafka {ctype}.{field}: tag:{v} is not a decimal number"
+    if r.fkafkas.any (fun k => k.ctype == ctype && k.field == field) then
+      .error s!"dmmeta.fkafka {ctype}.{field}: declared twice"
+    else .ok { r with fkafkas := r.fkafkas ++ [{ ctype, field, versions := (t.get? "versions").getD ""
+                                               , nullable := (t.get? "nullable_versions").getD ""
+                                               , tagged := (t.get? "tagged_versions").getD "", tag
+                                               , comment := (t.get? "comment").getD "" }] }
   | "amcc.root" =>
     let n ← need t "ctype"
     match r.root with
@@ -426,6 +470,13 @@ def assemble (r : Raw) : Except String Db := do
     if !r.ctypes.contains c then throw s!"dmmeta.chash: ctype {c} is not declared"
   for k in r.fconsts do
     if !r.ctypes.contains k.ctype then throw s!"fconst {k.ctype}.{k.field}/{k.name}: ctype {k.ctype} is not declared"
+  -- card `t6c`
+  for k in r.lenflds do
+    if !r.ctypes.contains k.ctype then throw s!"dmmeta.lenfld {k.ctype}.{k.field}: ctype {k.ctype} is not declared"
+  for k in r.ckafkas do
+    if !r.ctypes.contains k.ctype then throw s!"dmmeta.ckafka: ctype {k.ctype} is not declared"
+  for k in r.fkafkas do
+    if !r.ctypes.contains k.ctype then throw s!"dmmeta.fkafka {k.ctype}.{k.field}: ctype {k.ctype} is not declared"
   .ok { ctypes := r.ctypes.map (fun n =>
           { name := n
           -- card `t5b`: a field with a `dmmeta.substr` record has no storage; its line is dropped
@@ -438,7 +489,8 @@ def assemble (r : Raw) : Except String Db := do
       , ccmps  := r.ccmps     -- card `t5c`
       , chashes := r.chashes
       , fconsts := r.fconsts
-      , dflts := r.dflts }   -- card `t6a`
+      , dflts := r.dflts   -- card `t6a`
+      , lenflds := r.lenflds, ckafkas := r.ckafkas, fkafkas := r.fkafkas }   -- card `t6c`
 
 /-- **Located tuples into a schema.** Record-level rejections are prefixed
 with the line they came from; the whole-file conditions `assemble` checks are
@@ -514,6 +566,22 @@ def fconstTuple (k : Dmmeta.Fconst) : Tuple :=
   , attrs := [⟨"fconst", k.ctype ++ "." ++ k.field ++ "/" ++ k.name⟩, ⟨"value", toString k.value⟩,
               ⟨"comment", k.comment⟩] }
 
+/-- card `t6c` -/
+def lenfldTuple (k : Dmmeta.Lenfld) : Tuple :=
+  { head := "dmmeta.lenfld"
+  , attrs := [⟨"field", k.ctype ++ "." ++ k.field⟩, ⟨"extra", toString k.extra⟩, ⟨"scale", toString k.scale⟩] }
+
+def ckafkaTuple (k : Dmmeta.Ckafka) : Tuple :=
+  { head := "dmmeta.ckafka"
+  , attrs := [⟨"ctype", k.ctype⟩, ⟨"kind", k.kind⟩, ⟨"root", k.root⟩, ⟨"valid_versions", k.valid⟩,
+              ⟨"flexible_versions", k.flexible⟩, ⟨"comment", k.comment⟩] }
+
+def fkafkaTuple (k : Dmmeta.Fkafka) : Tuple :=
+  { head := "dmmeta.fkafka"
+  , attrs := [⟨"field", k.ctype ++ "." ++ k.field⟩, ⟨"versions", k.versions⟩,
+              ⟨"nullable_versions", k.nullable⟩, ⟨"tagged_versions", k.tagged⟩, ⟨"tag", toString k.tag⟩,
+              ⟨"comment", k.comment⟩] }
+
 def ofDb (d : Db) : List Tuple :=
   d.ctypes.map ctypeTuple
     ++ d.ctypes.flatMap (fun c => c.fields.map (fieldTupleD d c.name))   -- card `t6a`: with `dflt:`
@@ -521,6 +589,7 @@ def ofDb (d : Db) : List Tuple :=
     ++ d.cfmts.map cfmtTuple
     ++ d.ccmps.map ccmpTuple ++ d.chashes.map chashTuple   -- card `t5c`
     ++ d.fconsts.map fconstTuple
+    ++ d.lenflds.map lenfldTuple ++ d.ckafkas.map ckafkaTuple ++ d.fkafkas.map fkafkaTuple   -- card `t6c`
     ++ (match d.root with | none => [] | some n => [rootTuple n])
 
 /-- **A schema as ssim text.** -/

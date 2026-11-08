@@ -498,6 +498,38 @@ structure Fconst where
   comment : String := ""
   deriving DecidableEq, Repr, Inhabited, BEq
 
+/-- card `t6c`: a `dmmeta.lenfld` record: the field holding a message's
+length, `length = field * scale - extra` (`amc`'s `LengthExpr`). -/
+structure Lenfld where
+  ctype : Ident
+  field : Ident
+  extra : Int := 0
+  scale : Nat := 1
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- card `t6c`: a `dmmeta.ckafka` record: the ctype gets `KafkaEncode` and
+`KafkaDecode`; versions as written (`"0-3"`, `"2+"`, `""`). -/
+structure Ckafka where
+  ctype : Ident
+  kind : String
+  root : String := ""
+  valid : String := ""
+  flexible : String := ""
+  comment : String := ""
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- card `t6c`: a `dmmeta.fkafka` record: a field on the wire, from the
+versions it names. -/
+structure Fkafka where
+  ctype : Ident
+  field : Ident
+  versions : String := ""
+  nullable : String := ""
+  tagged : String := ""
+  tag : Nat := 0
+  comment : String := ""
+  deriving DecidableEq, Repr, Inhabited, BEq
+
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
 a layout-carrying field may only name a ctype declared earlier. -/
 structure Db where
@@ -522,6 +554,11 @@ structure Db where
   (ctype, field, value; `true` is `1`), in file order. A ctype with one gets
   `Init` (`Gen/Init.lean`). -/
   dflts : List (Ident × Ident × Nat) := []
+  /-- card `t6c`: the `dmmeta.lenfld`, `dmmeta.ckafka`, `dmmeta.fkafka`
+  records, in file order. -/
+  lenflds : List Lenfld := []
+  ckafkas : List Ckafka := []
+  fkafkas : List Fkafka := []
   deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace Db
@@ -1490,7 +1527,9 @@ def Ctype.layoutDeps (c : Ctype) : List Ident :=
   -- A `Tary` holds a pointer to an array of its elements, and C wants the
   -- element type complete there, so it orders like an embedding.
   -- (card `lary`: so does a `Lary`'s level pointer.)
-  c.fields.filterMap (fun f => if f.reftype.layoutDep || f.reftype == .Tary || f.reftype == .Lary then some f.arg else none)
+  -- (card `t6c`: and so does an `Opt`, whose record AMCC stores inline.)
+  c.fields.filterMap (fun f => if f.reftype.layoutDep || f.reftype == .Tary || f.reftype == .Lary
+    || f.reftype == .Opt then some f.arg else none)
 
 /-- One round of the stable sort: the first ctype all of whose embedded ctypes
 are placed (or are not declared here). -/

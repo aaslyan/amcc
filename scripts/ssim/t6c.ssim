@@ -1,0 +1,51 @@
+dmmeta.ctype  ctype:Db     comment:"Root: a line, and pools of messages, frames and requests"
+dmmeta.ctype  ctype:Body   comment:"A message body, read and printed as an ssim line"
+dmmeta.ctype  ctype:Msg    comment:"A message: a header with a length, an optional body"
+dmmeta.ctype  ctype:Sub    comment:"A record with a length of its own"
+dmmeta.ctype  ctype:Frame  comment:"A frame: a scaled length, an optional Sub"
+dmmeta.ctype  ctype:Req    comment:"A Kafka request"
+
+dmmeta.field  field:Db.line        arg:u8     reftype:Inlary  comment:"The line Print and KafkaEncode write into"
+dmmeta.field  field:Db.msg_pool    arg:Msg    reftype:Tpool   comment:"Messages"
+dmmeta.field  field:Db.frame_pool  arg:Frame  reftype:Tpool   comment:"Frames"
+dmmeta.field  field:Db.req_pool    arg:Req    reftype:Tpool   comment:"Requests"
+
+dmmeta.field  field:Body.px    arg:u32  reftype:Val  comment:"Price"
+dmmeta.field  field:Body.qty   arg:u32  reftype:Val  comment:"Quantity"
+dmmeta.field  field:Body.side  arg:u8   reftype:Val  comment:"Side"
+dmmeta.field  field:Body.note  arg:char  reftype:Smallstr  comment:"A note (rpascal, 6)"
+
+dmmeta.field  field:Msg.type  arg:u32   reftype:Val  comment:"Message type"
+dmmeta.field  field:Msg.len   arg:u32   reftype:Val  comment:"Length in bytes"
+dmmeta.field  field:Msg.seq   arg:u64   reftype:Val  comment:"Sequence number"
+dmmeta.field  field:Msg.body  arg:Body  reftype:Opt  comment:"The body, when the length has room"
+
+dmmeta.field  field:Sub.n  arg:u8   reftype:Val  comment:"Its length"
+dmmeta.field  field:Sub.v  arg:u32  reftype:Val  comment:"A value"
+
+dmmeta.field  field:Frame.size   arg:u8   reftype:Val  comment:"Length in 4-byte words, less 2 bytes"
+dmmeta.field  field:Frame.flags  arg:u8   reftype:Val  comment:"Flags"
+dmmeta.field  field:Frame.sub    arg:Sub  reftype:Opt  comment:"The Sub, when both lengths say so"
+
+dmmeta.field  field:Req.api   arg:u32   reftype:Val  comment:"API key, every version"
+dmmeta.field  field:Req.flag  arg:bool  reftype:Val  comment:"From version 1"
+dmmeta.field  field:Req.id    arg:i64   reftype:Val  comment:"Versions 0 to 2"
+dmmeta.field  field:Req.b     arg:u8    reftype:Val  comment:"From version 2"
+dmmeta.field  field:Req.skip  arg:u32   reftype:Val  comment:"Not on the wire"
+
+dmmeta.smallstr  field:Body.note  length:6  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.inlary  field:Db.line  min:1024  max:1024  comment:""
+
+dmmeta.cfmt  cfmt:Body.String  printfmt:Tuple  read:Y  print:Y  sep:""  genop:Y  comment:""
+
+dmmeta.lenfld  field:Msg.len     extra:0   scale:1
+dmmeta.lenfld  field:Sub.n       extra:0   scale:1
+dmmeta.lenfld  field:Frame.size  extra:-2  scale:4
+
+dmmeta.ckafka  ctype:Req  kind:request  root:""  valid_versions:"0-3"  flexible_versions:""  comment:""
+dmmeta.fkafka  field:Req.api   versions:"0+"   nullable_versions:""  tagged_versions:""  tag:0  comment:""
+dmmeta.fkafka  field:Req.flag  versions:"1+"   nullable_versions:""  tagged_versions:""  tag:0  comment:""
+dmmeta.fkafka  field:Req.id    versions:"0-2"  nullable_versions:""  tagged_versions:""  tag:0  comment:""
+dmmeta.fkafka  field:Req.b     versions:"2+"   nullable_versions:""  tagged_versions:""  tag:0  comment:""
+
+amcc.root  ctype:Db  comment:""
