@@ -15,9 +15,9 @@ already `row`, and says whether; `Remove(row)` clears the field when it is
 * `Rep c m o v`: the field reads `NULL` for `v = []` and `q` for `v = [q]`,
   whose flag is set and which is apart from the owner;
 * `Xref.ptrIx`: the index as an `IxSpec`, so the element's `XrefMaybe`,
-  `Unxref` and its pool's `Delete` are proved with it. Its `Ok` asks the field
-  to be empty: `XrefMaybe`'s specification covers a row going into an empty
-  `Ptr` (`docs/DIVERGENCE.md` §4.24).
+  `Unxref` and its pool's `Delete` are proved with it. Its `Fit` is the field
+  empty or holding the row, which `XrefMaybe` checks with `Get()` before any
+  insert (card `t5a`, `docs/DIVERGENCE.md` §4.28).
 -/
 
 set_option linter.unusedSectionVars false

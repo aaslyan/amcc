@@ -121,12 +121,21 @@ def parArgs (x : XrefIx) (k : Nat) : List Expr :=
   | some _ => []
   | none => [rv (xk k "p")]
 
+/-- card `t5a`: an index's own check before any insert, if it has one: the
+function `XrefMaybe` calls and its arguments after the parent's. A unique
+hash finds the row's key (`Find`), a `Ptr` reads its one row (`Get`); `NULL`
+or the row itself says the row fits. -/
+def XrefIx.fitCall? (x : XrefIx) : Option (String × List Expr) :=
+  match x.uniq with
+  | some key => some ("Find", [keyArg x.uniqStr key])
+  | none => if x.ix.field.reftype == .Ptr then some ("Get", []) else none
+
 def xrefMaybeDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
   let ks := xs.zipIdx
   { name := s!"{elem}_XrefMaybe", params := [("row", ptrT elem)], ret := some (.scalar .bool)
   , locals := ks.flatMap (fun (x, k) =>
       [boolL (xk k "c")] ++ (if x.ix.ctx.glob.isNone then [ptrL (xk k "p") x.ix.ctx.owner] else [])
-      ++ (if x.uniq.isSome then [ptrL (xk k "f") elem] else [])) ++ [boolL "_ok"] ++ (if xs.any (fun x => x.ix.field.reftype == .Thash || x.ix.field.reftype == .Ptr) then [boolL "_t"] else [])
+      ++ (if x.fitCall?.isSome then [ptrL (xk k "f") elem] else [])) ++ [boolL "_ok"] ++ (if xs.any (fun x => x.ix.field.reftype == .Thash || x.ix.field.reftype == .Ptr) then [boolL "_t"] else [])
   , body := blk <|
       [set (lv "_ok") (bl true)] ++
       ks.map (fun (x, k) => set (lv (xk k "c")) x.cond)
@@ -135,10 +144,10 @@ def xrefMaybeDef (elem : CSubset.Ident) (xs : List XrefIx) : FunDef :=
             [ set (lv (xk k "p")) (rf "row" v)
             , when (land (rv (xk k "c")) (isNull (xk k "p") x.ix.ctx.owner)) [ret (bl false)] ]
           | _, _ => [])
-      ++ ks.flatMap (fun (x, k) => match x.uniq with
-          | some key =>
+      ++ ks.flatMap (fun (x, k) => match x.fitCall? with
+          | some (op, args) =>
             [ when (rv (xk k "c"))
-              [ callTo (xk k "f") (x.ix.ctx.fn "Find") (parArgs x k ++ [keyArg x.uniqStr key])
+              [ callTo (xk k "f") (x.ix.ctx.fn op) (parArgs x k ++ args)
               , when (land (notNull (xk k "f") elem) (ne (rv (xk k "f")) (rv "row"))) [ret (bl false)] ] ]
           | none => [])
       ++ ks.flatMap (fun (x, k) => match insertOp x.ix.field.reftype with

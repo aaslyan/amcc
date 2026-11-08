@@ -1196,7 +1196,7 @@ def ixSpecTerm (d : Dmmeta.Db) (ix : Indexed) (key : String) : String :=
     s!"Xref.ptraryIx pa_{t} program {t}_valid rfl {t}_lk_Insert {t}_lk_Reserve {t}_lk_Remove"
   -- card `tier3-small`
   else if ix.field.reftype == .Ptr then
-    s!"Xref.ptrIx ctx_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Remove"
+    s!"Xref.ptrIx ctx_{t} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Remove {t}_lk_Get"   -- card `t5a`: `Get`
   else s!"Xref.llistIx ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
 
 /-- The field context term of an index's `IxSpec`. -/

@@ -367,8 +367,15 @@ structure IxSpec (p : Program) (c : FieldCtx) where
     ∃ kv w, (∀ loc : Env, loc.get? "row" = some (.ptr q) → evalExpr (m.toStore loc) (keyArg uniqStr key) = .ok kv) ∧
       callAt p (d + kFind) m (c.fn "Find") (argsV c o ++ [kv]) = .ok (m, some w) ∧
       ((w = .null ∨ w = .ptr q) ↔ Fit m o v q) ∧ (w = .null ∨ ∃ r, w = .ptr r)
-  /-- An index that is not unique stops no row. -/
-  fitTriv : uniqKey = none → ∀ {m o v q}, Fit m o v q
+  /-- card `t5a`: the index is checked by `Get()` (a `Ptr`). -/
+  getChk : Bool := false
+  /-- `Get()` says whether `q` fits, as `Find` does for a unique hash. -/
+  get : ∀ {m o v q} (d : Nat), getChk = true → OwnerAt c o → Rep m o v → Ready m o v q →
+    ∃ w, callAt p (d + kFind) m (c.fn "Get") (argsV c o) = .ok (m, some w) ∧
+      ((w = .null ∨ w = .ptr q) ↔ Fit m o v q) ∧ (w = .null ∨ ∃ r, w = .ptr r) := by
+    intros; contradiction
+  /-- An index with no check stops no row. -/
+  fitTriv : uniqKey = none → getChk = false → ∀ {m o v q}, Fit m o v q
 
 /-! ## One index's state in an xref call -/
 
@@ -497,6 +504,7 @@ def staticOkB {p : Program} (is : List (Ix p)) (D : Nat) : Bool :=
   is.all (fun i => decide (insertOp i.x.ix.field.reftype = some (i.S.insOp, i.S.insRet.isSome)) &&
     retOk i.S.insRet && decide (i.S.kIns ≤ D) && decide (i.S.kRem ≤ D) && decide (i.S.kFind ≤ D) &&
     decide (i.x.uniq = i.S.uniqKey) && decide (i.x.uniqStr = i.S.uniqStr) &&
+    decide ((i.x.ix.field.reftype == .Ptr) = i.S.getChk) &&
     (i.x.ix.ctx.glob.isSome || i.x.via.isSome) &&
     (match i.x.via with
      | none => true
@@ -507,7 +515,8 @@ theorem staticOk_facts {p : Program} {is : List (Ix p)} {D : Nat} (h : staticOkB
     (is.map (·.x.ix.ctx)).Nodup ∧ (∀ i ∈ is, ∀ j ∈ is, i.x.ix.ctx ≠ j.x.ix.ctx → NamesApart i j) ∧
     ∀ i ∈ is, insertOp i.x.ix.field.reftype = some (i.S.insOp, i.S.insRet.isSome) ∧
       (i.S.insRet = none ∨ i.S.insRet = some (.bool true)) ∧ i.S.kIns ≤ D ∧ i.S.kRem ≤ D ∧ i.S.kFind ≤ D ∧
-      (i.x.uniq = i.S.uniqKey ∧ i.x.uniqStr = i.S.uniqStr) ∧ (i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v) ∧
+      (i.x.uniq = i.S.uniqKey ∧ i.x.uniqStr = i.S.uniqStr ∧ (i.x.ix.field.reftype == .Ptr) = i.S.getChk) ∧
+      (i.x.ix.ctx.glob = none → ∃ v, i.x.via = some v) ∧
       (∀ v, i.x.via = some v → ∀ j ∈ is, v ∉ j.S.on ++ j.S.rn ∧ v ∉ j.S.auxF) ∧
       ∀ j ∈ is, ∀ f, (f ∈ j.S.on ∨ f ∈ j.S.rn ∨ f ∈ j.S.wn) → f ∉ i.S.auxF := by
   simp only [staticOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
@@ -516,8 +525,8 @@ theorem staticOk_facts {p : Program} {is : List (Ix p)} {D : Nat} (h : staticOkB
   · have := hap i hi' j hj
     simp only [Bool.or_eq_true, decide_eq_true_eq, hne, false_or, Bool.and_eq_true] at this
     exact ⟨halfB_sound this.1, halfB_sound this.2⟩
-  · obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h6s⟩, h7⟩, h8⟩, h9⟩ := hi i hi'
-    refine ⟨h1, retOk_eq h2, h3, h4, h5, ⟨h6, h6s⟩, fun hg => ?_, fun v hv j hj => ?_, fun j hj f hf hfa => ?_⟩
+  · obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h6s⟩, h6p⟩, h7⟩, h8⟩, h9⟩ := hi i hi'
+    refine ⟨h1, retOk_eq h2, h3, h4, h5, ⟨h6, h6s, h6p⟩, fun hg => ?_, fun v hv j hj => ?_, fun j hj f hf hfa => ?_⟩
     · rw [hg] at h7; simp at h7
       obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h7; exact ⟨v, hv⟩
     · rw [hv] at h8
@@ -1115,12 +1124,13 @@ theorem ex_vias {prog : Program} {cc : Cl} {R : List Stmt → CSubset.Store → 
 
 /-! ## The function -/
 
-/-- The uniqueness checks, absent when no index is a unique hash. -/
+/-- The checks before any insert (`XrefIx.fitCall?`: a unique hash's
+`Find`, a `Ptr`'s `Get`), absent for the other indexes. -/
 def uniqStmt (elem : Ident) (x : XrefIx) (k : Nat) : List Stmt :=
-  match x.uniq with
-  | some key =>
+  match x.fitCall? with
+  | some (op, args) =>
     [ when (rv (xk k "c"))
-      [ callTo (xk k "f") (x.ix.ctx.fn "Find") (parArgs x k ++ [keyArg x.uniqStr key])
+      [ callTo (xk k "f") (x.ix.ctx.fn op) (parArgs x k ++ args)
       , when (land (notNull (xk k "f") elem) (ne (rv (xk k "f")) (rv "row"))) [ret (bl false)] ] ]
   | none => []
 
@@ -1134,7 +1144,7 @@ theorem xrefMaybe_body {p : Program} (elem : Ident) (is : List (Ix p)) :
   simp only [xrefMaybeDef, List.zipIdx_map, List.map_map, List.flatMap_map]
   rfl
 
-theorem uniq_nil {p : Program} (elem : Ident) {rs : List (Ix p × Nat)} (h : ∀ r ∈ rs, r.1.x.uniq = none) :
+theorem uniq_nil {p : Program} (elem : Ident) {rs : List (Ix p × Nat)} (h : ∀ r ∈ rs, r.1.x.fitCall? = none) :
     rs.flatMap (fun r => uniqStmt elem r.1.x r.2) = [] :=
   List.flatMap_eq_nil_iff.mpr (fun r hr => by simp [uniqStmt, h r hr])
 
@@ -1183,7 +1193,7 @@ theorem xrefMaybe_names (elem : Ident) (xs : List XrefIx) :
     (∀ x k, (x, k) ∈ xs.zipIdx → x.ix.ctx.glob = none → xk k "p" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
     (∀ x ∈ xs, (x.ix.field.reftype = .Thash ∨ x.ix.field.reftype = .Ptr) →
       "_t" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) ∧
-    (∀ x k, (x, k) ∈ xs.zipIdx → x.uniq.isSome → xk k "f" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) := by
+    (∀ x k, (x, k) ∈ xs.zipIdx → x.fitCall?.isSome → xk k "f" ∈ (xrefMaybeDef elem xs).locals.map (·.name)) := by
   refine ⟨by simp [xrefMaybeDef, boolL, LocalDef.zeroed], fun x k h => ?_, fun x k h hg => ?_, fun x hx ht => ?_,
     fun x k h hu => ?_⟩
   · simp only [xrefMaybeDef, List.map_append, List.mem_append, List.map_flatMap, List.mem_flatMap]
@@ -1219,6 +1229,15 @@ theorem parArgs_eval_e {m : Mem} {loc : Env} {x : XrefIx} {k : Nat} {o : Path}
   | none => exact mapM_evalExpr_cons (ev_var (hp hc)) (mapM_evalExpr_cons he rfl)
   | some _ => exact mapM_evalExpr_cons he rfl
 
+/-- card `t5a`: the owner alone as `Get`'s arguments. -/
+theorem parArgs_eval_nil {m : Mem} {loc : Env} {x : XrefIx} {k : Nat} {o : Path}
+    (hp : x.ix.ctx.glob = none → loc.get? (xk k "p") = some (.ptr o)) :
+    (parArgs x k ++ []).mapM (evalExpr (m.toStore loc)) = .ok (argsV x.ix.ctx o ++ []) := by
+  unfold parArgs argsV
+  cases hc : x.ix.ctx.glob with
+  | none => exact mapM_evalExpr_cons (ev_var (hp hc)) rfl
+  | some _ => rfl
+
 theorem xf_ne_row (k : Nat) : xk k "f" ≠ "row" := xk_ne (by decide) (by decide)
 theorem xf_ne_c (k j : Nat) : xk k "f" ≠ xk j "c" := fun h => by
   have := (xk_inj (by decide) (by decide) h).2; simp at this
@@ -1236,8 +1255,9 @@ theorem ex_uniqs {prog : Program} {R : List Stmt → CSubset.Store → Prop}
       loc.get? "row" = some (.ptr q) →
       (∀ r ∈ rs, loc.get? (xk r.2 "c") = some (.bool r.1.b)) →
       (∀ r ∈ rs, r.1.b = true → r.1.x.ix.ctx.glob = none → loc.get? (xk r.2 "p") = some (.ptr r.1.o)) →
-      (∀ r ∈ rs, r.1.x.uniq.isSome → (loc.get? (xk r.2 "f")).isSome) →
-      (∀ r ∈ rs, (r.1.x.uniq = r.1.S.uniqKey ∧ r.1.x.uniqStr = r.1.S.uniqStr) ∧ r.1.S.kFind ≤ D) →
+      (∀ r ∈ rs, r.1.x.fitCall?.isSome → (loc.get? (xk r.2 "f")).isSome) →
+      (∀ r ∈ rs, (r.1.x.uniq = r.1.S.uniqKey ∧ r.1.x.uniqStr = r.1.S.uniqStr ∧
+        (r.1.x.ix.field.reftype == .Ptr) = r.1.S.getChk) ∧ r.1.S.kFind ≤ D) →
       (∀ r ∈ rs, r.1.b = true →
         r.1.Live ∧ OwnerAt r.1.x.ix.ctx r.1.o ∧ r.1.S.Rep m r.1.o r.1.v ∧ r.1.S.Ready m r.1.o r.1.v q) →
       (¬ Dup (rs.map (·.1)) m q → ∀ loc', (∀ y, (∀ r ∈ rs, y ≠ xk r.2 "f") → loc'.get? y = loc.get? y) →
@@ -1270,55 +1290,93 @@ theorem ex_uniqs {prog : Program} {R : List Stmt → CSubset.Store → Prop}
         · exact hnot ⟨r0.1, List.mem_map_of_mem hr0, hb, hiL, hnf⟩
       · rw [hfr' y (fun r' h => hy r' (by simp [h])), hg y (hy r (by simp))]
     simp only [List.flatMap_cons, List.append_assoc]
-    unfold uniqStmt
-    split
-    · rename_i key hkey
-      have hcr := hc r (by simp)
+    have hcr := hc r (by simp)
+    -- the check, from the answer of the function it calls
+    have chk : ∀ (op : String) (args : List Expr), r.1.x.fitCall? = some (op, args) → r.1.b = true →
+        (∃ vs w, (parArgs r.1.x r.2 ++ args).mapM (evalExpr (m.toStore loc)) =
+            .ok (argsV r.1.x.ix.ctx r.1.o ++ vs) ∧
+          callAt prog D m (r.1.x.ix.ctx.fn op) (argsV r.1.x.ix.ctx r.1.o ++ vs) = .ok (m, some w) ∧
+          ((w = .null ∨ w = .ptr q) ↔ r.1.S.Fit m r.1.o r.1.v q) ∧ (w = .null ∨ ∃ r', w = .ptr r')) →
+        R (uniqStmt elem r.1.x r.2 ++ (rs.flatMap (fun r => uniqStmt elem r.1.x r.2) ++ as)) (m.toStore loc) := by
+      intro op args hfc hb ⟨vs, w, hargs, hcall, hiff, hw⟩
+      have hrL := (hrdy r (by simp) hb).1
+      obtain ⟨f0, hf0⟩ := Option.isSome_iff_exists.mp (hf r (by simp) (by rw [hfc]; rfl))
+      rw [hb] at hcr
+      simp only [uniqStmt, hfc]
+      refine hR.when (ev_var hcr) ?_
+      simp only [if_true, List.cons_append, List.nil_append]
+      refine hR.cons (x_call_some hf0 hargs hcall) ?_
+      have hf1 : (loc.set (xk r.2 "f") w).get? (xk r.2 "f") = some w := by rw [Env.get?_set_self, hf0]; rfl
+      have hrow1 : (loc.set (xk r.2 "f") w).get? "row" = some (.ptr q) := by
+        rw [Env.get?_set_ne _ (xf_ne_row r.2).symm]; exact hrow
+      have hfr1 : ∀ y, y ≠ xk r.2 "f" → (loc.set (xk r.2 "f") w).get? y = loc.get? y :=
+        fun y hy => Env.get?_set_ne _ hy _
+      rcases hw with rfl | ⟨r', rfl⟩
+      · refine hR.when (ev_land_false ((ev_ne_null hf1 _).trans rfl)) ?_
+        simp only [Bool.false_eq_true, if_false, List.nil_append]
+        exact rest _ hfr1 (fun _ _ => hiff.mp (Or.inl rfl))
+      · have hg : evalExpr (m.toStore (loc.set (xk r.2 "f") (.ptr r'))) (land (notNull (xk r.2 "f") elem)
+            (ne (rv (xk r.2 "f")) (rv "row"))) = .ok (.bool (decide (r' ≠ q))) := by
+          refine ev_land_true ((ev_ne_null hf1 _).trans rfl) ?_
+          refine (ev_bin_ok (by decide) (by decide) (ev_var hf1) (ev_var hrow1) rfl).trans ?_
+          by_cases e : r' = q <;> simp [evalBin, e]
+        by_cases e : r' = q
+        · subst e
+          refine hR.when hg ?_
+          simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, if_false, List.nil_append]
+          exact rest _ hfr1 (fun _ _ => hiff.mp (Or.inr rfl))
+        · refine hR.when hg ?_
+          simp only [ne_eq, e, not_false_eq_true, decide_true, if_true, List.cons_append, List.nil_append]
+          refine hR.ret (x_ret_some rfl) (hQ ⟨r.1, by simp, hb, hrL, fun hfit => ?_⟩ _)
+          rcases hiff.mpr hfit with h | h
+          · cases h
+          · cases h; exact e rfl
+    obtain ⟨⟨huk, hus, hug⟩, hkd⟩ := hu r (by simp)
+    cases hfc : r.1.x.fitCall? with
+    | none =>
+      have hun : r.1.x.uniq = none := by
+        cases h : r.1.x.uniq with
+        | none => rfl
+        | some _ => simp [XrefIx.fitCall?, h] at hfc
+      have hnp : (r.1.x.ix.field.reftype == .Ptr) = false := by
+        cases h : (r.1.x.ix.field.reftype == .Ptr) with
+        | false => rfl
+        | true => simp [XrefIx.fitCall?, hun, h] at hfc
+      simp only [uniqStmt, hfc, List.nil_append]
+      exact rest loc (fun _ _ => rfl) (fun _ _ => r.1.S.fitTriv (by rw [← huk]; exact hun) (by rw [← hug]; exact hnp))
+    | some oa =>
+      obtain ⟨op, args⟩ := oa
       cases hb : r.1.b with
       | false =>
         rw [hb] at hcr
+        simp only [uniqStmt, hfc]
         refine hR.when (ev_var hcr) ?_
         simp only [Bool.false_eq_true, if_false, List.nil_append]
         exact rest loc (fun _ _ => rfl) (fun h => by simp [hb] at h)
       | true =>
-        rw [hb] at hcr
-        obtain ⟨hrL, hown, hRep, hRdy⟩ := hrdy r (by simp) hb
-        obtain ⟨⟨huk, hus⟩, hkd⟩ := hu r (by simp)
-        rw [hkey] at huk
-        obtain ⟨kv, w, hkv, hcall, hiff, hw⟩ := r.1.S.find (D - r.1.S.kFind) huk.symm hown hRep hRdy
-        rw [Nat.sub_add_cancel hkd] at hcall
-        obtain ⟨f0, hf0⟩ := Option.isSome_iff_exists.mp (hf r (by simp) (by rw [hkey]; rfl))
-        have hargs := parArgs_eval_e (m := m) hown (hp r (by simp) hb) (hus ▸ hkv loc hrow)
-        refine hR.when (ev_var hcr) ?_
-        simp only [if_true, List.cons_append, List.nil_append]
-        refine hR.cons (x_call_some hf0 hargs hcall) ?_
-        have hf1 : (loc.set (xk r.2 "f") w).get? (xk r.2 "f") = some w := by rw [Env.get?_set_self, hf0]; rfl
-        have hrow1 : (loc.set (xk r.2 "f") w).get? "row" = some (.ptr q) := by
-          rw [Env.get?_set_ne _ (xf_ne_row r.2).symm]; exact hrow
-        have hfr1 : ∀ y, y ≠ xk r.2 "f" → (loc.set (xk r.2 "f") w).get? y = loc.get? y :=
-          fun y hy => Env.get?_set_ne _ hy _
-        rcases hw with rfl | ⟨r', rfl⟩
-        · refine hR.when (ev_land_false ((ev_ne_null hf1 _).trans rfl)) ?_
-          simp only [Bool.false_eq_true, if_false, List.nil_append]
-          exact rest _ hfr1 (fun _ _ => hiff.mp (Or.inl rfl))
-        · have hg : evalExpr (m.toStore (loc.set (xk r.2 "f") (.ptr r'))) (land (notNull (xk r.2 "f") elem)
-              (ne (rv (xk r.2 "f")) (rv "row"))) = .ok (.bool (decide (r' ≠ q))) := by
-            refine ev_land_true ((ev_ne_null hf1 _).trans rfl) ?_
-            refine (ev_bin_ok (by decide) (by decide) (ev_var hf1) (ev_var hrow1) rfl).trans ?_
-            by_cases e : r' = q <;> simp [evalBin, e]
-          by_cases e : r' = q
-          · subst e
-            refine hR.when hg ?_
-            simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, if_false, List.nil_append]
-            exact rest _ hfr1 (fun _ _ => hiff.mp (Or.inr rfl))
-          · refine hR.when hg ?_
-            simp only [ne_eq, e, not_false_eq_true, decide_true, if_true, List.cons_append, List.nil_append]
-            refine hR.ret (x_ret_some rfl) (hQ ⟨r.1, by simp, hb, hrL, fun hfit => ?_⟩ _)
-            rcases hiff.mpr hfit with h | h
-            · cases h
-            · cases h; exact e rfl
-    · rename_i hn
-      exact rest loc (fun _ _ => rfl) (fun _ _ => r.1.S.fitTriv (by rw [← (hu r (by simp)).1.1]; exact hn))
+        refine chk op args hfc hb ?_
+        obtain ⟨-, hown, hRep, hRdy⟩ := hrdy r (by simp) hb
+        unfold XrefIx.fitCall? at hfc
+        cases hkey : r.1.x.uniq with
+        | some key =>
+          rw [hkey] at hfc huk
+          simp only [Option.some.injEq, Prod.mk.injEq] at hfc
+          obtain ⟨rfl, rfl⟩ := hfc
+          obtain ⟨kv, w, hkv, hcall, hiff, hw⟩ := r.1.S.find (D - r.1.S.kFind) huk.symm hown hRep hRdy
+          rw [Nat.sub_add_cancel hkd] at hcall
+          exact ⟨[kv], w, parArgs_eval_e (m := m) hown (hp r (by simp) hb) (hus ▸ hkv loc hrow), hcall, hiff, hw⟩
+        | none =>
+          rw [hkey] at hfc
+          simp only at hfc
+          split at hfc
+          · rename_i hpt
+            simp only [Option.some.injEq, Prod.mk.injEq] at hfc
+            obtain ⟨rfl, rfl⟩ := hfc
+            have hg : r.1.S.getChk = true := by rw [← hug]; exact hpt
+            obtain ⟨w, hcall, hiff, hw⟩ := r.1.S.get (D - r.1.S.kFind) hg hown hRep hRdy
+            rw [Nat.sub_add_cancel hkd] at hcall
+            exact ⟨[], w, parArgs_eval_nil (hp r (by simp) hb), by rw [List.append_nil]; exact hcall, hiff, hw⟩
+          · cases hfc
 
 theorem xf_ne_ok (k : Nat) : xk k "f" ≠ "_ok" := xk_ne (by decide) (by decide)
 theorem xf_ne_t (k : Nat) : xk k "f" ≠ "_t" := xk_ne (by decide) (by decide)
@@ -1421,8 +1479,8 @@ theorem xm_prefix {p : Program} {elem : Ident} {is : List (Ix p)} {q : Path} {D 
         exact hget _ (nt r.1.x (List.mem_map_of_mem (hmem r hr)) (thash_of_ret hco (hmem r hr) ht)) }
 
 /-- **`XrefMaybe(row)`.** If an index's condition holds and its `via` is
-`NULL`, or a unique index holds another row with the row's key, it returns
-`false` and memory is unchanged. Otherwise it returns `true` — every index
+`NULL`, or a unique index holds another row with the row's key, or a `Ptr`
+holds another row (card `t5a`), it returns `false` and memory is unchanged. Otherwise it returns `true` — every index
 whose condition holds now has the row, every other keeps its view, only the
 inserts' footprints were written — or stops at a trap, when an index had to
 allocate and the allocator refused. -/

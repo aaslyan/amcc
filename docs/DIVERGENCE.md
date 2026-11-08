@@ -1207,3 +1207,14 @@ three unverified links in a chain whose middle is machine-checked.
   `Blkpool`, §4.7), threads (`ZSListMT`), function pointers (`Hook`),
   floating point (`Dec.*Double`), the regex engine (`Regx`, `RegxSql`), and
   user-written hooks; the others are follow-up cards.
+
+### 4.28 A full `Ptr` stops `XrefMaybe`; `Fconst` (card `t5a`)
+
+- `XrefMaybe` checks a `Ptr` index before any insert, as it checks a unique
+  hash with `Find`: `_f = Get(); if (_f != NULL && _f != row) return false;`
+  (`XrefIx.fitCall?`). A `Ptr` already holding another row now makes the
+  call return `false` with nothing written, so §4.8's all-or-nothing holds
+  for every index. This replaces §4.24's sentence about a full `Ptr`; `amc`
+  does not check, and returns `false` after the other indexes were written.
+  `Xref.ptrIx`'s `Fit` is the field empty or holding the row, its `Ok` the
+  row apart from the owner.

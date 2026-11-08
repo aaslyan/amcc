@@ -146,7 +146,7 @@ def bheapIx (p : Program) (hv : t.Valid)
     rcases h with h | h <;> simp [h]
   uniqKey := none
   find := fun _ h => nomatch h
-  fitTriv := fun _ => trivial
+  fitTriv := fun _ _ => trivial
 
 end bheap
 
