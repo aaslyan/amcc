@@ -243,196 +243,196 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 4	Count	Insert	0	excluded	tier4	no corpus field uses Count; as an xref reftype it needs an IxSpec in every xref proof
 4	Count	N	0	excluded	tier4	no corpus field uses Count; as an xref reftype it needs an IxSpec in every xref proof
 4	Count	Remove	0	excluded	tier4	no corpus field uses Count; as an xref reftype it needs an IxSpec in every xref proof
-5	Global	Init	59	todo		
-5	Global	InitReflection	59	todo		Load statically available data into tables, register tables and database.
-5	Global	InsertStrptrMaybe	59	todo		
-5	Global	LoadSsimfileMaybe	59	todo		Load specified ssimfile.
-5	Global	LoadTuplesFd	59	todo		Load all finputs from given file descriptor.
-5	Global	LoadTuplesFile	59	todo		Load all finputs from given file.
-5	Global	LoadTuplesMaybe	59	todo		Load all finputs from given directory.
-5	Global	Main	59	todo		Main function
-5	Global	MainLoop	59	todo		Main loop.
-5	Global	ReadArgv	59	todo		
-5	Global	SaveTuples	59	todo		Save ssim data to given directory.
-5	Global	Step	59	todo		Main step
-5	Global	Steps	59	todo		Calls Step function of dependencies
-5	Global	WinMain	59	todo		WinMain for Win GUI executables
-5	Global	main	59	todo		
-5	RegxSql	Init	52	todo		
-5	RegxSql	Print	52	todo		Print back to string
-5	RegxSql	ReadStrptrMaybe	52	todo		Read Regx from string
-5	Hook	Call	21	todo		Invoke function by pointer
-5	Hook	Set0	21	todo		Assign 0-argument hook with no context pointer
-5	Hook	Set1	21	todo		Assign 1-argument hook with context pointer
-5	Hook	Set2	21	todo		Assign 2-argument hook with context pointer
-5	Exec	Exec	6	todo		Start + Wait
-5	Exec	ExecX	6	todo		Start + Wait, throw exception on error
-5	Exec	Execv	6	todo		Call execv()
-5	Exec	Init	6	todo		
-5	Exec	Kill	6	todo		Kill subprocess and wait
-5	Exec	Start	6	todo		Start subprocess
-5	Exec	StartRead	6	todo		Start subprocess & Read output
-5	Exec	ToArgv	6	todo		
-5	Exec	ToCmdline	6	todo		
-5	Exec	Uninit	6	todo		
-5	Exec	Wait	6	todo		Wait for subprocess to return
-5	Opt	Get	6	todo		
-5	Opt	Getary	6	todo		Access optional portion as an array of bytes
-5	Opt	Print	6	todo		
-5	Opt	ReadStrptrMaybe	6	todo		
-5	Alias	Get	4	todo		
-5	Alias	ReadStrptrMaybe	4	todo		
-5	Alias	Set	4	todo		
-5	Delptr	Access	3	todo		Get or Create
-5	Delptr	Delete	3	todo		
-5	Delptr	Init	3	todo		
-5	Delptr	Uninit	3	todo		
-5	Regx	Init	3	todo		
-5	Regx	Print	3	todo		Print back to string
-5	Regx	ReadStrptrMaybe	3	todo		Read Regx from string
-5	Malloc	AllocMem	2	todo		
-5	Malloc	FreeMem	2	todo		
-5	Malloc	ReallocMem	2	todo		
-5	Sbrk	AllocMem	1	todo		
-5	Sbrk	FreeMem	1	todo		
-5	Sbrk	Init	1	todo		
-5	ZSListMT	DestructiveFirst	1	todo		
-5	ZSListMT	InLlistQ	1	todo		Return true if row is in index, false otherwise. Row must be non-NULL.
-5	ZSListMT	Init	1	todo		
-5	ZSListMT	Insert	1	todo		Insert row. Row must not already be in index. If row is already in index, the behavior is undefined.
-5	ZSListMT	Remove	1	todo		
-5	ZSListMT	RemoveFirst	1	todo		If index is empty, return NULL. Otherwise remove and return first key in index.
-5	Bitset	AllocBit	0	todo		
-5	Bitset	BitsEmptyQ	0	todo		Check if all the bits in the bitset are equal to zero
-5	Bitset	ClearBit	0	todo		
-5	Bitset	ClearBits	0	todo		Zero in PARENT any bits that are set in RHS.
-5	Bitset	ClearBitsAll	0	todo		
-5	Bitset	ExpandBits	0	todo		
-5	Bitset	GetBit	0	todo		
-5	Bitset	N	0	todo		
-5	Bitset	NBits	0	todo		Get max # of bits in the bitset
-5	Bitset	OrBits	0	todo		
-5	Bitset	SetBit	0	todo		Set bit # BIT_IDX in bit set. If bit index is out of bounds, do nothing.
-5	Bitset	Sum1s	0	todo		
-5	Bitset	Sup	0	todo		Return smallest number N such that indexes of all 1 bits are below N
-5	Bitset	bitcurs	0	todo		Return smallest number N such that indexes of all 1 bits are below N
-5	Bitset	qClearBit	0	todo		
-5	Bitset	qFind	0	todo		
-5	Bitset	qGetBit	0	todo		
-5	Bitset	qOrBitVal	0	todo		Or bit # BIT_IDX in bit set. No bounds checking
-5	Bitset	qSetBit	0	todo		Set bit # BIT_IDX in bit set. No bounds checking
-5	Bitset	qSetBitVal	0	todo		Set bit # BIT_IDX in bit set. No bounds checking
-5	Blkpool	AllocMem	0	todo		
-5	Blkpool	FreeMem	0	todo		Deallocate memory previously allocated from pool
-5	Blkpool	Init	0	todo		
-5	Blkpool	ReserveBuffers	0	todo		Reserve NBUF buffers of specified size
-5	Blkpool	SetBufferSize	0	todo		
-5	Cmp	Cmp	0	todo		
-5	Cmp	Lt	0	todo		
-5	Cmp	Nextchar	0	todo		
-5	Cppfunc	Get	0	todo		
-5	Cppfunc	Init	0	todo		
-5	Cppfunc	Set	0	todo		
-5	Ctype	AssignOp	0	todo		
-5	Ctype	Cmp	0	todo		
-5	Ctype	Eq	0	todo		
-5	Ctype	EqEnum	0	todo		
-5	Ctype	EqOp	0	todo		
-5	Ctype	EqOpAryptr	0	todo		
-5	Ctype	FastDecode	0	todo		
-5	Ctype	FastEncode	0	todo		
-5	Ctype	FixEncode	0	todo		
-5	Ctype	GeOp	0	todo		
-5	Ctype	GetAnon	0	todo		
-5	Ctype	GetMsgLength	0	todo		Message length (uses length field)
-5	Ctype	GetMsgMemptr	0	todo		Memptr encompassing the message (uses length field)
-5	Ctype	GtOp	0	todo		
-5	Ctype	Hash	0	todo		
-5	Ctype	Init	0	todo		
-5	Ctype	KafkaDecode	0	todo		
-5	Ctype	KafkaEncode	0	todo		
-5	Ctype	LeOp	0	todo		
-5	Ctype	Lt	0	todo		
-5	Ctype	LtOp	0	todo		
-5	Ctype	Max	0	todo		Return the greater of two values
-5	Ctype	Min	0	todo		Return the lesser of two values
-5	Ctype	NArgs	0	todo		Used with command lines
-5	Ctype	NeOp	0	todo		
+5	Global	Init	59	excluded	tier5-triage	the root is a zero-initialised global; every generated field's Init is its zero (Tpool.Init, Ptr.Init: tier3-small)
+5	Global	InitReflection	59	excluded	tier5-triage	Load statically available data into tables, register tables and database.; reflection (registering tables with algo_lib by name)
+5	Global	InsertStrptrMaybe	59	todo	ssim-load	one ssim tuple dispatched by its type tag to its table's InsertMaybe (pure; after ssim-read)
+5	Global	LoadSsimfileMaybe	59	excluded	tier5-triage	Load specified ssimfile.; file and directory I/O
+5	Global	LoadTuplesFd	59	excluded	tier5-triage	Load all finputs from given file descriptor.; file and directory I/O
+5	Global	LoadTuplesFile	59	excluded	tier5-triage	Load all finputs from given file.; file and directory I/O
+5	Global	LoadTuplesMaybe	59	excluded	tier5-triage	Load all finputs from given directory.; file and directory I/O
+5	Global	Main	59	excluded	tier5-triage	Main function; process entry, algo_lib main loop, argv
+5	Global	MainLoop	59	excluded	tier5-triage	Main loop.; process entry, algo_lib main loop, argv
+5	Global	ReadArgv	59	excluded	tier5-triage	process entry, algo_lib main loop, argv
+5	Global	SaveTuples	59	excluded	tier5-triage	Save ssim data to given directory.; file and directory I/O
+5	Global	Step	59	excluded	tier5-triage	Main step; process entry, algo_lib main loop, argv
+5	Global	Steps	59	excluded	tier5-triage	Calls Step function of dependencies; process entry, algo_lib main loop, argv
+5	Global	WinMain	59	excluded	tier5-triage	WinMain for Win GUI executables; process entry, algo_lib main loop, argv
+5	Global	main	59	excluded	tier5-triage	process entry, algo_lib main loop, argv
+5	RegxSql	Init	52	excluded	tier5-triage	regular-expression engine (algo_lib Regx): a library, not generated code
+5	RegxSql	Print	52	excluded	tier5-triage	Print back to string; regular-expression engine (algo_lib Regx): a library, not generated code
+5	RegxSql	ReadStrptrMaybe	52	excluded	tier5-triage	Read Regx from string; regular-expression engine (algo_lib Regx): a library, not generated code
+5	Hook	Call	21	excluded	tier5-triage	Invoke function by pointer; function pointers; CSubset has none
+5	Hook	Set0	21	excluded	tier5-triage	Assign 0-argument hook with no context pointer; function pointers; CSubset has none
+5	Hook	Set1	21	excluded	tier5-triage	Assign 1-argument hook with context pointer; function pointers; CSubset has none
+5	Hook	Set2	21	excluded	tier5-triage	Assign 2-argument hook with context pointer; function pointers; CSubset has none
+5	Exec	Exec	6	excluded	tier5-triage	Start + Wait; subprocess control (fork/exec/wait), exceptions
+5	Exec	ExecX	6	excluded	tier5-triage	Start + Wait, throw exception on error; subprocess control (fork/exec/wait), exceptions
+5	Exec	Execv	6	excluded	tier5-triage	Call execv(); subprocess control (fork/exec/wait), exceptions
+5	Exec	Init	6	excluded	tier5-triage	subprocess control (fork/exec/wait), exceptions
+5	Exec	Kill	6	excluded	tier5-triage	Kill subprocess and wait; subprocess control (fork/exec/wait), exceptions
+5	Exec	Start	6	excluded	tier5-triage	Start subprocess; subprocess control (fork/exec/wait), exceptions
+5	Exec	StartRead	6	excluded	tier5-triage	Start subprocess & Read output; subprocess control (fork/exec/wait), exceptions
+5	Exec	ToArgv	6	excluded	tier5-triage	subprocess control (fork/exec/wait), exceptions
+5	Exec	ToCmdline	6	excluded	tier5-triage	subprocess control (fork/exec/wait), exceptions
+5	Exec	Uninit	6	excluded	tier5-triage	subprocess control (fork/exec/wait), exceptions
+5	Exec	Wait	6	excluded	tier5-triage	Wait for subprocess to return; subprocess control (fork/exec/wait), exceptions
+5	Opt	Get	6	todo	msgs	optional tail of a length-framed message: needs lenfld
+5	Opt	Getary	6	todo	msgs	Access optional portion as an array of bytes; optional tail of a length-framed message: needs lenfld
+5	Opt	Print	6	todo	msgs	optional tail of a length-framed message: needs lenfld
+5	Opt	ReadStrptrMaybe	6	todo	msgs	optional tail of a length-framed message: needs lenfld
+5	Alias	Get	4	todo	alias	a second name for a field: Get/Set read and write the source (a Bitfld of the whole width)
+5	Alias	ReadStrptrMaybe	4	todo	alias	the source field's reader under the alias's name
+5	Alias	Set	4	todo	alias	a second name for a field: Get/Set read and write the source (a Bitfld of the whole width)
+5	Delptr	Access	3	todo	delptr	Get or Create; a row owned through a pointer, allocated on first Access
+5	Delptr	Delete	3	todo	delptr	a row owned through a pointer, allocated on first Access
+5	Delptr	Init	3	excluded	tier5-triage	sets the pointer to NULL: a new row is zero
+5	Delptr	Uninit	3	excluded	tier5-triage	C++ destructor chain (the owner's Uninit)
+5	Regx	Init	3	excluded	tier5-triage	regular-expression engine (algo_lib Regx): a library, not generated code
+5	Regx	Print	3	excluded	tier5-triage	Print back to string; regular-expression engine (algo_lib Regx): a library, not generated code
+5	Regx	ReadStrptrMaybe	3	excluded	tier5-triage	Read Regx from string; regular-expression engine (algo_lib Regx): a library, not generated code
+5	Malloc	AllocMem	2	excluded	tier5-triage	allocator internals; AMCC allocates from the verified runtime (DIVERGENCE 4.7)
+5	Malloc	FreeMem	2	excluded	tier5-triage	allocator internals; AMCC allocates from the verified runtime (DIVERGENCE 4.7)
+5	Malloc	ReallocMem	2	excluded	tier5-triage	allocator internals; AMCC allocates from the verified runtime (DIVERGENCE 4.7)
+5	Sbrk	AllocMem	1	excluded	tier5-triage	allocator internals (sbrk); AMCC allocates from the verified runtime (DIVERGENCE 4.7)
+5	Sbrk	FreeMem	1	excluded	tier5-triage	allocator internals (sbrk); AMCC allocates from the verified runtime (DIVERGENCE 4.7)
+5	Sbrk	Init	1	excluded	tier5-triage	allocator internals (sbrk); AMCC allocates from the verified runtime (DIVERGENCE 4.7)
+5	ZSListMT	DestructiveFirst	1	excluded	tier5-triage	multi-threaded list (atomics); CSubset has no threads or atomics
+5	ZSListMT	InLlistQ	1	excluded	tier5-triage	Return true if row is in index, false otherwise. Row must be non-NULL.; multi-threaded list (atomics); CSubset has no threads or atomics
+5	ZSListMT	Init	1	excluded	tier5-triage	multi-threaded list (atomics); CSubset has no threads or atomics
+5	ZSListMT	Insert	1	excluded	tier5-triage	Insert row. Row must not already be in index. If row is already in index, the behavior is undefined.; multi-threaded list (atomics); CSubset has no threads or atomics
+5	ZSListMT	Remove	1	excluded	tier5-triage	multi-threaded list (atomics); CSubset has no threads or atomics
+5	ZSListMT	RemoveFirst	1	excluded	tier5-triage	If index is empty, return NULL. Otherwise remove and return first key in index.; multi-threaded list (atomics); CSubset has no threads or atomics
+5	Bitset	AllocBit	0	todo	bitset-ary	emitted only for a growable (Tary, counted Inlary) bit set
+5	Bitset	BitsEmptyQ	0	proved	tier5-triage	Check if all the bits in the bitset are equal to zero; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	ClearBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	ClearBits	0	proved	tier5-triage	Zero in PARENT any bits that are set in RHS.; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	ClearBitsAll	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	ExpandBits	0	todo	bitset-ary	emitted only for a growable (Tary, counted Inlary) bit set
+5	Bitset	GetBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	N	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	NBits	0	proved	tier5-triage	Get max # of bits in the bitset; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	OrBits	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	SetBit	0	proved	tier5-triage	Set bit # BIT_IDX in bit set. If bit index is out of bounds, do nothing.; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	Sum1s	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	Sup	0	proved	tier5-triage	Return smallest number N such that indexes of all 1 bits are below N; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	bitcurs	0	todo	bitset-ary	Return smallest number N such that indexes of all 1 bits are below N; cursor over the set bits (u64_BitScanForward)
+5	Bitset	qClearBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	qFind	0	excluded	tier5-triage	Val form: a C++ reference to the word, which is the field itself; array forms use the array's qFind
+5	Bitset	qGetBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	qOrBitVal	0	proved	tier5-triage	Or bit # BIT_IDX in bit set. No bounds checking; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	qSetBit	0	proved	tier5-triage	Set bit # BIT_IDX in bit set. No bounds checking; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Bitset	qSetBitVal	0	proved	tier5-triage	Set bit # BIT_IDX in bit set. No bounds checking; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
+5	Blkpool	AllocMem	0	excluded	tier5-triage	allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
+5	Blkpool	FreeMem	0	excluded	tier5-triage	Deallocate memory previously allocated from pool; allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
+5	Blkpool	Init	0	excluded	tier5-triage	allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
+5	Blkpool	ReserveBuffers	0	excluded	tier5-triage	Reserve NBUF buffers of specified size; allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
+5	Blkpool	SetBufferSize	0	excluded	tier5-triage	allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
+5	Cmp	Cmp	0	todo	ctype-cmp	field comparison for dmmeta.ccmp (Nextchar: version-string order)
+5	Cmp	Lt	0	todo	ctype-cmp	field comparison for dmmeta.ccmp (Nextchar: version-string order)
+5	Cmp	Nextchar	0	todo	ctype-cmp	field comparison for dmmeta.ccmp (Nextchar: version-string order)
+5	Cppfunc	Get	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
+5	Cppfunc	Init	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
+5	Cppfunc	Set	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
+5	Ctype	AssignOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	Cmp	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Eq	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	EqEnum	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	EqOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	EqOpAryptr	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	FastDecode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
+5	Ctype	FastEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
+5	Ctype	FixEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
+5	Ctype	GeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	GetAnon	0	excluded	tier5-triage	command lines (argv positional fields, subprocess command lines)
+5	Ctype	GetMsgLength	0	todo	msgs	Message length (uses length field); length-framed messages: needs lenfld
+5	Ctype	GetMsgMemptr	0	todo	msgs	Memptr encompassing the message (uses length field); length-framed messages: needs lenfld
+5	Ctype	GtOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	Hash	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Init	0	todo	dflt	writes each field's dflt; AMCC reads no dflt yet (as Val.Init, Bitfld.Init)
+5	Ctype	KafkaDecode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
+5	Ctype	KafkaEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
+5	Ctype	LeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	Lt	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	LtOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
+5	Ctype	Max	0	todo	ctype-cmp	Return the greater of two values; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Min	0	todo	ctype-cmp	Return the lesser of two values; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	NArgs	0	excluded	tier5-triage	Used with command lines; command lines (argv positional fields, subprocess command lines)
+5	Ctype	NeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	Print	0	proved	ssim-read	cfmt printfmt:Tuple: the row as one ssim line into uint8_t (*out)[1024]
-5	Ctype	Read	0	todo		
+5	Ctype	Read	0	proved	ssim-read	GenRead for cfmt read:Y is C_ReadStrptrMaybe: SsimProof.readStrptr_spec (printfmt:Tuple)
 5	Ctype	ReadFieldMaybe	0	proved	ssim-read	one attribute by name
-5	Ctype	ToCmdline	0	todo		
-5	Ctype	Uninit	0	todo		
-5	Ctype	Unref	0	todo		
-5	Ctype	Update	0	todo		Set value. Return true if new value is different from old value.
-5	Ctype	UpdateMax	0	todo		Attempt to make LHS bigger. Return true if it was changed
-5	Ctype	UpdateMin	0	todo		Attempt to make LHS smaller. Return true if it was changed
-5	Ctype	XrefMaybe	0	todo		
-5	Ctype2	CopyCtor	0	todo		
-5	Ctype2	Ctor	0	todo		
-5	Ctype2	Dtor	0	todo		
-5	Ctype2	EnumCtor	0	todo		
-5	Ctype2	FieldwiseCtor	0	todo		
-5	Dec	GetDouble	0	todo		
-5	Dec	GetInt	0	todo		
-5	Dec	GetScale	0	todo		
-5	Dec	Print	0	todo		
-5	Dec	ReadStrptrMaybe	0	todo		
-5	Dec	SetDoubleMaybe	0	todo		
-5	Dec	qSetDouble	0	todo		
-5	Fcast	Cast	0	todo		
-5	Fconst	GetEnum	0	todo		
-5	Fconst	Print	0	todo		
-5	Fconst	ReadStrptrMaybe	0	todo		
-5	Fconst	SetEnum	0	todo		
-5	Fconst	SetStrptr	0	todo		
-5	Fconst	SetStrptrMaybe	0	todo		
-5	Fconst	ToCstr	0	todo		
-5	Field	Cascdel	0	todo		
-5	Field	Cleanup	0	todo		Declaration for user-defined cleanup function
-5	Field	Concat	0	todo		Generate Concat function if the field is a sourcefield
-5	Field	Userinit	0	todo		Declaration for user-defined init function
-5	Field2	ReadStrptrMaybe	0	todo		
-5	Io	Input	0	todo		
-5	Io	InputMaybe	0	todo		
-5	Io	LoadStatic	0	todo		
-5	Io	SaveSsimfile	0	todo		
-5	Ns	StaticCheck	0	todo		
-5	Numstr	ForAllStrings	0	todo		
-5	Numstr	Geti64	0	todo		
-5	Numstr	Getnum	0	todo		
-5	Numstr	GetnumDflt	0	todo		
-5	Numstr	SetnumMaybe	0	todo		
-5	Pmask	GetBit	0	todo		Return field's bit number in the pmask
-5	Pmask	PresentQ	0	todo		Return true if the field is marked in the presence mask
-5	Pmask	SetPresent	0	todo		Set presence bit for this field in the pmask
-5	Pool	Alloc	0	todo		
-5	Pool	AllocExtra	0	todo		
-5	Pool	AllocExtraMaybe	0	todo		Allocate memory for new element. If out of memory, return NULL.
-5	Pool	AllocMaybe	0	todo		Allocate memory for new element. If out of memory, return NULL.
-5	Pool	AllocVarlen	0	todo		Allocate element & copy memory from input parameter. If out of memory, terminate process.
-5	Pool	AllocVarlenMaybe	0	todo		Allocate element & copy memory from input parameter. If out of memory, return NULL.
-5	Pool	Delete	0	todo		
-5	Pool	InsertMaybe	0	todo		
-5	Pool	UpdateMaybe	0	todo		Insert new value or update existing value
-5	Sort	HeapSort	0	todo		
-5	Sort	InsertionSort	0	todo		
-5	Sort	IntHeapSort	0	todo		
-5	Sort	IntInsertionSort	0	todo		
-5	Sort	IntQuickSort	0	todo		
-5	Sort	Lt	0	todo		
-5	Sort	QuickSort	0	todo		
-5	Sort	Rotleft	0	todo		
-5	Sort	SortedQ	0	todo		
-5	Sort	Swap	0	todo		
-5	Step	Call	0	todo		
-5	Step	FirstChanged	0	todo		
-5	Step	Init	0	todo		
-5	Step	SetDelay	0	todo		
-5	Step	Step	0	todo		
-5	Step	UpdateCycles	0	todo		
-5	Substr	Get	0	todo		
-5	Substr	Get2	0	todo		
+5	Ctype	ToCmdline	0	excluded	tier5-triage	command lines (argv positional fields, subprocess command lines)
+5	Ctype	Uninit	0	excluded	tier5-triage	C++ destructor
+5	Ctype	Unref	0	excluded	tier5-triage	amc's tfunc is empty: emits nothing
+5	Ctype	Update	0	todo	ctype-cmp	Set value. Return true if new value is different from old value.; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	UpdateMax	0	todo	ctype-cmp	Attempt to make LHS bigger. Return true if it was changed; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	UpdateMin	0	todo	ctype-cmp	Attempt to make LHS smaller. Return true if it was changed; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	XrefMaybe	0	proved	Xref.xrefMaybe_spec	<elem>_XrefMaybe over every index of the element (XrefProof); Unxref: Xref.unxref_spec
+5	Ctype2	CopyCtor	0	excluded	tier5-triage	C++ constructors and destructor
+5	Ctype2	Ctor	0	excluded	tier5-triage	C++ constructors and destructor
+5	Ctype2	Dtor	0	excluded	tier5-triage	C++ constructors and destructor
+5	Ctype2	EnumCtor	0	excluded	tier5-triage	C++ constructors and destructor
+5	Ctype2	FieldwiseCtor	0	excluded	tier5-triage	C++ constructors and destructor
+5	Dec	GetDouble	0	excluded	tier5-triage	floating point (double); CSubset has none
+5	Dec	GetInt	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
+5	Dec	GetScale	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
+5	Dec	Print	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
+5	Dec	ReadStrptrMaybe	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
+5	Dec	SetDoubleMaybe	0	excluded	tier5-triage	floating point (double); CSubset has none
+5	Dec	qSetDouble	0	excluded	tier5-triage	floating point (double); CSubset has none
+5	Fcast	Cast	0	excluded	tier5-triage	C++ conversion operator
+5	Fconst	GetEnum	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	Print	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	ReadStrptrMaybe	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	SetEnum	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	SetStrptr	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	SetStrptrMaybe	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	ToCstr	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Field	Cascdel	0	proved	cascdel	declares the field's Cascdel; its body is the reftype's: Cascdel.llist_after, ptrary_after, thash_after, ptr_after
+5	Field	Cleanup	0	excluded	tier5-triage	Declaration for user-defined cleanup function; declaration of a user-written hook
+5	Field	Concat	0	todo	substr	Generate Concat function if the field is a sourcefield; the source field built from its substr parts
+5	Field	Userinit	0	excluded	tier5-triage	Declaration for user-defined init function; declaration of a user-written hook
+5	Field2	ReadStrptrMaybe	0	proved	ssim-read	C_f_ReadStrptrMaybe per readable field: SsimProof.readField_spec
+5	Io	Input	0	excluded	tier5-triage	user-written per-record hook, called under try/catch
+5	Io	InputMaybe	0	excluded	tier5-triage	user-written per-record hook, called under try/catch
+5	Io	LoadStatic	0	todo	ssim-load	static tuples inserted at start-up through InsertStrptrMaybe
+5	Io	SaveSsimfile	0	excluded	tier5-triage	file I/O
+5	Ns	StaticCheck	0	excluded	tier5-triage	C++ static_assert of sizes and offsets; AMCC's layout is checked in Lean
+5	Numstr	ForAllStrings	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
+5	Numstr	Geti64	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
+5	Numstr	Getnum	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
+5	Numstr	GetnumDflt	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
+5	Numstr	SetnumMaybe	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
+5	Pmask	GetBit	0	proved	tier5-triage	Return field's bit number in the pmask; dmmeta.pmaskfld on an integer Val; members by amc's default rule; filter_print:Y rejected
+5	Pmask	PresentQ	0	proved	tier5-triage	Return true if the field is marked in the presence mask; dmmeta.pmaskfld on an integer Val; members by amc's default rule; filter_print:Y rejected
+5	Pmask	SetPresent	0	proved	tier5-triage	Set presence bit for this field in the pmask; dmmeta.pmaskfld on an integer Val; members by amc's default rule; filter_print:Y rejected
+5	Pool	Alloc	0	proved	Tpool.allocMaybe_*, Lary.allocMaybe_spec, Delete.delete_spec	the pool tclass's functions, proved per pool (Tpool, Lary, counted Inlary)
+5	Pool	AllocExtra	0	excluded	tier5-triage	extra bytes past the row for a Varlen tail; AMCC's tail is inline with a fixed capacity (card varlen)
+5	Pool	AllocExtraMaybe	0	excluded	tier5-triage	Allocate memory for new element. If out of memory, return NULL.; extra bytes past the row for a Varlen tail; AMCC's tail is inline with a fixed capacity (card varlen)
+5	Pool	AllocMaybe	0	proved	Tpool.allocMaybe_*, Lary.allocMaybe_spec, Delete.delete_spec	Allocate memory for new element. If out of memory, return NULL.; the pool tclass's functions, proved per pool (Tpool, Lary, counted Inlary)
+5	Pool	AllocVarlen	0	excluded	tier5-triage	Allocate element & copy memory from input parameter. If out of memory, terminate process.; extra bytes past the row for a Varlen tail; AMCC's tail is inline with a fixed capacity (card varlen)
+5	Pool	AllocVarlenMaybe	0	excluded	tier5-triage	Allocate element & copy memory from input parameter. If out of memory, return NULL.; extra bytes past the row for a Varlen tail; AMCC's tail is inline with a fixed capacity (card varlen)
+5	Pool	Delete	0	proved	Tpool.allocMaybe_*, Lary.allocMaybe_spec, Delete.delete_spec	the pool tclass's functions, proved per pool (Tpool, Lary, counted Inlary)
+5	Pool	InsertMaybe	0	todo	ssim-load	a row from a value struct: Alloc, copy, XrefMaybe (UpdateMaybe: find by key first)
+5	Pool	UpdateMaybe	0	todo	ssim-load	Insert new value or update existing value; a row from a value struct: Alloc, copy, XrefMaybe (UpdateMaybe: find by key first)
+5	Sort	HeapSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	InsertionSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	IntHeapSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	IntInsertionSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	IntQuickSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	Lt	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	QuickSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	Rotleft	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	SortedQ	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	Swap	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Step	Call	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
+5	Step	FirstChanged	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
+5	Step	Init	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
+5	Step	SetDelay	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
+5	Step	Step	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
+5	Step	UpdateCycles	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
+5	Substr	Get	0	todo	substr	a part of a string field split at a separator (algo::Pathcomp)
+5	Substr	Get2	0	todo	substr	a part of a string field split at a separator (algo::Pathcomp)
 1	SpanLib	span_eq	0	proved	span-lib	same length and bytes (algo::strptr_Eq)
 1	SpanLib	span_find_byte	0	proved	span-lib	index of the first byte, or the length (algo::FindChar)
 1	SpanLib	span_parse_u64	0	proved	span-lib	decimal u64, overflow checked, as _ok + value (u64_ReadStrptrMaybe)

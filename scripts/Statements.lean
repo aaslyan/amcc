@@ -215,9 +215,25 @@ def tier3LastSpecs : List Name :=
    ``Amcc.Gen.Tary.addary_spec, ``Amcc.Gen.Tary.insary_alias, ``Amcc.Gen.Tary.insary_spec,
    ``Amcc.Gen.Tary.setary2_alias, ``Amcc.Gen.Tary.setary2_spec]
 
+/-- card `tier5-triage`: a single-word `Bitset`'s laws and call specifications,
+and a presence mask member's (`Gen/BitsetProof.lean`). -/
+def tier5TriageSpecs : List Name :=
+  [``Amcc.Gen.Bitset.getN_setN, ``Amcc.Gen.Bitset.getN_clrN, ``Amcc.Gen.Bitset.getN_putN,
+   ``Amcc.Gen.Bitset.getN_orvN, ``Amcc.Gen.Bitset.cnt_le, ``Amcc.Gen.Bitset.supN_above,
+   ``Amcc.Gen.Bitset.supN_top, ``Amcc.Gen.Bitset.setN_lt, ``Amcc.Gen.Bitset.clrN_lt,
+   ``Amcc.Gen.Bitset.putN_lt, ``Amcc.Gen.Bitset.orvN_lt,
+   ``Amcc.Gen.Bitset.n_spec, ``Amcc.Gen.Bitset.nbits_spec, ``Amcc.Gen.Bitset.qGetBit_spec,
+   ``Amcc.Gen.Bitset.getBit_spec, ``Amcc.Gen.Bitset.qSetBit_spec, ``Amcc.Gen.Bitset.setBit_spec,
+   ``Amcc.Gen.Bitset.qClearBit_spec, ``Amcc.Gen.Bitset.clearBit_spec, ``Amcc.Gen.Bitset.qSetBitVal_spec,
+   ``Amcc.Gen.Bitset.qOrBitVal_spec, ``Amcc.Gen.Bitset.bitsEmptyQ_spec, ``Amcc.Gen.Bitset.clearBitsAll_spec,
+   ``Amcc.Gen.Bitset.orBits_spec, ``Amcc.Gen.Bitset.clearBits_spec, ``Amcc.Gen.Bitset.sum1s_spec,
+   ``Amcc.Gen.Bitset.sup_spec, ``Amcc.Gen.Bitset.word_writes,
+   ``Amcc.Gen.Pmask.presentQ_spec, ``Amcc.Gen.Pmask.setPresent_spec, ``Amcc.Gen.Pmask.getBit_spec]
+
 def isSpec (n : Name) : Bool :=
   tier4Specs.contains n ||   -- card `tier4`
   tier3LastSpecs.contains n ||   -- card `tier3-last`
+  tier5TriageSpecs.contains n ||   -- card `tier5-triage`
   ssimArraysSpecs.contains n ||   -- card `ssim-arrays`
   tier3SmallSpecs.contains n ||   -- card `tier3-small`
   cursorsSpecs.contains n ||   -- card `cursors`

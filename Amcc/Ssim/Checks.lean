@@ -302,5 +302,40 @@ example : parseLine "h  k:\"a\\qb\"" = .error "unknown escape \\q" := rfl
 example : readDb "amcc.root  ctype:Nope  comment:\"\"\n"
     = .error "amcc.root: ctype Nope is not declared" := rfl
 
+/-! ### card `tier5-triage`: `fbitset`, `pmaskfld` -/
+
+-- A bit set on an integer `Val` and a mask over two fields are accepted.
+#guard ((readDb ("dmmeta.ctype  ctype:R  comment:\"\"\n" ++
+    "dmmeta.field  field:R.a  arg:u32  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:R.b  arg:u64  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:R.pmask  arg:u8  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.fbitset  field:R.a  comment:\"\"\n" ++
+    "dmmeta.pmaskfld  field:R.pmask  filter_print:N  comment:\"\"\n")).map Dmmeta.check) == .ok []
+
+-- A bit set's word must be an integer.
+#guard ((readDb ("dmmeta.ctype  ctype:R  comment:\"\"\n" ++
+    "dmmeta.field  field:R.a  arg:bool  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.fbitset  field:R.a  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["fbitset R.a: a bit set's word must be an integer field (u8, u32, u64)"]
+
+-- A mask has a bit per member: nine members do not fit in a `u8`.
+#guard ((readDb ("dmmeta.ctype  ctype:R  comment:\"\"\n" ++
+    String.join ((List.range 9).map (fun k => s!"dmmeta.field  field:R.f{k}  arg:u32  reftype:Val  comment:\"\"\n")) ++
+    "dmmeta.field  field:R.pmask  arg:u8  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.pmaskfld  field:R.pmask  filter_print:N  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["pmaskfld R.pmask: out of bits: 9 members in a 8-bit mask"]
+
+-- `filter_print:Y` is not generated.
+#guard ((readDb ("dmmeta.ctype  ctype:R  comment:\"\"\n" ++
+    "dmmeta.field  field:R.pmask  arg:u32  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.pmaskfld  field:R.pmask  filter_print:Y  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["pmaskfld R.pmask: filter_print:Y is not generated this round"]
+
+-- An array bit set is not generated this round.
+#guard ((readDb ("dmmeta.ctype  ctype:R  comment:\"\"\n" ++
+    "dmmeta.field  field:R.a  arg:u64  reftype:Tary  comment:\"\"\n" ++
+    "dmmeta.fbitset  field:R.a  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["fbitset R.a: not a record for a Tary field"]
+
 end Checks
 end Ssim

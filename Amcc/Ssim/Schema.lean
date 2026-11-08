@@ -249,6 +249,17 @@ def attrHeads : List AttrHead :=
         .ok (.charset (← need t "expr") (← readBool (← need t "charrange")) (← readBool (← need t "calc")))
     , write := fun a => match a with
         | .charset e r c => [⟨"expr", e⟩, ⟨"charrange", if r then "Y" else "N"⟩, ⟨"calc", if c then "Y" else "N"⟩]
+        | _ => [] }
+  -- card `tier5-triage`
+  , { head := "dmmeta.fbitset", tag := .fbitset
+    , read := fun _ => .ok .fbitset
+    , write := fun _ => [] }
+  , { head := "dmmeta.pmaskfld", tag := .pmaskfld
+    , read := fun t => do
+        let fp ← match t.get? "filter_print" with | some v => readBool v | none => .ok false
+        .ok (.pmaskfld fp)
+    , write := fun a => match a with
+        | .pmaskfld fp => [⟨"filter_print", if fp then "Y" else "N"⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the

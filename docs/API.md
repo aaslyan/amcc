@@ -1190,3 +1190,46 @@ expression names, by `decide`), `<f>_fits` and `<f>_Match`:
 | Theorem | Call | Result |
 | --- | --- | --- |
 | `Charset.match_spec` | `Match(ch)`, the runs' ends below `2^32` (`Fits`) | `decide (Has rs ch.toNat)`, memory unchanged |
+
+## `Bitset` over one word, and `Pmask` (`Amcc.Gen.Bitset`, `Amcc.Gen.Pmask`, `Amcc/Gen/Bitset.lean`, `BitsetProof.lean`; card `tier5-triage`)
+
+A `dmmeta.fbitset` (or `dmmeta.pmaskfld`) record on an integer `Val` field
+of type `t` (`u8`, `u32`, `u64`; width `W`) makes it a bit set (a `Bs`: `c`,
+`t`; `Valid`: `t ≠ bool`, decided per field). On the word's value
+`s < 2^W`, bit `i` is `getN s i = s.testBit (i % W)`; `setN`, `clrN`,
+`putN … v`, `orvN … v` set, clear, make `v`, or or-in bit `i % W`;
+`cnt s W` counts the bits set; `supN s W` is one past the highest. `ofN t n`
+is `Bitfld`'s scalar of type `t` for `n`. Every call takes the owner
+(`OwnerAt`, `argsV`, as every field function) except `N` and `Nbits`.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `n_spec`, `nbits_spec` | `N()`, `Nbits()` | `1`, `W` | unchanged |
+| `qGetBit_spec` | `qGetBit(o, i)` | `getN s i` | unchanged |
+| `getBit_spec` | `GetBit(o, i)` | `i < W && s.testBit i` | unchanged |
+| `qSetBit_spec`, `qClearBit_spec` | `qSetBit(o, i)`, `qClearBit(o, i)` | — | the word `setN s i`, `clrN s i` |
+| `setBit_spec`, `clearBit_spec` | `SetBit(o, i)`, `ClearBit(o, i)` | — | as the `q` forms when `i < W`; unchanged otherwise |
+| `qSetBitVal_spec`, `qOrBitVal_spec` | `(o, i, v)` | — | the word `putN s i v`, `orvN s i v` |
+| `bitsEmptyQ_spec` | `BitsEmptyQ(o)` | `s == 0` | unchanged |
+| `clearBitsAll_spec` | `ClearBitsAll(o)` | — | the word `0` |
+| `orBits_spec`, `clearBits_spec` | `(o, rhs)`, off the root | — | the word `s ||| r`, `s &&& ~r` (`rhs`'s word `r`) |
+| `sum1s_spec` | `Sum1s(o)` | `cnt s W` (as `u64`) | unchanged |
+| `sup_spec` | `Sup(o)` | `supN s W` (as `u32`) | unchanged |
+| `word_writes` | — | — | the writers' footprint is the word |
+
+Laws: `getN_setN`, `getN_clrN`, `getN_putN`, `getN_orvN` (bit `j` after
+each write, in terms of bit `j` before and `i % W = j % W`); `cnt_le`
+(`cnt s k ≤ k`); `supN_above` (no bit at or above `supN s k`, below `k`, is
+set), `supN_top` (bit `supN s k - 1` is set when `supN s k > 0`);
+`setN_lt`, `clrN_lt`, `putN_lt`, `orvN_lt` (the word stays below `2^W`).
+
+A presence mask (`dmmeta.pmaskfld`) is such a bit set; member `k` of its
+ctype's fields (all but a `Base` and the masks, in order) owns bit `k` (a
+`Pm`: `b`, `m`, `bit`, `nm`; `Valid`: `b.Valid ∧ bit < W`). `nm` is
+`Present` for a mask named `pmask`, else the mask's name in camel case.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `Pmask.presentQ_spec` | `<O>_<m>_<nm>Q(o)` | `s.testBit bit` | unchanged |
+| `Pmask.setPresent_spec` | `<O>_<m>_Set<nm>(o)` | — | the mask `s ||| 2^bit` |
+| `Pmask.getBit_spec` | `<O>_<m>_<nm>_GetBit()` | `bit` (as `u32`) | unchanged |
