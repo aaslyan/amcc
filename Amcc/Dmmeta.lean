@@ -316,6 +316,8 @@ inductive AttrTag where
   | fbitset
   /-- `dmmeta.pmaskfld` — an integer `Val` field is a presence mask (card `tier5-triage`). -/
   | pmaskfld
+  /-- `dmmeta.fsort` — an array field gets sort functions by a field of its element (card `t5c`). -/
+  | fsort
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -340,6 +342,7 @@ def AttrTag.name : AttrTag → String
   | charset  => "charset"
   | fbitset  => "fbitset"
   | pmaskfld => "pmaskfld"
+  | fsort    => "fsort"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -399,6 +402,8 @@ inductive AttrData where
   | fbitset
   /-- `filter_print:` (card `tier5-triage`). -/
   | pmaskfld (filterPrint : Bool)
+  /-- `sorttype:` as written, and `sortfld:` split (card `t5c`). -/
+  | fsort    (sorttype : String) (ctype field : Ident)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -416,6 +421,7 @@ def AttrData.tag : AttrData → AttrTag
   | .charset ..  => .charset
   | .fbitset     => .fbitset
   | .pmaskfld .. => .pmaskfld
+  | .fsort ..    => .fsort
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -444,6 +450,18 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Charset  => some .charset
   | _         => none
 
+/-- card `t5c`: a `dmmeta.ccmp` record — `ctype` gets `Cmp` and `Eq`; with
+`order:Y` also `Lt` and `Update`, with `minmax:Y` also `Min`, `Max`,
+`UpdateMin`, `UpdateMax`. `genop:` and `comment:` are carried for the round
+trip; `extrn:Y` is rejected by the reader. -/
+structure Ccmp where
+  ctype : Ident
+  genop : Bool := true
+  order : Bool := false
+  minmax : Bool := false
+  comment : String := ""
+  deriving DecidableEq, Repr, Inhabited, BEq
+
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
 a layout-carrying field may only name a ctype declared earlier. -/
 structure Db where
@@ -457,6 +475,11 @@ structure Db where
   read:Y print:Y` record: read from and printed as one ssim line (card
   `ssim-read`). -/
   cfmts  : List Ident := []
+  /-- card `t5c`: the `dmmeta.ccmp` records, in file order. -/
+  ccmps  : List Ccmp := []
+  /-- card `t5c`: the ctypes with a `dmmeta.chash` record (`hashtype:` other
+  than `Extern`): they get `Hash`. -/
+  chashes : List Ident := []
   deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace Db
@@ -877,6 +900,10 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
         else [s!"{owner}.{fname}: charset expr has a character past 127 (amc reads them as signed)"]
   -- card `tier5-triage`: the word, the members and `filter_print`, by `checkRecords`
   | .fbitset | .pmaskfld _ => []
+  -- card `t5c`: the sort type here, the field by `checkRecords`
+  | .fsort ty _ _ =>
+      if ty == "InsertionSort" || ty == "HeapSort" || ty == "QuickSort" then []
+      else [s!"{owner}.{fname}: fsort sorttype {ty} is not InsertionSort, HeapSort or QuickSort"]
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1180,6 +1207,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   -- card `tier5-triage`: a bit set and a presence mask are one integer word
   | .fbitset, r => r == .Val
   | .pmaskfld, r => r == .Val
+  -- card `t5c`: an array of pointers (a `Tary` of rows is a follow-up)
+  | .fsort, r => r == .Ptrary
 
 /-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
 def bitfldBits : CSubset.ScalarTy → Nat
@@ -1304,6 +1333,16 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         ++ (if f.reftype == .Ptrary && !d.ptraryUnique a.ctype a.field then
               [s!"{loc}: an xref over a unique:N Ptrary is not generated (the row has no membership flag)"]
             else [])
+      -- card `t5c`: a field of the element, read as a number; not a heap-like array
+      | .fsort _ c x =>
+        (if c == f.arg then [] else [s!"{loc}: sort field {c}.{x} is not a field of {f.arg}"])
+        ++ (match d.field? c x with
+            | some g => if g.arg == "i64" then [s!"{loc}: sort field {c}.{x} is an i64 (sorted unsigned)"] else []
+            | none => [])
+        ++ (match scalarField d c x with
+            | some _ => []
+            | none => [s!"{loc}: sort field {c}.{x} is not a scalar field"])
+        ++ (if d.ptraryHeap a.ctype a.field then [s!"{loc}: a heap-like Ptrary is not sorted"] else [])
 
 /-- Every record against the schema, and no field described twice by one
 table. -/

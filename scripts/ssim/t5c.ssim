@@ -1,0 +1,34 @@
+dmmeta.ctype  ctype:Db    comment:"Root: pools of keys and of books; the books sorted three ways"
+dmmeta.ctype  ctype:Key   comment:"A composite key: compared field by field, hashed"
+dmmeta.ctype  ctype:Flag  comment:"A one-field key, Cmp and Eq only"
+dmmeta.ctype  ctype:Book  comment:"A book of keys"
+
+dmmeta.field  field:Db.key_pool   arg:Key   reftype:Tpool   comment:"Keys"
+dmmeta.field  field:Db.flag_pool  arg:Flag  reftype:Tpool   comment:"Flags"
+dmmeta.field  field:Db.book_pool  arg:Book  reftype:Tpool   comment:"Books"
+dmmeta.field  field:Db.c_bya      arg:Key   reftype:Ptrary  comment:"Keys by a (insertion sort)"
+
+dmmeta.field  field:Key.a     arg:u32   reftype:Val  comment:"First"
+dmmeta.field  field:Key.b     arg:u8    reftype:Val  comment:"Second"
+dmmeta.field  field:Key.c     arg:u64   reftype:Val  comment:"Third"
+dmmeta.field  field:Key.d     arg:bool  reftype:Val  comment:"Last"
+
+dmmeta.field  field:Flag.on   arg:bool  reftype:Val  comment:""
+
+dmmeta.field  field:Book.id      arg:u64   reftype:Val     comment:""
+dmmeta.field  field:Book.c_byc   arg:Key   reftype:Ptrary  comment:"Keys by c (quick sort), unique:N"
+dmmeta.field  field:Book.c_byb   arg:Key   reftype:Ptrary  comment:"Keys by b (heap sort)"
+
+dmmeta.ptrary  field:Db.c_bya     unique:Y  heaplike:N
+dmmeta.ptrary  field:Book.c_byc   unique:N  heaplike:N
+dmmeta.ptrary  field:Book.c_byb   unique:Y  heaplike:N
+
+dmmeta.fsort  field:Db.c_bya    sorttype:InsertionSort  sortfld:Key.a  comment:""
+dmmeta.fsort  field:Book.c_byc  sorttype:QuickSort      sortfld:Key.c  comment:""
+dmmeta.fsort  field:Book.c_byb  sorttype:HeapSort       sortfld:Key.b  comment:""
+
+dmmeta.ccmp  ctype:Key   extrn:N  genop:Y  order:Y  minmax:Y  comment:""
+dmmeta.ccmp  ctype:Flag  extrn:N  genop:Y  order:N  minmax:N  comment:""
+dmmeta.chash  ctype:Key  hashtype:CRC32  comment:""
+
+amcc.root  ctype:Db  comment:""
