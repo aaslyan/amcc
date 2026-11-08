@@ -1029,3 +1029,30 @@ three unverified links in a chain whose middle is machine-checked.
   emits them, and `First`/`Last`, only for `heaplike:Y`, and so does AMCC.
 - Not generated: `Getary` (an `aryptr<E*>`; CSubset's span is of bytes),
   `Uninit` (AMCC runs no destructors).
+
+### 4.22 Cursors (card `cursors`)
+
+- A cursor is a C struct `<O>_<f>_<k>` passed by pointer to
+  `<O>_<f>_<k>_Reset(curs, parent)`, `_ValidQ`, `_Next`, `_Access`; `Access`
+  returns the element's pointer (`amc`: a reference). Under the root `Reset`
+  takes no parent, as every AMCC root function.
+- `delcurs` is emitted for every `Llist` (`amc`: with a `dmmeta.fcurs`
+  record); with no current row, `Reset` and `Next` leave `next` as it was, as
+  `amc`'s.
+- `Ptrary`, `Tary` and `Bheap.unordcurs` keep the owner and call `N` and
+  `qFind`, where `amc` copies the element pointer and the count at `Reset`:
+  the same walk while the array is not changed, which is all `amc` promises.
+  A `Bheap` gets `qFind` (`Ptrary`'s; the block is the same) for it.
+- `Thash.curs` keeps the current bucket and row, where `amc` keeps a pointer
+  to the link (`T **prow`): CSubset has no pointer into a pointer field. The
+  advance over empty buckets is an internal `Scan(i)`. With no bucket array
+  (AMCC's empty hash; `amc` always has 4) the walk is empty.
+- Every cursor function reads the structure before it writes the cursor
+  (`amc`'s `Llist.delcurs` writes `row` before reading `next`), so that a
+  call's result does not depend on where the cursor lives.
+- Not generated: `Ptrary.oncecurs` (`Reset` empties the array while the rows
+  not yet visited keep their flags; no representation holds during the walk,
+  and an insert in the body overwrites what the walk still reads), `Bheap.curs`
+  (the sorted cursor owns a copy of the heap freed by its destructor; AMCC
+  runs no destructors; the walk in key order is `First`/`RemoveFirst`). No
+  cursor for the open hash (`Ohash`).

@@ -12,7 +12,7 @@
 | reference template | the readers of each reftype (`N`, `qFind`, `First`, `Next`), called by the cursor; `Thash`'s `Chain`/`Bk` for the bucket walk |
 | shared files touched | `Gen/Schema.lean` (`cursEmit`, the structs and functions appended), `Gen/Statements.lean` (`cursTerm`, the cursor ops and sections), `Gen/Fuzz.lean` (the `walk` operation), `scripts/randschema.py` (none needed: every drawn index gets cursors), `docs/API.md`, `docs/DIVERGENCE.md` §4.22 |
 | budget | S1–S2 1 h, S3 0.5 h, S4 4 h, S5 1 h |
-| status | `S0` |
+| status | `proved` (2026-11-07; report `docs/port/reports/cursors.md`) |
 
 ## 1. Scope
 
@@ -141,11 +141,11 @@ fuzzer's `walk` compares the whole walk with the semantics').
 
 ## 7. Acceptance checklist
 
-- [ ] rows `proved` / `excluded` as §0
-- [ ] every theorem in §5, no `sorry`/new `axiom`
-- [ ] gates
-- [ ] `docs/API.md`, `docs/DIVERGENCE.md` §4.22
-- [ ] report
+- [x] rows `proved` / `excluded` as §0
+- [x] every theorem in §5, no `sorry`/new `axiom`
+- [x] gates
+- [x] `docs/API.md`, `docs/DIVERGENCE.md` §4.22
+- [x] report
 
 ## 8. Files to read
 
