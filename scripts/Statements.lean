@@ -204,7 +204,9 @@ def cursorsSpecs : List Name :=
 /-- card `tier3-last`: `Bheap`'s `Cascdel` (`Gen/CascdelBheap.lean`) and `Tary`'s element-span
 functions (`Gen/TarySpan.lean`). -/
 def tier3LastSpecs : List Name :=
-  [``Amcc.Gen.Cascdel.bheap_after]
+  [``Amcc.Gen.Cascdel.bheap_after, ``Amcc.Gen.Tary.getary_spec, ``Amcc.Gen.Tary.addary_alias,
+   ``Amcc.Gen.Tary.addary_spec, ``Amcc.Gen.Tary.insary_alias, ``Amcc.Gen.Tary.insary_spec,
+   ``Amcc.Gen.Tary.setary2_alias, ``Amcc.Gen.Tary.setary2_spec]
 
 def isSpec (n : Name) : Bool :=
   tier3LastSpecs.contains n ||   -- card `tier3-last`

@@ -202,10 +202,72 @@ def restFuns : List FunDef :=
    allocNValDef c structs, allocNAtDef c structs, allocAtDef c]
   ++ (if c.glob.isNone then [setaryDef c structs] else [])
 
+/-! ### Element spans (card `tier3-last`)
+
+`amc`'s `algo::aryptr<E>` is a pointer and a count. Here it is the two
+values: a pointer to an element array (`E (*)[…]`, the type of `elems`) and a
+`u32` count. CSubset has no pointer arithmetic, so such a pointer is always
+to the start of an array: what `Getary` returns (another owner's `elems`).
+`Addary` is `AllocN` then a copy of the source's rows into the new ones,
+`Insary` is `AllocNAt` then the same copy, `Setary2` is `RemoveAll` then
+`Addary`. A non-empty source that is this array's own block traps
+(`trapAlias`, `amc`'s `tary_alias`). -/
+
+/-- The trap an aliasing copy stops with (`amc`'s `FatalErrorExit("tary_alias")`). -/
+def trapAlias : Nat := 8
+
+/-- The source type: a pointer to an element array. -/
+def spanT : ValTy := .ptr (arrTy c)
+
+/-- `Getary()`: the array, as `elems` (`NULL` before the first growth); its
+count is `N()`. -/
+def getaryDef : FunDef := c.fnP "Getary" [] (some (spanT c)) [] [ret (c.rpf "elems")]
+
+/-- A non-empty source that is this array's block traps. -/
+def aliasChk : Stmt :=
+  when (lt (u32l 0) (rv "n_elems")) [when (eq (rv "rhs") (c.rpf "elems")) [.trap trapAlias]]
+
+/-- The copy loop's body: `rhs`'s element `_t` into element `_at + _t`. -/
+def fillBody : List Stmt :=
+  [set (lv "_d") (add (rv "_at") (rv "_t"))] ++ copyAt structs (at_ "_a" "_d") (at_ "rhs" "_t") (.strct c.elem)
+
+def spanLs : List LocalDef := [u32L "_at", u32L "_t", u32L "_d", ptrL "_r" c.elem, arrL c "_a"]
+def insaryLs : List LocalDef := [u32L "_at", u32L "_t", u32L "_d", arrL c "_a"]
+
+/-- `Addary(rhs, n_elems)`: the first inserted element (`NULL` when none). -/
+def addaryDef : FunDef :=
+  c.fnP "Addary" [("rhs", spanT c), ("n_elems", .scalar .u32)] (some c.eT) (spanLs c)
+    [ aliasChk c
+    , set (lv "_at") (c.rpf "n")
+    , callTo "_r" (c.fn "AllocN") (c.args ++ [rv "n_elems"])
+    , set (lv "_a") (c.rpf "elems")
+    , .forN "_t" (.var "n_elems") (blk (fillBody c structs))
+    , ret (rv "_r") ]
+
+/-- `Insary(rhs, n_elems, at)`: trap 6 when `at > n`, as `AllocNAt`. -/
+def insaryDef : FunDef :=
+  c.fnP "Insary" [("rhs", spanT c), ("n_elems", .scalar .u32), ("at", .scalar .u32)] none (insaryLs c)
+    [ aliasChk c
+    , set (lv "_at") (rv "at")
+    , call (c.fn "AllocNAt") (c.args ++ [rv "n_elems", rv "at"])
+    , set (lv "_a") (c.rpf "elems")
+    , .forN "_t" (.var "n_elems") (blk (fillBody c structs)) ]
+
+/-- `Setary2(rhs, n_elems)` (`amc`'s `Setary(const aryptr &)`), row-owned only, as `amc`. -/
+def setary2Def : FunDef :=
+  c.fnP "Setary2" [("rhs", spanT c), ("n_elems", .scalar .u32)] none []
+    [ call (c.fn "RemoveAll") c.args
+    , call (c.fn "Addary") (c.args ++ [rv "rhs", rv "n_elems"]) ]
+
+def spanFuns : List FunDef :=
+  [getaryDef c, addaryDef c structs, insaryDef c structs]
+  ++ (if c.glob.isNone then [setary2Def c] else [])
+
 def emit : Emit where
   ownerFields := [(c.pfN "elems", .ptr (arrTy c)), (c.pfN "n", .scalar .u32), (c.pfN "max", .scalar .u32)]
   funs := [absReserveDef c structs, reserveDef c, allocDef c structs, nDef c, qFindDef c, findDef c,
            removeAllDef c] ++ restFuns c structs
+           ++ spanFuns c structs   -- card `tier3-last`
 
 end Tary
 
