@@ -200,6 +200,19 @@ def main():
             if brnd.random() < 0.5:
                 attrs.append(f"dmmeta.cascdel  field:{o}.{name}  comment:\"\"")
 
+    # card `tier5-triage`: a one-word bit set, and a presence mask over a row's
+    # fields (u64: a bit per field), from an eighth stream; before the tails
+    # (a Varlen is last on its row)
+    qrnd = random.Random(seed * 104729 + 17)
+    if qrnd.random() < 0.5:
+        o = qrnd.choice(rows + ["Root"])
+        fields.append((o, "bset", qrnd.choice(["u64", "u32", "u8"]), "Val"))
+        attrs.append(f"dmmeta.fbitset  field:{o}.bset  comment:\"\"")
+    if qrnd.random() < 0.4:
+        o = qrnd.choice(rows)
+        fields.append((o, "pmask", "u64", "Val"))
+        attrs.append(f"dmmeta.pmaskfld  field:{o}.pmask  filter_print:N  comment:\"\"")
+
     # card `varlen`: a byte tail, last on its row, from a third stream
     vrnd = random.Random(seed * 104729 + 3)
     for r in rows:

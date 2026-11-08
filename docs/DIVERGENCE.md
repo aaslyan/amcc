@@ -1116,8 +1116,8 @@ three unverified links in a chain whose middle is machine-checked.
   `Sum1s` and `Sup` loop over the `W` bits where `amc` calls
   `algo::u64_Count1s` and `u64_BitScanReverse`. `N` and `Nbits` return
   `u32` (`amc`: `int`) and take no parent (they read none; a fixed
-  `Inlary`'s `N` is the same); `amc`'s `Nbits` is named so in C as in `amc`.
-  `Sup` returns `u32` (`amc`: `i32`, never negative).
+  `Inlary`'s `N` is the same); `NBits` is printed `Nbits`, as `amc`'s
+  prototype names it. `Sup` returns `u32` (`amc`: `i32`, never negative).
 - `qFind` is not generated: for one word it is a C++ reference to the field.
   `OrBits`/`ClearBits` are not generated under the root, as in `amc`.
 - `Pmask`: members are `amc`'s default (every field but a `Base` and the

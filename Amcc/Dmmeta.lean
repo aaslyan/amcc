@@ -842,10 +842,8 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   | .cascdel => []
   -- card `tier3-small`: the run's place in its source, by `checkRecords`
   | .bitfld _ w _ _ => if 0 < w then [] else [s!"{owner}.{fname}: bitfld width 0"]
-  -- card `tier5-triage`: the word and the members, by `checkRecords`
-  | .fbitset => []
-  | .pmaskfld fp =>
-      if fp then [s!"{owner}.{fname}: pmaskfld filter_print:Y is not generated this round"] else []
+  -- card `tier5-triage`: the word, the members and `filter_print`, by `checkRecords`
+  | .fbitset | .pmaskfld _ => []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1235,6 +1233,8 @@ def checkRecord (d : Db) (a : Attr) : List String :=
             | none => [s!"{loc}: a Bitfld's arg must be a scalar"])
       -- card `tier5-triage`: one integer word; a mask has a bit per member
       | .fbitset | .pmaskfld _ =>
+        (if a.data == .pmaskfld true then [s!"{loc}: filter_print:Y is not generated this round"] else [])
+        ++ if f.reftype != .Val then [] else
         match scalarField d a.ctype a.field with
         | some .bool | none => [s!"{loc}: a bit set's word must be an integer field (u8, u32, u64)"]
         | some t =>
