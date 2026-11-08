@@ -20,6 +20,8 @@ import Amcc.Templates.Varlen
 import Amcc.Templates.Fbuf
 import Amcc.Templates.Ssim
 import Amcc.Gen.Fconst
+import Amcc.Gen.Msgs
+import Amcc.Gen.Kafka
 
 /-!
 # A whole schema into one translation unit
@@ -190,6 +192,7 @@ def generated : Reftype → Bool
   | .Lary => true   -- card `lary`
   | .Bitfld => true   -- card `tier3-small`
   | .Charset => true   -- card `tier4`
+  | .Opt => true   -- card `t6c`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -366,6 +369,8 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     let nm := Templates.Fbuf.names c.owner c.fld
     .ok { ownerFields := Templates.Fbuf.ownerFields nm n
           funs := Templates.Fbuf.defsFor nm c.owner k n input }
+  -- card `t6c`: the record inline on the owner; its functions are the message's (`Gen/Msgs.lean`)
+  | .Opt => .ok { ownerFields := Msgs.ownerField d ix.field }
   | r => .error s!"{ix.ownerName}.{ix.field.name}: reftype {r.name} is not generated this round"
 
 /-- The xrefs over each element ctype, in file order of their records. -/
@@ -541,6 +546,8 @@ def genSchema (d0 : Db) : Except String Program := do
   let curs := ixs.filterMap (cursEmit full)   -- card `cursors`
   let ccs ← ccmps full   -- card `t5c`
   let fcs := fconstFields full   -- card `t5a`
+  let mgs ← Msgs.resolve full   -- card `t6c`
+  let kfs ← Kafka.resolve full   -- card `t6c`
   let p : Program :=
     { structs := structs ++ curs.flatMap (·.structs)
     , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
@@ -551,6 +558,7 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ ccs.flatMap Ccmp.funs   -- card `t5c`
         ++ ssim
         ++ fcs.flatMap Fconst.defs   -- card `t5a`
+        ++ mgs.flatMap Msgs.defs ++ kfs.flatMap Kafka.defs   -- card `t6c`
     , consts := fcs.flatMap Fconst.consts }
   -- card `t5a`: a constant's name is no other C name
   let cnames := p.consts.map (·.name)
