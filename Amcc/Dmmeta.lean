@@ -1107,6 +1107,7 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   -- card `cascdel`
   -- (card `tier3-small`: and a `Ptr` under an xref)
   | .cascdel, r => r == .Llist || r == .Thash || r == .Ptrary || r == .Ptr
+      || r == .Atree || r == .Rbtree   -- card `tier4`
   -- card `tier3-small`
   | .bitfld, r => r == .Bitfld
 

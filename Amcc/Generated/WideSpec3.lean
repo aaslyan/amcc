@@ -39,6 +39,14 @@ theorem Slot_rb_fill_lk_N : lookupFun program (tr_Slot_rb_fill.c.fn "N") = .ok (
 theorem Slot_rb_fill_lk_EmptyQ : lookupFun program (tr_Slot_rb_fill.c.fn "EmptyQ") = .ok (Rbtree.emptyQDef tr_Slot_rb_fill.c) := by rfl
 theorem Slot_rb_fill_lk_FirstGe : lookupFun program (tr_Slot_rb_fill.c.fn "FirstGe") = .ok (Rbtree.firstGeDef tr_Slot_rb_fill.c tr_Slot_rb_fill.kt) := by rfl
 theorem Slot_rb_fill_lk_Find : lookupFun program (tr_Slot_rb_fill.c.fn "Find") = .ok (Rbtree.findDef tr_Slot_rb_fill.c tr_Slot_rb_fill.key tr_Slot_rb_fill.kt) := by rfl
+theorem Slot_rb_fill_lk_ElemLt : lookupFun program (tr_Slot_rb_fill.c.fn "ElemLt") = .ok (Rbtree.elemLtDef tr_Slot_rb_fill.c tr_Slot_rb_fill.key) := by rfl
+theorem Slot_rb_fill_lk_RemoveFirst : lookupFun program (tr_Slot_rb_fill.c.fn "RemoveFirst") = .ok (Rbtree.removeFirstDef tr_Slot_rb_fill.c) := by rfl
+theorem Slot_rb_fill_lk_LastLt : lookupFun program (tr_Slot_rb_fill.c.fn "LastLt") = .ok (Rbtree.lastLtDef tr_Slot_rb_fill.c tr_Slot_rb_fill.kt) := by rfl
+theorem Slot_rb_fill_lk_RemoveAll : lookupFun program (tr_Slot_rb_fill.c.fn "RemoveAll") = .ok (Rbtree.removeAllDef tr_Slot_rb_fill.c) := by rfl
+theorem Slot_rb_fill_lk_curs_Reset : lookupFun program (tr_Slot_rb_fill.c.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Slot_rb_fill "curs" false) := by rfl
+theorem Slot_rb_fill_lk_curs_ValidQ : lookupFun program (tr_Slot_rb_fill.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Slot_rb_fill "curs") := by rfl
+theorem Slot_rb_fill_lk_curs_Access : lookupFun program (tr_Slot_rb_fill.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Slot_rb_fill "curs") := by rfl
+theorem Slot_rb_fill_lk_curs_Next : lookupFun program (tr_Slot_rb_fill.c.fn "curs_Next") = .ok (Curs.lNextDef ctx_Slot_rb_fill "curs" false) := by rfl
 
 theorem Slot_rb_fill_names : RbtreeC.TreeNamesOk program tr_Slot_rb_fill :=
   Rbtree.treeNamesOk Slot_rb_fill_lk_RotateLeft Slot_rb_fill_lk_RotateRight Slot_rb_fill_lk_InsertFixup Slot_rb_fill_lk_Place Slot_rb_fill_lk_Transplant Slot_rb_fill_lk_FirstImpl Slot_rb_fill_lk_RemoveFixup Slot_rb_fill_lk_TreeRemove Slot_rb_fill_lk_LowerBound
@@ -98,9 +106,56 @@ theorem Slot_rb_fill_Find : ∀ {m : Mem} {o : Path} {zs : List Path},
     type_of% (Rbtree.rep_find (t := tr_Slot_rb_fill) (m := m) (o := o) (zs := zs) (p := program) Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_Find) :=
   Rbtree.rep_find Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_Find
 
+/-- `Slot_rb_fill_ElemLt`: `Rbtree.rep_elemLt` for this field. -/
+theorem Slot_rb_fill_ElemLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_elemLt (t := tr_Slot_rb_fill) (m := m) (o := o) (zs := zs) (p := program) Slot_rb_fill_lk_ElemLt) :=
+  Rbtree.rep_elemLt Slot_rb_fill_lk_ElemLt
+
+/-- `Slot_rb_fill_RemoveFirst`: `Rbtree.rep_removeFirst` for this field. -/
+theorem Slot_rb_fill_RemoveFirst : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeFirst (t := tr_Slot_rb_fill) (m := m) (o := o) (zs := zs) (p := program) Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove Slot_rb_fill_lk_RemoveFirst) :=
+  Rbtree.rep_removeFirst Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove Slot_rb_fill_lk_RemoveFirst
+
+/-- `Slot_rb_fill_LastLt`: `Rbtree.rep_lastLt` for this field. -/
+theorem Slot_rb_fill_LastLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_lastLt (t := tr_Slot_rb_fill) (m := m) (o := o) (zs := zs) (p := program) Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_LastLt) :=
+  Rbtree.rep_lastLt Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_LastLt
+
+/-- `Slot_rb_fill_RemoveAll`: `Rbtree.rep_removeAll` for this field. -/
+theorem Slot_rb_fill_RemoveAll : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeAll (t := tr_Slot_rb_fill) (m := m) (o := o) (zs := zs) (p := program) Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove Slot_rb_fill_lk_RemoveFirst Slot_rb_fill_lk_RemoveAll) :=
+  Rbtree.rep_removeAll Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove Slot_rb_fill_lk_RemoveFirst Slot_rb_fill_lk_RemoveAll
+
 /-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
 theorem Slot_rb_fill_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp tr_Slot_rb_fill o zs) (fun m => tr_Slot_rb_fill.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+/-! ### `Slot.rb_fill`'s cursors (card `cursors`) -/
+
+theorem Slot_rb_fill_ck_curs_Reset : lookupFun program (Curs.fnN tr_Slot_rb_fill.c "curs" "Reset") = .ok (Curs.lResetDef tr_Slot_rb_fill.c "curs" false) := by rfl
+theorem Slot_rb_fill_ck_curs_ValidQ : lookupFun program (Curs.fnN tr_Slot_rb_fill.c "curs" "ValidQ") = .ok (Curs.lValidQDef tr_Slot_rb_fill.c "curs") := by rfl
+theorem Slot_rb_fill_ck_curs_Access : lookupFun program (Curs.fnN tr_Slot_rb_fill.c "curs" "Access") = .ok (Curs.lAccessDef tr_Slot_rb_fill.c "curs") := by rfl
+theorem Slot_rb_fill_ck_curs_Next : lookupFun program (Curs.fnN tr_Slot_rb_fill.c "curs" "Next") = .ok (Curs.lNextDef tr_Slot_rb_fill.c "curs" false) := by rfl
+
+/-- `Slot_rb_fill_curs_Reset`: `Rbtree.rReset_spec` for this field. -/
+theorem Slot_rb_fill_curs_Reset : type_of% (@Rbtree.rReset_spec tr_Slot_rb_fill "curs" program Slot_rb_fill_ck_curs_Reset Slot_rb_fill_lk_First) :=
+  @Rbtree.rReset_spec tr_Slot_rb_fill "curs" program Slot_rb_fill_ck_curs_Reset Slot_rb_fill_lk_First
+
+/-- `Slot_rb_fill_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Slot_rb_fill_curs_ValidQ : type_of% (@Curs.lValidQ_spec tr_Slot_rb_fill.c "curs" program Slot_rb_fill_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec tr_Slot_rb_fill.c "curs" program Slot_rb_fill_ck_curs_ValidQ
+
+/-- `Slot_rb_fill_curs_Access`: `lAccess_spec` for this field. -/
+theorem Slot_rb_fill_curs_Access : type_of% (@Curs.lAccess_spec tr_Slot_rb_fill.c "curs" program Slot_rb_fill_ck_curs_Access) :=
+  @Curs.lAccess_spec tr_Slot_rb_fill.c "curs" program Slot_rb_fill_ck_curs_Access
+
+/-- `Slot_rb_fill_curs_Next`: `Rbtree.rNext_spec` for this field. -/
+theorem Slot_rb_fill_curs_Next : type_of% (@Rbtree.rNext_spec tr_Slot_rb_fill "curs" program Slot_rb_fill_ck_curs_Next Slot_rb_fill_lk_Next) :=
+  @Rbtree.rNext_spec tr_Slot_rb_fill "curs" program Slot_rb_fill_ck_curs_Next Slot_rb_fill_lk_Next
+
+/-- `Slot_rb_fill_curs_keeps`: `Rbtree.rkeeps` for this field. -/
+theorem Slot_rb_fill_curs_keeps : type_of% (@Rbtree.rkeeps tr_Slot_rb_fill) :=
+  @Rbtree.rkeeps tr_Slot_rb_fill
 
 end Generated.wide

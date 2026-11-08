@@ -299,6 +299,36 @@ def findDef : FunDef :=
     , when (notN c "_r") [when (eq (rf "_r" key) (rv "key")) [ret (rv "_r")]]
     , ret c.enul ]
 
+/-! ## card `tier4`: the rest of `amc`'s `Atree` API -/
+
+/-- `bool ElemLt(a, b)`: `a`'s key below `b`'s (`amc`'s also takes the parent,
+and ignores it). -/
+def elemLtDef : FunDef :=
+  c.fnR "ElemLt" [("a", c.eT), ("b", c.eT)] (some (.scalar .bool)) [] [ret (lt (rf "a" key) (rf "b" key))]
+
+/-- `E *RemoveFirst()`: the first row, taken out; `NULL` if none (`amc`'s
+returns nothing). -/
+def removeFirstDef : FunDef :=
+  c.fnP "RemoveFirst" [] (some c.eT) [ptrL "_r" c.elem]
+    [ set (lv "_r") (c.rpf "head")
+    , when (notN c "_r") [call (c.fn "Remove") (c.args ++ [rv "_r"])]
+    , ret (rv "_r") ]
+
+/-- `E *LastLt(key)`: the last row whose key is below `key` — the row before
+the lower bound, or the last row when there is none. -/
+def lastLtDef : FunDef :=
+  c.fnP "LastLt" [("key", .scalar kt)] (some c.eT) [ptrL "_r" c.elem]
+    [ callTo "_r" (c.fn "LowerBound") [pa, rv "key"]
+    , when (isN c "_r") [ret (c.rpf "tail")]
+    , ret (rf "_r" (P c)) ]
+
+/-- `void RemoveAll()`: `RemoveFirst` as many times as the tree holds rows
+(`amc` clears every row's links by a recursive walk). -/
+def removeAllDef : FunDef :=
+  c.fnP "RemoveAll" [] none [u32L "_k", u32L "_i"]
+    [ set (lv "_k") (c.rpf "n")
+    , .forN "_i" (.var "_k") (blk [call (c.fn "RemoveFirst") c.args]) ]
+
 def emit : Emit where
   ownerFields := [(c.pfN "root", .ptr (.strct c.elem)), (c.pfN "n", .scalar .u32),
                   (c.pfN "head", .ptr (.strct c.elem)), (c.pfN "tail", .ptr (.strct c.elem))]
@@ -308,6 +338,8 @@ def emit : Emit where
   funs := [rotDef c true, rotDef c false, insFixDef c, placeDef c key, transplantDef c, minDef c,
            delFixDef c, treeRemoveDef c, lowerBoundDef c key kt, insertImplDef c, removeImplDef c,
            insertDef c, removeDef c, firstDef c, lastDef c, nextDef c, prevDef c, inTreeQDef c,
-           nDef c, emptyQDef c, firstGeDef c kt, findDef c key kt]
+           nDef c, emptyQDef c, firstGeDef c kt, findDef c key kt,
+           -- card `tier4`
+           elemLtDef c key, removeFirstDef c, lastLtDef c kt, removeAllDef c]
 
 end Amcc.Gen.Rbtree

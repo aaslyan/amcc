@@ -39,6 +39,14 @@ theorem Storefront_rb_prod_lk_N : lookupFun program (tr_Storefront_rb_prod.c.fn 
 theorem Storefront_rb_prod_lk_EmptyQ : lookupFun program (tr_Storefront_rb_prod.c.fn "EmptyQ") = .ok (Rbtree.emptyQDef tr_Storefront_rb_prod.c) := by rfl
 theorem Storefront_rb_prod_lk_FirstGe : lookupFun program (tr_Storefront_rb_prod.c.fn "FirstGe") = .ok (Rbtree.firstGeDef tr_Storefront_rb_prod.c tr_Storefront_rb_prod.kt) := by rfl
 theorem Storefront_rb_prod_lk_Find : lookupFun program (tr_Storefront_rb_prod.c.fn "Find") = .ok (Rbtree.findDef tr_Storefront_rb_prod.c tr_Storefront_rb_prod.key tr_Storefront_rb_prod.kt) := by rfl
+theorem Storefront_rb_prod_lk_ElemLt : lookupFun program (tr_Storefront_rb_prod.c.fn "ElemLt") = .ok (Rbtree.elemLtDef tr_Storefront_rb_prod.c tr_Storefront_rb_prod.key) := by rfl
+theorem Storefront_rb_prod_lk_RemoveFirst : lookupFun program (tr_Storefront_rb_prod.c.fn "RemoveFirst") = .ok (Rbtree.removeFirstDef tr_Storefront_rb_prod.c) := by rfl
+theorem Storefront_rb_prod_lk_LastLt : lookupFun program (tr_Storefront_rb_prod.c.fn "LastLt") = .ok (Rbtree.lastLtDef tr_Storefront_rb_prod.c tr_Storefront_rb_prod.kt) := by rfl
+theorem Storefront_rb_prod_lk_RemoveAll : lookupFun program (tr_Storefront_rb_prod.c.fn "RemoveAll") = .ok (Rbtree.removeAllDef tr_Storefront_rb_prod.c) := by rfl
+theorem Storefront_rb_prod_lk_curs_Reset : lookupFun program (tr_Storefront_rb_prod.c.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Storefront_rb_prod "curs" false) := by rfl
+theorem Storefront_rb_prod_lk_curs_ValidQ : lookupFun program (tr_Storefront_rb_prod.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Storefront_rb_prod "curs") := by rfl
+theorem Storefront_rb_prod_lk_curs_Access : lookupFun program (tr_Storefront_rb_prod.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Storefront_rb_prod "curs") := by rfl
+theorem Storefront_rb_prod_lk_curs_Next : lookupFun program (tr_Storefront_rb_prod.c.fn "curs_Next") = .ok (Curs.lNextDef ctx_Storefront_rb_prod "curs" false) := by rfl
 
 theorem Storefront_rb_prod_names : RbtreeC.TreeNamesOk program tr_Storefront_rb_prod :=
   Rbtree.treeNamesOk Storefront_rb_prod_lk_RotateLeft Storefront_rb_prod_lk_RotateRight Storefront_rb_prod_lk_InsertFixup Storefront_rb_prod_lk_Place Storefront_rb_prod_lk_Transplant Storefront_rb_prod_lk_FirstImpl Storefront_rb_prod_lk_RemoveFixup Storefront_rb_prod_lk_TreeRemove Storefront_rb_prod_lk_LowerBound
@@ -98,9 +106,56 @@ theorem Storefront_rb_prod_Find : ∀ {m : Mem} {o : Path} {zs : List Path},
     type_of% (Rbtree.rep_find (t := tr_Storefront_rb_prod) (m := m) (o := o) (zs := zs) (p := program) Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_Find) :=
   Rbtree.rep_find Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_Find
 
+/-- `Storefront_rb_prod_ElemLt`: `Rbtree.rep_elemLt` for this field. -/
+theorem Storefront_rb_prod_ElemLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_elemLt (t := tr_Storefront_rb_prod) (m := m) (o := o) (zs := zs) (p := program) Storefront_rb_prod_lk_ElemLt) :=
+  Rbtree.rep_elemLt Storefront_rb_prod_lk_ElemLt
+
+/-- `Storefront_rb_prod_RemoveFirst`: `Rbtree.rep_removeFirst` for this field. -/
+theorem Storefront_rb_prod_RemoveFirst : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeFirst (t := tr_Storefront_rb_prod) (m := m) (o := o) (zs := zs) (p := program) Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_RemoveImpl Storefront_rb_prod_lk_Remove Storefront_rb_prod_lk_RemoveFirst) :=
+  Rbtree.rep_removeFirst Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_RemoveImpl Storefront_rb_prod_lk_Remove Storefront_rb_prod_lk_RemoveFirst
+
+/-- `Storefront_rb_prod_LastLt`: `Rbtree.rep_lastLt` for this field. -/
+theorem Storefront_rb_prod_LastLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_lastLt (t := tr_Storefront_rb_prod) (m := m) (o := o) (zs := zs) (p := program) Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_LastLt) :=
+  Rbtree.rep_lastLt Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_LastLt
+
+/-- `Storefront_rb_prod_RemoveAll`: `Rbtree.rep_removeAll` for this field. -/
+theorem Storefront_rb_prod_RemoveAll : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeAll (t := tr_Storefront_rb_prod) (m := m) (o := o) (zs := zs) (p := program) Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_RemoveImpl Storefront_rb_prod_lk_Remove Storefront_rb_prod_lk_RemoveFirst Storefront_rb_prod_lk_RemoveAll) :=
+  Rbtree.rep_removeAll Storefront_rb_prod_valid Storefront_rb_prod_names Storefront_rb_prod_lk_RemoveImpl Storefront_rb_prod_lk_Remove Storefront_rb_prod_lk_RemoveFirst Storefront_rb_prod_lk_RemoveAll
+
 /-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
 theorem Storefront_rb_prod_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp tr_Storefront_rb_prod o zs) (fun m => tr_Storefront_rb_prod.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+/-! ### `Storefront.rb_prod`'s cursors (card `cursors`) -/
+
+theorem Storefront_rb_prod_ck_curs_Reset : lookupFun program (Curs.fnN tr_Storefront_rb_prod.c "curs" "Reset") = .ok (Curs.lResetDef tr_Storefront_rb_prod.c "curs" false) := by rfl
+theorem Storefront_rb_prod_ck_curs_ValidQ : lookupFun program (Curs.fnN tr_Storefront_rb_prod.c "curs" "ValidQ") = .ok (Curs.lValidQDef tr_Storefront_rb_prod.c "curs") := by rfl
+theorem Storefront_rb_prod_ck_curs_Access : lookupFun program (Curs.fnN tr_Storefront_rb_prod.c "curs" "Access") = .ok (Curs.lAccessDef tr_Storefront_rb_prod.c "curs") := by rfl
+theorem Storefront_rb_prod_ck_curs_Next : lookupFun program (Curs.fnN tr_Storefront_rb_prod.c "curs" "Next") = .ok (Curs.lNextDef tr_Storefront_rb_prod.c "curs" false) := by rfl
+
+/-- `Storefront_rb_prod_curs_Reset`: `Rbtree.rReset_spec` for this field. -/
+theorem Storefront_rb_prod_curs_Reset : type_of% (@Rbtree.rReset_spec tr_Storefront_rb_prod "curs" program Storefront_rb_prod_ck_curs_Reset Storefront_rb_prod_lk_First) :=
+  @Rbtree.rReset_spec tr_Storefront_rb_prod "curs" program Storefront_rb_prod_ck_curs_Reset Storefront_rb_prod_lk_First
+
+/-- `Storefront_rb_prod_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Storefront_rb_prod_curs_ValidQ : type_of% (@Curs.lValidQ_spec tr_Storefront_rb_prod.c "curs" program Storefront_rb_prod_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec tr_Storefront_rb_prod.c "curs" program Storefront_rb_prod_ck_curs_ValidQ
+
+/-- `Storefront_rb_prod_curs_Access`: `lAccess_spec` for this field. -/
+theorem Storefront_rb_prod_curs_Access : type_of% (@Curs.lAccess_spec tr_Storefront_rb_prod.c "curs" program Storefront_rb_prod_ck_curs_Access) :=
+  @Curs.lAccess_spec tr_Storefront_rb_prod.c "curs" program Storefront_rb_prod_ck_curs_Access
+
+/-- `Storefront_rb_prod_curs_Next`: `Rbtree.rNext_spec` for this field. -/
+theorem Storefront_rb_prod_curs_Next : type_of% (@Rbtree.rNext_spec tr_Storefront_rb_prod "curs" program Storefront_rb_prod_ck_curs_Next Storefront_rb_prod_lk_Next) :=
+  @Rbtree.rNext_spec tr_Storefront_rb_prod "curs" program Storefront_rb_prod_ck_curs_Next Storefront_rb_prod_lk_Next
+
+/-- `Storefront_rb_prod_curs_keeps`: `Rbtree.rkeeps` for this field. -/
+theorem Storefront_rb_prod_curs_keeps : type_of% (@Rbtree.rkeeps tr_Storefront_rb_prod) :=
+  @Rbtree.rkeeps tr_Storefront_rb_prod
 
 end Generated.shop

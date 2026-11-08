@@ -39,6 +39,14 @@ theorem Root_rb_item_lk_N : lookupFun program (tr_Root_rb_item.c.fn "N") = .ok (
 theorem Root_rb_item_lk_EmptyQ : lookupFun program (tr_Root_rb_item.c.fn "EmptyQ") = .ok (Rbtree.emptyQDef tr_Root_rb_item.c) := by rfl
 theorem Root_rb_item_lk_FirstGe : lookupFun program (tr_Root_rb_item.c.fn "FirstGe") = .ok (Rbtree.firstGeDef tr_Root_rb_item.c tr_Root_rb_item.kt) := by rfl
 theorem Root_rb_item_lk_Find : lookupFun program (tr_Root_rb_item.c.fn "Find") = .ok (Rbtree.findDef tr_Root_rb_item.c tr_Root_rb_item.key tr_Root_rb_item.kt) := by rfl
+theorem Root_rb_item_lk_ElemLt : lookupFun program (tr_Root_rb_item.c.fn "ElemLt") = .ok (Rbtree.elemLtDef tr_Root_rb_item.c tr_Root_rb_item.key) := by rfl
+theorem Root_rb_item_lk_RemoveFirst : lookupFun program (tr_Root_rb_item.c.fn "RemoveFirst") = .ok (Rbtree.removeFirstDef tr_Root_rb_item.c) := by rfl
+theorem Root_rb_item_lk_LastLt : lookupFun program (tr_Root_rb_item.c.fn "LastLt") = .ok (Rbtree.lastLtDef tr_Root_rb_item.c tr_Root_rb_item.kt) := by rfl
+theorem Root_rb_item_lk_RemoveAll : lookupFun program (tr_Root_rb_item.c.fn "RemoveAll") = .ok (Rbtree.removeAllDef tr_Root_rb_item.c) := by rfl
+theorem Root_rb_item_lk_curs_Reset : lookupFun program (tr_Root_rb_item.c.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Root_rb_item "curs" false) := by rfl
+theorem Root_rb_item_lk_curs_ValidQ : lookupFun program (tr_Root_rb_item.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Root_rb_item "curs") := by rfl
+theorem Root_rb_item_lk_curs_Access : lookupFun program (tr_Root_rb_item.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Root_rb_item "curs") := by rfl
+theorem Root_rb_item_lk_curs_Next : lookupFun program (tr_Root_rb_item.c.fn "curs_Next") = .ok (Curs.lNextDef ctx_Root_rb_item "curs" false) := by rfl
 
 theorem Root_rb_item_names : RbtreeC.TreeNamesOk program tr_Root_rb_item :=
   Rbtree.treeNamesOk Root_rb_item_lk_RotateLeft Root_rb_item_lk_RotateRight Root_rb_item_lk_InsertFixup Root_rb_item_lk_Place Root_rb_item_lk_Transplant Root_rb_item_lk_FirstImpl Root_rb_item_lk_RemoveFixup Root_rb_item_lk_TreeRemove Root_rb_item_lk_LowerBound
@@ -98,9 +106,56 @@ theorem Root_rb_item_Find : ∀ {m : Mem} {o : Path} {zs : List Path},
     type_of% (Rbtree.rep_find (t := tr_Root_rb_item) (m := m) (o := o) (zs := zs) (p := program) Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_Find) :=
   Rbtree.rep_find Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_Find
 
+/-- `Root_rb_item_ElemLt`: `Rbtree.rep_elemLt` for this field. -/
+theorem Root_rb_item_ElemLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_elemLt (t := tr_Root_rb_item) (m := m) (o := o) (zs := zs) (p := program) Root_rb_item_lk_ElemLt) :=
+  Rbtree.rep_elemLt Root_rb_item_lk_ElemLt
+
+/-- `Root_rb_item_RemoveFirst`: `Rbtree.rep_removeFirst` for this field. -/
+theorem Root_rb_item_RemoveFirst : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeFirst (t := tr_Root_rb_item) (m := m) (o := o) (zs := zs) (p := program) Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove Root_rb_item_lk_RemoveFirst) :=
+  Rbtree.rep_removeFirst Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove Root_rb_item_lk_RemoveFirst
+
+/-- `Root_rb_item_LastLt`: `Rbtree.rep_lastLt` for this field. -/
+theorem Root_rb_item_LastLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_lastLt (t := tr_Root_rb_item) (m := m) (o := o) (zs := zs) (p := program) Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_LastLt) :=
+  Rbtree.rep_lastLt Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_LastLt
+
+/-- `Root_rb_item_RemoveAll`: `Rbtree.rep_removeAll` for this field. -/
+theorem Root_rb_item_RemoveAll : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeAll (t := tr_Root_rb_item) (m := m) (o := o) (zs := zs) (p := program) Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove Root_rb_item_lk_RemoveFirst Root_rb_item_lk_RemoveAll) :=
+  Rbtree.rep_removeAll Root_rb_item_valid Root_rb_item_names Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove Root_rb_item_lk_RemoveFirst Root_rb_item_lk_RemoveAll
+
 /-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
 theorem Root_rb_item_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp tr_Root_rb_item o zs) (fun m => tr_Root_rb_item.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+/-! ### `Root.rb_item`'s cursors (card `cursors`) -/
+
+theorem Root_rb_item_ck_curs_Reset : lookupFun program (Curs.fnN tr_Root_rb_item.c "curs" "Reset") = .ok (Curs.lResetDef tr_Root_rb_item.c "curs" false) := by rfl
+theorem Root_rb_item_ck_curs_ValidQ : lookupFun program (Curs.fnN tr_Root_rb_item.c "curs" "ValidQ") = .ok (Curs.lValidQDef tr_Root_rb_item.c "curs") := by rfl
+theorem Root_rb_item_ck_curs_Access : lookupFun program (Curs.fnN tr_Root_rb_item.c "curs" "Access") = .ok (Curs.lAccessDef tr_Root_rb_item.c "curs") := by rfl
+theorem Root_rb_item_ck_curs_Next : lookupFun program (Curs.fnN tr_Root_rb_item.c "curs" "Next") = .ok (Curs.lNextDef tr_Root_rb_item.c "curs" false) := by rfl
+
+/-- `Root_rb_item_curs_Reset`: `Rbtree.rReset_spec` for this field. -/
+theorem Root_rb_item_curs_Reset : type_of% (@Rbtree.rReset_spec tr_Root_rb_item "curs" program Root_rb_item_ck_curs_Reset Root_rb_item_lk_First) :=
+  @Rbtree.rReset_spec tr_Root_rb_item "curs" program Root_rb_item_ck_curs_Reset Root_rb_item_lk_First
+
+/-- `Root_rb_item_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Root_rb_item_curs_ValidQ : type_of% (@Curs.lValidQ_spec tr_Root_rb_item.c "curs" program Root_rb_item_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec tr_Root_rb_item.c "curs" program Root_rb_item_ck_curs_ValidQ
+
+/-- `Root_rb_item_curs_Access`: `lAccess_spec` for this field. -/
+theorem Root_rb_item_curs_Access : type_of% (@Curs.lAccess_spec tr_Root_rb_item.c "curs" program Root_rb_item_ck_curs_Access) :=
+  @Curs.lAccess_spec tr_Root_rb_item.c "curs" program Root_rb_item_ck_curs_Access
+
+/-- `Root_rb_item_curs_Next`: `Rbtree.rNext_spec` for this field. -/
+theorem Root_rb_item_curs_Next : type_of% (@Rbtree.rNext_spec tr_Root_rb_item "curs" program Root_rb_item_ck_curs_Next Root_rb_item_lk_Next) :=
+  @Rbtree.rNext_spec tr_Root_rb_item "curs" program Root_rb_item_ck_curs_Next Root_rb_item_lk_Next
+
+/-- `Root_rb_item_curs_keeps`: `Rbtree.rkeeps` for this field. -/
+theorem Root_rb_item_curs_keeps : type_of% (@Rbtree.rkeeps tr_Root_rb_item) :=
+  @Rbtree.rkeeps tr_Root_rb_item
 
 end Generated.round1

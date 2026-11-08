@@ -1,0 +1,30 @@
+dmmeta.ctype  ctype:Db     comment:"Root: pools of levels and orders, ordered indexes that cascade"
+dmmeta.ctype  ctype:Level  comment:"A price level: its orders by time"
+dmmeta.ctype  ctype:Order  comment:"An order, in the root's tree by price and its level's by time"
+
+dmmeta.field  field:Order.id       arg:u64    reftype:Pkey    comment:"Order id"
+dmmeta.field  field:Order.px       arg:u32    reftype:Val     comment:"Price: the root tree's key"
+dmmeta.field  field:Order.time     arg:u64    reftype:Val     comment:"Time: the level's tree's key"
+dmmeta.field  field:Order.p_level  arg:Level  reftype:Upptr   comment:"The level"
+
+dmmeta.field  field:Level.px        arg:u32    reftype:Pkey    comment:"Price"
+dmmeta.field  field:Level.tr_order  arg:Order  reftype:Atree   comment:"The level's orders by time (row-owned)"
+
+dmmeta.field  field:Db.level_pool  arg:Level  reftype:Tpool   comment:"Level rows"
+dmmeta.field  field:Db.order_pool  arg:Order  reftype:Tpool   comment:"Order rows"
+dmmeta.field  field:Db.tr_order    arg:Order  reftype:Atree   comment:"Orders by price"
+dmmeta.field  field:Db.tr_level    arg:Level  reftype:Atree   comment:"Levels by price, kept by the client"
+dmmeta.field  field:Db.rb_level    arg:Level  reftype:Rbtree  comment:"Levels by price (an Rbtree), kept by the client"
+
+dmmeta.sortfld  field:Level.tr_order  sortfld:Order.time
+dmmeta.sortfld  field:Db.tr_order     sortfld:Order.px
+dmmeta.sortfld  field:Db.tr_level     sortfld:Level.px
+dmmeta.sortfld  field:Db.rb_level     sortfld:Level.px
+
+dmmeta.xref  field:Db.tr_order     inscond:true  via:""
+dmmeta.xref  field:Level.tr_order  inscond:true  via:Order.p_level
+
+dmmeta.cascdel  field:Db.tr_order     comment:""
+dmmeta.cascdel  field:Level.tr_order  comment:""
+
+amcc.root  ctype:Db  comment:""

@@ -2,6 +2,7 @@ import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
+import Amcc.Gen.RbtreeRest
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.ThashStr
@@ -63,7 +64,7 @@ def xr_Ord_1 : XrefIx := { ix := { ctx := { owner := "Book", elem := "Ord", fld 
 def xs_Ord : List XrefIx := [xr_Ord_0, xr_Ord_1]
 
 /-- The structs, with the fields every emitter adds. -/
-def structs : List StructDef := [{ name := "Venue", fields := [("book_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("ord_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Book", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("book_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("zd_ord_head", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("zd_ord_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("zd_ord_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_ord_root", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("rb_ord_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_ord_head", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("rb_ord_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Ord", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("px", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("p_book", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("ord_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("book_rb_ord_left", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_right", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_up", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("book_rb_ord_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool))] }, { name := "Book_zd_ord_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Book_zd_ord_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }]
+def structs : List StructDef := [{ name := "Venue", fields := [("book_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("ord_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Book", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("book_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("zd_ord_head", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("zd_ord_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("zd_ord_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_ord_root", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("rb_ord_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_ord_head", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("rb_ord_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Ord", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("px", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("p_book", CSubset.Ty.ptr (CSubset.Ty.strct "Book")), ("ord_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_zd_ord_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("book_rb_ord_left", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_right", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_up", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("book_rb_ord_next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("book_rb_ord_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool))] }, { name := "Book_zd_ord_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Book_zd_ord_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Ord")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }, { name := "Book_rb_ord_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Ord"))] }]
 
 /-- The program the C was printed from: each field's functions are its
 reftype's emitter applied to the field, in the generator's order; the
@@ -78,7 +79,8 @@ def program : Program :=
       { name := "Ord_Unxref", params := [("row", CSubset.ValTy.ptr (CSubset.Ty.strct "Ord"))], ret := none, locals := [{ name := "_p1", ty := CSubset.ValTy.ptr (CSubset.Ty.strct "Book"), init := CSubset.Expr.null (CSubset.Ty.strct "Book") }, { name := "_p0", ty := CSubset.ValTy.ptr (CSubset.Ty.strct "Book"), init := CSubset.Expr.null (CSubset.Ty.strct "Book") }], body := CSubset.Stmt.seq (CSubset.Stmt.assign (CSubset.LVal.var "_p1") (CSubset.Expr.rd (CSubset.LVal.fld (CSubset.LVal.deref "row") "p_book"))) (CSubset.Stmt.seq (CSubset.Stmt.cond (CSubset.Expr.bin (CSubset.BinOp.land) (CSubset.Expr.rd (CSubset.LVal.fld (CSubset.LVal.deref "row") "book_rb_ord_in")) (CSubset.Expr.bin (CSubset.BinOp.ne) (CSubset.Expr.rd (CSubset.LVal.var "_p1")) (CSubset.Expr.null (CSubset.Ty.strct "Book")))) (CSubset.Stmt.call none "Book_rb_ord_Remove" [CSubset.Expr.rd (CSubset.LVal.var "_p1"), CSubset.Expr.rd (CSubset.LVal.var "row")]) (CSubset.Stmt.skip)) (CSubset.Stmt.seq (CSubset.Stmt.assign (CSubset.LVal.var "_p0") (CSubset.Expr.rd (CSubset.LVal.fld (CSubset.LVal.deref "row") "p_book"))) (CSubset.Stmt.seq (CSubset.Stmt.cond (CSubset.Expr.bin (CSubset.BinOp.land) (CSubset.Expr.rd (CSubset.LVal.fld (CSubset.LVal.deref "row") "book_zd_ord_in")) (CSubset.Expr.bin (CSubset.BinOp.ne) (CSubset.Expr.rd (CSubset.LVal.var "_p0")) (CSubset.Expr.null (CSubset.Ty.strct "Book")))) (CSubset.Stmt.call none "Book_zd_ord_Remove" [CSubset.Expr.rd (CSubset.LVal.var "_p0"), CSubset.Expr.rd (CSubset.LVal.var "row")]) (CSubset.Stmt.skip)) (CSubset.Stmt.assign (CSubset.LVal.fld (CSubset.LVal.deref "row") "p_book") (CSubset.Expr.null (CSubset.Ty.strct "Book")))))) }] ++
       (Tpool.emit ctx_Venue_book_pool structs (none)).funs ++
       (Tpool.emit ctx_Venue_ord_pool structs (some "Ord_Unxref")).funs ++
-      (Curs.llistEmit ctx_Book_zd_ord).funs }
+      (Curs.llistEmit ctx_Book_zd_ord).funs ++
+      (Curs.rbtreeEmit ctx_Book_rb_ord).funs }
 
 /-! ## Every generated function
 
@@ -116,6 +118,10 @@ def program : Program :=
 * `Book_rb_ord_EmptyQ` — Rbtree `Book.rb_ord`, operation `EmptyQ` — call specification in `ManySpec4`
 * `Book_rb_ord_FirstGe` — Rbtree `Book.rb_ord`, operation `FirstGe` — call specification in `ManySpec4`
 * `Book_rb_ord_Find` — Rbtree `Book.rb_ord`, operation `Find` — call specification in `ManySpec4`
+* `Book_rb_ord_ElemLt` — Rbtree `Book.rb_ord`, operation `ElemLt` — call specification in `ManySpec4`
+* `Book_rb_ord_RemoveFirst` — Rbtree `Book.rb_ord`, operation `RemoveFirst` — call specification in `ManySpec4`
+* `Book_rb_ord_LastLt` — Rbtree `Book.rb_ord`, operation `LastLt` — call specification in `ManySpec4`
+* `Book_rb_ord_RemoveAll` — Rbtree `Book.rb_ord`, operation `RemoveAll` — call specification in `ManySpec4`
 * `Ord_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `ManySpec5`
 * `Ord_Unxref` — xref: remove from every index, clear the `via`s — call specification in `ManySpec5`
 * `Venue_book_pool_AllocMaybe` — Tpool `Venue.book_pool`, operation `AllocMaybe` — call specification in `ManySpec1`
@@ -134,6 +140,10 @@ def program : Program :=
 * `Book_zd_ord_delcurs_ValidQ` — Llist `Book.zd_ord`, operation `delcurs_ValidQ` — call specification in `ManySpec3`
 * `Book_zd_ord_delcurs_Access` — Llist `Book.zd_ord`, operation `delcurs_Access` — call specification in `ManySpec3`
 * `Book_zd_ord_delcurs_Next` — Llist `Book.zd_ord`, operation `delcurs_Next` — call specification in `ManySpec3`
+* `Book_rb_ord_curs_Reset` — Rbtree `Book.rb_ord`, operation `curs_Reset` — call specification in `ManySpec4`
+* `Book_rb_ord_curs_ValidQ` — Rbtree `Book.rb_ord`, operation `curs_ValidQ` — call specification in `ManySpec4`
+* `Book_rb_ord_curs_Access` — Rbtree `Book.rb_ord`, operation `curs_Access` — call specification in `ManySpec4`
+* `Book_rb_ord_curs_Next` — Rbtree `Book.rb_ord`, operation `curs_Next` — call specification in `ManySpec4`
 -/
 
 end Generated.many

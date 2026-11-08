@@ -39,6 +39,14 @@ theorem Group_rb_bucket_lk_N : lookupFun program (tr_Group_rb_bucket.c.fn "N") =
 theorem Group_rb_bucket_lk_EmptyQ : lookupFun program (tr_Group_rb_bucket.c.fn "EmptyQ") = .ok (Rbtree.emptyQDef tr_Group_rb_bucket.c) := by rfl
 theorem Group_rb_bucket_lk_FirstGe : lookupFun program (tr_Group_rb_bucket.c.fn "FirstGe") = .ok (Rbtree.firstGeDef tr_Group_rb_bucket.c tr_Group_rb_bucket.kt) := by rfl
 theorem Group_rb_bucket_lk_Find : lookupFun program (tr_Group_rb_bucket.c.fn "Find") = .ok (Rbtree.findDef tr_Group_rb_bucket.c tr_Group_rb_bucket.key tr_Group_rb_bucket.kt) := by rfl
+theorem Group_rb_bucket_lk_ElemLt : lookupFun program (tr_Group_rb_bucket.c.fn "ElemLt") = .ok (Rbtree.elemLtDef tr_Group_rb_bucket.c tr_Group_rb_bucket.key) := by rfl
+theorem Group_rb_bucket_lk_RemoveFirst : lookupFun program (tr_Group_rb_bucket.c.fn "RemoveFirst") = .ok (Rbtree.removeFirstDef tr_Group_rb_bucket.c) := by rfl
+theorem Group_rb_bucket_lk_LastLt : lookupFun program (tr_Group_rb_bucket.c.fn "LastLt") = .ok (Rbtree.lastLtDef tr_Group_rb_bucket.c tr_Group_rb_bucket.kt) := by rfl
+theorem Group_rb_bucket_lk_RemoveAll : lookupFun program (tr_Group_rb_bucket.c.fn "RemoveAll") = .ok (Rbtree.removeAllDef tr_Group_rb_bucket.c) := by rfl
+theorem Group_rb_bucket_lk_curs_Reset : lookupFun program (tr_Group_rb_bucket.c.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Group_rb_bucket "curs" false) := by rfl
+theorem Group_rb_bucket_lk_curs_ValidQ : lookupFun program (tr_Group_rb_bucket.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Group_rb_bucket "curs") := by rfl
+theorem Group_rb_bucket_lk_curs_Access : lookupFun program (tr_Group_rb_bucket.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Group_rb_bucket "curs") := by rfl
+theorem Group_rb_bucket_lk_curs_Next : lookupFun program (tr_Group_rb_bucket.c.fn "curs_Next") = .ok (Curs.lNextDef ctx_Group_rb_bucket "curs" false) := by rfl
 
 theorem Group_rb_bucket_names : RbtreeC.TreeNamesOk program tr_Group_rb_bucket :=
   Rbtree.treeNamesOk Group_rb_bucket_lk_RotateLeft Group_rb_bucket_lk_RotateRight Group_rb_bucket_lk_InsertFixup Group_rb_bucket_lk_Place Group_rb_bucket_lk_Transplant Group_rb_bucket_lk_FirstImpl Group_rb_bucket_lk_RemoveFixup Group_rb_bucket_lk_TreeRemove Group_rb_bucket_lk_LowerBound
@@ -98,9 +106,56 @@ theorem Group_rb_bucket_Find : ∀ {m : Mem} {o : Path} {zs : List Path},
     type_of% (Rbtree.rep_find (t := tr_Group_rb_bucket) (m := m) (o := o) (zs := zs) (p := program) Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_Find) :=
   Rbtree.rep_find Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_Find
 
+/-- `Group_rb_bucket_ElemLt`: `Rbtree.rep_elemLt` for this field. -/
+theorem Group_rb_bucket_ElemLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_elemLt (t := tr_Group_rb_bucket) (m := m) (o := o) (zs := zs) (p := program) Group_rb_bucket_lk_ElemLt) :=
+  Rbtree.rep_elemLt Group_rb_bucket_lk_ElemLt
+
+/-- `Group_rb_bucket_RemoveFirst`: `Rbtree.rep_removeFirst` for this field. -/
+theorem Group_rb_bucket_RemoveFirst : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeFirst (t := tr_Group_rb_bucket) (m := m) (o := o) (zs := zs) (p := program) Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove Group_rb_bucket_lk_RemoveFirst) :=
+  Rbtree.rep_removeFirst Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove Group_rb_bucket_lk_RemoveFirst
+
+/-- `Group_rb_bucket_LastLt`: `Rbtree.rep_lastLt` for this field. -/
+theorem Group_rb_bucket_LastLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_lastLt (t := tr_Group_rb_bucket) (m := m) (o := o) (zs := zs) (p := program) Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_LastLt) :=
+  Rbtree.rep_lastLt Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_LastLt
+
+/-- `Group_rb_bucket_RemoveAll`: `Rbtree.rep_removeAll` for this field. -/
+theorem Group_rb_bucket_RemoveAll : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeAll (t := tr_Group_rb_bucket) (m := m) (o := o) (zs := zs) (p := program) Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove Group_rb_bucket_lk_RemoveFirst Group_rb_bucket_lk_RemoveAll) :=
+  Rbtree.rep_removeAll Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove Group_rb_bucket_lk_RemoveFirst Group_rb_bucket_lk_RemoveAll
+
 /-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
 theorem Group_rb_bucket_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp tr_Group_rb_bucket o zs) (fun m => tr_Group_rb_bucket.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+/-! ### `Group.rb_bucket`'s cursors (card `cursors`) -/
+
+theorem Group_rb_bucket_ck_curs_Reset : lookupFun program (Curs.fnN tr_Group_rb_bucket.c "curs" "Reset") = .ok (Curs.lResetDef tr_Group_rb_bucket.c "curs" false) := by rfl
+theorem Group_rb_bucket_ck_curs_ValidQ : lookupFun program (Curs.fnN tr_Group_rb_bucket.c "curs" "ValidQ") = .ok (Curs.lValidQDef tr_Group_rb_bucket.c "curs") := by rfl
+theorem Group_rb_bucket_ck_curs_Access : lookupFun program (Curs.fnN tr_Group_rb_bucket.c "curs" "Access") = .ok (Curs.lAccessDef tr_Group_rb_bucket.c "curs") := by rfl
+theorem Group_rb_bucket_ck_curs_Next : lookupFun program (Curs.fnN tr_Group_rb_bucket.c "curs" "Next") = .ok (Curs.lNextDef tr_Group_rb_bucket.c "curs" false) := by rfl
+
+/-- `Group_rb_bucket_curs_Reset`: `Rbtree.rReset_spec` for this field. -/
+theorem Group_rb_bucket_curs_Reset : type_of% (@Rbtree.rReset_spec tr_Group_rb_bucket "curs" program Group_rb_bucket_ck_curs_Reset Group_rb_bucket_lk_First) :=
+  @Rbtree.rReset_spec tr_Group_rb_bucket "curs" program Group_rb_bucket_ck_curs_Reset Group_rb_bucket_lk_First
+
+/-- `Group_rb_bucket_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Group_rb_bucket_curs_ValidQ : type_of% (@Curs.lValidQ_spec tr_Group_rb_bucket.c "curs" program Group_rb_bucket_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec tr_Group_rb_bucket.c "curs" program Group_rb_bucket_ck_curs_ValidQ
+
+/-- `Group_rb_bucket_curs_Access`: `lAccess_spec` for this field. -/
+theorem Group_rb_bucket_curs_Access : type_of% (@Curs.lAccess_spec tr_Group_rb_bucket.c "curs" program Group_rb_bucket_ck_curs_Access) :=
+  @Curs.lAccess_spec tr_Group_rb_bucket.c "curs" program Group_rb_bucket_ck_curs_Access
+
+/-- `Group_rb_bucket_curs_Next`: `Rbtree.rNext_spec` for this field. -/
+theorem Group_rb_bucket_curs_Next : type_of% (@Rbtree.rNext_spec tr_Group_rb_bucket "curs" program Group_rb_bucket_ck_curs_Next Group_rb_bucket_lk_Next) :=
+  @Rbtree.rNext_spec tr_Group_rb_bucket "curs" program Group_rb_bucket_ck_curs_Next Group_rb_bucket_lk_Next
+
+/-- `Group_rb_bucket_curs_keeps`: `Rbtree.rkeeps` for this field. -/
+theorem Group_rb_bucket_curs_keeps : type_of% (@Rbtree.rkeeps tr_Group_rb_bucket) :=
+  @Rbtree.rkeeps tr_Group_rb_bucket
 
 end Generated.round1

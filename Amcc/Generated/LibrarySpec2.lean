@@ -39,6 +39,14 @@ theorem Branch_rb_copy_lk_N : lookupFun program (tr_Branch_rb_copy.c.fn "N") = .
 theorem Branch_rb_copy_lk_EmptyQ : lookupFun program (tr_Branch_rb_copy.c.fn "EmptyQ") = .ok (Rbtree.emptyQDef tr_Branch_rb_copy.c) := by rfl
 theorem Branch_rb_copy_lk_FirstGe : lookupFun program (tr_Branch_rb_copy.c.fn "FirstGe") = .ok (Rbtree.firstGeDef tr_Branch_rb_copy.c tr_Branch_rb_copy.kt) := by rfl
 theorem Branch_rb_copy_lk_Find : lookupFun program (tr_Branch_rb_copy.c.fn "Find") = .ok (Rbtree.findDef tr_Branch_rb_copy.c tr_Branch_rb_copy.key tr_Branch_rb_copy.kt) := by rfl
+theorem Branch_rb_copy_lk_ElemLt : lookupFun program (tr_Branch_rb_copy.c.fn "ElemLt") = .ok (Rbtree.elemLtDef tr_Branch_rb_copy.c tr_Branch_rb_copy.key) := by rfl
+theorem Branch_rb_copy_lk_RemoveFirst : lookupFun program (tr_Branch_rb_copy.c.fn "RemoveFirst") = .ok (Rbtree.removeFirstDef tr_Branch_rb_copy.c) := by rfl
+theorem Branch_rb_copy_lk_LastLt : lookupFun program (tr_Branch_rb_copy.c.fn "LastLt") = .ok (Rbtree.lastLtDef tr_Branch_rb_copy.c tr_Branch_rb_copy.kt) := by rfl
+theorem Branch_rb_copy_lk_RemoveAll : lookupFun program (tr_Branch_rb_copy.c.fn "RemoveAll") = .ok (Rbtree.removeAllDef tr_Branch_rb_copy.c) := by rfl
+theorem Branch_rb_copy_lk_curs_Reset : lookupFun program (tr_Branch_rb_copy.c.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Branch_rb_copy "curs" false) := by rfl
+theorem Branch_rb_copy_lk_curs_ValidQ : lookupFun program (tr_Branch_rb_copy.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Branch_rb_copy "curs") := by rfl
+theorem Branch_rb_copy_lk_curs_Access : lookupFun program (tr_Branch_rb_copy.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Branch_rb_copy "curs") := by rfl
+theorem Branch_rb_copy_lk_curs_Next : lookupFun program (tr_Branch_rb_copy.c.fn "curs_Next") = .ok (Curs.lNextDef ctx_Branch_rb_copy "curs" false) := by rfl
 
 theorem Branch_rb_copy_names : RbtreeC.TreeNamesOk program tr_Branch_rb_copy :=
   Rbtree.treeNamesOk Branch_rb_copy_lk_RotateLeft Branch_rb_copy_lk_RotateRight Branch_rb_copy_lk_InsertFixup Branch_rb_copy_lk_Place Branch_rb_copy_lk_Transplant Branch_rb_copy_lk_FirstImpl Branch_rb_copy_lk_RemoveFixup Branch_rb_copy_lk_TreeRemove Branch_rb_copy_lk_LowerBound
@@ -98,9 +106,56 @@ theorem Branch_rb_copy_Find : ∀ {m : Mem} {o : Path} {zs : List Path},
     type_of% (Rbtree.rep_find (t := tr_Branch_rb_copy) (m := m) (o := o) (zs := zs) (p := program) Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_Find) :=
   Rbtree.rep_find Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_Find
 
+/-- `Branch_rb_copy_ElemLt`: `Rbtree.rep_elemLt` for this field. -/
+theorem Branch_rb_copy_ElemLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_elemLt (t := tr_Branch_rb_copy) (m := m) (o := o) (zs := zs) (p := program) Branch_rb_copy_lk_ElemLt) :=
+  Rbtree.rep_elemLt Branch_rb_copy_lk_ElemLt
+
+/-- `Branch_rb_copy_RemoveFirst`: `Rbtree.rep_removeFirst` for this field. -/
+theorem Branch_rb_copy_RemoveFirst : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeFirst (t := tr_Branch_rb_copy) (m := m) (o := o) (zs := zs) (p := program) Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_RemoveImpl Branch_rb_copy_lk_Remove Branch_rb_copy_lk_RemoveFirst) :=
+  Rbtree.rep_removeFirst Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_RemoveImpl Branch_rb_copy_lk_Remove Branch_rb_copy_lk_RemoveFirst
+
+/-- `Branch_rb_copy_LastLt`: `Rbtree.rep_lastLt` for this field. -/
+theorem Branch_rb_copy_LastLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_lastLt (t := tr_Branch_rb_copy) (m := m) (o := o) (zs := zs) (p := program) Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_LastLt) :=
+  Rbtree.rep_lastLt Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_LastLt
+
+/-- `Branch_rb_copy_RemoveAll`: `Rbtree.rep_removeAll` for this field. -/
+theorem Branch_rb_copy_RemoveAll : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeAll (t := tr_Branch_rb_copy) (m := m) (o := o) (zs := zs) (p := program) Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_RemoveImpl Branch_rb_copy_lk_Remove Branch_rb_copy_lk_RemoveFirst Branch_rb_copy_lk_RemoveAll) :=
+  Rbtree.rep_removeAll Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_RemoveImpl Branch_rb_copy_lk_Remove Branch_rb_copy_lk_RemoveFirst Branch_rb_copy_lk_RemoveAll
+
 /-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
 theorem Branch_rb_copy_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp tr_Branch_rb_copy o zs) (fun m => tr_Branch_rb_copy.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+/-! ### `Branch.rb_copy`'s cursors (card `cursors`) -/
+
+theorem Branch_rb_copy_ck_curs_Reset : lookupFun program (Curs.fnN tr_Branch_rb_copy.c "curs" "Reset") = .ok (Curs.lResetDef tr_Branch_rb_copy.c "curs" false) := by rfl
+theorem Branch_rb_copy_ck_curs_ValidQ : lookupFun program (Curs.fnN tr_Branch_rb_copy.c "curs" "ValidQ") = .ok (Curs.lValidQDef tr_Branch_rb_copy.c "curs") := by rfl
+theorem Branch_rb_copy_ck_curs_Access : lookupFun program (Curs.fnN tr_Branch_rb_copy.c "curs" "Access") = .ok (Curs.lAccessDef tr_Branch_rb_copy.c "curs") := by rfl
+theorem Branch_rb_copy_ck_curs_Next : lookupFun program (Curs.fnN tr_Branch_rb_copy.c "curs" "Next") = .ok (Curs.lNextDef tr_Branch_rb_copy.c "curs" false) := by rfl
+
+/-- `Branch_rb_copy_curs_Reset`: `Rbtree.rReset_spec` for this field. -/
+theorem Branch_rb_copy_curs_Reset : type_of% (@Rbtree.rReset_spec tr_Branch_rb_copy "curs" program Branch_rb_copy_ck_curs_Reset Branch_rb_copy_lk_First) :=
+  @Rbtree.rReset_spec tr_Branch_rb_copy "curs" program Branch_rb_copy_ck_curs_Reset Branch_rb_copy_lk_First
+
+/-- `Branch_rb_copy_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Branch_rb_copy_curs_ValidQ : type_of% (@Curs.lValidQ_spec tr_Branch_rb_copy.c "curs" program Branch_rb_copy_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec tr_Branch_rb_copy.c "curs" program Branch_rb_copy_ck_curs_ValidQ
+
+/-- `Branch_rb_copy_curs_Access`: `lAccess_spec` for this field. -/
+theorem Branch_rb_copy_curs_Access : type_of% (@Curs.lAccess_spec tr_Branch_rb_copy.c "curs" program Branch_rb_copy_ck_curs_Access) :=
+  @Curs.lAccess_spec tr_Branch_rb_copy.c "curs" program Branch_rb_copy_ck_curs_Access
+
+/-- `Branch_rb_copy_curs_Next`: `Rbtree.rNext_spec` for this field. -/
+theorem Branch_rb_copy_curs_Next : type_of% (@Rbtree.rNext_spec tr_Branch_rb_copy "curs" program Branch_rb_copy_ck_curs_Next Branch_rb_copy_lk_Next) :=
+  @Rbtree.rNext_spec tr_Branch_rb_copy "curs" program Branch_rb_copy_ck_curs_Next Branch_rb_copy_lk_Next
+
+/-- `Branch_rb_copy_curs_keeps`: `Rbtree.rkeeps` for this field. -/
+theorem Branch_rb_copy_curs_keeps : type_of% (@Rbtree.rkeeps tr_Branch_rb_copy) :=
+  @Rbtree.rkeeps tr_Branch_rb_copy
 
 end Generated.library

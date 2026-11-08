@@ -338,6 +338,7 @@ def cascdelDef (ix : Indexed) (del : CSubset.Ident) : Option FunDef :=
   | .Ptrary => some (Cascdel.ptraryDef ix.ctx del)
   | .Thash => if ix.openHash then none else some (Cascdel.thashDef ix.ctx del)
   | .Ptr => some (Cascdel.ptrDef ix.ctx del)   -- card `tier3-small`
+  | .Rbtree => some (Cascdel.llistDef ix.ctx del)   -- card `tier4`: `First` and `n`, as a list's
   | _ => none
 
 /-- `Thash.GetOrCreate`'s arguments for an index (card `cascdel`), when `amc`
@@ -374,6 +375,7 @@ def cursEmit (d : Db) (ix : Indexed) : Option Curs.CEmit :=
   let c := ix.ctx
   match ix.field.reftype with
   | .Llist => some (Curs.llistEmit c)
+  | .Rbtree => some (Curs.rbtreeEmit c)   -- card `tier4`
   | .Thash => if ix.openHash then none else some (Curs.thashEmit c)
   | .Ptrary | .Lary | .Tary => some (Curs.arrEmit c c.args)
   | .Inlary =>

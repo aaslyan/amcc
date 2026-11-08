@@ -119,6 +119,8 @@ import Amcc.Gen.SmallstrStrptrChecks
 import Amcc.Gen.VarlenProof
 -- card `fbuf`
 import Amcc.Gen.FbufProof
+-- card `tier4`
+import Amcc.Gen.RbtreeRest
 import Amcc.Gen.Statements
 
 /-!

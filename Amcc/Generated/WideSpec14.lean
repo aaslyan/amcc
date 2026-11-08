@@ -39,6 +39,14 @@ theorem Exch_tr_order_lk_N : lookupFun program (tr_Exch_tr_order.c.fn "N") = .ok
 theorem Exch_tr_order_lk_EmptyQ : lookupFun program (tr_Exch_tr_order.c.fn "EmptyQ") = .ok (Rbtree.emptyQDef tr_Exch_tr_order.c) := by rfl
 theorem Exch_tr_order_lk_FirstGe : lookupFun program (tr_Exch_tr_order.c.fn "FirstGe") = .ok (Rbtree.firstGeDef tr_Exch_tr_order.c tr_Exch_tr_order.kt) := by rfl
 theorem Exch_tr_order_lk_Find : lookupFun program (tr_Exch_tr_order.c.fn "Find") = .ok (Rbtree.findDef tr_Exch_tr_order.c tr_Exch_tr_order.key tr_Exch_tr_order.kt) := by rfl
+theorem Exch_tr_order_lk_ElemLt : lookupFun program (tr_Exch_tr_order.c.fn "ElemLt") = .ok (Rbtree.elemLtDef tr_Exch_tr_order.c tr_Exch_tr_order.key) := by rfl
+theorem Exch_tr_order_lk_RemoveFirst : lookupFun program (tr_Exch_tr_order.c.fn "RemoveFirst") = .ok (Rbtree.removeFirstDef tr_Exch_tr_order.c) := by rfl
+theorem Exch_tr_order_lk_LastLt : lookupFun program (tr_Exch_tr_order.c.fn "LastLt") = .ok (Rbtree.lastLtDef tr_Exch_tr_order.c tr_Exch_tr_order.kt) := by rfl
+theorem Exch_tr_order_lk_RemoveAll : lookupFun program (tr_Exch_tr_order.c.fn "RemoveAll") = .ok (Rbtree.removeAllDef tr_Exch_tr_order.c) := by rfl
+theorem Exch_tr_order_lk_curs_Reset : lookupFun program (tr_Exch_tr_order.c.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Exch_tr_order "curs" false) := by rfl
+theorem Exch_tr_order_lk_curs_ValidQ : lookupFun program (tr_Exch_tr_order.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Exch_tr_order "curs") := by rfl
+theorem Exch_tr_order_lk_curs_Access : lookupFun program (tr_Exch_tr_order.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Exch_tr_order "curs") := by rfl
+theorem Exch_tr_order_lk_curs_Next : lookupFun program (tr_Exch_tr_order.c.fn "curs_Next") = .ok (Curs.lNextDef ctx_Exch_tr_order "curs" false) := by rfl
 
 theorem Exch_tr_order_names : RbtreeC.TreeNamesOk program tr_Exch_tr_order :=
   Rbtree.treeNamesOk Exch_tr_order_lk_RotateLeft Exch_tr_order_lk_RotateRight Exch_tr_order_lk_InsertFixup Exch_tr_order_lk_Place Exch_tr_order_lk_Transplant Exch_tr_order_lk_FirstImpl Exch_tr_order_lk_RemoveFixup Exch_tr_order_lk_TreeRemove Exch_tr_order_lk_LowerBound
@@ -98,9 +106,56 @@ theorem Exch_tr_order_Find : ∀ {m : Mem} {o : Path} {zs : List Path},
     type_of% (Rbtree.rep_find (t := tr_Exch_tr_order) (m := m) (o := o) (zs := zs) (p := program) Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_Find) :=
   Rbtree.rep_find Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_Find
 
+/-- `Exch_tr_order_ElemLt`: `Rbtree.rep_elemLt` for this field. -/
+theorem Exch_tr_order_ElemLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_elemLt (t := tr_Exch_tr_order) (m := m) (o := o) (zs := zs) (p := program) Exch_tr_order_lk_ElemLt) :=
+  Rbtree.rep_elemLt Exch_tr_order_lk_ElemLt
+
+/-- `Exch_tr_order_RemoveFirst`: `Rbtree.rep_removeFirst` for this field. -/
+theorem Exch_tr_order_RemoveFirst : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeFirst (t := tr_Exch_tr_order) (m := m) (o := o) (zs := zs) (p := program) Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_RemoveImpl Exch_tr_order_lk_Remove Exch_tr_order_lk_RemoveFirst) :=
+  Rbtree.rep_removeFirst Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_RemoveImpl Exch_tr_order_lk_Remove Exch_tr_order_lk_RemoveFirst
+
+/-- `Exch_tr_order_LastLt`: `Rbtree.rep_lastLt` for this field. -/
+theorem Exch_tr_order_LastLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_lastLt (t := tr_Exch_tr_order) (m := m) (o := o) (zs := zs) (p := program) Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_LastLt) :=
+  Rbtree.rep_lastLt Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_LastLt
+
+/-- `Exch_tr_order_RemoveAll`: `Rbtree.rep_removeAll` for this field. -/
+theorem Exch_tr_order_RemoveAll : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeAll (t := tr_Exch_tr_order) (m := m) (o := o) (zs := zs) (p := program) Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_RemoveImpl Exch_tr_order_lk_Remove Exch_tr_order_lk_RemoveFirst Exch_tr_order_lk_RemoveAll) :=
+  Rbtree.rep_removeAll Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_RemoveImpl Exch_tr_order_lk_Remove Exch_tr_order_lk_RemoveFirst Exch_tr_order_lk_RemoveAll
+
 /-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
 theorem Exch_tr_order_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp tr_Exch_tr_order o zs) (fun m => tr_Exch_tr_order.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+/-! ### `Exch.tr_order`'s cursors (card `cursors`) -/
+
+theorem Exch_tr_order_ck_curs_Reset : lookupFun program (Curs.fnN tr_Exch_tr_order.c "curs" "Reset") = .ok (Curs.lResetDef tr_Exch_tr_order.c "curs" false) := by rfl
+theorem Exch_tr_order_ck_curs_ValidQ : lookupFun program (Curs.fnN tr_Exch_tr_order.c "curs" "ValidQ") = .ok (Curs.lValidQDef tr_Exch_tr_order.c "curs") := by rfl
+theorem Exch_tr_order_ck_curs_Access : lookupFun program (Curs.fnN tr_Exch_tr_order.c "curs" "Access") = .ok (Curs.lAccessDef tr_Exch_tr_order.c "curs") := by rfl
+theorem Exch_tr_order_ck_curs_Next : lookupFun program (Curs.fnN tr_Exch_tr_order.c "curs" "Next") = .ok (Curs.lNextDef tr_Exch_tr_order.c "curs" false) := by rfl
+
+/-- `Exch_tr_order_curs_Reset`: `Rbtree.rReset_spec` for this field. -/
+theorem Exch_tr_order_curs_Reset : type_of% (@Rbtree.rReset_spec tr_Exch_tr_order "curs" program Exch_tr_order_ck_curs_Reset Exch_tr_order_lk_First) :=
+  @Rbtree.rReset_spec tr_Exch_tr_order "curs" program Exch_tr_order_ck_curs_Reset Exch_tr_order_lk_First
+
+/-- `Exch_tr_order_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Exch_tr_order_curs_ValidQ : type_of% (@Curs.lValidQ_spec tr_Exch_tr_order.c "curs" program Exch_tr_order_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec tr_Exch_tr_order.c "curs" program Exch_tr_order_ck_curs_ValidQ
+
+/-- `Exch_tr_order_curs_Access`: `lAccess_spec` for this field. -/
+theorem Exch_tr_order_curs_Access : type_of% (@Curs.lAccess_spec tr_Exch_tr_order.c "curs" program Exch_tr_order_ck_curs_Access) :=
+  @Curs.lAccess_spec tr_Exch_tr_order.c "curs" program Exch_tr_order_ck_curs_Access
+
+/-- `Exch_tr_order_curs_Next`: `Rbtree.rNext_spec` for this field. -/
+theorem Exch_tr_order_curs_Next : type_of% (@Rbtree.rNext_spec tr_Exch_tr_order "curs" program Exch_tr_order_ck_curs_Next Exch_tr_order_lk_Next) :=
+  @Rbtree.rNext_spec tr_Exch_tr_order "curs" program Exch_tr_order_ck_curs_Next Exch_tr_order_lk_Next
+
+/-- `Exch_tr_order_curs_keeps`: `Rbtree.rkeeps` for this field. -/
+theorem Exch_tr_order_curs_keeps : type_of% (@Rbtree.rkeeps tr_Exch_tr_order) :=
+  @Rbtree.rkeeps tr_Exch_tr_order
 
 end Generated.wide
