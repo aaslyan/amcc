@@ -1207,3 +1207,37 @@ three unverified links in a chain whose middle is machine-checked.
   `Blkpool`, §4.7), threads (`ZSListMT`), function pointers (`Hook`),
   floating point (`Dec.*Double`), the regex engine (`Regx`, `RegxSql`), and
   user-written hooks; the others are follow-up cards.
+
+### 4.29 `fdec`, `numstr`, `substr` (card `t5b`)
+
+- Every function takes the row (`row`), the root included, as a
+  `Smallstr`'s do; `Dec.GetScale` is per field (`<O>_<f>_GetScale`, `amc`:
+  `<Ctype>_GetScale`).
+- `fdec`: on `u32`, `u64` and `i64` only, `1 ≤ nplace ≤ 18` (the fraction
+  is printed as the `u64` `10^k + fraction` with its leading `1` overwritten
+  by the `.`); rejected in a `cfmt` ctype (the ssim line would read it as
+  an integer) and on a bit set. `Print` writes into the caller's
+  `uint8_t (*out)[1024]` at `pos` and returns the position after it (as
+  `C_Print`; `amc` appends to a `cstring`). `ReadStrptrMaybe` reads `amc`'s
+  language (an optional sign, digits with at most one `.`, digits past the
+  `nplace`-th fraction digit ignored, the missing ones zeros; the empty
+  string, `.`, `+`, `-` read as `0`), with an exact overflow test against
+  the type's limit (`amc` tests `newval >= val`, which misses some wraps,
+  and truncates a `u32` field); `i64` magnitudes up to `2^63 - 1`, as
+  `amc`. It goes through two read-only helpers, `<O>_<f>_ReadOk(in)` and
+  `<O>_<f>_ReadVal(in)` (each scans the span once).
+- `numstr`: base 10 only, `numtype` `u32`/`u64`/`i64`, `min_len ≤ 1`.
+  `Getnum(row)` returns the value and `GetnumOk(row)` its validity (`amc`'s
+  `bool &and_ok`; CSubset returns one scalar, as `span_parse_u64`/`_ok`);
+  `Geti64` returns `Getnum` widened, its validity being `GetnumOk`. The
+  digits are `span_parse_u64`/`i64`'s: one or more, a leading `-` for
+  `i64`; `-` alone is not valid (`amc`: `0`). `ForAllStrings` is not
+  generated (function pointers).
+- `substr`: a field with a `dmmeta.substr` record has no storage; its
+  `dmmeta.field` line is dropped when the schema is read. The source must
+  be an `rpascal` `Smallstr` of the same ctype. `Get(row)` and `Get2(s)`
+  return the `Pathcomp` window as a span (a window onto the source), not a
+  value of the field's type; reading it into that type is the caller's
+  (`span_parse_*`, `SetStrptr`). `Get2` is generated for every ctype (`amc`:
+  `ssimdb` namespaces only). `Field.Concat` is not generated (it builds a
+  heap string). Rejected in a `cfmt` ctype.

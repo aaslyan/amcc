@@ -12,7 +12,7 @@
 | reference template | `Bitfld` (a function over another field of the row), `SsimPrint.putU64_spec` (writing a line), `SpanLibMem` (memory-level span reads) |
 | shared files touched | `Dmmeta.lean`, `Ssim/Schema.lean`, `Gen/Schema.lean`, `Gen/Statements.lean`, `scripts/Statements.lean`, `docs/API.md`, `docs/DIVERGENCE.md` (§4.29) |
 | budget | about 6 hours in all |
-| status | S6 |
+| status | S6 (`SetnumMaybe`'s call specification open) |
 
 ## 1. Scope
 
@@ -81,8 +81,24 @@ Divergences: `docs/DIVERGENCE.md` §4.29.
 
 ## 5. Theorems
 
-`Gen/T5bProof.lean` (call specifications on memory, as `Smallstr`'s and
-`ssim-read`'s); see the report for the list proved.
+`Gen/T5bProof.lean`, on memory (`callAt`), per field by instantiation:
+
+- `getScale_spec`: `GetScale()` returns `ofN t (10^nplace)`.
+- `getInt_spec`: `GetInt(row)` returns `ofN t (intPart q s)` for the field's `s`.
+- `print_spec`: `Print(row, out, pos)` leaves `wr bs pos (decText q s)` in
+  the line, returns `pos + |decText q s|`, writes only the line.
+- `readOk_spec`, `readVal_spec` (internal helpers), `readStrptr_spec`:
+  `ReadStrptrMaybe(row, in)` returns `readOk q w` and, when true, the
+  field holds `ofN t (readVal q w)`; memory unchanged otherwise.
+- `getnum_spec`, `getnumOk_spec`, `geti64_spec`, `getnumDflt_spec`: the
+  parse of the string (`numV`), its validity (`numOk`), widened, or the
+  default.
+- `get2_spec`, `get_spec`: the span `(o + st, en - st)` with
+  `(st, en) = pcomp w steps`.
+- Models: `decStr_pow_add`, `stripZ_inv`, `pcomp_le`, `scanTo_mem`,
+  `foldl_rbyte_inv`; `#guard`s against `amc`'s documented outputs.
+
+Not proved: `Numstr.SetnumMaybe` (emitted, fuzzed; open).
 
 ## 6. Tests
 

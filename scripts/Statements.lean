@@ -230,7 +230,16 @@ def tier5TriageSpecs : List Name :=
    ``Amcc.Gen.Bitset.sup_spec, ``Amcc.Gen.Bitset.word_writes,
    ``Amcc.Gen.Pmask.presentQ_spec, ``Amcc.Gen.Pmask.setPresent_spec, ``Amcc.Gen.Pmask.getBit_spec]
 
+/-- card `t5b`: `fdec`, `numstr`, `substr` (`Gen/T5bProof.lean`). -/
+def t5bSpecs : List Name :=
+  [``Amcc.Gen.T5b.getScale_spec, ``Amcc.Gen.T5b.getInt_spec, ``Amcc.Gen.T5b.print_spec,
+   ``Amcc.Gen.T5b.readOk_spec, ``Amcc.Gen.T5b.readVal_spec, ``Amcc.Gen.T5b.readStrptr_spec,
+   ``Amcc.Gen.T5b.getnum_spec, ``Amcc.Gen.T5b.getnumOk_spec, ``Amcc.Gen.T5b.geti64_spec,
+   ``Amcc.Gen.T5b.getnumDflt_spec, ``Amcc.Gen.T5b.get2_spec, ``Amcc.Gen.T5b.get_spec,
+   ``Amcc.Gen.T5b.decStr_pow_add, ``Amcc.Gen.T5b.pcomp_le]
+
 def isSpec (n : Name) : Bool :=
+  t5bSpecs.contains n ||   -- card `t5b`
   tier4Specs.contains n ||   -- card `tier4`
   tier3LastSpecs.contains n ||   -- card `tier3-last`
   tier5TriageSpecs.contains n ||   -- card `tier5-triage`

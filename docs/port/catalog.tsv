@@ -374,10 +374,10 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Ctype2	EnumCtor	0	excluded	tier5-triage	C++ constructors and destructor
 5	Ctype2	FieldwiseCtor	0	excluded	tier5-triage	C++ constructors and destructor
 5	Dec	GetDouble	0	excluded	tier5-triage	floating point (double); CSubset has none
-5	Dec	GetInt	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
-5	Dec	GetScale	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
-5	Dec	Print	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
-5	Dec	ReadStrptrMaybe	0	todo	fdec	fixed-point decimal: the scale, the integer part, decimal text in and out (signed: i32/i64)
+5	Dec	GetInt	0	proved	t5b	integer part, truncated toward zero for i64: T5b.getInt_spec
+5	Dec	GetScale	0	proved	t5b	10^nplace: T5b.getScale_spec
+5	Dec	Print	0	proved	t5b	decimal text at pos of the caller line (u64_FmtBufDec fixed and trimmed): T5b.print_spec
+5	Dec	ReadStrptrMaybe	0	proved	t5b	sign, digits, one dot, nplace places, exact overflow; field written only on success: T5b.readStrptr_spec
 5	Dec	SetDoubleMaybe	0	excluded	tier5-triage	floating point (double); CSubset has none
 5	Dec	qSetDouble	0	excluded	tier5-triage	floating point (double); CSubset has none
 5	Fcast	Cast	0	excluded	tier5-triage	C++ conversion operator
@@ -390,7 +390,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Fconst	ToCstr	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
 5	Field	Cascdel	0	proved	cascdel	declares the field's Cascdel; its body is the reftype's: Cascdel.llist_after, ptrary_after, thash_after, ptr_after
 5	Field	Cleanup	0	excluded	tier5-triage	Declaration for user-defined cleanup function; declaration of a user-written hook
-5	Field	Concat	0	todo	substr	Generate Concat function if the field is a sourcefield; the source field built from its substr parts
+5	Field	Concat	0	excluded	t5b	builds a C++ tempstr (heap string) from substr parts covering the source; AMCC has no owned string, the source is rebuilt with SetStrptr/AddStrptr
 5	Field	Userinit	0	excluded	tier5-triage	Declaration for user-defined init function; declaration of a user-written hook
 5	Field2	ReadStrptrMaybe	0	proved	ssim-read	C_f_ReadStrptrMaybe per readable field: SsimProof.readField_spec
 5	Io	Input	0	excluded	tier5-triage	user-written per-record hook, called under try/catch
@@ -398,11 +398,11 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Io	LoadStatic	0	todo	ssim-load	static tuples inserted at start-up through InsertStrptrMaybe
 5	Io	SaveSsimfile	0	excluded	tier5-triage	file I/O
 5	Ns	StaticCheck	0	excluded	tier5-triage	C++ static_assert of sizes and offsets; AMCC's layout is checked in Lean
-5	Numstr	ForAllStrings	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
-5	Numstr	Geti64	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
-5	Numstr	Getnum	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
-5	Numstr	GetnumDflt	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
-5	Numstr	SetnumMaybe	0	todo	numstr	a number held as a Smallstr in base b (after smallstr)
+5	Numstr	ForAllStrings	0	excluded	t5b	a test harness filling algo::StringDesc with function pointers; CSubset has none
+5	Numstr	Geti64	0	proved	t5b	base 10; Getnum widened: T5b.geti64_spec
+5	Numstr	Getnum	0	proved	t5b	base 10, u32/u64/i64 through span_parse_*; ok as GetnumOk: T5b.getnum_spec, getnumOk_spec
+5	Numstr	GetnumDflt	0	proved	t5b	T5b.getnumDflt_spec
+5	Numstr	SetnumMaybe	0	todo	t5b	emitted and fuzzed (digits right to left into the string, false when they do not fit); call specification open
 5	Pmask	GetBit	0	proved	tier5-triage	Return field's bit number in the pmask; dmmeta.pmaskfld on an integer Val; members by amc's default rule; filter_print:Y rejected
 5	Pmask	PresentQ	0	proved	tier5-triage	Return true if the field is marked in the presence mask; dmmeta.pmaskfld on an integer Val; members by amc's default rule; filter_print:Y rejected
 5	Pmask	SetPresent	0	proved	tier5-triage	Set presence bit for this field in the pmask; dmmeta.pmaskfld on an integer Val; members by amc's default rule; filter_print:Y rejected
@@ -431,8 +431,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Step	SetDelay	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
 5	Step	Step	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
 5	Step	UpdateCycles	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
-5	Substr	Get	0	todo	substr	a part of a string field split at a separator (algo::Pathcomp)
-5	Substr	Get2	0	todo	substr	a part of a string field split at a separator (algo::Pathcomp)
+5	Substr	Get	0	proved	t5b	Pathcomp of the rpascal source as a span: T5b.get_spec
+5	Substr	Get2	0	proved	t5b	Pathcomp over any span (pcomp): T5b.get2_spec
 1	SpanLib	span_eq	0	proved	span-lib	same length and bytes (algo::strptr_Eq)
 1	SpanLib	span_find_byte	0	proved	span-lib	index of the first byte, or the length (algo::FindChar)
 1	SpanLib	span_parse_u64	0	proved	span-lib	decimal u64, overflow checked, as _ok + value (u64_ReadStrptrMaybe)
