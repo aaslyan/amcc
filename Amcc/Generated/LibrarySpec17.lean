@@ -1,6 +1,7 @@
 import Amcc.Generated.Library
 import Amcc.Gen.TaryShift
 import Amcc.Gen.TaryCopy
+import Amcc.Gen.TarySpan
 
 
 /-!
@@ -36,6 +37,9 @@ theorem Lib_event_lk_AllocN : lookupFun program (ctx_Lib_event.fn "AllocN") = .o
 theorem Lib_event_lk_AllocNVal : lookupFun program (ctx_Lib_event.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_AllocNAt : lookupFun program (ctx_Lib_event.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_AllocAt : lookupFun program (ctx_Lib_event.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_Getary : lookupFun program (ctx_Lib_event.fn "Getary") = .ok (Tary.getaryDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_Addary : lookupFun program (ctx_Lib_event.fn "Addary") = .ok (Tary.addaryDef ctx_Lib_event structs) := by rfl
+theorem Lib_event_lk_Insary : lookupFun program (ctx_Lib_event.fn "Insary") = .ok (Tary.insaryDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_curs_Reset : lookupFun program (ctx_Lib_event.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Lib_event "curs") := by rfl
 theorem Lib_event_lk_curs_ValidQ : lookupFun program (ctx_Lib_event.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Lib_event "curs" ctx_Lib_event.args) := by rfl
 theorem Lib_event_lk_curs_Access : lookupFun program (ctx_Lib_event.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Lib_event "curs") := by rfl
@@ -112,6 +116,26 @@ theorem Lib_event_AllocNAt : type_of% (@Tary.allocNAt_spec ctx_Lib_event structs
 /-- `Lib_event_AllocAt`: `Tary.allocAt_spec` for this field. -/
 theorem Lib_event_AllocAt : type_of% (@Tary.allocAt_spec ctx_Lib_event structs program Lib_event_lk_AllocAt Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok) :=
   @Tary.allocAt_spec ctx_Lib_event structs program Lib_event_lk_AllocAt Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok
+
+/-- `Lib_event_Getary`: `Tary.getary_spec` for this field. -/
+theorem Lib_event_Getary : type_of% (@Tary.getary_spec ctx_Lib_event structs program Lib_event_lk_Getary) :=
+  @Tary.getary_spec ctx_Lib_event structs program Lib_event_lk_Getary
+
+/-- `Lib_event_Addary`: `Tary.addary_alias` for this field. -/
+theorem Lib_event_AddaryAlias : type_of% (@Tary.addary_alias ctx_Lib_event structs program Lib_event_lk_Addary) :=
+  @Tary.addary_alias ctx_Lib_event structs program Lib_event_lk_Addary
+
+/-- `Lib_event_Addary`: `Tary.addary_spec` for this field. -/
+theorem Lib_event_Addary : type_of% (@Tary.addary_spec ctx_Lib_event structs program Lib_event_lk_Addary Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok) :=
+  @Tary.addary_spec ctx_Lib_event structs program Lib_event_lk_Addary Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok
+
+/-- `Lib_event_Insary`: `Tary.insary_alias` for this field. -/
+theorem Lib_event_InsaryAlias : type_of% (@Tary.insary_alias ctx_Lib_event structs program Lib_event_lk_Insary) :=
+  @Tary.insary_alias ctx_Lib_event structs program Lib_event_lk_Insary
+
+/-- `Lib_event_Insary`: `Tary.insary_spec` for this field. -/
+theorem Lib_event_Insary : type_of% (@Tary.insary_spec ctx_Lib_event structs program Lib_event_lk_Insary Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok) :=
+  @Tary.insary_spec ctx_Lib_event structs program Lib_event_lk_Insary Lib_event_lk_AllocNAt Lib_event_lk_AllocN Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_lk_Find Lib_event_zok
 
 /-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
 theorem Lib_event_reads : type_of% (@Tary.rep_reads ctx_Lib_event structs) :=

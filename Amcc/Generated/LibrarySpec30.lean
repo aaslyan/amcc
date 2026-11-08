@@ -1,6 +1,7 @@
 import Amcc.Generated.Library
 import Amcc.Generated.LibrarySpec9
 import Amcc.Gen.CascdelProof
+import Amcc.Gen.CascdelBheap
 
 /-!
 # `library`: `Lib.ind_branch`'s find-or-create (`GetOrCreate`), stated

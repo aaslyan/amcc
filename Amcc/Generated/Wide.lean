@@ -429,6 +429,9 @@ def program : Program :=
 * `Exch_tick_AllocNVal` — Tary `Exch.tick`, operation `AllocNVal` — call specification in `WideSpec15`
 * `Exch_tick_AllocNAt` — Tary `Exch.tick`, operation `AllocNAt` — call specification in `WideSpec15`
 * `Exch_tick_AllocAt` — Tary `Exch.tick`, operation `AllocAt` — call specification in `WideSpec15`
+* `Exch_tick_Getary` — Tary `Exch.tick`, operation `Getary` — call specification in `WideSpec15`
+* `Exch_tick_Addary` — Tary `Exch.tick`, operation `Addary` — call specification in `WideSpec15`
+* `Exch_tick_Insary` — Tary `Exch.tick`, operation `Insary` — call specification in `WideSpec15`
 * `Exch_p_last_Get` — Ptr `Exch.p_last`, operation `Get` — call specification in `WideSpec16`
 * `Exch_p_last_Set` — Ptr `Exch.p_last`, operation `Set` — call specification in `WideSpec16`
 * `Account_zd_order_Insert` — Llist `Account.zd_order`, operation `Insert` — call specification in `WideSpec21`

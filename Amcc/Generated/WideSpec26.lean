@@ -1,6 +1,7 @@
 import Amcc.Generated.Wide
 import Amcc.Generated.WideSpec10
 import Amcc.Gen.CascdelProof
+import Amcc.Gen.CascdelBheap
 
 /-!
 # `wide`: `Exch.ind_acct`'s find-or-create (`GetOrCreate`), stated
