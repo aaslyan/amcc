@@ -18,9 +18,9 @@ cd "$(dirname "$0")/.."
 
 seeds=()
 only=()
-if [ "${1:-}" = --random ]; then shift; seeds=("$@"); fi
 # card `tier3-last`: `scripts/schema-proofs.sh <file>.ssim ...` checks only those
-if [ "${1:-}" != "" ] && [ "${1:-}" != --random ]; then only=("$@"); fi
+if [ "${1:-}" = --random ]; then shift; seeds=("$@")
+elif [ "${1:-}" != "" ]; then only=("$@"); fi
 
 lake build >/dev/null
 tmp="$(mktemp -d)"

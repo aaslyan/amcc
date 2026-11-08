@@ -738,6 +738,319 @@ Amcc.Gen.Bitfld.set_writes :
   ∀ (b : Amcc.Gen.Bitfld.Bf) (m : CSubset.Mem) (o : CSubset.Path) (v : CSubset.Value),
     Amcc.Logic.PWrites (fun x => x = CSubset.fldPath o b.src) m (Amcc.Logic.wrP m o b.src v)
 
+Amcc.Gen.Bitset.bitsEmptyQ_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "BitsEmptyQ") = Except.ok (Amcc.Gen.Bitset.bitsEmptyQDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "BitsEmptyQ") (Amcc.Gen.argsV b.c o) =
+                      Except.ok (m, some (CSubset.Value.bool (s == 0)))
+
+Amcc.Gen.Bitset.clearBit_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "ClearBit") = Except.ok (Amcc.Gen.Bitset.clearBitDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "ClearBit")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k]) =
+                      Except.ok
+                        (if k.toNat < b.w then
+                            Amcc.Logic.wrP m o b.c.fld
+                              (Amcc.Gen.Bitfld.ofN b.t (Amcc.Gen.Bitset.clrN b s k.toNat))
+                          else m,
+                          none)
+
+Amcc.Gen.Bitset.clearBitsAll_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "ClearBitsAll") = Except.ok (Amcc.Gen.Bitset.clearBitsAllDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p d m (b.c.fn "ClearBitsAll") (Amcc.Gen.argsV b.c o) =
+                    Except.ok (Amcc.Logic.wrP m o b.c.fld (Amcc.Gen.Bitfld.ofN b.t 0), none)
+
+Amcc.Gen.Bitset.clearBits_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "ClearBits") = Except.ok (Amcc.Gen.Bitset.clearBitsDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ {o' : CSubset.Path} {r : Nat},
+                    r < 2 ^ b.w →
+                      Amcc.Logic.rdP m o' b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t r) →
+                        ∀ (d : Nat),
+                          Amcc.Logic.callAt p d m (b.c.fn "ClearBits")
+                              (Amcc.Gen.argsV b.c o ++ [CSubset.Value.ptr o']) =
+                            Except.ok
+                              (Amcc.Logic.wrP m o b.c.fld
+                                  (Amcc.Gen.Bitfld.ofN b.t (s &&& (2 ^ b.w - 1 ^^^ r))),
+                                none)
+
+Amcc.Gen.Bitset.clrN_lt :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {s : Nat},
+    s < 2 ^ b.w → ∀ (k : Nat), Amcc.Gen.Bitset.clrN b s k < 2 ^ b.w
+
+Amcc.Gen.Bitset.cnt_le :
+  ∀ (s k : Nat), Amcc.Gen.Bitset.cnt s k ≤ k
+
+Amcc.Gen.Bitset.getBit_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "GetBit") = Except.ok (Amcc.Gen.Bitset.getBitDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "GetBit")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k]) =
+                      Except.ok
+                        (m, some (CSubset.Value.bool (decide (k.toNat < b.w) && s.testBit k.toNat)))
+
+Amcc.Gen.Bitset.getN_clrN :
+  ∀ (b : Amcc.Gen.Bitset.Bs),
+    0 < b.w →
+      ∀ (s i j : Nat),
+        Amcc.Gen.Bitset.getN b (Amcc.Gen.Bitset.clrN b s i) j =
+          (Amcc.Gen.Bitset.getN b s j && i % b.w != j % b.w)
+
+Amcc.Gen.Bitset.getN_orvN :
+  ∀ (b : Amcc.Gen.Bitset.Bs) (s i j : Nat) (v : Bool),
+    Amcc.Gen.Bitset.getN b (Amcc.Gen.Bitset.orvN b s i v) j =
+      (Amcc.Gen.Bitset.getN b s j || v && i % b.w == j % b.w)
+
+Amcc.Gen.Bitset.getN_putN :
+  ∀ (b : Amcc.Gen.Bitset.Bs),
+    0 < b.w →
+      ∀ (s i j : Nat) (v : Bool),
+        Amcc.Gen.Bitset.getN b (Amcc.Gen.Bitset.putN b s i v) j =
+          if i % b.w = j % b.w then v else Amcc.Gen.Bitset.getN b s j
+
+Amcc.Gen.Bitset.getN_setN :
+  ∀ (b : Amcc.Gen.Bitset.Bs) (s i j : Nat),
+    Amcc.Gen.Bitset.getN b (Amcc.Gen.Bitset.setN b s i) j =
+      (Amcc.Gen.Bitset.getN b s j || i % b.w == j % b.w)
+
+Amcc.Gen.Bitset.n_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    CSubset.lookupFun p (b.c.fn "N") = Except.ok (Amcc.Gen.Bitset.nDef b) →
+      ∀ (m : CSubset.Mem) (d : Nat),
+        Amcc.Logic.callAt p d m (b.c.fn "N") [] = Except.ok (m, some (CSubset.Value.u32 1))
+
+Amcc.Gen.Bitset.nbits_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    CSubset.lookupFun p (b.c.fn "Nbits") = Except.ok (Amcc.Gen.Bitset.nbitsDef b) →
+      ∀ (m : CSubset.Mem) (d : Nat),
+        Amcc.Logic.callAt p d m (b.c.fn "Nbits") [] =
+          Except.ok (m, some (CSubset.Value.u32 b.w.toUInt32))
+
+Amcc.Gen.Bitset.orBits_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "OrBits") = Except.ok (Amcc.Gen.Bitset.orBitsDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ {o' : CSubset.Path} {r : Nat},
+                    r < 2 ^ b.w →
+                      Amcc.Logic.rdP m o' b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t r) →
+                        ∀ (d : Nat),
+                          Amcc.Logic.callAt p d m (b.c.fn "OrBits")
+                              (Amcc.Gen.argsV b.c o ++ [CSubset.Value.ptr o']) =
+                            Except.ok
+                              (Amcc.Logic.wrP m o b.c.fld (Amcc.Gen.Bitfld.ofN b.t (s ||| r)), none)
+
+Amcc.Gen.Bitset.orvN_lt :
+  ∀ (b : Amcc.Gen.Bitset.Bs),
+    b.Valid →
+      ∀ {s : Nat}, s < 2 ^ b.w → ∀ (k : Nat) (v : Bool), Amcc.Gen.Bitset.orvN b s k v < 2 ^ b.w
+
+Amcc.Gen.Bitset.putN_lt :
+  ∀ (b : Amcc.Gen.Bitset.Bs),
+    b.Valid →
+      ∀ {s : Nat}, s < 2 ^ b.w → ∀ (k : Nat) (v : Bool), Amcc.Gen.Bitset.putN b s k v < 2 ^ b.w
+
+Amcc.Gen.Bitset.qClearBit_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "qClearBit") = Except.ok (Amcc.Gen.Bitset.qClearBitDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "qClearBit")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k]) =
+                      Except.ok
+                        (Amcc.Logic.wrP m o b.c.fld
+                            (Amcc.Gen.Bitfld.ofN b.t (Amcc.Gen.Bitset.clrN b s k.toNat)),
+                          none)
+
+Amcc.Gen.Bitset.qGetBit_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "qGetBit") = Except.ok (Amcc.Gen.Bitset.qGetBitDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "qGetBit")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k]) =
+                      Except.ok (m, some (CSubset.Value.bool (Amcc.Gen.Bitset.getN b s k.toNat)))
+
+Amcc.Gen.Bitset.qOrBitVal_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "qOrBitVal") = Except.ok (Amcc.Gen.Bitset.qOrBitValDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (v : Bool) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "qOrBitVal")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k, CSubset.Value.bool v]) =
+                      Except.ok
+                        (Amcc.Logic.wrP m o b.c.fld
+                            (Amcc.Gen.Bitfld.ofN b.t (Amcc.Gen.Bitset.orvN b s k.toNat v)),
+                          none)
+
+Amcc.Gen.Bitset.qSetBitVal_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "qSetBitVal") = Except.ok (Amcc.Gen.Bitset.qSetBitValDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (v : Bool) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "qSetBitVal")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k, CSubset.Value.bool v]) =
+                      Except.ok
+                        (Amcc.Logic.wrP m o b.c.fld
+                            (Amcc.Gen.Bitfld.ofN b.t (Amcc.Gen.Bitset.putN b s k.toNat v)),
+                          none)
+
+Amcc.Gen.Bitset.qSetBit_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "qSetBit") = Except.ok (Amcc.Gen.Bitset.qSetBitDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "qSetBit")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k]) =
+                      Except.ok
+                        (Amcc.Logic.wrP m o b.c.fld
+                            (Amcc.Gen.Bitfld.ofN b.t (Amcc.Gen.Bitset.setN b s k.toNat)),
+                          none)
+
+Amcc.Gen.Bitset.setBit_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "SetBit") = Except.ok (Amcc.Gen.Bitset.setBitDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (k : UInt32) (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "SetBit")
+                        (Amcc.Gen.argsV b.c o ++ [CSubset.Value.u32 k]) =
+                      Except.ok
+                        (if k.toNat < b.w then
+                            Amcc.Logic.wrP m o b.c.fld
+                              (Amcc.Gen.Bitfld.ofN b.t (Amcc.Gen.Bitset.setN b s k.toNat))
+                          else m,
+                          none)
+
+Amcc.Gen.Bitset.setN_lt :
+  ∀ (b : Amcc.Gen.Bitset.Bs),
+    b.Valid → ∀ {s : Nat}, s < 2 ^ b.w → ∀ (k : Nat), Amcc.Gen.Bitset.setN b s k < 2 ^ b.w
+
+Amcc.Gen.Bitset.sum1s_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "Sum1s") = Except.ok (Amcc.Gen.Bitset.sum1sDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "Sum1s") (Amcc.Gen.argsV b.c o) =
+                      Except.ok (m, some (CSubset.Value.u64 (Amcc.Gen.Bitset.cnt s b.w).toUInt64))
+
+Amcc.Gen.Bitset.supN_above :
+  ∀ (s k j : Nat), Amcc.Gen.Bitset.supN s k ≤ j → j < k → s.testBit j = false
+
+Amcc.Gen.Bitset.supN_top :
+  ∀ (s k : Nat), 0 < Amcc.Gen.Bitset.supN s k → s.testBit (Amcc.Gen.Bitset.supN s k - 1) = true
+
+Amcc.Gen.Bitset.sup_spec :
+  ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
+    b.Valid →
+      CSubset.lookupFun p (b.c.fn "Sup") = Except.ok (Amcc.Gen.Bitset.supDef b) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ b.w →
+                Amcc.Logic.rdP m o b.c.fld = some (Amcc.Gen.Bitfld.ofN b.t s) →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (b.c.fn "Sup") (Amcc.Gen.argsV b.c o) =
+                      Except.ok (m, some (CSubset.Value.u32 (Amcc.Gen.Bitset.supN s b.w).toUInt32))
+
+Amcc.Gen.Bitset.word_writes :
+  ∀ (b : Amcc.Gen.Bitset.Bs) (m : CSubset.Mem) (o : CSubset.Path) (v : CSubset.Value),
+    Amcc.Logic.PWrites (fun x => x = CSubset.fldPath o b.c.fld) m (Amcc.Logic.wrP m o b.c.fld v)
+
+Amcc.Gen.Cascdel.bheap_after :
+  ∀ {t : Amcc.Gen.BheapC.Bh} {del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "Cascdel") = Except.ok (Amcc.Gen.Cascdel.bheapDef t.c del) →
+      CSubset.lookupFun p (t.c.fn "First") = Except.ok (Amcc.Gen.Bheap.firstDef t.c) →
+        ∀ {o : CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            ∀ {d : Nat} (I : CSubset.Mem → List CSubset.Path → Prop),
+              (∀ (m : CSubset.Mem) (rs : List CSubset.Path), I m rs → t.Rep m o rs) →
+                (∀ (m : CSubset.Mem) (rs : List CSubset.Path) (q : CSubset.Path),
+                    I m rs →
+                      q ∈ rs →
+                        ∃ m',
+                          Amcc.Logic.callAt p d m del [CSubset.Value.ptr q] = Except.ok (m', none) ∧
+                            I m' (rs.erase q)) →
+                  ∀ {m : CSubset.Mem} {rs : List CSubset.Path},
+                    I m rs →
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (t.c.fn "Cascdel") (Amcc.Gen.argsV t.c o) =
+                            Except.ok (m', none) ∧
+                          I m' []
+
 Amcc.Gen.Cascdel.getOrCreate_created :
   ∀ {c : Amcc.Gen.FieldCtx} {del al xm key : CSubset.Ident} {kt : CSubset.ScalarTy}
     {p : CSubset.Program},
@@ -849,6 +1162,27 @@ Amcc.Gen.Cascdel.ptrary_after :
                             Except.ok (m', none) ∧
                           I m' []
 
+Amcc.Gen.Cascdel.rbtree_after :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (t.c.fn "Cascdel") = Except.ok (Amcc.Gen.Cascdel.llistDef t.c del) →
+      CSubset.lookupFun p (t.c.fn "First") = Except.ok (Amcc.Gen.Rbtree.firstDef t.c) →
+        ∀ {o : CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            ∀ {d : Nat} (I : CSubset.Mem → List CSubset.Path → Prop),
+              (∀ (m : CSubset.Mem) (qs : List CSubset.Path), I m qs → t.Rep m o qs) →
+                (∀ (m : CSubset.Mem) (q : CSubset.Path) (qs : List CSubset.Path),
+                    I m (q :: qs) →
+                      ∃ m',
+                        Amcc.Logic.callAt p d m del [CSubset.Value.ptr q] = Except.ok (m', none) ∧
+                          I m' qs) →
+                  ∀ {m : CSubset.Mem} {qs : List CSubset.Path},
+                    I m qs →
+                      qs.length < 2 ^ 32 →
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 1) m (t.c.fn "Cascdel") (Amcc.Gen.argsV t.c o) =
+                              Except.ok (m', none) ∧
+                            I m' []
+
 Amcc.Gen.Cascdel.rep_stable :
   ∀ {t : Amcc.Gen.ThashC.G} {m mi : CSubset.Mem} {o : CSubset.Path} {rsi : List CSubset.Path}
     {nb B : Nat},
@@ -900,6 +1234,14 @@ Amcc.Gen.Cascdel.thash_after :
                       Amcc.Logic.callAt p (d + 1) m (t.c.fn "Cascdel") (Amcc.Gen.argsV t.c o) =
                           Except.ok (m', none) ∧
                         I m' []
+
+Amcc.Gen.Charset.match_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {rs : List (Nat × Nat)} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Match") = Except.ok (Amcc.Gen.Charset.matchDef c rs) →
+      Amcc.Gen.Charset.Fits rs →
+        ∀ {m : CSubset.Mem} (ch : UInt32) (d : Nat),
+          Amcc.Logic.callAt p d m (c.fn "Match") [CSubset.Value.u32 ch] =
+            Except.ok (m, some (CSubset.Value.bool (decide (Amcc.Gen.Charset.Has rs ch.toNat))))
 
 Amcc.Gen.Curs.Bh.access :
   ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
@@ -2997,6 +3339,41 @@ Amcc.Gen.OhashC.Oh.reserve_spec :
                                                   some (CSubset.Value.u32 S0) →
                                                 2 * (rs.length + k.toNat) ≤ S0.toNat → m' = m
 
+Amcc.Gen.Pmask.getBit_spec :
+  ∀ (q : Amcc.Gen.Pmask.Pm) {p : CSubset.Program},
+    CSubset.lookupFun p (q.c.fn (q.nm ++ "_GetBit")) = Except.ok (Amcc.Gen.Pmask.getBitDef q) →
+      ∀ (m : CSubset.Mem) (d : Nat),
+        Amcc.Logic.callAt p d m (q.c.fn (q.nm ++ "_GetBit")) [] =
+          Except.ok (m, some (CSubset.Value.u32 q.bit.toUInt32))
+
+Amcc.Gen.Pmask.presentQ_spec :
+  ∀ (q : Amcc.Gen.Pmask.Pm) {p : CSubset.Program},
+    q.Valid →
+      CSubset.lookupFun p (q.c.fn (q.nm ++ "Q")) = Except.ok (Amcc.Gen.Pmask.presentQDef q) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt q.b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ q.b.w →
+                Amcc.Logic.rdP m o q.b.c.fld = some (Amcc.Gen.Bitfld.ofN q.b.t s) →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (q.c.fn (q.nm ++ "Q")) (Amcc.Gen.argsV q.b.c o) =
+                      Except.ok (m, some (CSubset.Value.bool (s.testBit q.bit)))
+
+Amcc.Gen.Pmask.setPresent_spec :
+  ∀ (q : Amcc.Gen.Pmask.Pm) {p : CSubset.Program},
+    q.Valid →
+      CSubset.lookupFun p (q.c.fn ("Set" ++ q.nm)) = Except.ok (Amcc.Gen.Pmask.setPresentDef q) →
+        ∀ {m : CSubset.Mem} {o : CSubset.Path},
+          Amcc.Gen.OwnerAt q.b.c o →
+            ∀ {s : Nat},
+              s < 2 ^ q.b.w →
+                Amcc.Logic.rdP m o q.b.c.fld = some (Amcc.Gen.Bitfld.ofN q.b.t s) →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (q.c.fn ("Set" ++ q.nm)) (Amcc.Gen.argsV q.b.c o) =
+                      Except.ok
+                        (Amcc.Logic.wrP m o q.b.c.fld (Amcc.Gen.Bitfld.ofN q.b.t (s ||| 2 ^ q.bit)),
+                          none)
+
 Amcc.Gen.Ptr.get_set :
   ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
     CSubset.lookupFun p (c.fn "Get") = Except.ok (Amcc.Gen.Ptr.getDef c) →
@@ -3814,6 +4191,56 @@ Amcc.Gen.PtraryC.Ph.reserve_spec :
                                               some (CSubset.Value.u32 mx0) →
                                             A.length + r ≤ mx0.toNat → m' = m
 
+Amcc.Gen.Rbtree.rNext_spec :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Next") =
+        Except.ok (Amcc.Gen.Curs.lNextDef t.c k false) →
+      CSubset.lookupFun p (t.c.fn "Next") = Except.ok (Amcc.Gen.Rbtree.nextDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {zs r : List CSubset.Path} {x : CSubset.Path},
+          t.Rep m o zs →
+            Amcc.Gen.Curs.LCur m cp zs (x :: r) →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c k "Next")
+                        [CSubset.Value.ptr cp] =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.LCur m' cp zs r ∧ Amcc.Gen.Curs.CW cp ["row"] m m'
+
+Amcc.Gen.Rbtree.rReset_spec :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Reset") =
+        Except.ok (Amcc.Gen.Curs.lResetDef t.c k false) →
+      CSubset.lookupFun p (t.c.fn "First") = Except.ok (Amcc.Gen.Rbtree.firstDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {zs : List CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o zs →
+              (Amcc.Logic.rdP m cp "row").isSome = true →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c k "Reset")
+                          (CSubset.Value.ptr cp :: Amcc.Gen.argsV t.c o) =
+                        Except.ok (m', none) ∧
+                      Amcc.Gen.Curs.LCur m' cp zs zs ∧ Amcc.Gen.Curs.CW cp ["row"] m m'
+
+Amcc.Gen.Rbtree.rep_elemLt :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {p : CSubset.Program} {m : CSubset.Mem} {o : CSubset.Path}
+    {zs : List CSubset.Path},
+    CSubset.lookupFun p (t.c.fn "ElemLt") = Except.ok (Amcc.Gen.Rbtree.elemLtDef t.c t.key) →
+      t.Rep m o zs →
+        ∀ {a b : CSubset.Path},
+          a ∈ zs →
+            b ∈ zs →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p d m (t.c.fn "ElemLt")
+                    [CSubset.Value.ptr a, CSubset.Value.ptr b] =
+                  Except.ok
+                    (m,
+                      some
+                        (CSubset.Value.bool
+                          (decide
+                            (Amcc.Gen.Rbtree.Tree.keyOf (Amcc.Gen.RbtreeC.node t m) a <
+                              Amcc.Gen.Rbtree.Tree.keyOf (Amcc.Gen.RbtreeC.node t m) b))))
+
 Amcc.Gen.Rbtree.rep_emptyQ :
   ∀ {t : Amcc.Gen.RbtreeC.Tr} {p : CSubset.Program} {m : CSubset.Mem} {o : CSubset.Path}
     {zs : List CSubset.Path},
@@ -3932,6 +4359,31 @@ Amcc.Gen.Rbtree.rep_last :
             Amcc.Logic.callAt p d m (t.c.fn "Last") (Amcc.Gen.argsV t.c o) =
               Except.ok (m, some (Amcc.Gen.RbtreeC.encPtr zs.getLast?))
 
+Amcc.Gen.Rbtree.rep_lastLt :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {p : CSubset.Program} {m : CSubset.Mem} {o : CSubset.Path}
+    {zs : List CSubset.Path},
+    t.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p t →
+        CSubset.lookupFun p (t.c.fn "LastLt") = Except.ok (Amcc.Gen.Rbtree.lastLtDef t.c t.kt) →
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o zs →
+              zs.length + 1 < 2 ^ 32 →
+                ∀ {kv : CSubset.Value} {k : Nat},
+                  Amcc.Gen.RbtreeC.decKey t.kt (some kv) = some k →
+                    ∀ (d : Nat),
+                      Amcc.Logic.callAt p (d + 1) m (t.c.fn "LastLt")
+                          (Amcc.Gen.argsV t.c o ++ [kv]) =
+                        Except.ok
+                          (m,
+                            some
+                              (Amcc.Gen.RbtreeC.encPtr
+                                (List.filter
+                                    (fun b =>
+                                      decide
+                                        (Amcc.Gen.Rbtree.Tree.keyOf (Amcc.Gen.RbtreeC.node t m) b <
+                                          k))
+                                    zs).getLast?))
+
 Amcc.Gen.Rbtree.rep_n :
   ∀ {t : Amcc.Gen.RbtreeC.Tr} {p : CSubset.Program} {m : CSubset.Mem} {o : CSubset.Path}
     {zs : List CSubset.Path},
@@ -3991,6 +4443,67 @@ Amcc.Gen.Rbtree.rep_remove :
                                   (∃ n, Amcc.Gen.RbtreeC.node t m' q = some n) ∧
                                     Amcc.Logic.rdP m' q t.next = some CSubset.Value.null ∧
                                       Amcc.Logic.rdP m' q t.prev = some CSubset.Value.null
+
+Amcc.Gen.Rbtree.rep_removeAll :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {p : CSubset.Program} {m : CSubset.Mem} {o : CSubset.Path}
+    {zs : List CSubset.Path},
+    t.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p t →
+        CSubset.lookupFun p (t.c.fn "RemoveImpl") = Except.ok (Amcc.Gen.Rbtree.removeImplDef t.c) →
+          CSubset.lookupFun p (t.c.fn "Remove") = Except.ok (Amcc.Gen.Rbtree.removeDef t.c) →
+            CSubset.lookupFun p (t.c.fn "RemoveFirst") =
+                Except.ok (Amcc.Gen.Rbtree.removeFirstDef t.c) →
+              CSubset.lookupFun p (t.c.fn "RemoveAll") =
+                  Except.ok (Amcc.Gen.Rbtree.removeAllDef t.c) →
+                Amcc.Gen.OwnerAt t.c o →
+                  t.Rep m o zs →
+                    zs.length + 1 < 2 ^ 32 →
+                      ∀ (d : Nat),
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 6) m (t.c.fn "RemoveAll")
+                                (Amcc.Gen.argsV t.c o) =
+                              Except.ok (m', none) ∧
+                            t.Rep m' o [] ∧
+                              (∀ (q : CSubset.Path),
+                                  q ∈ zs →
+                                    Amcc.Logic.rdP m' q t.inl = some (CSubset.Value.bool false)) ∧
+                                Amcc.Logic.PWrites (t.sideFp o zs) m m'
+
+Amcc.Gen.Rbtree.rep_removeFirst :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {p : CSubset.Program} {m : CSubset.Mem} {o : CSubset.Path}
+    {zs : List CSubset.Path},
+    t.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p t →
+        CSubset.lookupFun p (t.c.fn "RemoveImpl") = Except.ok (Amcc.Gen.Rbtree.removeImplDef t.c) →
+          CSubset.lookupFun p (t.c.fn "Remove") = Except.ok (Amcc.Gen.Rbtree.removeDef t.c) →
+            CSubset.lookupFun p (t.c.fn "RemoveFirst") =
+                Except.ok (Amcc.Gen.Rbtree.removeFirstDef t.c) →
+              Amcc.Gen.OwnerAt t.c o →
+                t.Rep m o zs →
+                  zs.length + 1 < 2 ^ 32 →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 5) m (t.c.fn "RemoveFirst")
+                              (Amcc.Gen.argsV t.c o) =
+                            Except.ok (m', some (Amcc.Gen.RbtreeC.encPtr zs.head?)) ∧
+                          t.Rep m' o zs.tail ∧
+                            Amcc.Logic.PWrites (t.sideFp o zs) m m' ∧
+                              ∀ (q : CSubset.Path),
+                                zs.head? = some q →
+                                  Amcc.Logic.rdP m' q t.inl = some (CSubset.Value.bool false) ∧
+                                    (∃ n, Amcc.Gen.RbtreeC.node t m' q = some n) ∧
+                                      Amcc.Logic.rdP m' q t.next = some CSubset.Value.null ∧
+                                        Amcc.Logic.rdP m' q t.prev = some CSubset.Value.null
+
+Amcc.Gen.Rbtree.rkeeps :
+  ∀ {t : Amcc.Gen.RbtreeC.Tr} {m m' : CSubset.Mem} {o cp : CSubset.Path} {zs : List CSubset.Path}
+    {fs : List CSubset.Ident},
+    t.Rep m o zs →
+      Amcc.Gen.Curs.CW cp fs m m' →
+        (∀ (r : CSubset.Path),
+            Amcc.Gen.Rbtree.repFp t o zs r →
+              ∀ (f : CSubset.Ident), f ∈ fs → (CSubset.fldPath cp f).overlaps r = false) →
+          t.Rep m' o zs
 
 Amcc.Gen.Smallstr.addStrptr_keeps_prefix :
   ∀ {owner fld : CSubset.Ident} {N : Nat} {p : CSubset.Program},
@@ -5024,6 +5537,72 @@ Amcc.Gen.Tary.absReserve_spec :
                                       (n.toNat ≤ mx → m' = m ∧ B' = B ∧ mx' = mx) ∧
                                         (B' = B ∨ ∀ (b' : Nat), B' = some b' → m.next ≤ b')
 
+Amcc.Gen.Tary.addary_alias :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Addary") = Except.ok (Amcc.Gen.Tary.addaryDef c structs) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {B : Option Nat} {mx : Nat}
+        {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Tary.RepB c structs m o B mx es →
+            ∀ (k : UInt32),
+              0 < k.toNat →
+                ∀ (d : Nat),
+                  ∃ kt,
+                    Amcc.Logic.callAt p d m (c.fn "Addary")
+                        (Amcc.Gen.argsV c o ++ [Amcc.Gen.Tary.blkV B, CSubset.Value.u32 k]) =
+                      Except.error (CSubset.Err.trap kt)
+
+Amcc.Gen.Tary.addary_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Addary") = Except.ok (Amcc.Gen.Tary.addaryDef c structs) →
+      CSubset.lookupFun p (c.fn "AllocN") = Except.ok (Amcc.Gen.Tary.allocNDef c) →
+        CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tary.allocDef c structs) →
+          CSubset.lookupFun p (c.fn "Reserve") = Except.ok (Amcc.Gen.Tary.reserveDef c) →
+            CSubset.lookupFun p (c.fn "AbsReserve") =
+                Except.ok (Amcc.Gen.Tary.absReserveDef c structs) →
+              CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Tary.findDef c) →
+                Amcc.Gen.Tpool.ZOk c structs p →
+                  ∀ {m : CSubset.Mem} {o : CSubset.Path} {B : Option Nat} {mx : Nat}
+                    {es : List Amcc.Gen.Tary.Row},
+                    Amcc.Gen.OwnerAt c o →
+                      Amcc.Gen.Tary.RepB c structs m o B mx es →
+                        m.Fresh →
+                          ∀ {sv : CSubset.Value} {esr : List Amcc.Gen.Tary.Row},
+                            Amcc.Gen.Tary.SrcV c structs m o sv esr →
+                              esr = [] ∨ sv ≠ Amcc.Gen.Tary.blkV B →
+                                es.length + esr.length ≤ 2 ^ 29 →
+                                  ∀ (d : Nat),
+                                    (∃ kt nm,
+                                        Amcc.Logic.callAt p (d + 4) m (c.fn "Addary")
+                                              (Amcc.Gen.argsV c o ++
+                                                [sv, CSubset.Value.u32 (UInt32.ofNat esr.length)]) =
+                                            Except.error (CSubset.Err.trap kt) ∧
+                                          m.al.grant m.ah
+                                                { ty := CSubset.Ty.strct c.elem, n := some nm } =
+                                              false ∧
+                                            mx < es.length + esr.length) ∨
+                                      ∃ m' B' mx',
+                                        Amcc.Logic.callAt p (d + 4) m (c.fn "Addary")
+                                              (Amcc.Gen.argsV c o ++
+                                                [sv, CSubset.Value.u32 (UInt32.ofNat esr.length)]) =
+                                            Except.ok
+                                              (m',
+                                                some
+                                                  (if esr.length = 0 then CSubset.Value.null
+                                                  else Amcc.Gen.Tary.atV B' es.length)) ∧
+                                          Amcc.Gen.Tary.RepB c structs m' o B' mx' (es ++ esr) ∧
+                                            mx ≤ mx' ∧
+                                              Amcc.Logic.PWrites (Amcc.Gen.Tary.opW c m o) m m' ∧
+                                                m'.Fresh ∧
+                                                  (B' = B ∨
+                                                      ∀ (b' : Nat), B' = some b' → m.next ≤ b') ∧
+                                                    ∀ (br : Nat),
+                                                      sv =
+                                                          CSubset.Value.ptr
+                                                            { root := CSubset.Root.blk br,
+                                                              steps := [] } →
+                                                        Amcc.Gen.Tary.Src c structs m' br esr
+
 Amcc.Gen.Tary.allocAt_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
     CSubset.lookupFun p (c.fn "AllocAt") = Except.ok (Amcc.Gen.Tary.allocAtDef c) →
@@ -5299,6 +5878,104 @@ Amcc.Gen.Tary.find_spec :
                       (if i.toNat < es.length then Amcc.Gen.Tary.atV B i.toNat
                       else CSubset.Value.null))
 
+Amcc.Gen.Tary.getary_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Getary") = Except.ok (Amcc.Gen.Tary.getaryDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {B : Option Nat} {mx : Nat}
+        {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Tary.RepB c structs m o B mx es →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "Getary") (Amcc.Gen.argsV c o) =
+                Except.ok (m, some (Amcc.Gen.Tary.blkV B))
+
+Amcc.Gen.Tary.insary_alias :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Insary") = Except.ok (Amcc.Gen.Tary.insaryDef c structs) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {B : Option Nat} {mx : Nat}
+        {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Tary.RepB c structs m o B mx es →
+            ∀ (k a : UInt32),
+              0 < k.toNat →
+                ∀ (d : Nat),
+                  ∃ kt,
+                    Amcc.Logic.callAt p d m (c.fn "Insary")
+                        (Amcc.Gen.argsV c o ++
+                          [Amcc.Gen.Tary.blkV B, CSubset.Value.u32 k, CSubset.Value.u32 a]) =
+                      Except.error (CSubset.Err.trap kt)
+
+Amcc.Gen.Tary.insary_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Insary") = Except.ok (Amcc.Gen.Tary.insaryDef c structs) →
+      CSubset.lookupFun p (c.fn "AllocNAt") = Except.ok (Amcc.Gen.Tary.allocNAtDef c structs) →
+        CSubset.lookupFun p (c.fn "AllocN") = Except.ok (Amcc.Gen.Tary.allocNDef c) →
+          CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tary.allocDef c structs) →
+            CSubset.lookupFun p (c.fn "Reserve") = Except.ok (Amcc.Gen.Tary.reserveDef c) →
+              CSubset.lookupFun p (c.fn "AbsReserve") =
+                  Except.ok (Amcc.Gen.Tary.absReserveDef c structs) →
+                CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Tary.findDef c) →
+                  Amcc.Gen.Tpool.ZOk c structs p →
+                    ∀ {m : CSubset.Mem} {o : CSubset.Path} {B : Option Nat} {mx : Nat}
+                      {es : List Amcc.Gen.Tary.Row},
+                      Amcc.Gen.OwnerAt c o →
+                        Amcc.Gen.Tary.RepB c structs m o B mx es →
+                          m.Fresh →
+                            ∀ {sv : CSubset.Value} {esr : List Amcc.Gen.Tary.Row},
+                              Amcc.Gen.Tary.SrcV c structs m o sv esr →
+                                esr = [] ∨ sv ≠ Amcc.Gen.Tary.blkV B →
+                                  ∀ (a : UInt32),
+                                    es.length + esr.length ≤ 2 ^ 29 →
+                                      ∀ (d : Nat),
+                                        (es.length < a.toNat ∧
+                                            ∃ kt,
+                                              Amcc.Logic.callAt p (d + 5) m (c.fn "Insary")
+                                                  (Amcc.Gen.argsV c o ++
+                                                    [sv,
+                                                      CSubset.Value.u32 (UInt32.ofNat esr.length),
+                                                      CSubset.Value.u32 a]) =
+                                                Except.error (CSubset.Err.trap kt)) ∨
+                                          (a.toNat ≤ es.length ∧
+                                              ∃ kt nm,
+                                                Amcc.Logic.callAt p (d + 5) m (c.fn "Insary")
+                                                      (Amcc.Gen.argsV c o ++
+                                                        [sv,
+                                                          CSubset.Value.u32
+                                                            (UInt32.ofNat esr.length),
+                                                          CSubset.Value.u32 a]) =
+                                                    Except.error (CSubset.Err.trap kt) ∧
+                                                  m.al.grant m.ah
+                                                        { ty := CSubset.Ty.strct c.elem,
+                                                          n := some nm } =
+                                                      false ∧
+                                                    mx < es.length + esr.length) ∨
+                                            a.toNat ≤ es.length ∧
+                                              ∃ m' B' mx',
+                                                Amcc.Logic.callAt p (d + 5) m (c.fn "Insary")
+                                                      (Amcc.Gen.argsV c o ++
+                                                        [sv,
+                                                          CSubset.Value.u32
+                                                            (UInt32.ofNat esr.length),
+                                                          CSubset.Value.u32 a]) =
+                                                    Except.ok (m', none) ∧
+                                                  Amcc.Gen.Tary.RepB c structs m' o B' mx'
+                                                      (List.take a.toNat es ++ esr ++
+                                                        List.drop a.toNat es) ∧
+                                                    mx ≤ mx' ∧
+                                                      Amcc.Logic.PWrites (Amcc.Gen.Tary.opW c m o) m
+                                                          m' ∧
+                                                        m'.Fresh ∧
+                                                          (B' = B ∨
+                                                              ∀ (b' : Nat),
+                                                                B' = some b' → m.next ≤ b') ∧
+                                                            ∀ (br : Nat),
+                                                              sv =
+                                                                  CSubset.Value.ptr
+                                                                    { root := CSubset.Root.blk br,
+                                                                      steps := [] } →
+                                                                Amcc.Gen.Tary.Src c structs m' br
+                                                                  esr
+
 Amcc.Gen.Tary.last_spec :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
     CSubset.lookupFun p (c.fn "Last") = Except.ok (Amcc.Gen.Tary.lastDef c) →
@@ -5458,6 +6135,76 @@ Amcc.Gen.Tary.reserve_spec :
                                       m'.Fresh ∧
                                         (es.length + k.toNat ≤ mx → m' = m ∧ B' = B ∧ mx' = mx) ∧
                                           (B' = B ∨ ∀ (b' : Nat), B' = some b' → m.next ≤ b')
+
+Amcc.Gen.Tary.setary2_alias :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    c.glob = none →
+      CSubset.lookupFun p (c.fn "Setary2") = Except.ok (Amcc.Gen.Tary.setary2Def c) →
+        CSubset.lookupFun p (c.fn "RemoveAll") = Except.ok (Amcc.Gen.Tary.removeAllDef c) →
+          CSubset.lookupFun p (c.fn "Addary") = Except.ok (Amcc.Gen.Tary.addaryDef c structs) →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {B : Option Nat} {mx : Nat}
+              {es : List Amcc.Gen.Tary.Row},
+              Amcc.Gen.Tary.RepB c structs m o B mx es →
+                ∀ (k : UInt32),
+                  0 < k.toNat →
+                    ∀ (d : Nat),
+                      ∃ kt,
+                        Amcc.Logic.callAt p (d + 2) m (c.fn "Setary2")
+                            (Amcc.Gen.argsV c o ++ [Amcc.Gen.Tary.blkV B, CSubset.Value.u32 k]) =
+                          Except.error (CSubset.Err.trap kt)
+
+Amcc.Gen.Tary.setary2_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    c.glob = none →
+      CSubset.lookupFun p (c.fn "Setary2") = Except.ok (Amcc.Gen.Tary.setary2Def c) →
+        CSubset.lookupFun p (c.fn "RemoveAll") = Except.ok (Amcc.Gen.Tary.removeAllDef c) →
+          CSubset.lookupFun p (c.fn "Addary") = Except.ok (Amcc.Gen.Tary.addaryDef c structs) →
+            CSubset.lookupFun p (c.fn "AllocN") = Except.ok (Amcc.Gen.Tary.allocNDef c) →
+              CSubset.lookupFun p (c.fn "Alloc") = Except.ok (Amcc.Gen.Tary.allocDef c structs) →
+                CSubset.lookupFun p (c.fn "Reserve") = Except.ok (Amcc.Gen.Tary.reserveDef c) →
+                  CSubset.lookupFun p (c.fn "AbsReserve") =
+                      Except.ok (Amcc.Gen.Tary.absReserveDef c structs) →
+                    CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Tary.findDef c) →
+                      Amcc.Gen.Tpool.ZOk c structs p →
+                        ∀ {m : CSubset.Mem} {o : CSubset.Path} {B : Option Nat} {mx : Nat}
+                          {es : List Amcc.Gen.Tary.Row},
+                          Amcc.Gen.Tary.RepB c structs m o B mx es →
+                            m.Fresh →
+                              ∀ {sv : CSubset.Value} {esr : List Amcc.Gen.Tary.Row},
+                                Amcc.Gen.Tary.SrcV c structs m o sv esr →
+                                  esr = [] ∨ sv ≠ Amcc.Gen.Tary.blkV B →
+                                    esr.length ≤ 2 ^ 29 →
+                                      ∀ (d : Nat),
+                                        (∃ kt nm,
+                                            Amcc.Logic.callAt p (d + 5) m (c.fn "Setary2")
+                                                  (Amcc.Gen.argsV c o ++
+                                                    [sv,
+                                                      CSubset.Value.u32
+                                                        (UInt32.ofNat esr.length)]) =
+                                                Except.error (CSubset.Err.trap kt) ∧
+                                              m.al.grant m.ah
+                                                    { ty := CSubset.Ty.strct c.elem,
+                                                      n := some nm } =
+                                                  false ∧
+                                                mx < esr.length) ∨
+                                          ∃ m' B' mx',
+                                            Amcc.Logic.callAt p (d + 5) m (c.fn "Setary2")
+                                                  (Amcc.Gen.argsV c o ++
+                                                    [sv,
+                                                      CSubset.Value.u32
+                                                        (UInt32.ofNat esr.length)]) =
+                                                Except.ok (m', none) ∧
+                                              Amcc.Gen.Tary.RepB c structs m' o B' mx' esr ∧
+                                                mx ≤ mx' ∧
+                                                  Amcc.Logic.PWrites (Amcc.Gen.Tary.opW c m o) m
+                                                      m' ∧
+                                                    m'.Fresh ∧
+                                                      ∀ (br : Nat),
+                                                        sv =
+                                                            CSubset.Value.ptr
+                                                              { root := CSubset.Root.blk br,
+                                                                steps := [] } →
+                                                          Amcc.Gen.Tary.Src c structs m' br esr
 
 Amcc.Gen.Tary.setary_self :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
