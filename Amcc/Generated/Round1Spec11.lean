@@ -36,6 +36,10 @@ theorem Root_record_lk_AllocN : lookupFun program (ctx_Root_record.fn "AllocN") 
 theorem Root_record_lk_AllocNVal : lookupFun program (ctx_Root_record.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_AllocNAt : lookupFun program (ctx_Root_record.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_AllocAt : lookupFun program (ctx_Root_record.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Root_record) := by rfl
+theorem Root_record_lk_curs_Reset : lookupFun program (ctx_Root_record.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Root_record "curs") := by rfl
+theorem Root_record_lk_curs_ValidQ : lookupFun program (ctx_Root_record.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Root_record "curs" ctx_Root_record.args) := by rfl
+theorem Root_record_lk_curs_Access : lookupFun program (ctx_Root_record.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Root_record "curs") := by rfl
+theorem Root_record_lk_curs_Next : lookupFun program (ctx_Root_record.fn "curs_Next") = .ok (Curs.aNextDef ctx_Root_record "curs") := by rfl
 
 /-- `Root_record_N`: `Tary.n_spec` for this field. -/
 theorem Root_record_N : type_of% (@Tary.n_spec ctx_Root_record structs program Root_record_lk_N) :=
@@ -116,5 +120,28 @@ theorem Root_record_reads : type_of% (@Tary.rep_reads ctx_Root_record structs) :
 /-- A leaf of row `i` written through `Root_record_Find`'s pointer: `Tary.wrP_row` for this field. -/
 theorem Root_record_WriteRow : type_of% (@Tary.wrP_row ctx_Root_record structs program Root_record_zok) :=
   @Tary.wrP_row ctx_Root_record structs program Root_record_zok
+
+/-! ### `Root.record`'s cursors (card `cursors`) -/
+
+theorem Root_record_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Root_record "curs" "Reset") = .ok (Curs.aResetDef ctx_Root_record "curs") := by rfl
+theorem Root_record_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Root_record "curs" "ValidQ") = .ok (Curs.aValidQDef ctx_Root_record "curs" ctx_Root_record.args) := by rfl
+theorem Root_record_ck_curs_Access : lookupFun program (Curs.fnN ctx_Root_record "curs" "Access") = .ok (Curs.aAccessDef ctx_Root_record "curs") := by rfl
+theorem Root_record_ck_curs_Next : lookupFun program (Curs.fnN ctx_Root_record "curs" "Next") = .ok (Curs.aNextDef ctx_Root_record "curs") := by rfl
+
+/-- `Root_record_curs_Reset`: `Ta.reset` for this field. -/
+theorem Root_record_curs_Reset : type_of% (@Curs.Ta.reset ctx_Root_record structs program Root_record_ck_curs_Reset) :=
+  @Curs.Ta.reset ctx_Root_record structs program Root_record_ck_curs_Reset
+
+/-- `Root_record_curs_ValidQ`: `Ta.validQ` for this field. -/
+theorem Root_record_curs_ValidQ : type_of% (@Curs.Ta.validQ ctx_Root_record structs program Root_record_ck_curs_ValidQ Root_record_lk_N) :=
+  @Curs.Ta.validQ ctx_Root_record structs program Root_record_ck_curs_ValidQ Root_record_lk_N
+
+/-- `Root_record_curs_Access`: `Ta.access` for this field. -/
+theorem Root_record_curs_Access : type_of% (@Curs.Ta.access ctx_Root_record structs program Root_record_ck_curs_Access Root_record_lk_qFind) :=
+  @Curs.Ta.access ctx_Root_record structs program Root_record_ck_curs_Access Root_record_lk_qFind
+
+/-- `Root_record_curs_Next`: `Ta.next` for this field. -/
+theorem Root_record_curs_Next : type_of% (@Curs.Ta.next ctx_Root_record structs program Root_record_ck_curs_Next) :=
+  @Curs.Ta.next ctx_Root_record structs program Root_record_ck_curs_Next
 
 end Generated.round1

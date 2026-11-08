@@ -28,6 +28,11 @@ theorem Root_ind_item_lk_InHashQ : lookupFun program (th_Root_ind_item.c.fn "InH
 theorem Root_ind_item_lk_EmptyQ : lookupFun program (th_Root_ind_item.c.fn "EmptyQ") = .ok (Thash.emptyQDef th_Root_ind_item.c) := by rfl
 theorem Root_ind_item_lk_FindX : lookupFun program (th_Root_ind_item.c.fn "FindX") = .ok (Thash.findXG th_Root_ind_item.c (.scalar th_Root_ind_item.kt)) := by rfl
 theorem Root_ind_item_lk_FindRemove : lookupFun program (th_Root_ind_item.c.fn "FindRemove") = .ok (Thash.findRemoveG th_Root_ind_item.c (.scalar th_Root_ind_item.kt)) := by rfl
+theorem Root_ind_item_lk_curs_Scan : lookupFun program (th_Root_ind_item.c.fn "curs_Scan") = .ok (Curs.tScanDef ctx_Root_ind_item "curs") := by rfl
+theorem Root_ind_item_lk_curs_Reset : lookupFun program (th_Root_ind_item.c.fn "curs_Reset") = .ok (Curs.tResetDef ctx_Root_ind_item "curs") := by rfl
+theorem Root_ind_item_lk_curs_ValidQ : lookupFun program (th_Root_ind_item.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Root_ind_item "curs") := by rfl
+theorem Root_ind_item_lk_curs_Access : lookupFun program (th_Root_ind_item.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Root_ind_item "curs") := by rfl
+theorem Root_ind_item_lk_curs_Next : lookupFun program (th_Root_ind_item.c.fn "curs_Next") = .ok (Curs.tNextDef ctx_Root_ind_item "curs") := by rfl
 
 /-- `Root_ind_item_Hash`: `ThashC.hash_call` for this field. -/
 theorem Root_ind_item_Hash : type_of% (@ThashC.hash_call program th_Root_ind_item.c th_Root_ind_item.kt Root_ind_item_lk_Hash) :=
@@ -76,5 +81,37 @@ theorem Root_ind_item_FindX : type_of% (@ThashC.Th.findX_spec th_Root_ind_item p
 /-- `Root_ind_item_FindRemove`: `ThashC.Th.findRemove_spec` for this field. -/
 theorem Root_ind_item_FindRemove : type_of% (@ThashC.Th.findRemove_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_FindRemove Root_ind_item_lk_Find Root_ind_item_lk_Hash Root_ind_item_lk_Remove) :=
   @ThashC.Th.findRemove_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_FindRemove Root_ind_item_lk_Find Root_ind_item_lk_Hash Root_ind_item_lk_Remove
+
+/-! ### `Root.ind_item`'s cursors (card `cursors`) -/
+
+theorem Root_ind_item_ck_curs_Scan : lookupFun program (Curs.fnN th_Root_ind_item.toG.c "curs" "Scan") = .ok (Curs.tScanDef th_Root_ind_item.toG.c "curs") := by rfl
+theorem Root_ind_item_ck_curs_Reset : lookupFun program (Curs.fnN th_Root_ind_item.toG.c "curs" "Reset") = .ok (Curs.tResetDef th_Root_ind_item.toG.c "curs") := by rfl
+theorem Root_ind_item_ck_curs_ValidQ : lookupFun program (Curs.fnN th_Root_ind_item.toG.c "curs" "ValidQ") = .ok (Curs.lValidQDef th_Root_ind_item.toG.c "curs") := by rfl
+theorem Root_ind_item_ck_curs_Access : lookupFun program (Curs.fnN th_Root_ind_item.toG.c "curs" "Access") = .ok (Curs.lAccessDef th_Root_ind_item.toG.c "curs") := by rfl
+theorem Root_ind_item_ck_curs_Next : lookupFun program (Curs.fnN th_Root_ind_item.toG.c "curs" "Next") = .ok (Curs.tNextDef th_Root_ind_item.toG.c "curs") := by rfl
+
+/-- `Root_ind_item_curs_Scan`: `G.tScan_spec` for this field. -/
+theorem Root_ind_item_curs_Scan : type_of% (@ThashC.G.tScan_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Scan) :=
+  @ThashC.G.tScan_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Scan
+
+/-- `Root_ind_item_curs_Reset`: `G.tReset_spec` for this field. -/
+theorem Root_ind_item_curs_Reset : type_of% (@ThashC.G.tReset_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Reset Root_ind_item_ck_curs_Scan) :=
+  @ThashC.G.tReset_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Reset Root_ind_item_ck_curs_Scan
+
+/-- `Root_ind_item_curs_ValidQ`: `G.tValidQ_spec` for this field. -/
+theorem Root_ind_item_curs_ValidQ : type_of% (@ThashC.G.tValidQ_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_ValidQ) :=
+  @ThashC.G.tValidQ_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_ValidQ
+
+/-- `Root_ind_item_curs_Access`: `G.tAccess_spec` for this field. -/
+theorem Root_ind_item_curs_Access : type_of% (@ThashC.G.tAccess_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Access) :=
+  @ThashC.G.tAccess_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Access
+
+/-- `Root_ind_item_curs_Next`: `G.tNext_spec` for this field. -/
+theorem Root_ind_item_curs_Next : type_of% (@ThashC.G.tNext_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Next Root_ind_item_ck_curs_Scan) :=
+  @ThashC.G.tNext_spec th_Root_ind_item.toG "curs" program Root_ind_item_ck_curs_Next Root_ind_item_ck_curs_Scan
+
+/-- `Root_ind_item_curs_keeps`: `G.tkeeps` for this field. -/
+theorem Root_ind_item_curs_keeps : type_of% (@ThashC.G.tkeeps th_Root_ind_item.toG) :=
+  @ThashC.G.tkeeps th_Root_ind_item.toG
 
 end Generated.round1

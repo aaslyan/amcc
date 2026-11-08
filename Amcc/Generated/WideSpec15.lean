@@ -36,6 +36,10 @@ theorem Exch_tick_lk_AllocN : lookupFun program (ctx_Exch_tick.fn "AllocN") = .o
 theorem Exch_tick_lk_AllocNVal : lookupFun program (ctx_Exch_tick.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Exch_tick structs) := by rfl
 theorem Exch_tick_lk_AllocNAt : lookupFun program (ctx_Exch_tick.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Exch_tick structs) := by rfl
 theorem Exch_tick_lk_AllocAt : lookupFun program (ctx_Exch_tick.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_curs_Reset : lookupFun program (ctx_Exch_tick.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Exch_tick "curs") := by rfl
+theorem Exch_tick_lk_curs_ValidQ : lookupFun program (ctx_Exch_tick.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Exch_tick "curs" ctx_Exch_tick.args) := by rfl
+theorem Exch_tick_lk_curs_Access : lookupFun program (ctx_Exch_tick.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Exch_tick "curs") := by rfl
+theorem Exch_tick_lk_curs_Next : lookupFun program (ctx_Exch_tick.fn "curs_Next") = .ok (Curs.aNextDef ctx_Exch_tick "curs") := by rfl
 
 /-- `Exch_tick_N`: `Tary.n_spec` for this field. -/
 theorem Exch_tick_N : type_of% (@Tary.n_spec ctx_Exch_tick structs program Exch_tick_lk_N) :=
@@ -116,5 +120,28 @@ theorem Exch_tick_reads : type_of% (@Tary.rep_reads ctx_Exch_tick structs) :=
 /-- A leaf of row `i` written through `Exch_tick_Find`'s pointer: `Tary.wrP_row` for this field. -/
 theorem Exch_tick_WriteRow : type_of% (@Tary.wrP_row ctx_Exch_tick structs program Exch_tick_zok) :=
   @Tary.wrP_row ctx_Exch_tick structs program Exch_tick_zok
+
+/-! ### `Exch.tick`'s cursors (card `cursors`) -/
+
+theorem Exch_tick_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Exch_tick "curs" "Reset") = .ok (Curs.aResetDef ctx_Exch_tick "curs") := by rfl
+theorem Exch_tick_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Exch_tick "curs" "ValidQ") = .ok (Curs.aValidQDef ctx_Exch_tick "curs" ctx_Exch_tick.args) := by rfl
+theorem Exch_tick_ck_curs_Access : lookupFun program (Curs.fnN ctx_Exch_tick "curs" "Access") = .ok (Curs.aAccessDef ctx_Exch_tick "curs") := by rfl
+theorem Exch_tick_ck_curs_Next : lookupFun program (Curs.fnN ctx_Exch_tick "curs" "Next") = .ok (Curs.aNextDef ctx_Exch_tick "curs") := by rfl
+
+/-- `Exch_tick_curs_Reset`: `Ta.reset` for this field. -/
+theorem Exch_tick_curs_Reset : type_of% (@Curs.Ta.reset ctx_Exch_tick structs program Exch_tick_ck_curs_Reset) :=
+  @Curs.Ta.reset ctx_Exch_tick structs program Exch_tick_ck_curs_Reset
+
+/-- `Exch_tick_curs_ValidQ`: `Ta.validQ` for this field. -/
+theorem Exch_tick_curs_ValidQ : type_of% (@Curs.Ta.validQ ctx_Exch_tick structs program Exch_tick_ck_curs_ValidQ Exch_tick_lk_N) :=
+  @Curs.Ta.validQ ctx_Exch_tick structs program Exch_tick_ck_curs_ValidQ Exch_tick_lk_N
+
+/-- `Exch_tick_curs_Access`: `Ta.access` for this field. -/
+theorem Exch_tick_curs_Access : type_of% (@Curs.Ta.access ctx_Exch_tick structs program Exch_tick_ck_curs_Access Exch_tick_lk_qFind) :=
+  @Curs.Ta.access ctx_Exch_tick structs program Exch_tick_ck_curs_Access Exch_tick_lk_qFind
+
+/-- `Exch_tick_curs_Next`: `Ta.next` for this field. -/
+theorem Exch_tick_curs_Next : type_of% (@Curs.Ta.next ctx_Exch_tick structs program Exch_tick_ck_curs_Next) :=
+  @Curs.Ta.next ctx_Exch_tick structs program Exch_tick_ck_curs_Next
 
 end Generated.wide

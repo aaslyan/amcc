@@ -901,6 +901,618 @@ Amcc.Gen.Cascdel.thash_after :
                           Except.ok (m', none) ∧
                         I m' []
 
+Amcc.Gen.Curs.Bh.access :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "unordcurs" "Access") =
+        Except.ok (Amcc.Gen.Curs.aAccessDef t.c "unordcurs") →
+      CSubset.lookupFun p (t.c.fn "qFind") = Except.ok (Amcc.Gen.Ptrary.qFindDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {hs rest : List CSubset.Path} {x : CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            (Amcc.Gen.Curs.Bh.pa t).Rep m o hs →
+              Amcc.Gen.Curs.ACur m cp o hs (x :: rest) →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c "unordcurs" "Access")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.ptr x))
+
+Amcc.Gen.Curs.Bh.bheap_arr :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {m : CSubset.Mem} {o : CSubset.Path} {rs : List CSubset.Path},
+    t.Rep m o rs → ∃ hs, hs.Perm rs ∧ (Amcc.Gen.Curs.Bh.pa t).Rep m o hs
+
+Amcc.Gen.Curs.Bh.keeps :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {m m' : CSubset.Mem} {o cp : CSubset.Path} {hs : List CSubset.Path}
+    {fs : List CSubset.Ident},
+    (Amcc.Gen.Curs.Bh.pa t).Rep m o hs →
+      Amcc.Gen.Curs.CW cp fs m m' →
+        (∀ (r : CSubset.Path),
+            (Amcc.Gen.Curs.Bh.pa t).repFp m o hs r →
+              ∀ (f : CSubset.Ident), f ∈ fs → (CSubset.fldPath cp f).overlaps r = false) →
+          (Amcc.Gen.Curs.Bh.pa t).Rep m' o hs
+
+Amcc.Gen.Curs.Bh.next :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "unordcurs" "Next") =
+        Except.ok (Amcc.Gen.Curs.aNextDef t.c "unordcurs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {hs rest : List CSubset.Path} {x : CSubset.Path},
+        (Amcc.Gen.Curs.Bh.pa t).Rep m o hs →
+          Amcc.Gen.Curs.ACur m cp o hs (x :: rest) →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c "unordcurs" "Next")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Curs.ACur m' cp o hs rest ∧ Amcc.Gen.Curs.CW cp ["index"] m m'
+
+Amcc.Gen.Curs.Bh.reset :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "unordcurs" "Reset") =
+        Except.ok (Amcc.Gen.Curs.aResetDef t.c "unordcurs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {rs : List CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          t.Rep m o rs →
+            Amcc.Gen.Curs.AOk m cp →
+              ∀ (d : Nat),
+                ∃ hs,
+                  hs.Perm rs ∧
+                    (Amcc.Gen.Curs.Bh.pa t).Rep m o hs ∧
+                      ∃ m',
+                        Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c "unordcurs" "Reset")
+                              (CSubset.Value.ptr cp :: Amcc.Gen.argsV t.c o) =
+                            Except.ok (m', none) ∧
+                          Amcc.Gen.Curs.ACur m' cp o hs hs ∧
+                            Amcc.Gen.Curs.CW cp ["parent", "index"] m m'
+
+Amcc.Gen.Curs.Bh.validQ :
+  ∀ (t : Amcc.Gen.BheapC.Bh) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "unordcurs" "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef t.c "unordcurs" t.c.args) →
+      CSubset.lookupFun p (t.c.fn "N") = Except.ok (Amcc.Gen.Bheap.nDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {hs rest : List CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            (Amcc.Gen.Curs.Bh.pa t).Rep m o hs →
+              Amcc.Gen.Curs.ACur m cp o hs rest →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c "unordcurs" "ValidQ")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.In.access :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Access") =
+        Except.ok (Amcc.Gen.Curs.aAccessDef c "curs") →
+      CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {vs : List CSubset.Value},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Logic.rdP m o c.fld = some (CSubset.Value.arr vs) →
+              ∀ {n : Nat},
+                n ≤ vs.length →
+                  n < 2 ^ 32 →
+                    ∀ {rest : List CSubset.Path} {x : CSubset.Path},
+                      Amcc.Gen.Curs.ACur m cp o (Amcc.Gen.Curs.In.elems c o n) (x :: rest) →
+                        ∀ (d : Nat),
+                          Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c "curs" "Access")
+                              [CSubset.Value.ptr cp] =
+                            Except.ok (m, some (CSubset.Value.ptr x))
+
+Amcc.Gen.Curs.In.next :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Next") =
+        Except.ok (Amcc.Gen.Curs.aNextDef c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {n : Nat},
+        n < 2 ^ 32 →
+          ∀ {rest : List CSubset.Path} {x : CSubset.Path},
+            Amcc.Gen.Curs.ACur m cp o (Amcc.Gen.Curs.In.elems c o n) (x :: rest) →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c "curs" "Next")
+                        [CSubset.Value.ptr cp] =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.ACur m' cp o (Amcc.Gen.Curs.In.elems c o n) rest ∧
+                      Amcc.Gen.Curs.CW cp ["index"] m m'
+
+Amcc.Gen.Curs.In.reset :
+  ∀ {c : Amcc.Gen.FieldCtx} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Reset") =
+        Except.ok (Amcc.Gen.Curs.aResetDef c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {w : CSubset.Value},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Logic.rdP m o c.fld = some w →
+            ∀ (n : Nat),
+              Amcc.Gen.Curs.AOk m cp →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c "curs" "Reset")
+                          (CSubset.Value.ptr cp :: Amcc.Gen.argsV c o) =
+                        Except.ok (m', none) ∧
+                      Amcc.Gen.Curs.ACur m' cp o (Amcc.Gen.Curs.In.elems c o n)
+                          (Amcc.Gen.Curs.In.elems c o n) ∧
+                        Amcc.Gen.Curs.CW cp ["parent", "index"] m m'
+
+Amcc.Gen.Curs.In.validQ :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef c "curs" []) →
+      CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Inlary.nDef c bound) →
+        bound < 2 ^ 32 →
+          ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {rest : List CSubset.Path},
+            Amcc.Gen.Curs.ACur m cp o (Amcc.Gen.Curs.In.elems c o bound) rest →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c "curs" "ValidQ")
+                    [CSubset.Value.ptr cp] =
+                  Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.In.validQV :
+  ∀ {c : Amcc.Gen.FieldCtx} {bound : Nat} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef c "curs" c.args) →
+      CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Inlary.nVDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {n : Nat} {rest : List CSubset.Path},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Inlary.RepN c bound m o n →
+              Amcc.Gen.Curs.ACur m cp o (Amcc.Gen.Curs.In.elems c o n) rest →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c "curs" "ValidQ")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.La.access :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Access") =
+        Except.ok (Amcc.Gen.Curs.aAccessDef c "curs") →
+      CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Lary.qFindDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es rest : List Amcc.Gen.Tary.Row}
+          {x : Amcc.Gen.Tary.Row},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Lary.Rep c structs m o es →
+              Amcc.Gen.Curs.ACur m cp o es (x :: rest) →
+                ∀ (d : Nat),
+                  ∃ q,
+                    Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c "curs" "Access")
+                          [CSubset.Value.ptr cp] =
+                        Except.ok (m, some (CSubset.Value.ptr q)) ∧
+                      Amcc.Gen.Tary.leaves c structs m q = x
+
+Amcc.Gen.Curs.La.next :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Next") =
+        Except.ok (Amcc.Gen.Curs.aNextDef c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es rest : List Amcc.Gen.Tary.Row}
+        {x : Amcc.Gen.Tary.Row},
+        Amcc.Gen.Lary.Rep c structs m o es →
+          Amcc.Gen.Curs.ACur m cp o es (x :: rest) →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c "curs" "Next") [CSubset.Value.ptr cp] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Curs.ACur m' cp o es rest ∧ Amcc.Gen.Curs.CW cp ["index"] m m'
+
+Amcc.Gen.Curs.La.reset :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Reset") =
+        Except.ok (Amcc.Gen.Curs.aResetDef c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Lary.Rep c structs m o es →
+            Amcc.Gen.Curs.AOk m cp →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c "curs" "Reset")
+                        (CSubset.Value.ptr cp :: Amcc.Gen.argsV c o) =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.ACur m' cp o es es ∧ Amcc.Gen.Curs.CW cp ["parent", "index"] m m'
+
+Amcc.Gen.Curs.La.validQ :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef c "curs" c.args) →
+      CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Lary.nDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es rest : List Amcc.Gen.Tary.Row},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Lary.Rep c structs m o es →
+              Amcc.Gen.Curs.ACur m cp o es rest →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c "curs" "ValidQ")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.Ptr.access :
+  ∀ (t : Amcc.Gen.PtraryC.Pa) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "Access") =
+        Except.ok (Amcc.Gen.Curs.aAccessDef t.c "curs") →
+      CSubset.lookupFun p (t.c.fn "qFind") = Except.ok (Amcc.Gen.Ptrary.qFindDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A rest : List CSubset.Path} {x : CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o A →
+              Amcc.Gen.Curs.ACur m cp o A (x :: rest) →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c "curs" "Access")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.ptr x))
+
+Amcc.Gen.Curs.Ptr.keeps :
+  ∀ (t : Amcc.Gen.PtraryC.Pa) {m m' : CSubset.Mem} {o cp : CSubset.Path} {A : List CSubset.Path}
+    {fs : List CSubset.Ident},
+    t.Rep m o A →
+      Amcc.Gen.Curs.CW cp fs m m' →
+        (∀ (r : CSubset.Path),
+            t.repFp m o A r →
+              ∀ (f : CSubset.Ident), f ∈ fs → (CSubset.fldPath cp f).overlaps r = false) →
+          t.Rep m' o A
+
+Amcc.Gen.Curs.Ptr.next :
+  ∀ (t : Amcc.Gen.PtraryC.Pa) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "Next") =
+        Except.ok (Amcc.Gen.Curs.aNextDef t.c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A rest : List CSubset.Path} {x : CSubset.Path},
+        t.Rep m o A →
+          Amcc.Gen.Curs.ACur m cp o A (x :: rest) →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c "curs" "Next")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Curs.ACur m' cp o A rest ∧ Amcc.Gen.Curs.CW cp ["index"] m m'
+
+Amcc.Gen.Curs.Ptr.reset :
+  ∀ (t : Amcc.Gen.PtraryC.Pa) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "Reset") =
+        Except.ok (Amcc.Gen.Curs.aResetDef t.c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A : List CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          t.Rep m o A →
+            Amcc.Gen.Curs.AOk m cp →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c "curs" "Reset")
+                        (CSubset.Value.ptr cp :: Amcc.Gen.argsV t.c o) =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.ACur m' cp o A A ∧ Amcc.Gen.Curs.CW cp ["parent", "index"] m m'
+
+Amcc.Gen.Curs.Ptr.validQ :
+  ∀ (t : Amcc.Gen.PtraryC.Pa) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef t.c "curs" t.c.args) →
+      CSubset.lookupFun p (t.c.fn "N") = Except.ok (Amcc.Gen.Ptrary.nDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A rest : List CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o A →
+              Amcc.Gen.Curs.ACur m cp o A rest →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c "curs" "ValidQ")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.PtrH.access :
+  ∀ (t : Amcc.Gen.PtraryC.Ph) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "Access") =
+        Except.ok (Amcc.Gen.Curs.aAccessDef t.c "curs") →
+      CSubset.lookupFun p (t.c.fn "qFind") = Except.ok (Amcc.Gen.Ptrary.qFindDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A rest : List CSubset.Path} {x : CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o A →
+              Amcc.Gen.Curs.ACur m cp o A (x :: rest) →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c "curs" "Access")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.ptr x))
+
+Amcc.Gen.Curs.PtrH.keeps :
+  ∀ (t : Amcc.Gen.PtraryC.Ph) {m m' : CSubset.Mem} {o cp : CSubset.Path} {A : List CSubset.Path}
+    {fs : List CSubset.Ident},
+    t.Rep m o A →
+      Amcc.Gen.Curs.CW cp fs m m' →
+        (∀ (r : CSubset.Path),
+            t.repFp m o A r →
+              ∀ (f : CSubset.Ident), f ∈ fs → (CSubset.fldPath cp f).overlaps r = false) →
+          t.Rep m' o A
+
+Amcc.Gen.Curs.PtrH.next :
+  ∀ (t : Amcc.Gen.PtraryC.Ph) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "Next") =
+        Except.ok (Amcc.Gen.Curs.aNextDef t.c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A rest : List CSubset.Path} {x : CSubset.Path},
+        t.Rep m o A →
+          Amcc.Gen.Curs.ACur m cp o A (x :: rest) →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c "curs" "Next")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Curs.ACur m' cp o A rest ∧ Amcc.Gen.Curs.CW cp ["index"] m m'
+
+Amcc.Gen.Curs.PtrH.reset :
+  ∀ (t : Amcc.Gen.PtraryC.Ph) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "Reset") =
+        Except.ok (Amcc.Gen.Curs.aResetDef t.c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A : List CSubset.Path},
+        Amcc.Gen.OwnerAt t.c o →
+          t.Rep m o A →
+            Amcc.Gen.Curs.AOk m cp →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c "curs" "Reset")
+                        (CSubset.Value.ptr cp :: Amcc.Gen.argsV t.c o) =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.ACur m' cp o A A ∧ Amcc.Gen.Curs.CW cp ["parent", "index"] m m'
+
+Amcc.Gen.Curs.PtrH.validQ :
+  ∀ (t : Amcc.Gen.PtraryC.Ph) {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c "curs" "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef t.c "curs" t.c.args) →
+      CSubset.lookupFun p (t.c.fn "N") = Except.ok (Amcc.Gen.Ptrary.nDef t.c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {A rest : List CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o A →
+              Amcc.Gen.Curs.ACur m cp o A rest →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c "curs" "ValidQ")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.Ta.access :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Access") =
+        Except.ok (Amcc.Gen.Curs.aAccessDef c "curs") →
+      CSubset.lookupFun p (c.fn "qFind") = Except.ok (Amcc.Gen.Tary.qFindDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es rest : List Amcc.Gen.Tary.Row}
+          {x : Amcc.Gen.Tary.Row},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Tary.Rep c structs m o es →
+              Amcc.Gen.Curs.ACur m cp o es (x :: rest) →
+                ∀ (d : Nat),
+                  ∃ q,
+                    Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c "curs" "Access")
+                          [CSubset.Value.ptr cp] =
+                        Except.ok (m, some (CSubset.Value.ptr q)) ∧
+                      Amcc.Gen.Tary.leaves c structs m q = x
+
+Amcc.Gen.Curs.Ta.next :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Next") =
+        Except.ok (Amcc.Gen.Curs.aNextDef c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es rest : List Amcc.Gen.Tary.Row}
+        {x : Amcc.Gen.Tary.Row},
+        Amcc.Gen.Tary.Rep c structs m o es →
+          Amcc.Gen.Curs.ACur m cp o es (x :: rest) →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c "curs" "Next") [CSubset.Value.ptr cp] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Curs.ACur m' cp o es rest ∧ Amcc.Gen.Curs.CW cp ["index"] m m'
+
+Amcc.Gen.Curs.Ta.reset :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "Reset") =
+        Except.ok (Amcc.Gen.Curs.aResetDef c "curs") →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es : List Amcc.Gen.Tary.Row},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Tary.Rep c structs m o es →
+            Amcc.Gen.Curs.AOk m cp →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c "curs" "Reset")
+                        (CSubset.Value.ptr cp :: Amcc.Gen.argsV c o) =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.ACur m' cp o es es ∧ Amcc.Gen.Curs.CW cp ["parent", "index"] m m'
+
+Amcc.Gen.Curs.Ta.validQ :
+  ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c "curs" "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef c "curs" c.args) →
+      CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Tary.nDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {es rest : List Amcc.Gen.Tary.Row},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Tary.Rep c structs m o es →
+              Amcc.Gen.Curs.ACur m cp o es rest →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c "curs" "ValidQ")
+                      [CSubset.Value.ptr cp] =
+                    Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.aAccess_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {β : Type} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Access") =
+        Except.ok (Amcc.Gen.Curs.aAccessDef c k) →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          (∀ (g : CSubset.Ident), c.glob = some g → ∃ v, m.glb.get? g = some v) →
+            ∀ {v : List β} {x : β} {rest : List β} {at_ : Nat → CSubset.Value},
+              (∀ (i : Nat),
+                  i < v.length →
+                    ∀ (d : Nat),
+                      Amcc.Logic.callAt p d m (c.fn "qFind")
+                          (Amcc.Gen.argsV c o ++ [CSubset.Value.u32 (UInt32.ofNat i)]) =
+                        Except.ok (m, some (at_ i))) →
+                Amcc.Gen.Curs.ACur m cp o v (x :: rest) →
+                  ∀ (d : Nat),
+                    ∃ i,
+                      i < v.length ∧
+                        x :: rest = List.drop i v ∧
+                          Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c k "Access")
+                              [CSubset.Value.ptr cp] =
+                            Except.ok (m, some (at_ i))
+
+Amcc.Gen.Curs.aNext_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {β : Type} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Next") = Except.ok (Amcc.Gen.Curs.aNextDef c k) →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {v : List β} {x : β} {rest : List β},
+        v.length < 2 ^ 32 →
+          Amcc.Gen.Curs.ACur m cp o v (x :: rest) →
+            ∀ (d : Nat),
+              ∃ m',
+                Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c k "Next") [CSubset.Value.ptr cp] =
+                    Except.ok (m', none) ∧
+                  Amcc.Gen.Curs.ACur m' cp o v rest ∧ Amcc.Gen.Curs.CW cp ["index"] m m'
+
+Amcc.Gen.Curs.aReset_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {β : Type} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Reset") = Except.ok (Amcc.Gen.Curs.aResetDef c k) →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          (∀ (g : CSubset.Ident), c.glob = some g → ∃ v, m.glb.get? g = some v) →
+            Amcc.Gen.Curs.AOk m cp →
+              ∀ (v : List β) (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c k "Reset")
+                        (CSubset.Value.ptr cp :: Amcc.Gen.argsV c o) =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.ACur m' cp o v v ∧ Amcc.Gen.Curs.CW cp ["parent", "index"] m m'
+
+Amcc.Gen.Curs.aValidQ0_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {β : Type} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef c k []) →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {v rest : List β},
+        v.length < 2 ^ 32 →
+          (∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "N") [] =
+                Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat v.length)))) →
+            Amcc.Gen.Curs.ACur m cp o v rest →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c k "ValidQ")
+                    [CSubset.Value.ptr cp] =
+                  Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.aValidQ_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {β : Type} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.aValidQDef c k c.args) →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          (∀ (g : CSubset.Ident), c.glob = some g → ∃ v, m.glb.get? g = some v) →
+            ∀ {v rest : List β},
+              v.length < 2 ^ 32 →
+                (∀ (d : Nat),
+                    Amcc.Logic.callAt p d m (c.fn "N") (Amcc.Gen.argsV c o) =
+                      Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat v.length)))) →
+                  Amcc.Gen.Curs.ACur m cp o v rest →
+                    ∀ (d : Nat),
+                      Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c k "ValidQ")
+                          [CSubset.Value.ptr cp] =
+                        Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.dAccess_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Access") =
+        Except.ok (Amcc.Gen.Curs.lAccessDef c k) →
+      ∀ {m : CSubset.Mem} {cp : CSubset.Path} {v r : List CSubset.Path} {x : CSubset.Path},
+        Amcc.Gen.Curs.DCur m cp v (x :: r) →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c k "Access") [CSubset.Value.ptr cp] =
+              Except.ok (m, some (CSubset.Value.ptr x))
+
+Amcc.Gen.Curs.dNext_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Next") =
+        Except.ok (Amcc.Gen.Curs.lNextDef c k true) →
+      CSubset.lookupFun p (c.fn "Next") = Except.ok (Amcc.Gen.Llist.nextDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {v r : List CSubset.Path} {x : CSubset.Path},
+          Amcc.Gen.Llist.Rep c m o v →
+            Amcc.Gen.Curs.DCur m cp v (x :: r) →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c k "Next")
+                        [CSubset.Value.ptr cp] =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.DCur m' cp v r ∧ Amcc.Gen.Curs.CW cp ["row", "next"] m m'
+
+Amcc.Gen.Curs.dReset_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Reset") =
+        Except.ok (Amcc.Gen.Curs.lResetDef c k true) →
+      CSubset.lookupFun p (c.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef c) →
+        CSubset.lookupFun p (c.fn "Next") = Except.ok (Amcc.Gen.Llist.nextDef c) →
+          ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {v : List CSubset.Path},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Llist.Rep c m o v →
+                (Amcc.Logic.rdP m cp "row").isSome = true →
+                  (Amcc.Logic.rdP m cp "next").isSome = true →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c k "Reset")
+                              (CSubset.Value.ptr cp :: Amcc.Gen.argsV c o) =
+                            Except.ok (m', none) ∧
+                          Amcc.Gen.Curs.DCur m' cp v v ∧ Amcc.Gen.Curs.CW cp ["row", "next"] m m'
+
+Amcc.Gen.Curs.dValidQ_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.lValidQDef c k) →
+      ∀ {m : CSubset.Mem} {cp : CSubset.Path} {v rest : List CSubset.Path},
+        Amcc.Gen.Curs.DCur m cp v rest →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c k "ValidQ") [CSubset.Value.ptr cp] =
+              Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.dcur_erase :
+  ∀ {m : CSubset.Mem} {cp : CSubset.Path} {v r : List CSubset.Path} {x : CSubset.Path},
+    Amcc.Gen.Curs.DCur m cp v (x :: r) → Amcc.Gen.Curs.DCur m cp (v.erase x) (x :: r)
+
+Amcc.Gen.Curs.lAccess_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Access") =
+        Except.ok (Amcc.Gen.Curs.lAccessDef c k) →
+      ∀ {m : CSubset.Mem} {cp : CSubset.Path} {v r : List CSubset.Path} {x : CSubset.Path},
+        Amcc.Logic.rdP m cp "row" = some (CSubset.Value.ptr x) →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c k "Access") [CSubset.Value.ptr cp] =
+              Except.ok (m, some (CSubset.Value.ptr x))
+
+Amcc.Gen.Curs.lNext_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Next") =
+        Except.ok (Amcc.Gen.Curs.lNextDef c k false) →
+      CSubset.lookupFun p (c.fn "Next") = Except.ok (Amcc.Gen.Llist.nextDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {v r : List CSubset.Path} {x : CSubset.Path},
+          Amcc.Gen.Llist.Rep c m o v →
+            Amcc.Gen.Curs.LCur m cp v (x :: r) →
+              ∀ (d : Nat),
+                ∃ m',
+                  Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c k "Next")
+                        [CSubset.Value.ptr cp] =
+                      Except.ok (m', none) ∧
+                    Amcc.Gen.Curs.LCur m' cp v r ∧ Amcc.Gen.Curs.CW cp ["row"] m m'
+
+Amcc.Gen.Curs.lReset_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "Reset") =
+        Except.ok (Amcc.Gen.Curs.lResetDef c k false) →
+      CSubset.lookupFun p (c.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef c) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {v : List CSubset.Path},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Llist.Rep c m o v →
+              (Amcc.Logic.rdP m cp "row").isSome = true →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN c k "Reset")
+                          (CSubset.Value.ptr cp :: Amcc.Gen.argsV c o) =
+                        Except.ok (m', none) ∧
+                      Amcc.Gen.Curs.LCur m' cp v v ∧ Amcc.Gen.Curs.CW cp ["row"] m m'
+
+Amcc.Gen.Curs.lValidQ_spec :
+  ∀ {c : Amcc.Gen.FieldCtx} {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN c k "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.lValidQDef c k) →
+      ∀ {m : CSubset.Mem} {cp : CSubset.Path} {v rest : List CSubset.Path},
+        Amcc.Gen.Curs.LCur m cp v rest →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN c k "ValidQ") [CSubset.Value.ptr cp] =
+              Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.Curs.lkeeps :
+  ∀ {c : Amcc.Gen.FieldCtx} {m m' : CSubset.Mem} {o cp : CSubset.Path} {v : List CSubset.Path}
+    {fs : List CSubset.Ident},
+    Amcc.Gen.Llist.Rep c m o v →
+      Amcc.Gen.Curs.CW cp fs m m' →
+        (∀ (r : CSubset.Path),
+            Amcc.Gen.Llist.fp c o (fun x => x ∈ v) r →
+              ∀ (f : CSubset.Ident), f ∈ fs → (CSubset.fldPath cp f).overlaps r = false) →
+          Amcc.Gen.Llist.Rep c m' o v
+
+Amcc.Gen.Curs.rep_nodup :
+  ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path} {v : List CSubset.Path},
+    Amcc.Gen.Llist.Rep c m o v → v.Nodup
+
 Amcc.Gen.Delete.delete_spec :
   ∀ {p : CSubset.Program} {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef}
     {elem : CSubset.Ident} {is : List (Amcc.Gen.Xref.Ix p)} {D : Nat} {m : CSubset.Mem}
@@ -4915,6 +5527,91 @@ Amcc.Gen.Tary.wrP_row :
               ∀ (v : CSubset.Value),
                 Amcc.Gen.Tary.RepB c structs (Amcc.Logic.wrP m (Amcc.Gen.Tary.elemP b i) f v) o
                   (some b) mx (es.set i (Amcc.Gen.Tary.setLeaf c structs es[i] f v))
+
+Amcc.Gen.ThashC.G.tAccess_spec :
+  ∀ (t : Amcc.Gen.ThashC.G) {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Access") =
+        Except.ok (Amcc.Gen.Curs.lAccessDef t.c k) →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {rs : List CSubset.Path}
+        {chs : List (List CSubset.Path)} {x : CSubset.Path} {r : List CSubset.Path},
+        t.TCur m cp o rs chs (x :: r) →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c k "Access") [CSubset.Value.ptr cp] =
+              Except.ok (m, some (CSubset.Value.ptr x))
+
+Amcc.Gen.ThashC.G.tNext_spec :
+  ∀ (t : Amcc.Gen.ThashC.G) {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Next") =
+        Except.ok (Amcc.Gen.Curs.tNextDef t.c k) →
+      CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Scan") =
+          Except.ok (Amcc.Gen.Curs.tScanDef t.c k) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {rs : List CSubset.Path}
+          {chs : List (List CSubset.Path)} {x : CSubset.Path} {r : List CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.TCur m cp o rs chs (x :: r) →
+              t.TSep m o rs cp →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c k "Next")
+                          [CSubset.Value.ptr cp] =
+                        Except.ok (m', none) ∧
+                      t.TCur m' cp o rs chs r ∧ Amcc.Gen.Curs.CW cp ["bucket", "row"] m m'
+
+Amcc.Gen.ThashC.G.tReset_spec :
+  ∀ (t : Amcc.Gen.ThashC.G) {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Reset") =
+        Except.ok (Amcc.Gen.Curs.tResetDef t.c k) →
+      CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Scan") =
+          Except.ok (Amcc.Gen.Curs.tScanDef t.c k) →
+        ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {rs : List CSubset.Path},
+          Amcc.Gen.OwnerAt t.c o →
+            t.Rep m o rs →
+              t.TSep m o rs cp →
+                (∀ (f : CSubset.Ident),
+                    f ∈ Amcc.Gen.ThashC.G.tF → (Amcc.Logic.rdP m cp f).isSome = true) →
+                  ∀ (d : Nat),
+                    ∃ chs,
+                      chs.flatten.Perm rs ∧
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 1) m (Amcc.Gen.Curs.fnN t.c k "Reset")
+                                (CSubset.Value.ptr cp :: Amcc.Gen.argsV t.c o) =
+                              Except.ok (m', none) ∧
+                            t.TCur m' cp o rs chs chs.flatten ∧
+                              Amcc.Gen.Curs.CW cp Amcc.Gen.ThashC.G.tF m m'
+
+Amcc.Gen.ThashC.G.tScan_spec :
+  ∀ (t : Amcc.Gen.ThashC.G) {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Scan") =
+        Except.ok (Amcc.Gen.Curs.tScanDef t.c k) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {nb : Nat} {chs : List (List CSubset.Path)},
+        Amcc.Gen.OwnerAt t.c o →
+          (∀ (g : CSubset.Ident), t.c.glob = some g → ∃ v, m.glb.get? g = some v) →
+            t.Bks m o nb chs →
+              ∀ {i : Nat},
+                i ≤ nb →
+                  ∀ (d : Nat),
+                    ∃ j,
+                      Amcc.Gen.ThashC.G.FirstFrom chs nb i j ∧
+                        Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c k "Scan")
+                            (Amcc.Gen.argsV t.c o ++ [CSubset.Value.u32 (UInt32.ofNat i)]) =
+                          Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat j)))
+
+Amcc.Gen.ThashC.G.tValidQ_spec :
+  ∀ (t : Amcc.Gen.ThashC.G) {k : String} {p : CSubset.Program},
+    CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "ValidQ") =
+        Except.ok (Amcc.Gen.Curs.lValidQDef t.c k) →
+      ∀ {m : CSubset.Mem} {cp o : CSubset.Path} {rs : List CSubset.Path}
+        {chs : List (List CSubset.Path)} {rest : List CSubset.Path},
+        t.TCur m cp o rs chs rest →
+          ∀ (d : Nat),
+            Amcc.Logic.callAt p d m (Amcc.Gen.Curs.fnN t.c k "ValidQ") [CSubset.Value.ptr cp] =
+              Except.ok (m, some (CSubset.Value.bool !rest.isEmpty))
+
+Amcc.Gen.ThashC.G.tkeeps :
+  ∀ (t : Amcc.Gen.ThashC.G) {m m' : CSubset.Mem} {o cp : CSubset.Path} {rs : List CSubset.Path},
+    t.Rep m o rs →
+      Amcc.Gen.Curs.CW cp Amcc.Gen.ThashC.G.tF m m' →
+        t.TSep m o rs cp → t.Rep m' o rs ∧ t.TSep m' o rs cp
 
 Amcc.Gen.ThashC.Th.absReserve_spec :
   ∀ (t : Amcc.Gen.ThashC.Th),

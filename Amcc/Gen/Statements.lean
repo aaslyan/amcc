@@ -1355,9 +1355,109 @@ theorem {t}_{nm'} : type_of% ({term}) :=
 "
   return out
 
+/-! ### card `cursors` -/
+
+/-- A field's cursor functions: the cursor (`curs`, `delcurs`, `unordcurs`),
+the operation, the term that builds it from the context `C`, and whether it
+is internal. -/
+def cursFuns (d : Dmmeta.Db) (ix : Indexed) : List (String × String × String × Bool) :=
+  let arr (k nArgs : String) : List (String × String × String × Bool) :=
+    [ (k, "Reset", s!"Curs.aResetDef @C {k.quote}", false), (k, "ValidQ", s!"Curs.aValidQDef @C {k.quote} {nArgs}", false)
+    , (k, "Access", s!"Curs.aAccessDef @C {k.quote}", false), (k, "Next", s!"Curs.aNextDef @C {k.quote}", false) ]
+  match cursEmit d ix with
+  | none => []
+  | some _ =>
+    match ix.field.reftype with
+    | .Llist => [("curs", false), ("delcurs", true)].flatMap (fun (k, del) =>
+        [ (k, "Reset", s!"Curs.lResetDef @C {k.quote} {del}", false), (k, "ValidQ", s!"Curs.lValidQDef @C {k.quote}", false)
+        , (k, "Access", s!"Curs.lAccessDef @C {k.quote}", false), (k, "Next", s!"Curs.lNextDef @C {k.quote} {del}", false) ])
+    | .Thash =>
+      [ ("curs", "Scan", "Curs.tScanDef @C \"curs\"", true), ("curs", "Reset", "Curs.tResetDef @C \"curs\"", false)
+      , ("curs", "ValidQ", "Curs.lValidQDef @C \"curs\"", false), ("curs", "Access", "Curs.lAccessDef @C \"curs\"", false)
+      , ("curs", "Next", "Curs.tNextDef @C \"curs\"", false) ]
+    | .Bheap => arr "unordcurs" "@C.args"
+    | .Inlary => arr "curs" (if inlaryCounted d ix then "@C.args" else "[]")
+    | _ => arr "curs" "@C.args"
+
+/-- The cursor functions as operations of the field (for the coverage list
+and `lookups`); a `Bheap` also gets `qFind`, internal. -/
+def cursOps (d : Dmmeta.Db) (ix : Indexed) : List (String × String × Bool) :=
+  let C := s!"ctx_{tag ix}"
+  (if ix.field.reftype == .Bheap && (cursEmit d ix).isSome then [("qFind", s!"Ptrary.qFindDef {C}", true)] else []) ++
+  (cursFuns d ix).map (fun (k, op, tm, i) => (s!"{k}_{op}", tm.replace "@C" C, i))
+
+def withCurs (d : Dmmeta.Db) (pf : Proved) : Proved := { pf with ops := pf.ops ++ cursOps d pf.ix }
+
+/-- A field's cursor section: the lookups, as `Curs.fnN` names them, and the
+call specifications. -/
+def cursSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let fs := cursFuns d ix
+  if fs.isEmpty then return ""
+  let thashG := if (strKeyOf d ix).isNone && !isNuHash d ix then s!"th_{t}.toG" else s!"th_{t}"
+  let who : String := match ix.field.reftype with
+    | .Ptrary => if isHeapPtrary d ix then s!"ph_{t}" else s!"pa_{t}"
+    | .Bheap => s!"bh_{t}"
+    | .Thash => thashG
+    | _ => s!"ctx_{t}"
+  let C := match ix.field.reftype with
+    | .Ptrary | .Bheap | .Thash => s!"{who}.c"
+    | _ => who
+  let mut out := s!"/-! ### `{ix.ownerName}.{ix.field.name}`'s cursors (card `cursors`) -/\n\n"
+  for (k, op, tm, _) in fs do
+    out := out ++ s!"theorem {t}_ck_{k}_{op} : lookupFun program (Curs.fnN {C} {k.quote} {op.quote}) = .ok ({tm.replace "@C" C}) := by rfl\n"
+  out := out ++ "\n"
+  let ck (k op : String) : String := s!"{t}_ck_{k}_{op}"
+  let n := (inlaryBound d ix).getD 0
+  let specs : List (String × String × String) := match ix.field.reftype with
+    | .Llist =>
+      [ ("curs_Reset", "lReset_spec", s!"@Curs.lReset_spec {C} \"curs\" program {ck "curs" "Reset"} {t}_lk_First")
+      , ("curs_ValidQ", "lValidQ_spec", s!"@Curs.lValidQ_spec {C} \"curs\" program {ck "curs" "ValidQ"}")
+      , ("curs_Access", "lAccess_spec", s!"@Curs.lAccess_spec {C} \"curs\" program {ck "curs" "Access"}")
+      , ("curs_Next", "lNext_spec", s!"@Curs.lNext_spec {C} \"curs\" program {ck "curs" "Next"} {t}_lk_Next")
+      , ("delcurs_Reset", "dReset_spec",
+          s!"@Curs.dReset_spec {C} \"delcurs\" program {ck "delcurs" "Reset"} {t}_lk_First {t}_lk_Next")
+      , ("delcurs_ValidQ", "dValidQ_spec", s!"@Curs.dValidQ_spec {C} \"delcurs\" program {ck "delcurs" "ValidQ"}")
+      , ("delcurs_Access", "dAccess_spec", s!"@Curs.dAccess_spec {C} \"delcurs\" program {ck "delcurs" "Access"}")
+      , ("delcurs_Next", "dNext_spec", s!"@Curs.dNext_spec {C} \"delcurs\" program {ck "delcurs" "Next"} {t}_lk_Next")
+      , ("curs_keeps", "lkeeps", s!"@Curs.lkeeps {C}") ]
+    | .Thash =>
+      [ ("curs_Scan", "G.tScan_spec", s!"@ThashC.G.tScan_spec {who} \"curs\" program {ck "curs" "Scan"}")
+      , ("curs_Reset", "G.tReset_spec", s!"@ThashC.G.tReset_spec {who} \"curs\" program {ck "curs" "Reset"} {ck "curs" "Scan"}")
+      , ("curs_ValidQ", "G.tValidQ_spec", s!"@ThashC.G.tValidQ_spec {who} \"curs\" program {ck "curs" "ValidQ"}")
+      , ("curs_Access", "G.tAccess_spec", s!"@ThashC.G.tAccess_spec {who} \"curs\" program {ck "curs" "Access"}")
+      , ("curs_Next", "G.tNext_spec", s!"@ThashC.G.tNext_spec {who} \"curs\" program {ck "curs" "Next"} {ck "curs" "Scan"}")
+      , ("curs_keeps", "G.tkeeps", s!"@ThashC.G.tkeeps {who}") ]
+    | .Inlary =>
+      [ ("curs_Reset", "In.reset", s!"@Curs.In.reset {C} program {ck "curs" "Reset"}")
+      , (if inlaryCounted d ix then ("curs_ValidQ", "In.validQV", s!"@Curs.In.validQV {C} {n} program {ck "curs" "ValidQ"} {t}_lk_N")
+         else ("curs_ValidQ", "In.validQ", s!"@Curs.In.validQ {C} {n} program {ck "curs" "ValidQ"} {t}_lk_N (by decide)"))
+      , ("curs_Access", "In.access", s!"@Curs.In.access {C} program {ck "curs" "Access"} {t}_lk_qFind")
+      , ("curs_Next", "In.next", s!"@Curs.In.next {C} program {ck "curs" "Next"}") ]
+    | rt =>
+      let (ns, k, lead) : String × String × String := match rt with
+        | .Ptrary => (if isHeapPtrary d ix then "PtrH" else "Ptr", "curs", who)
+        | .Bheap => ("Bh", "unordcurs", who)
+        | .Lary => ("La", "curs", s!"{who} structs")
+        | _ => ("Ta", "curs", s!"{who} structs")
+      [ (s!"{k}_Reset", s!"{ns}.reset", s!"@Curs.{ns}.reset {lead} program {ck k "Reset"}")
+      , (s!"{k}_ValidQ", s!"{ns}.validQ", s!"@Curs.{ns}.validQ {lead} program {ck k "ValidQ"} {t}_lk_N")
+      , (s!"{k}_Access", s!"{ns}.access", s!"@Curs.{ns}.access {lead} program {ck k "Access"} {t}_lk_qFind")
+      , (s!"{k}_Next", s!"{ns}.next", s!"@Curs.{ns}.next {lead} program {ck k "Next"}") ] ++
+      (if rt == .Ptrary || rt == .Bheap then [(s!"{k}_keeps", s!"{ns}.keeps", s!"@Curs.{ns}.keeps {who}")] else []) ++
+      (if rt == .Bheap then [("unordcurs_arr", "Bh.bheap_arr", s!"@Curs.Bh.bheap_arr {who}")] else [])
+  for (nm, thm, term) in specs do
+    out := out ++ s!"/-- `{ix.ctx.fn nm}`: `{thm}` for this field. -/
+theorem {t}_{nm} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- A proved field's section, by its reftype. -/
 def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
-  match pf.rt with
+  (match pf.rt with
   | .Rbtree => rbtreeSection pf
   | .Tpool => tpoolSection d ixs pf
   | .Thash => thashSection d pf
@@ -1373,7 +1473,8 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Varlen => varlenSection d pf
   -- card `fbuf`
   | .Fbuf => fbufSection d pf
-  | _ => llistSection pf
+  | _ => llistSection pf)
+  ++ cursSection d pf   -- card `cursors`
 
 /-- The emitter call that builds a field's functions, as text (`none`: the
 field has none). The arguments are `emitField`'s. -/
@@ -1427,6 +1528,17 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
       s!"Templates.Fbuf.defsFor (Templates.Fbuf.names ctx_{t}.owner ctx_{t}.fld) " ++
         s!"ctx_{t}.owner {fbufKindTerm k} {n} {i}"
   | _ => none
+
+/-- A field's cursor functions (`Schema.cursEmit`), as text. -/
+def cursTerm (d : Dmmeta.Db) (ix : Indexed) : Option String :=
+  let t := tag ix
+  (cursEmit d ix).map fun _ =>
+    match ix.field.reftype with
+    | .Llist => s!"(Curs.llistEmit ctx_{t}).funs"
+    | .Thash => s!"(Curs.thashEmit ctx_{t}).funs"
+    | .Bheap => s!"(Curs.bheapEmit ctx_{t}).funs"
+    | .Inlary => if inlaryCounted d ix then s!"(Curs.arrEmit ctx_{t} ctx_{t}.args).funs" else s!"(Curs.arrEmit ctx_{t} []).funs"
+    | _ => s!"(Curs.arrEmit ctx_{t} ctx_{t}.args).funs"
 
 /-- The check file: the generator re-run on the spec, its output compared with
 `program`. Kept out of the client's file because the re-run is the slow part
@@ -2284,7 +2396,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let M := modName stem
   let d := d0.layoutSorted.withBuiltins
   let ixs := indexedFields d
-  let ps := proved d ixs
+  let ps := (proved d ixs).map (withCurs d)   -- card `cursors`
   let names := p.funs.map (·.name)
   let xrefs := (xrefsByElem d ixs).toOption.getD []
   let unxrefOf : CSubset.Ident → Option CSubset.Ident := fun e =>
@@ -2304,6 +2416,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
         if cs.isEmpty then [] else [s!"[{", ".intercalate (cs.map (fun (ix, del) => cascdelTerm ix del))}]"])
     ++ (let gs := getOrCreateIxs d ixs
         if gs.isEmpty then [] else [s!"[{", ".intercalate (gs.map (fun (ix, a) => getOrCreateTerm ix a))}]"])
+    ++ ixs.filterMap (cursTerm d)   -- card `cursors`
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
@@ -2378,6 +2491,8 @@ import Amcc.Gen.InlaryProof
 import Amcc.Gen.TaryWrite
 import Amcc.Gen.EmptyProof
 import Amcc.Gen.BheapProof
+import Amcc.Gen.CursAI
+import Amcc.Gen.CursT
 
 /-!
 # `{stem}`: the generated program

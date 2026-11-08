@@ -29,6 +29,14 @@ theorem Root_zd_parked_lk_N : lookupFun program (ctx_Root_zd_parked.fn "N") = .o
 theorem Root_zd_parked_lk_EmptyQ : lookupFun program (ctx_Root_zd_parked.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Root_zd_parked) := by rfl
 theorem Root_zd_parked_lk_RemoveAll : lookupFun program (ctx_Root_zd_parked.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Root_zd_parked) := by rfl
 theorem Root_zd_parked_lk_qLast : lookupFun program (ctx_Root_zd_parked.fn "qLast") = .ok (Llist.qLastDef ctx_Root_zd_parked) := by rfl
+theorem Root_zd_parked_lk_curs_Reset : lookupFun program (ctx_Root_zd_parked.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Root_zd_parked "curs" false) := by rfl
+theorem Root_zd_parked_lk_curs_ValidQ : lookupFun program (ctx_Root_zd_parked.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Root_zd_parked "curs") := by rfl
+theorem Root_zd_parked_lk_curs_Access : lookupFun program (ctx_Root_zd_parked.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Root_zd_parked "curs") := by rfl
+theorem Root_zd_parked_lk_curs_Next : lookupFun program (ctx_Root_zd_parked.fn "curs_Next") = .ok (Curs.lNextDef ctx_Root_zd_parked "curs" false) := by rfl
+theorem Root_zd_parked_lk_delcurs_Reset : lookupFun program (ctx_Root_zd_parked.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Root_zd_parked "delcurs" true) := by rfl
+theorem Root_zd_parked_lk_delcurs_ValidQ : lookupFun program (ctx_Root_zd_parked.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Root_zd_parked "delcurs") := by rfl
+theorem Root_zd_parked_lk_delcurs_Access : lookupFun program (ctx_Root_zd_parked.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Root_zd_parked "delcurs") := by rfl
+theorem Root_zd_parked_lk_delcurs_Next : lookupFun program (ctx_Root_zd_parked.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Root_zd_parked "delcurs" true) := by rfl
 
 /-- `Root_zd_parked_Insert`: `Llist.rep_insert` for this field. -/
 theorem Root_zd_parked_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Root_zd_parked_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Root_zd_parked_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Root_zd_parked o (· ∈ qs)) (fun m => Llist.Rep ctx_Root_zd_parked m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Root.zd_parked`'s cursors (card `cursors`) -/
+
+theorem Root_zd_parked_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Root_zd_parked "curs" "Reset") = .ok (Curs.lResetDef ctx_Root_zd_parked "curs" false) := by rfl
+theorem Root_zd_parked_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Root_zd_parked "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Root_zd_parked "curs") := by rfl
+theorem Root_zd_parked_ck_curs_Access : lookupFun program (Curs.fnN ctx_Root_zd_parked "curs" "Access") = .ok (Curs.lAccessDef ctx_Root_zd_parked "curs") := by rfl
+theorem Root_zd_parked_ck_curs_Next : lookupFun program (Curs.fnN ctx_Root_zd_parked "curs" "Next") = .ok (Curs.lNextDef ctx_Root_zd_parked "curs" false) := by rfl
+theorem Root_zd_parked_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Root_zd_parked "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Root_zd_parked "delcurs" true) := by rfl
+theorem Root_zd_parked_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Root_zd_parked "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Root_zd_parked "delcurs") := by rfl
+theorem Root_zd_parked_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Root_zd_parked "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Root_zd_parked "delcurs") := by rfl
+theorem Root_zd_parked_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Root_zd_parked "delcurs" "Next") = .ok (Curs.lNextDef ctx_Root_zd_parked "delcurs" true) := by rfl
+
+/-- `Root_zd_parked_curs_Reset`: `lReset_spec` for this field. -/
+theorem Root_zd_parked_curs_Reset : type_of% (@Curs.lReset_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_Reset Root_zd_parked_lk_First) :=
+  @Curs.lReset_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_Reset Root_zd_parked_lk_First
+
+/-- `Root_zd_parked_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Root_zd_parked_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_ValidQ
+
+/-- `Root_zd_parked_curs_Access`: `lAccess_spec` for this field. -/
+theorem Root_zd_parked_curs_Access : type_of% (@Curs.lAccess_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_Access
+
+/-- `Root_zd_parked_curs_Next`: `lNext_spec` for this field. -/
+theorem Root_zd_parked_curs_Next : type_of% (@Curs.lNext_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_Next Root_zd_parked_lk_Next) :=
+  @Curs.lNext_spec ctx_Root_zd_parked "curs" program Root_zd_parked_ck_curs_Next Root_zd_parked_lk_Next
+
+/-- `Root_zd_parked_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Root_zd_parked_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_Reset Root_zd_parked_lk_First Root_zd_parked_lk_Next) :=
+  @Curs.dReset_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_Reset Root_zd_parked_lk_First Root_zd_parked_lk_Next
+
+/-- `Root_zd_parked_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Root_zd_parked_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_ValidQ
+
+/-- `Root_zd_parked_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Root_zd_parked_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_Access
+
+/-- `Root_zd_parked_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Root_zd_parked_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_Next Root_zd_parked_lk_Next) :=
+  @Curs.dNext_spec ctx_Root_zd_parked "delcurs" program Root_zd_parked_ck_delcurs_Next Root_zd_parked_lk_Next
+
+/-- `Root_zd_parked_curs_keeps`: `lkeeps` for this field. -/
+theorem Root_zd_parked_curs_keeps : type_of% (@Curs.lkeeps ctx_Root_zd_parked) :=
+  @Curs.lkeeps ctx_Root_zd_parked
 
 end Generated.round1

@@ -36,6 +36,10 @@ theorem Lib_event_lk_AllocN : lookupFun program (ctx_Lib_event.fn "AllocN") = .o
 theorem Lib_event_lk_AllocNVal : lookupFun program (ctx_Lib_event.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_AllocNAt : lookupFun program (ctx_Lib_event.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_AllocAt : lookupFun program (ctx_Lib_event.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_curs_Reset : lookupFun program (ctx_Lib_event.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Lib_event "curs") := by rfl
+theorem Lib_event_lk_curs_ValidQ : lookupFun program (ctx_Lib_event.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Lib_event "curs" ctx_Lib_event.args) := by rfl
+theorem Lib_event_lk_curs_Access : lookupFun program (ctx_Lib_event.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Lib_event "curs") := by rfl
+theorem Lib_event_lk_curs_Next : lookupFun program (ctx_Lib_event.fn "curs_Next") = .ok (Curs.aNextDef ctx_Lib_event "curs") := by rfl
 
 /-- `Lib_event_N`: `Tary.n_spec` for this field. -/
 theorem Lib_event_N : type_of% (@Tary.n_spec ctx_Lib_event structs program Lib_event_lk_N) :=
@@ -116,5 +120,28 @@ theorem Lib_event_reads : type_of% (@Tary.rep_reads ctx_Lib_event structs) :=
 /-- A leaf of row `i` written through `Lib_event_Find`'s pointer: `Tary.wrP_row` for this field. -/
 theorem Lib_event_WriteRow : type_of% (@Tary.wrP_row ctx_Lib_event structs program Lib_event_zok) :=
   @Tary.wrP_row ctx_Lib_event structs program Lib_event_zok
+
+/-! ### `Lib.event`'s cursors (card `cursors`) -/
+
+theorem Lib_event_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Lib_event "curs" "Reset") = .ok (Curs.aResetDef ctx_Lib_event "curs") := by rfl
+theorem Lib_event_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Lib_event "curs" "ValidQ") = .ok (Curs.aValidQDef ctx_Lib_event "curs" ctx_Lib_event.args) := by rfl
+theorem Lib_event_ck_curs_Access : lookupFun program (Curs.fnN ctx_Lib_event "curs" "Access") = .ok (Curs.aAccessDef ctx_Lib_event "curs") := by rfl
+theorem Lib_event_ck_curs_Next : lookupFun program (Curs.fnN ctx_Lib_event "curs" "Next") = .ok (Curs.aNextDef ctx_Lib_event "curs") := by rfl
+
+/-- `Lib_event_curs_Reset`: `Ta.reset` for this field. -/
+theorem Lib_event_curs_Reset : type_of% (@Curs.Ta.reset ctx_Lib_event structs program Lib_event_ck_curs_Reset) :=
+  @Curs.Ta.reset ctx_Lib_event structs program Lib_event_ck_curs_Reset
+
+/-- `Lib_event_curs_ValidQ`: `Ta.validQ` for this field. -/
+theorem Lib_event_curs_ValidQ : type_of% (@Curs.Ta.validQ ctx_Lib_event structs program Lib_event_ck_curs_ValidQ Lib_event_lk_N) :=
+  @Curs.Ta.validQ ctx_Lib_event structs program Lib_event_ck_curs_ValidQ Lib_event_lk_N
+
+/-- `Lib_event_curs_Access`: `Ta.access` for this field. -/
+theorem Lib_event_curs_Access : type_of% (@Curs.Ta.access ctx_Lib_event structs program Lib_event_ck_curs_Access Lib_event_lk_qFind) :=
+  @Curs.Ta.access ctx_Lib_event structs program Lib_event_ck_curs_Access Lib_event_lk_qFind
+
+/-- `Lib_event_curs_Next`: `Ta.next` for this field. -/
+theorem Lib_event_curs_Next : type_of% (@Curs.Ta.next ctx_Lib_event structs program Lib_event_ck_curs_Next) :=
+  @Curs.Ta.next ctx_Lib_event structs program Lib_event_ck_curs_Next
 
 end Generated.library

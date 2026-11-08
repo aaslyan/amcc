@@ -48,7 +48,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Lary	RemoveLast	388	proved	lary	Delete last element of array. Do nothing if array is empty.
 2	Lary	RowidFind	388	excluded	lary	find row by row id
 2	Lary	Uninit	388	excluded	lary	
-2	Lary	curs	388	todo		
+2	Lary	curs	388	proved	cursors	
 2	Lary	qFind	388	proved	lary	'quick' Access row by row id. No bounds checking.
 2	Lary	qLast	388	excluded	lary	Return reference to last element of array. No bounds checking
 2	Thash	AbsReserve	236	proved		Reserve enough room for exacty N elements. Return success code.
@@ -64,7 +64,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Thash	Remove	236	proved		Remove reference to element from hash index. If element is not in hash, do nothing
 2	Thash	Reserve	236	proved		Reserve enough room in the hash for N more elements. Return success code.
 2	Thash	Uninit	236	excluded	cascdel	
-2	Thash	curs	236	todo	cursors	
+2	Thash	curs	236	proved	cursors	
 2	Ptrary	Cascdel	135	proved	cascdel	Delete all elements pointed to by the index.
 2	Ptrary	EmptyQ	135	proved	ptrary	Return true if index is empty
 2	Ptrary	Find	135	proved	ptrary	Look up row by row id. Return NULL if out of range
@@ -83,8 +83,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Ptrary	Reserve	135	proved	ptrary	Reserve space in index for N more elements;
 2	Ptrary	ScanInsertMaybe	135	proved	ptrary	
 2	Ptrary	Uninit	135	excluded	ptrary-rest	
-2	Ptrary	curs	135	todo		
-2	Ptrary	oncecurs	135	todo		
+2	Ptrary	curs	135	proved	cursors	
+2	Ptrary	oncecurs	135	excluded	cursors	Reset empties the array while the unvisited rows keep their flags: no representation holds during the walk
 2	Ptrary	qFind	135	proved	ptrary	Return reference without bounds checking
 2	Ptrary	qLast	135	proved	ptrary	Reference to last element without bounds checking
 2	Llist	Cascdel	117	proved	cascdel	Delete all elements in the linked list.
@@ -102,8 +102,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Llist	RemoveAll	117	proved	llist-rest	Empty the index. (The rows are not deleted)
 2	Llist	RemoveFirst	117	proved		If linked list is empty, return NULL. Otherwise unlink and return pointer to first element.
 2	Llist	RotateFirst	117	excluded	llist-rest	If linked list is empty, return NULL.\nOtherwise return head item and advance head to the next item.
-2	Llist	curs	117	todo		
-2	Llist	delcurs	117	todo		
+2	Llist	curs	117	proved	cursors	
+2	Llist	delcurs	117	proved	cursors	
 2	Llist	qLast	117	proved	llist-rest	Return reference to last element in the index. No bounds checking.
 3	Val	Get	2794	proved		
 3	Val	Init	2794	todo	dflt	
@@ -151,7 +151,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Tary	Setary	69	proved	tary-rest	Copy contents of RHS to PARENT.
 3	Tary	Setary2	69	todo	elem-span	
 3	Tary	Uninit	69	excluded	tary-rest	
-3	Tary	curs	69	todo		
+3	Tary	curs	69	proved	cursors	
 3	Tary	qFind	69	proved		'quick' Access row by row id. No bounds checking.
 3	Tary	qLast	69	proved	tary-rest	Return reference to last element of array. No bounds checking
 3	Tary	rowid_Get	69	excluded	tary-rest	Return row id of specified element
@@ -182,8 +182,8 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Bheap	SetIfBetter	23	proved	bheap-rest	
 3	Bheap	Uninit	23	excluded	bheap-rest	
 3	Bheap	Upheap	23	proved	bheap-rest	
-3	Bheap	curs	23	todo	cursors	
-3	Bheap	unordcurs	23	todo	cursors	
+3	Bheap	curs	23	excluded	cursors	the cursor owns a sorted copy freed by its destructor; AMCC runs none. Key order is First/RemoveFirst, array order unordcurs
+3	Bheap	unordcurs	23	proved	cursors	
 3	Inlary	AllocMem	20	proved	inlary-rest	Allocate space for one element. If no memory available, return NULL.
 3	Inlary	Cmp	20	excluded	inlary-rest	
 3	Inlary	EmptyQ	20	proved	inlary-rest	Return true if index is empty
@@ -201,7 +201,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Inlary	RowidFind	20	excluded	inlary-rest	find row by row id
 3	Inlary	Setary	20	excluded	inlary-rest	Set contents of fixed array to RHS; Input length is trimmed as necessary
 3	Inlary	Uninit	20	excluded	inlary-rest	
-3	Inlary	curs	20	todo		
+3	Inlary	curs	20	proved	cursors	
 3	Inlary	qFind	20	proved		'quick' Access row by row id. No bounds checking in release.
 3	Inlary	rowid_Get	20	proved	inlary-rest	Compute row id of element given element's address
 4	Charset	Match	23	todo		

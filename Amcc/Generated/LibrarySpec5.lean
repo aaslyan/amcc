@@ -29,6 +29,14 @@ theorem Title_zd_hold_lk_N : lookupFun program (ctx_Title_zd_hold.fn "N") = .ok 
 theorem Title_zd_hold_lk_EmptyQ : lookupFun program (ctx_Title_zd_hold.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Title_zd_hold) := by rfl
 theorem Title_zd_hold_lk_RemoveAll : lookupFun program (ctx_Title_zd_hold.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Title_zd_hold) := by rfl
 theorem Title_zd_hold_lk_qLast : lookupFun program (ctx_Title_zd_hold.fn "qLast") = .ok (Llist.qLastDef ctx_Title_zd_hold) := by rfl
+theorem Title_zd_hold_lk_curs_Reset : lookupFun program (ctx_Title_zd_hold.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Title_zd_hold "curs" false) := by rfl
+theorem Title_zd_hold_lk_curs_ValidQ : lookupFun program (ctx_Title_zd_hold.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Title_zd_hold "curs") := by rfl
+theorem Title_zd_hold_lk_curs_Access : lookupFun program (ctx_Title_zd_hold.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Title_zd_hold "curs") := by rfl
+theorem Title_zd_hold_lk_curs_Next : lookupFun program (ctx_Title_zd_hold.fn "curs_Next") = .ok (Curs.lNextDef ctx_Title_zd_hold "curs" false) := by rfl
+theorem Title_zd_hold_lk_delcurs_Reset : lookupFun program (ctx_Title_zd_hold.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Title_zd_hold "delcurs" true) := by rfl
+theorem Title_zd_hold_lk_delcurs_ValidQ : lookupFun program (ctx_Title_zd_hold.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Title_zd_hold "delcurs") := by rfl
+theorem Title_zd_hold_lk_delcurs_Access : lookupFun program (ctx_Title_zd_hold.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Title_zd_hold "delcurs") := by rfl
+theorem Title_zd_hold_lk_delcurs_Next : lookupFun program (ctx_Title_zd_hold.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Title_zd_hold "delcurs" true) := by rfl
 
 /-- `Title_zd_hold_Insert`: `Llist.rep_insert` for this field. -/
 theorem Title_zd_hold_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Title_zd_hold_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Title_zd_hold_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Title_zd_hold o (· ∈ qs)) (fun m => Llist.Rep ctx_Title_zd_hold m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Title.zd_hold`'s cursors (card `cursors`) -/
+
+theorem Title_zd_hold_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Title_zd_hold "curs" "Reset") = .ok (Curs.lResetDef ctx_Title_zd_hold "curs" false) := by rfl
+theorem Title_zd_hold_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Title_zd_hold "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Title_zd_hold "curs") := by rfl
+theorem Title_zd_hold_ck_curs_Access : lookupFun program (Curs.fnN ctx_Title_zd_hold "curs" "Access") = .ok (Curs.lAccessDef ctx_Title_zd_hold "curs") := by rfl
+theorem Title_zd_hold_ck_curs_Next : lookupFun program (Curs.fnN ctx_Title_zd_hold "curs" "Next") = .ok (Curs.lNextDef ctx_Title_zd_hold "curs" false) := by rfl
+theorem Title_zd_hold_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Title_zd_hold "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Title_zd_hold "delcurs" true) := by rfl
+theorem Title_zd_hold_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Title_zd_hold "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Title_zd_hold "delcurs") := by rfl
+theorem Title_zd_hold_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Title_zd_hold "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Title_zd_hold "delcurs") := by rfl
+theorem Title_zd_hold_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Title_zd_hold "delcurs" "Next") = .ok (Curs.lNextDef ctx_Title_zd_hold "delcurs" true) := by rfl
+
+/-- `Title_zd_hold_curs_Reset`: `lReset_spec` for this field. -/
+theorem Title_zd_hold_curs_Reset : type_of% (@Curs.lReset_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_Reset Title_zd_hold_lk_First) :=
+  @Curs.lReset_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_Reset Title_zd_hold_lk_First
+
+/-- `Title_zd_hold_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Title_zd_hold_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_ValidQ
+
+/-- `Title_zd_hold_curs_Access`: `lAccess_spec` for this field. -/
+theorem Title_zd_hold_curs_Access : type_of% (@Curs.lAccess_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_Access
+
+/-- `Title_zd_hold_curs_Next`: `lNext_spec` for this field. -/
+theorem Title_zd_hold_curs_Next : type_of% (@Curs.lNext_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_Next Title_zd_hold_lk_Next) :=
+  @Curs.lNext_spec ctx_Title_zd_hold "curs" program Title_zd_hold_ck_curs_Next Title_zd_hold_lk_Next
+
+/-- `Title_zd_hold_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Title_zd_hold_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_Reset Title_zd_hold_lk_First Title_zd_hold_lk_Next) :=
+  @Curs.dReset_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_Reset Title_zd_hold_lk_First Title_zd_hold_lk_Next
+
+/-- `Title_zd_hold_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Title_zd_hold_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_ValidQ
+
+/-- `Title_zd_hold_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Title_zd_hold_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_Access
+
+/-- `Title_zd_hold_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Title_zd_hold_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_Next Title_zd_hold_lk_Next) :=
+  @Curs.dNext_spec ctx_Title_zd_hold "delcurs" program Title_zd_hold_ck_delcurs_Next Title_zd_hold_lk_Next
+
+/-- `Title_zd_hold_curs_keeps`: `lkeeps` for this field. -/
+theorem Title_zd_hold_curs_keeps : type_of% (@Curs.lkeeps ctx_Title_zd_hold) :=
+  @Curs.lkeeps ctx_Title_zd_hold
 
 end Generated.library

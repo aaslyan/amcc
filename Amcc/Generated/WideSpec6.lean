@@ -36,6 +36,11 @@ theorem Desk_bh_spare_lk_ReheapFirst : lookupFun program (bh_Desk_bh_spare.c.fn 
 theorem Desk_bh_spare_lk_Set : lookupFun program (bh_Desk_bh_spare.c.fn "Set") = .ok (Bheap.setDef bh_Desk_bh_spare.c bh_Desk_bh_spare.key bh_Desk_bh_spare.kt bh_Desk_bh_spare.cond) := by rfl
 theorem Desk_bh_spare_lk_SetIfBetter : lookupFun program (bh_Desk_bh_spare.c.fn "SetIfBetter") = .ok (Bheap.setIfBetterDef bh_Desk_bh_spare.c bh_Desk_bh_spare.kt) := by rfl
 theorem Desk_bh_spare_lk_Dealloc : lookupFun program (bh_Desk_bh_spare.c.fn "Dealloc") = .ok (Bheap.deallocDef bh_Desk_bh_spare.c) := by rfl
+theorem Desk_bh_spare_lk_qFind : lookupFun program (bh_Desk_bh_spare.c.fn "qFind") = .ok (Ptrary.qFindDef ctx_Desk_bh_spare) := by rfl
+theorem Desk_bh_spare_lk_unordcurs_Reset : lookupFun program (bh_Desk_bh_spare.c.fn "unordcurs_Reset") = .ok (Curs.aResetDef ctx_Desk_bh_spare "unordcurs") := by rfl
+theorem Desk_bh_spare_lk_unordcurs_ValidQ : lookupFun program (bh_Desk_bh_spare.c.fn "unordcurs_ValidQ") = .ok (Curs.aValidQDef ctx_Desk_bh_spare "unordcurs" ctx_Desk_bh_spare.args) := by rfl
+theorem Desk_bh_spare_lk_unordcurs_Access : lookupFun program (bh_Desk_bh_spare.c.fn "unordcurs_Access") = .ok (Curs.aAccessDef ctx_Desk_bh_spare "unordcurs") := by rfl
+theorem Desk_bh_spare_lk_unordcurs_Next : lookupFun program (bh_Desk_bh_spare.c.fn "unordcurs_Next") = .ok (Curs.aNextDef ctx_Desk_bh_spare "unordcurs") := by rfl
 
 /-- `Desk_bh_spare_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Desk_bh_spare_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reserve) :=
@@ -136,5 +141,36 @@ theorem Desk_bh_spare_Dealloc : type_of% (@BheapC.Bh.dealloc_spec bh_Desk_bh_spa
 /-- What the heap at `o` depends on: `BheapC.Bh.rep_frame` for this field. -/
 theorem Desk_bh_spare_reads : type_of% (@BheapC.Bh.rep_frame bh_Desk_bh_spare) :=
   @BheapC.Bh.rep_frame bh_Desk_bh_spare
+
+/-! ### `Desk.bh_spare`'s cursors (card `cursors`) -/
+
+theorem Desk_bh_spare_ck_unordcurs_Reset : lookupFun program (Curs.fnN bh_Desk_bh_spare.c "unordcurs" "Reset") = .ok (Curs.aResetDef bh_Desk_bh_spare.c "unordcurs") := by rfl
+theorem Desk_bh_spare_ck_unordcurs_ValidQ : lookupFun program (Curs.fnN bh_Desk_bh_spare.c "unordcurs" "ValidQ") = .ok (Curs.aValidQDef bh_Desk_bh_spare.c "unordcurs" bh_Desk_bh_spare.c.args) := by rfl
+theorem Desk_bh_spare_ck_unordcurs_Access : lookupFun program (Curs.fnN bh_Desk_bh_spare.c "unordcurs" "Access") = .ok (Curs.aAccessDef bh_Desk_bh_spare.c "unordcurs") := by rfl
+theorem Desk_bh_spare_ck_unordcurs_Next : lookupFun program (Curs.fnN bh_Desk_bh_spare.c "unordcurs" "Next") = .ok (Curs.aNextDef bh_Desk_bh_spare.c "unordcurs") := by rfl
+
+/-- `Desk_bh_spare_unordcurs_Reset`: `Bh.reset` for this field. -/
+theorem Desk_bh_spare_unordcurs_Reset : type_of% (@Curs.Bh.reset bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_Reset) :=
+  @Curs.Bh.reset bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_Reset
+
+/-- `Desk_bh_spare_unordcurs_ValidQ`: `Bh.validQ` for this field. -/
+theorem Desk_bh_spare_unordcurs_ValidQ : type_of% (@Curs.Bh.validQ bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_ValidQ Desk_bh_spare_lk_N) :=
+  @Curs.Bh.validQ bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_ValidQ Desk_bh_spare_lk_N
+
+/-- `Desk_bh_spare_unordcurs_Access`: `Bh.access` for this field. -/
+theorem Desk_bh_spare_unordcurs_Access : type_of% (@Curs.Bh.access bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_Access Desk_bh_spare_lk_qFind) :=
+  @Curs.Bh.access bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_Access Desk_bh_spare_lk_qFind
+
+/-- `Desk_bh_spare_unordcurs_Next`: `Bh.next` for this field. -/
+theorem Desk_bh_spare_unordcurs_Next : type_of% (@Curs.Bh.next bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_Next) :=
+  @Curs.Bh.next bh_Desk_bh_spare program Desk_bh_spare_ck_unordcurs_Next
+
+/-- `Desk_bh_spare_unordcurs_keeps`: `Bh.keeps` for this field. -/
+theorem Desk_bh_spare_unordcurs_keeps : type_of% (@Curs.Bh.keeps bh_Desk_bh_spare) :=
+  @Curs.Bh.keeps bh_Desk_bh_spare
+
+/-- `Desk_bh_spare_unordcurs_arr`: `Bh.bheap_arr` for this field. -/
+theorem Desk_bh_spare_unordcurs_arr : type_of% (@Curs.Bh.bheap_arr bh_Desk_bh_spare) :=
+  @Curs.Bh.bheap_arr bh_Desk_bh_spare
 
 end Generated.wide

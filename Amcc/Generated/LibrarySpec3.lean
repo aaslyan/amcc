@@ -29,6 +29,14 @@ theorem Branch_zd_loan_lk_N : lookupFun program (ctx_Branch_zd_loan.fn "N") = .o
 theorem Branch_zd_loan_lk_EmptyQ : lookupFun program (ctx_Branch_zd_loan.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Branch_zd_loan) := by rfl
 theorem Branch_zd_loan_lk_RemoveAll : lookupFun program (ctx_Branch_zd_loan.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Branch_zd_loan) := by rfl
 theorem Branch_zd_loan_lk_qLast : lookupFun program (ctx_Branch_zd_loan.fn "qLast") = .ok (Llist.qLastDef ctx_Branch_zd_loan) := by rfl
+theorem Branch_zd_loan_lk_curs_Reset : lookupFun program (ctx_Branch_zd_loan.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Branch_zd_loan "curs" false) := by rfl
+theorem Branch_zd_loan_lk_curs_ValidQ : lookupFun program (ctx_Branch_zd_loan.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Branch_zd_loan "curs") := by rfl
+theorem Branch_zd_loan_lk_curs_Access : lookupFun program (ctx_Branch_zd_loan.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Branch_zd_loan "curs") := by rfl
+theorem Branch_zd_loan_lk_curs_Next : lookupFun program (ctx_Branch_zd_loan.fn "curs_Next") = .ok (Curs.lNextDef ctx_Branch_zd_loan "curs" false) := by rfl
+theorem Branch_zd_loan_lk_delcurs_Reset : lookupFun program (ctx_Branch_zd_loan.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Branch_zd_loan "delcurs" true) := by rfl
+theorem Branch_zd_loan_lk_delcurs_ValidQ : lookupFun program (ctx_Branch_zd_loan.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Branch_zd_loan "delcurs") := by rfl
+theorem Branch_zd_loan_lk_delcurs_Access : lookupFun program (ctx_Branch_zd_loan.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Branch_zd_loan "delcurs") := by rfl
+theorem Branch_zd_loan_lk_delcurs_Next : lookupFun program (ctx_Branch_zd_loan.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Branch_zd_loan "delcurs" true) := by rfl
 
 /-- `Branch_zd_loan_Insert`: `Llist.rep_insert` for this field. -/
 theorem Branch_zd_loan_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Branch_zd_loan_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Branch_zd_loan_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Branch_zd_loan o (· ∈ qs)) (fun m => Llist.Rep ctx_Branch_zd_loan m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Branch.zd_loan`'s cursors (card `cursors`) -/
+
+theorem Branch_zd_loan_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Branch_zd_loan "curs" "Reset") = .ok (Curs.lResetDef ctx_Branch_zd_loan "curs" false) := by rfl
+theorem Branch_zd_loan_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Branch_zd_loan "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Branch_zd_loan "curs") := by rfl
+theorem Branch_zd_loan_ck_curs_Access : lookupFun program (Curs.fnN ctx_Branch_zd_loan "curs" "Access") = .ok (Curs.lAccessDef ctx_Branch_zd_loan "curs") := by rfl
+theorem Branch_zd_loan_ck_curs_Next : lookupFun program (Curs.fnN ctx_Branch_zd_loan "curs" "Next") = .ok (Curs.lNextDef ctx_Branch_zd_loan "curs" false) := by rfl
+theorem Branch_zd_loan_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Branch_zd_loan "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Branch_zd_loan "delcurs" true) := by rfl
+theorem Branch_zd_loan_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Branch_zd_loan "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Branch_zd_loan "delcurs") := by rfl
+theorem Branch_zd_loan_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Branch_zd_loan "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Branch_zd_loan "delcurs") := by rfl
+theorem Branch_zd_loan_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Branch_zd_loan "delcurs" "Next") = .ok (Curs.lNextDef ctx_Branch_zd_loan "delcurs" true) := by rfl
+
+/-- `Branch_zd_loan_curs_Reset`: `lReset_spec` for this field. -/
+theorem Branch_zd_loan_curs_Reset : type_of% (@Curs.lReset_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_Reset Branch_zd_loan_lk_First) :=
+  @Curs.lReset_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_Reset Branch_zd_loan_lk_First
+
+/-- `Branch_zd_loan_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Branch_zd_loan_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_ValidQ
+
+/-- `Branch_zd_loan_curs_Access`: `lAccess_spec` for this field. -/
+theorem Branch_zd_loan_curs_Access : type_of% (@Curs.lAccess_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_Access
+
+/-- `Branch_zd_loan_curs_Next`: `lNext_spec` for this field. -/
+theorem Branch_zd_loan_curs_Next : type_of% (@Curs.lNext_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_Next Branch_zd_loan_lk_Next) :=
+  @Curs.lNext_spec ctx_Branch_zd_loan "curs" program Branch_zd_loan_ck_curs_Next Branch_zd_loan_lk_Next
+
+/-- `Branch_zd_loan_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Branch_zd_loan_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_Reset Branch_zd_loan_lk_First Branch_zd_loan_lk_Next) :=
+  @Curs.dReset_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_Reset Branch_zd_loan_lk_First Branch_zd_loan_lk_Next
+
+/-- `Branch_zd_loan_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Branch_zd_loan_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_ValidQ
+
+/-- `Branch_zd_loan_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Branch_zd_loan_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_Access
+
+/-- `Branch_zd_loan_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Branch_zd_loan_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_Next Branch_zd_loan_lk_Next) :=
+  @Curs.dNext_spec ctx_Branch_zd_loan "delcurs" program Branch_zd_loan_ck_delcurs_Next Branch_zd_loan_lk_Next
+
+/-- `Branch_zd_loan_curs_keeps`: `lkeeps` for this field. -/
+theorem Branch_zd_loan_curs_keeps : type_of% (@Curs.lkeeps ctx_Branch_zd_loan) :=
+  @Curs.lkeeps ctx_Branch_zd_loan
 
 end Generated.library

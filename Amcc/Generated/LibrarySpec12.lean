@@ -28,6 +28,11 @@ theorem Lib_ind_member_lk_InHashQ : lookupFun program (th_Lib_ind_member.c.fn "I
 theorem Lib_ind_member_lk_EmptyQ : lookupFun program (th_Lib_ind_member.c.fn "EmptyQ") = .ok (Thash.emptyQDef th_Lib_ind_member.c) := by rfl
 theorem Lib_ind_member_lk_FindX : lookupFun program (th_Lib_ind_member.c.fn "FindX") = .ok (Thash.findXG th_Lib_ind_member.c (.scalar th_Lib_ind_member.kt)) := by rfl
 theorem Lib_ind_member_lk_FindRemove : lookupFun program (th_Lib_ind_member.c.fn "FindRemove") = .ok (Thash.findRemoveG th_Lib_ind_member.c (.scalar th_Lib_ind_member.kt)) := by rfl
+theorem Lib_ind_member_lk_curs_Scan : lookupFun program (th_Lib_ind_member.c.fn "curs_Scan") = .ok (Curs.tScanDef ctx_Lib_ind_member "curs") := by rfl
+theorem Lib_ind_member_lk_curs_Reset : lookupFun program (th_Lib_ind_member.c.fn "curs_Reset") = .ok (Curs.tResetDef ctx_Lib_ind_member "curs") := by rfl
+theorem Lib_ind_member_lk_curs_ValidQ : lookupFun program (th_Lib_ind_member.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Lib_ind_member "curs") := by rfl
+theorem Lib_ind_member_lk_curs_Access : lookupFun program (th_Lib_ind_member.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Lib_ind_member "curs") := by rfl
+theorem Lib_ind_member_lk_curs_Next : lookupFun program (th_Lib_ind_member.c.fn "curs_Next") = .ok (Curs.tNextDef ctx_Lib_ind_member "curs") := by rfl
 
 /-- `Lib_ind_member_Hash`: `ThashC.hash_call` for this field. -/
 theorem Lib_ind_member_Hash : type_of% (@ThashC.hash_call program th_Lib_ind_member.c th_Lib_ind_member.kt Lib_ind_member_lk_Hash) :=
@@ -76,5 +81,37 @@ theorem Lib_ind_member_FindX : type_of% (@ThashC.Th.findX_spec th_Lib_ind_member
 /-- `Lib_ind_member_FindRemove`: `ThashC.Th.findRemove_spec` for this field. -/
 theorem Lib_ind_member_FindRemove : type_of% (@ThashC.Th.findRemove_spec th_Lib_ind_member Lib_ind_member_valid program Lib_ind_member_lk_FindRemove Lib_ind_member_lk_Find Lib_ind_member_lk_Hash Lib_ind_member_lk_Remove) :=
   @ThashC.Th.findRemove_spec th_Lib_ind_member Lib_ind_member_valid program Lib_ind_member_lk_FindRemove Lib_ind_member_lk_Find Lib_ind_member_lk_Hash Lib_ind_member_lk_Remove
+
+/-! ### `Lib.ind_member`'s cursors (card `cursors`) -/
+
+theorem Lib_ind_member_ck_curs_Scan : lookupFun program (Curs.fnN th_Lib_ind_member.toG.c "curs" "Scan") = .ok (Curs.tScanDef th_Lib_ind_member.toG.c "curs") := by rfl
+theorem Lib_ind_member_ck_curs_Reset : lookupFun program (Curs.fnN th_Lib_ind_member.toG.c "curs" "Reset") = .ok (Curs.tResetDef th_Lib_ind_member.toG.c "curs") := by rfl
+theorem Lib_ind_member_ck_curs_ValidQ : lookupFun program (Curs.fnN th_Lib_ind_member.toG.c "curs" "ValidQ") = .ok (Curs.lValidQDef th_Lib_ind_member.toG.c "curs") := by rfl
+theorem Lib_ind_member_ck_curs_Access : lookupFun program (Curs.fnN th_Lib_ind_member.toG.c "curs" "Access") = .ok (Curs.lAccessDef th_Lib_ind_member.toG.c "curs") := by rfl
+theorem Lib_ind_member_ck_curs_Next : lookupFun program (Curs.fnN th_Lib_ind_member.toG.c "curs" "Next") = .ok (Curs.tNextDef th_Lib_ind_member.toG.c "curs") := by rfl
+
+/-- `Lib_ind_member_curs_Scan`: `G.tScan_spec` for this field. -/
+theorem Lib_ind_member_curs_Scan : type_of% (@ThashC.G.tScan_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Scan) :=
+  @ThashC.G.tScan_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Scan
+
+/-- `Lib_ind_member_curs_Reset`: `G.tReset_spec` for this field. -/
+theorem Lib_ind_member_curs_Reset : type_of% (@ThashC.G.tReset_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Reset Lib_ind_member_ck_curs_Scan) :=
+  @ThashC.G.tReset_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Reset Lib_ind_member_ck_curs_Scan
+
+/-- `Lib_ind_member_curs_ValidQ`: `G.tValidQ_spec` for this field. -/
+theorem Lib_ind_member_curs_ValidQ : type_of% (@ThashC.G.tValidQ_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_ValidQ) :=
+  @ThashC.G.tValidQ_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_ValidQ
+
+/-- `Lib_ind_member_curs_Access`: `G.tAccess_spec` for this field. -/
+theorem Lib_ind_member_curs_Access : type_of% (@ThashC.G.tAccess_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Access) :=
+  @ThashC.G.tAccess_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Access
+
+/-- `Lib_ind_member_curs_Next`: `G.tNext_spec` for this field. -/
+theorem Lib_ind_member_curs_Next : type_of% (@ThashC.G.tNext_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Next Lib_ind_member_ck_curs_Scan) :=
+  @ThashC.G.tNext_spec th_Lib_ind_member.toG "curs" program Lib_ind_member_ck_curs_Next Lib_ind_member_ck_curs_Scan
+
+/-- `Lib_ind_member_curs_keeps`: `G.tkeeps` for this field. -/
+theorem Lib_ind_member_curs_keeps : type_of% (@ThashC.G.tkeeps th_Lib_ind_member.toG) :=
+  @ThashC.G.tkeeps th_Lib_ind_member.toG
 
 end Generated.library

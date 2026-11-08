@@ -1,0 +1,49 @@
+dmmeta.ctype  ctype:Db     comment:"Root: every index with a cursor, on the root and on a row"
+dmmeta.ctype  ctype:Order  comment:"An order: in a list, two hashes, an array of pointers, a heap"
+dmmeta.ctype  ctype:Book   comment:"A pooled row owning a list, a hash, a level array and a counted inline array"
+dmmeta.ctype  ctype:Tick   comment:"A tick, a value row of the arrays"
+dmmeta.ctype  ctype:Half   comment:"One of two fixed halves"
+
+dmmeta.field  field:Order.id      arg:u64   reftype:Pkey   comment:"Unique id: the hash's key"
+dmmeta.field  field:Order.qty     arg:u32   reftype:Val    comment:"Heap key; many orders share one"
+dmmeta.field  field:Order.open    arg:bool  reftype:Val    comment:"Listed in Db.zd_open"
+dmmeta.field  field:Order.p_book  arg:Book  reftype:Upptr  comment:"Owning book"
+
+dmmeta.field  field:Tick.t        arg:u64   reftype:Val    comment:"Payload"
+dmmeta.field  field:Tick.px       arg:u32   reftype:Val    comment:"Payload"
+
+dmmeta.field  field:Half.side     arg:u32   reftype:Val    comment:"Payload"
+
+dmmeta.field  field:Book.id       arg:u64   reftype:Pkey   comment:"Book id"
+dmmeta.field  field:Book.zd_order arg:Order reftype:Llist  comment:"The book's orders"
+dmmeta.field  field:Book.ind_qty  arg:Order reftype:Thash  comment:"The book's orders by quantity (unique:N)"
+dmmeta.field  field:Book.lv       arg:Tick  reftype:Lary   comment:"The book's ticks (row-owned level array)"
+dmmeta.field  field:Book.slot     arg:Tick  reftype:Inlary comment:"The book's slots (row-owned, counted)"
+
+dmmeta.field  field:Db.order_pool arg:Order reftype:Tpool  comment:"Order rows"
+dmmeta.field  field:Db.book_pool  arg:Book  reftype:Tpool  comment:"Book rows"
+dmmeta.field  field:Db.zd_open    arg:Order reftype:Llist  comment:"Open orders"
+dmmeta.field  field:Db.ind_order  arg:Order reftype:Thash  comment:"Orders by id"
+dmmeta.field  field:Db.c_open     arg:Order reftype:Ptrary comment:"Open orders, in arrival order (unique:Y)"
+dmmeta.field  field:Db.c_heap     arg:Order reftype:Ptrary comment:"Orders, any order (heaplike:Y)"
+dmmeta.field  field:Db.bh_order   arg:Order reftype:Bheap  comment:"Orders by quantity"
+dmmeta.field  field:Db.tick       arg:Tick  reftype:Lary   comment:"Tick rows (root-owned level array)"
+dmmeta.field  field:Db.tk         arg:Tick  reftype:Tary   comment:"Ticks (root-owned)"
+dmmeta.field  field:Db.half       arg:Half  reftype:Inlary comment:"Two halves: fixed"
+
+dmmeta.inlary   field:Book.slot     min:0  max:5   comment:""
+dmmeta.inlary   field:Db.half       min:2  max:2   comment:""
+dmmeta.tary     field:Db.tk         aliased:N
+dmmeta.ptrary   field:Db.c_open     unique:Y  heaplike:N
+dmmeta.ptrary   field:Db.c_heap     unique:Y  heaplike:Y
+dmmeta.thash    field:Db.ind_order  hashfld:Order.id   unique:Y
+dmmeta.thash    field:Book.ind_qty  hashfld:Order.qty  unique:N
+dmmeta.sortfld  field:Db.bh_order   sortfld:Order.qty
+
+dmmeta.xref  field:Db.zd_open    inscond:row.open  via:""
+dmmeta.xref  field:Db.ind_order  inscond:true      via:""
+dmmeta.xref  field:Db.c_open     inscond:row.open  via:""
+dmmeta.xref  field:Book.zd_order inscond:true      via:Order.p_book
+dmmeta.xref  field:Book.ind_qty  inscond:true      via:Order.p_book
+
+amcc.root  ctype:Db  comment:""

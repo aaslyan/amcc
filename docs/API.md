@@ -1105,3 +1105,23 @@ stated from its callees' answers, which their own theorems give
 | `getOrCreate_created` | `Find` answers `NULL`, `Alloc` row `q` (its key readable), `XrefMaybe(q)` with the key written returns `true` at `m3` | returns `q` at `m3` |
 | `getOrCreate_refused` | as above, `XrefMaybe` returns `false`, then `Delete(q)` | traps, code 7 (`amc`: `vrfy`, `create_error`) |
 | `getOrCreate_noMem` | `Find` answers `NULL`, `Alloc` traps | traps with `Alloc`'s code |
+
+## Cursors (`Amcc.Gen.Curs`, `Amcc/Gen/CursA.lean`, `CursAI.lean`, `CursL.lean`, `CursT.lean`; card `cursors`)
+
+Every `Llist`, chained `Thash`, `Ptrary`, `Lary`, `Tary`, `Inlary` (of a
+ctype) and `Bheap` field gets a cursor struct `<O>_<f>_<k>` and
+`<O>_<f>_<k>_Reset(curs, parent)` (no `parent` under the root), `_ValidQ`,
+`_Access`, `_Next`, all on a cursor passed by pointer: `k` is `curs`
+(and `delcurs` for a `Llist`, `unordcurs` for a `Bheap`). A cursor stands for
+the rest of the walk, a list `rest`: `Reset` makes it the whole view,
+`ValidQ` is `rest ≠ []`, `Access` its head, `Next` drops the head. The
+writing functions state their writes as `CW cp fs m m'`: only the cursor's
+fields `fs` changed; the structure is kept when they are apart from what it
+reads (`…keeps`). A schema states each per field as `<f>_<k>_<Op>`.
+
+| Cursor | Meaning | Theorems |
+| --- | --- | --- |
+| array (`Ptrary`, `Lary`, `Tary`, `Inlary`, `Bheap.unordcurs`) | `ACur m cp o v rest`: the owner `o`, an index `i ≤ |v|`, `rest = v.drop i`; `v` the rows (`Ptrary`; `Bheap`: the heap array, a permutation of the set, `Bh.bheap_arr`), the row values (`Lary`, `Tary`: `Access` returns a row whose leaves are the head), the element addresses (`Inlary`, `In.elems`) | generic `aReset_spec`, `aValidQ_spec`, `aValidQ0_spec`, `aAccess_spec`, `aNext_spec`; `Ptr.*`, `PtrH.*`, `Bh.*`, `La.*`, `Ta.*`, `In.*` (`reset`, `validQ`, `access`, `next`, `keeps`) |
+| `Llist.curs` | `LCur m cp v rest`: `rest` a suffix of the list, `row` its head | `lReset_spec`, `lValidQ_spec`, `lAccess_spec`, `lNext_spec`, `lkeeps` |
+| `Llist.delcurs` | `DCur m cp v rest`: `rest = x :: r`, `r` a suffix of the list, `x ∉ r`, `row = x`, `next = r`'s head (or empty, `row = NULL`); the body may `Remove` the current row (`dcur_erase`: the cursor stands for the same rest on `v.erase x`) | `dReset_spec`, `dValidQ_spec`, `dAccess_spec`, `dNext_spec`, `dcur_erase` |
+| `Thash.curs` (`ThashC.G`) | `TCur m cp o rs chs rest`: the chains `chs` (`chs.flatten` a permutation of the set `rs`), a bucket `i`, `rest` a non-empty suffix of chain `i` then the chains after `i`; after `Reset` it is `chs.flatten`. `Next` needs the cursor apart from what the hash reads (`TSep`), which `tkeeps` keeps | `G.tScan_spec` (internal), `G.tReset_spec`, `G.tValidQ_spec`, `G.tAccess_spec`, `G.tNext_spec`, `G.tkeeps` |

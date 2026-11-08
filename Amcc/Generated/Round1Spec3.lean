@@ -29,6 +29,14 @@ theorem Owner_zd_item_lk_N : lookupFun program (ctx_Owner_zd_item.fn "N") = .ok 
 theorem Owner_zd_item_lk_EmptyQ : lookupFun program (ctx_Owner_zd_item.fn "EmptyQ") = .ok (Llist.emptyQDef ctx_Owner_zd_item) := by rfl
 theorem Owner_zd_item_lk_RemoveAll : lookupFun program (ctx_Owner_zd_item.fn "RemoveAll") = .ok (Llist.removeAllDef ctx_Owner_zd_item) := by rfl
 theorem Owner_zd_item_lk_qLast : lookupFun program (ctx_Owner_zd_item.fn "qLast") = .ok (Llist.qLastDef ctx_Owner_zd_item) := by rfl
+theorem Owner_zd_item_lk_curs_Reset : lookupFun program (ctx_Owner_zd_item.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Owner_zd_item "curs" false) := by rfl
+theorem Owner_zd_item_lk_curs_ValidQ : lookupFun program (ctx_Owner_zd_item.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Owner_zd_item "curs") := by rfl
+theorem Owner_zd_item_lk_curs_Access : lookupFun program (ctx_Owner_zd_item.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Owner_zd_item "curs") := by rfl
+theorem Owner_zd_item_lk_curs_Next : lookupFun program (ctx_Owner_zd_item.fn "curs_Next") = .ok (Curs.lNextDef ctx_Owner_zd_item "curs" false) := by rfl
+theorem Owner_zd_item_lk_delcurs_Reset : lookupFun program (ctx_Owner_zd_item.fn "delcurs_Reset") = .ok (Curs.lResetDef ctx_Owner_zd_item "delcurs" true) := by rfl
+theorem Owner_zd_item_lk_delcurs_ValidQ : lookupFun program (ctx_Owner_zd_item.fn "delcurs_ValidQ") = .ok (Curs.lValidQDef ctx_Owner_zd_item "delcurs") := by rfl
+theorem Owner_zd_item_lk_delcurs_Access : lookupFun program (ctx_Owner_zd_item.fn "delcurs_Access") = .ok (Curs.lAccessDef ctx_Owner_zd_item "delcurs") := by rfl
+theorem Owner_zd_item_lk_delcurs_Next : lookupFun program (ctx_Owner_zd_item.fn "delcurs_Next") = .ok (Curs.lNextDef ctx_Owner_zd_item "delcurs" true) := by rfl
 
 /-- `Owner_zd_item_Insert`: `Llist.rep_insert` for this field. -/
 theorem Owner_zd_item_Insert : ∀ {m : Mem} {o : Path} {qs : List Path},
@@ -94,5 +102,52 @@ theorem Owner_zd_item_qLast : ∀ {m : Mem} {o : Path} {qs : List Path},
 theorem Owner_zd_item_reads (o : Path) (qs : List Path) :
     PReads (Llist.fp ctx_Owner_zd_item o (· ∈ qs)) (fun m => Llist.Rep ctx_Owner_zd_item m o qs) :=
   Llist.rep_reads o qs
+
+/-! ### `Owner.zd_item`'s cursors (card `cursors`) -/
+
+theorem Owner_zd_item_ck_curs_Reset : lookupFun program (Curs.fnN ctx_Owner_zd_item "curs" "Reset") = .ok (Curs.lResetDef ctx_Owner_zd_item "curs" false) := by rfl
+theorem Owner_zd_item_ck_curs_ValidQ : lookupFun program (Curs.fnN ctx_Owner_zd_item "curs" "ValidQ") = .ok (Curs.lValidQDef ctx_Owner_zd_item "curs") := by rfl
+theorem Owner_zd_item_ck_curs_Access : lookupFun program (Curs.fnN ctx_Owner_zd_item "curs" "Access") = .ok (Curs.lAccessDef ctx_Owner_zd_item "curs") := by rfl
+theorem Owner_zd_item_ck_curs_Next : lookupFun program (Curs.fnN ctx_Owner_zd_item "curs" "Next") = .ok (Curs.lNextDef ctx_Owner_zd_item "curs" false) := by rfl
+theorem Owner_zd_item_ck_delcurs_Reset : lookupFun program (Curs.fnN ctx_Owner_zd_item "delcurs" "Reset") = .ok (Curs.lResetDef ctx_Owner_zd_item "delcurs" true) := by rfl
+theorem Owner_zd_item_ck_delcurs_ValidQ : lookupFun program (Curs.fnN ctx_Owner_zd_item "delcurs" "ValidQ") = .ok (Curs.lValidQDef ctx_Owner_zd_item "delcurs") := by rfl
+theorem Owner_zd_item_ck_delcurs_Access : lookupFun program (Curs.fnN ctx_Owner_zd_item "delcurs" "Access") = .ok (Curs.lAccessDef ctx_Owner_zd_item "delcurs") := by rfl
+theorem Owner_zd_item_ck_delcurs_Next : lookupFun program (Curs.fnN ctx_Owner_zd_item "delcurs" "Next") = .ok (Curs.lNextDef ctx_Owner_zd_item "delcurs" true) := by rfl
+
+/-- `Owner_zd_item_curs_Reset`: `lReset_spec` for this field. -/
+theorem Owner_zd_item_curs_Reset : type_of% (@Curs.lReset_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_Reset Owner_zd_item_lk_First) :=
+  @Curs.lReset_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_Reset Owner_zd_item_lk_First
+
+/-- `Owner_zd_item_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Owner_zd_item_curs_ValidQ : type_of% (@Curs.lValidQ_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_ValidQ
+
+/-- `Owner_zd_item_curs_Access`: `lAccess_spec` for this field. -/
+theorem Owner_zd_item_curs_Access : type_of% (@Curs.lAccess_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_Access) :=
+  @Curs.lAccess_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_Access
+
+/-- `Owner_zd_item_curs_Next`: `lNext_spec` for this field. -/
+theorem Owner_zd_item_curs_Next : type_of% (@Curs.lNext_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_Next Owner_zd_item_lk_Next) :=
+  @Curs.lNext_spec ctx_Owner_zd_item "curs" program Owner_zd_item_ck_curs_Next Owner_zd_item_lk_Next
+
+/-- `Owner_zd_item_delcurs_Reset`: `dReset_spec` for this field. -/
+theorem Owner_zd_item_delcurs_Reset : type_of% (@Curs.dReset_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_Reset Owner_zd_item_lk_First Owner_zd_item_lk_Next) :=
+  @Curs.dReset_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_Reset Owner_zd_item_lk_First Owner_zd_item_lk_Next
+
+/-- `Owner_zd_item_delcurs_ValidQ`: `dValidQ_spec` for this field. -/
+theorem Owner_zd_item_delcurs_ValidQ : type_of% (@Curs.dValidQ_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_ValidQ) :=
+  @Curs.dValidQ_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_ValidQ
+
+/-- `Owner_zd_item_delcurs_Access`: `dAccess_spec` for this field. -/
+theorem Owner_zd_item_delcurs_Access : type_of% (@Curs.dAccess_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_Access) :=
+  @Curs.dAccess_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_Access
+
+/-- `Owner_zd_item_delcurs_Next`: `dNext_spec` for this field. -/
+theorem Owner_zd_item_delcurs_Next : type_of% (@Curs.dNext_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_Next Owner_zd_item_lk_Next) :=
+  @Curs.dNext_spec ctx_Owner_zd_item "delcurs" program Owner_zd_item_ck_delcurs_Next Owner_zd_item_lk_Next
+
+/-- `Owner_zd_item_curs_keeps`: `lkeeps` for this field. -/
+theorem Owner_zd_item_curs_keeps : type_of% (@Curs.lkeeps ctx_Owner_zd_item) :=
+  @Curs.lkeeps ctx_Owner_zd_item
 
 end Generated.round1
