@@ -1,0 +1,338 @@
+import Amcc.Gen.Sort
+import Amcc.Gen.SortModel
+import Amcc.Gen.CcmpProof
+import Amcc.Gen.PtraryProof
+
+/-!
+# Sorting a `Ptrary`: the call specifications (card `t5c`)
+
+The array of a sorted `Ptrary` (`Amcc/Gen/Sort.lean`) holds the rows `A`
+(`PtraryC.Pa.Rep`); each row's sort field reads its key `κ r` (`Keys`).
+The sorts write the block alone and leave it holding `sortL κ A`
+(`Amcc/Gen/SortModel.lean`: a permutation of `A`, sorted by `κ`):
+
+* `insertionSort_spec` (`InsertionSort`, `HeapSort`, `QuickSort`: one body)
+  and `intInsertionSort_spec` (`IntInsertionSort(elems, n)` on a block);
+* `sortedQ_spec`: `SortedQ` answers `Sorted κ A`;
+* `swap_spec`, `rotleft_spec`: the two (three) elements exchanged;
+* `lt_spec`: `Lt` compares the keys.
+
+The rows are not written, so every row's key, and every other path outside
+the block, reads as before (`PWrites`).
+-/
+
+set_option linter.unusedSectionVars false
+
+namespace Amcc.Gen.Sort
+
+open CSubset Amcc.Logic Amcc.Exec Amcc.Gen
+open Amcc.Gen.PtraryC (Arr ex_mono)
+open Amcc.Gen.Bitfld (ofN fbits)
+open Amcc.Gen.Ccmp (ev_fv u64_lt lt64)
+open Amcc.Gen.BheapC.Bh (toNat_ofNat)
+
+variable (s : St) (κ : Path → Nat)
+
+/-- Every row of `A` reads its key `κ r` in its sort field. -/
+def Keys (m : Mem) (A : List Path) : Prop :=
+  ∀ r ∈ A, rdP m r s.key = some (ofN s.kt (κ r)) ∧ κ r < 2 ^ fbits s.kt
+
+/-- What a sort writes: the block. -/
+def BlkW (b : Nat) (w : Path) : Prop := w = ⟨.blk b, []⟩
+
+variable {s κ}
+
+/-! ## The block -/
+
+theorem arr_vs {m : Mem} {b L : Nat} {l : List Path} (h : Arr m b L l) :
+    ∃ vs, m.hp.get? b = some (.arr vs) ∧ vs.length = L ∧ (∀ v ∈ vs, IsPtrV v) ∧ l.length ≤ L ∧
+      ∀ i (h : i < l.length), vs[i]? = some (.ptr l[i]) := by
+  obtain ⟨vs, h1, h2⟩ := h
+  exact ⟨vs, by rw [← ThashC.readMem_root]; exact h1, h2⟩
+
+/-- **One element of the block written.** -/
+theorem arr_set {m : Mem} {b L : Nat} {l : List Path} {vs : List Value} (h : Arr m b L l)
+    (hb : m.hp.get? b = some (.arr vs)) {i : Nat} (hi : i < l.length) (q : Path) :
+    Arr (wrA m b vs i (.ptr q)) b L (l.set i q) := by
+  obtain ⟨vs', hb', hl, hp, hL, he⟩ := arr_vs h
+  rw [hb] at hb'; cases hb'
+  refine ⟨vs.set i (.ptr q), BheapC.Bh.readMem_wrA_self (by rw [ThashC.readMem_root]; exact hb) _ _, by simp [hl],
+    fun v hv => ?_, by simp [hL], fun k hk => ?_⟩
+  · rcases List.mem_or_eq_of_mem_set hv with h | rfl
+    · exact hp v h
+    · trivial
+  · simp only [List.length_set] at hk
+    by_cases e : k = i
+    · subst e; rw [List.getElem?_set_self (by omega)]; simp
+    · rw [List.getElem?_set_ne (Ne.symm e), List.getElem_set_ne (Ne.symm e)]; exact he k hk
+
+theorem swapAt_set : ∀ (l : List Path) (j : Nat) (h : j + 1 < l.length),
+    swapAt l j = (l.set j l[j + 1]).set (j + 1) l[j]
+  | a :: b :: l, 0, _ => rfl
+  | a :: l, j + 1, h => by
+    simp only [List.length_cons] at h
+    cases l with
+    | nil => simp at h
+    | cons b l =>
+      show a :: swapAt (b :: l) j = _
+      rw [swapAt_set (b :: l) j (by simpa using h)]
+      rfl
+
+/-- The block's rows are none of `A`'s: a readable field is not in a block of pointers. -/
+theorem root_ne {m : Mem} {b L : Nat} {A : List Path} (hA : Arr m b L A) (hk : Keys s κ m A) {r : Path}
+    (hr : r ∈ A) : r.root ≠ .blk b := by
+  obtain ⟨vs, h1, -, hp, -⟩ := hA
+  exact fld_not_ptrarr h1 hp (f := s.key) (by show (rdP m r s.key).isSome; rw [(hk r hr).1]; rfl)
+
+/-- The sort's state: block `b` holds `l`, a permutation of `A`, and only
+the block was written since `m`. -/
+def Inv (m : Mem) (b L : Nat) (A : List Path) (M : Mem) (l : List Path) : Prop :=
+  Arr M b L l ∧ l.Perm A ∧ PWrites (BlkW b) m M
+
+theorem key_M {m M : Mem} {b L : Nat} {A l : List Path} (hA : Arr m b L A) (hk : Keys s κ m A)
+    (hi : Inv m b L A M l) {r : Path} (hr : r ∈ l) : rdP M r s.key = some (ofN s.kt (κ r)) := by
+  have hrA : r ∈ A := hi.2.1.mem_iff.mp hr
+  have hne := root_ne hA hk hrA
+  show readMem M (fldPath r s.key) = _
+  rw [hi.2.2.2 _ (fun w hw => by
+      rw [hw]; exact overlaps_of_root_ne (by simpa [fldPath] using Ne.symm hne))
+    (by rw [show readMem m (fldPath r s.key) = _ from (hk r hrA).1]; rfl)]
+  exact (hk r hrA).1
+
+/-- One element written keeps the state, with the list set. -/
+theorem inv_set {m M : Mem} {b L : Nat} {l : List Path} (hA : Arr M b L l) (hpw : PWrites (BlkW b) m M)
+    {vs : List Value} (hb : M.hp.get? b = some (.arr vs)) {i : Nat} (hl : i < l.length) (q : Path) :
+    Arr (wrA M b vs i (.ptr q)) b L (l.set i q) ∧ PWrites (BlkW b) m (wrA M b vs i (.ptr q)) :=
+  ⟨arr_set hA hb hl q, ThashC.PWrites.wrA hpw rfl _ _ _⟩
+
+/-! ## One exchange -/
+
+section step
+variable {p : Program} {c : Cl}
+
+/-- The scratch locals of the sort. -/
+def scr : List Ident := ["_k", "_x", "_y", "_j", "_j1", "_go"]
+
+theorem ne_of_nmem {y : Ident} {L : List Ident} (h : y ∉ L) {x : Ident} (hx : x ∈ L) : y ≠ x :=
+  fun e => h (e ▸ hx)
+
+theorem u32_pred {j : Nat} (h : j + 1 < 2 ^ 32) : UInt32.ofNat (j + 1) - 1 = UInt32.ofNat j := by
+  apply UInt32.toNat_inj.mp
+  rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, toNat_ofNat h]; simp)]
+  rw [toNat_ofNat h, toNat_ofNat (by omega)]; simp
+
+/-- **One iteration of the inner loop**, at `_j = j + 1`: when the key there
+is below the one at `j`, the two are exchanged and `_j`, `_j1` step down;
+otherwise `_go` is cleared. -/
+theorem ex_siftBody {m M : Mem} {b L : Nat} {A l : List Path} {loc : Env} {j : Nat}
+    (hA : Arr m b L A) (hk : Keys s κ m A) (hi : Inv m b L A M l) (hj : j + 1 < l.length) (hL : L ≤ 2 ^ 30)
+    (ha : loc.get? "_a" = some (.ptr ⟨.blk b, []⟩)) (hJ : loc.get? "_j" = some (.u32 (UInt32.ofNat (j + 1))))
+    (hJ1 : loc.get? "_j1" = some (.u32 (UInt32.ofNat j))) (hx : (loc.get? "_x").isSome)
+    (hy : (loc.get? "_y").isSome) (hgo : (loc.get? "_go").isSome) :
+    Ex p c (siftBody s) (M.toStore loc) (fun σ o => o = .normal ∧ ∃ M' loc', σ = M'.toStore loc' ∧
+      (∀ y, y ∉ scr → loc'.get? y = loc.get? y) ∧ (∀ y ∈ scr, (loc'.get? y).isSome ↔ (loc.get? y).isSome) ∧
+      if κ l[j + 1] < κ l[j] then Inv m b L A M' (swapAt l j) ∧ loc'.get? "_go" = loc.get? "_go" ∧
+        loc'.get? "_j" = some (.u32 (UInt32.ofNat j)) ∧ loc'.get? "_j1" = some (.u32 (UInt32.ofNat j - 1))
+      else M' = M ∧ loc'.get? "_go" = some (.bool false)) := by
+  obtain ⟨vs, hbM, hvl, -, hlL, hel⟩ := arr_vs hi.1
+  have hj32 : j + 1 < 2 ^ 32 := by omega
+  have hxr : l[j + 1] ∈ l := List.getElem_mem _
+  have hyr : l[j] ∈ l := List.getElem_mem _
+  -- `_x = (*_a)[_j]`
+  refine s_var hx (ev_idx ha hJ hbM (by rw [toNat_ofNat hj32]; exact hel _ hj)) ?_
+  generalize hl1 : loc.set "_x" (.ptr l[j + 1]) = loc1
+  have g1 : ∀ y, y ≠ "_x" → loc1.get? y = loc.get? y := fun y h => by rw [← hl1, Env.get?_set_ne _ h]
+  have g1x : loc1.get? "_x" = some (.ptr l[j + 1]) := by
+    rw [← hl1, Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hx; rw [hw]; rfl
+  -- `_y = (*_a)[_j1]`
+  refine s_var (by rw [g1 _ (by decide)]; exact hy)
+    (ev_idx (by rw [g1 _ (by decide)]; exact ha) (by rw [g1 _ (by decide)]; exact hJ1) hbM
+      (by rw [toNat_ofNat (by omega)]; exact hel _ (by omega))) ?_
+  generalize hl2 : loc1.set "_y" (.ptr l[j]) = loc2
+  have g2 : ∀ y, y ≠ "_y" → loc2.get? y = loc1.get? y := fun y h => by rw [← hl2, Env.get?_set_ne _ h]
+  have g2y : loc2.get? "_y" = some (.ptr l[j]) := by
+    rw [← hl2, Env.get?_set_self, g1 _ (by decide)]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hy; rw [hw]; rfl
+  have g2x : loc2.get? "_x" = some (.ptr l[j + 1]) := by rw [g2 _ (by decide)]; exact g1x
+  have g2a : loc2.get? "_a" = some (.ptr ⟨.blk b, []⟩) := by rw [g2 _ (by decide), g1 _ (by decide)]; exact ha
+  have g2J : loc2.get? "_j" = some (.u32 (UInt32.ofNat (j + 1))) := by rw [g2 _ (by decide), g1 _ (by decide)]; exact hJ
+  have g2J1 : loc2.get? "_j1" = some (.u32 (UInt32.ofNat j)) := by rw [g2 _ (by decide), g1 _ (by decide)]; exact hJ1
+  have hkx := hk _ (hi.2.1.mem_iff.mp hxr)
+  have hky := hk _ (hi.2.1.mem_iff.mp hyr)
+  have hcmp : evalExpr (M.toStore loc2) (lt (kv s "_x") (kv s "_y")) = .ok (.bool (decide (κ l[j + 1] < κ l[j]))) :=
+    ev_bin_ok (by decide) (by decide) (ev_fv g2x (key_M hA hk hi hxr) hkx.2) (ev_fv g2y (key_M hA hk hi hyr) hky.2)
+      (u64_lt (lt64 hkx.2) (lt64 hky.2))
+  have hsome : ∀ y ∈ scr, (loc2.get? y).isSome ↔ (loc.get? y).isSome := fun y _ => by
+    rw [← hl2, ← hl1, Env.isSome_get?_set, Env.isSome_get?_set]
+  have hkeep : ∀ y, y ∉ scr → loc2.get? y = loc.get? y := fun y hy' => by
+    rw [g2 _ (ne_of_nmem hy' (by simp [scr])), g1 _ (ne_of_nmem hy' (by simp [scr]))]
+  refine ex_ifB hcmp (fun hlt => ?_) (fun hlt => ?_)
+  · -- exchanged
+    have hlt' : κ l[j + 1] < κ l[j] := by simpa using hlt
+    have hjv : (UInt32.ofNat j).toNat < vs.length := by rw [toNat_ofNat (by omega)]; omega
+    refine ex_cons (x_set_idx g2a g2J1 hbM hjv (ev_var g2x)) ?_
+    rw [toNat_ofNat (by omega)]
+    obtain ⟨hA1, hpw1⟩ := inv_set hi.1 hi.2.2 hbM (show j < l.length by omega) l[j + 1]
+    have hb1 : (wrA M b vs j (.ptr l[j + 1])).hp.get? b = some (.arr (vs.set j (.ptr l[j + 1]))) := by
+      rw [← ThashC.readMem_root]; exact BheapC.Bh.readMem_wrA_self (by rw [ThashC.readMem_root]; exact hbM) _ _
+    have hjv1 : (UInt32.ofNat (j + 1)).toNat < (vs.set j (.ptr l[j + 1])).length := by
+      rw [toNat_ofNat hj32, List.length_set]; omega
+    refine ex_cons (x_set_idx g2a g2J hb1 hjv1 (ev_var g2y)) ?_
+    rw [toNat_ofNat hj32]
+    refine s_var (by rw [g2J]; rfl) (ev_var g2J1) ?_
+    refine s_var (by rw [Env.isSome_get?_set, g2J1]; rfl)
+      (ev_bin_ok (by decide) (by decide) (ev_var (by rw [Env.get?_set_ne _ (by decide)]; exact g2J1))
+        (b := u32l 1) rfl rfl) ?_
+    refine ex_nil ⟨rfl, _, _, rfl, fun y hy' => ?_, fun y hy' => ?_, ?_⟩
+    · rw [Env.get?_set_ne _ (ne_of_nmem hy' (by simp [scr])), Env.get?_set_ne _ (ne_of_nmem hy' (by simp [scr]))]
+      exact hkeep y hy'
+    · rw [Env.isSome_get?_set, Env.isSome_get?_set]; exact hsome y hy'
+    · rw [if_pos hlt']
+      have hset : (l.set j l[j + 1]).length = l.length := List.length_set ..
+      obtain ⟨hA2, hpw2⟩ := inv_set hA1 hpw1 hb1 (show j + 1 < (l.set j l[j + 1]).length by
+        rw [hset]; exact hj) l[j]
+      refine ⟨⟨by rw [swapAt_set l j hj]; exact hA2, (swapAt_perm l j).trans hi.2.1, hpw2⟩, ?_, ?_, ?_⟩
+      · rw [Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide), g2 _ (by decide), g1 _ (by decide)]
+      · rw [Env.get?_set_ne _ (by decide), Env.get?_set_self, g2J]; rfl
+      · rw [Env.get?_set_self, Env.get?_set_ne _ (by decide), g2J1]; rfl
+  · -- in place: stop
+    have hlt' : ¬ κ l[j + 1] < κ l[j] := by simpa using hlt
+    refine s_var (by rw [g2 _ (by decide), g1 _ (by decide)]; exact hgo) rfl ?_
+    refine ex_nil ⟨rfl, _, _, rfl, fun y hy' => ?_, fun y hy' => ?_, ?_⟩
+    · rw [Env.get?_set_ne _ (ne_of_nmem hy' (by simp [scr]))]; exact hkeep y hy'
+    · rw [Env.isSome_get?_set]; exact hsome y hy'
+    · rw [if_neg hlt']
+      refine ⟨rfl, ?_⟩
+      rw [Env.get?_set_self, g2 _ (by decide), g1 _ (by decide)]
+      obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hgo; rw [hw]; rfl
+
+theorem sift_succ {l : List Path} {j : Nat} (h : j + 1 < l.length) :
+    sift κ l (j + 1) = if κ l[j + 1] < κ l[j] then sift κ (swapAt l j) j else l := by
+  simp only [sift, List.getElem?_eq_getElem (show j < l.length by omega), List.getElem?_eq_getElem h]
+
+/-- **The inner loop**: element `i` moved down into place (`sift`). -/
+theorem ex_outerBody {m M : Mem} {b L : Nat} {A l : List Path} {loc : Env} {i : Nat}
+    (hA : Arr m b L A) (hk : Keys s κ m A) (hi : Inv m b L A M l) (hil : i < l.length) (hL : L ≤ 2 ^ 30)
+    (ha : loc.get? "_a" = some (.ptr ⟨.blk b, []⟩)) (hI : loc.get? "_i" = some (.u32 (UInt32.ofNat i)))
+    (hs : ∀ y ∈ scr, (loc.get? y).isSome) :
+    Ex p c (outerBody s) (M.toStore loc) (fun σ o => o = .normal ∧ ∃ M' loc', σ = M'.toStore loc' ∧
+      (∀ y, y ∉ scr → loc'.get? y = loc.get? y) ∧ (∀ y ∈ scr, (loc'.get? y).isSome) ∧
+      Inv m b L A M' (sift κ l i)) := by
+  have hlL := (arr_vs hi.1).choose_spec.2.2.2.1
+  have hi32 : i < 2 ^ 32 := by omega
+  refine s_var (hs "_j" (by simp [scr])) (ev_var hI) ?_
+  refine s_var (by rw [Env.isSome_get?_set]; exact hs "_j1" (by simp [scr]))
+    (ev_bin_ok (by decide) (by decide) (ev_var (by rw [Env.get?_set_ne _ (by decide)]; exact hI)) (b := u32l 1) rfl rfl) ?_
+  refine s_var (by rw [Env.isSome_get?_set, Env.isSome_get?_set]; exact hs "_go" (by simp [scr])) (e := bl true) rfl ?_
+  generalize hl0 : ((loc.set "_j" (.u32 (UInt32.ofNat i))).set "_j1" (.u32 (UInt32.ofNat i - 1))).set "_go" (.bool true) = loc0
+  have g0 : ∀ y, y ∉ scr → loc0.get? y = loc.get? y := fun y hy => by
+    rw [← hl0, Env.get?_set_ne _ (ne_of_nmem hy (by simp [scr])), Env.get?_set_ne _ (ne_of_nmem hy (by simp [scr])),
+      Env.get?_set_ne _ (ne_of_nmem hy (by simp [scr]))]
+  have gs : ∀ y ∈ scr, (loc0.get? y).isSome := fun y hy => by
+    rw [← hl0, Env.isSome_get?_set, Env.isSome_get?_set, Env.isSome_get?_set]; exact hs y hy
+  have gI : loc0.get? "_i" = some (.u32 (UInt32.ofNat i)) := by rw [g0 _ (by simp [scr])]; exact hI
+  let I : Nat → CSubset.Store → Prop := fun k σ => ∃ M' l' loc', σ = M'.toStore loc' ∧
+    (∀ y, y ∉ scr → loc'.get? y = loc.get? y) ∧ (∀ y ∈ scr, (loc'.get? y).isSome) ∧ Inv m b L A M' l' ∧
+    l'.length = l.length ∧
+    ((loc'.get? "_go" = some (.bool true) ∧ k ≤ i ∧ loc'.get? "_j" = some (.u32 (UInt32.ofNat (i - k))) ∧
+      loc'.get? "_j1" = some (.u32 (UInt32.ofNat (i - k) - 1)) ∧ sift κ l i = sift κ l' (i - k)) ∨
+     (loc'.get? "_go" = some (.bool false) ∧ sift κ l i = l'))
+  let E : CSubset.Store → Prop := fun σ => ∃ M' loc', σ = M'.toStore loc' ∧
+    (∀ y, y ∉ scr → loc'.get? y = loc.get? y) ∧ (∀ y ∈ scr, (loc'.get? y).isSome) ∧ Inv m b L A M' (sift κ l i)
+  have hset : ∀ (M' : Mem) (loc' : Env) (k : Nat), (∀ y, y ∉ scr → loc'.get? y = loc.get? y) →
+      (∀ y ∈ scr, (loc'.get? y).isSome) →
+      (∀ y, y ∉ scr → (loc'.set "_k" (.u32 (UInt32.ofNat k))).get? y = loc.get? y) ∧
+      (∀ y ∈ scr, ((loc'.set "_k" (.u32 (UInt32.ofNat k))).get? y).isSome) := fun M' loc' k h1 h2 =>
+    ⟨fun y hy => by rw [Env.get?_set_ne _ (ne_of_nmem hy (by simp [scr]))]; exact h1 y hy,
+     fun y hy => by rw [Env.isSome_get?_set]; exact h2 y hy⟩
+  have i_go : loc0.get? "_go" = some (.bool true) := by
+    rw [← hl0, Env.get?_set_self, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hs "_go" (by simp [scr])); rw [hw]; rfl
+  have i_j : loc0.get? "_j" = some (.u32 (UInt32.ofNat (i - 0))) := by
+    rw [← hl0, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide), Env.get?_set_self]
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hs "_j" (by simp [scr])); rw [hw]; rfl
+  have i_j1 : loc0.get? "_j1" = some (.u32 (UInt32.ofNat (i - 0) - 1)) := by
+    rw [← hl0, Env.get?_set_ne _ (by decide), Env.get?_set_self, Env.get?_set_ne _ (by decide)]
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hs "_j1" (by simp [scr])); rw [hw]; rfl
+  refine ex_forW_inv (n := i) (evalIndex_var gI |>.trans (by rw [toNat_ofNat hi32])) I E ?_ ?_
+    ⟨M, l, loc0, rfl, g0, gs, hi, rfl, Or.inl ⟨i_go, Nat.zero_le _, i_j, i_j1, by rw [Nat.sub_zero]⟩⟩
+    (fun σ' hE => ex_nil ⟨rfl, hE⟩)
+  · -- one iteration
+    rintro k σ hkl ⟨M', l', loc', rfl, h1, h2, hinv, hlen, hc⟩
+    rw [toStore_setLocal]
+    obtain ⟨h1', h2'⟩ := hset M' loc' k h1 h2
+    rcases hc with ⟨hgo, hki, hJ, hJ1, hsf⟩ | ⟨hgo, hsf⟩
+    · right
+      refine ⟨ev_var (by rw [Env.get?_set_ne _ (by decide)]; exact hgo), ?_⟩
+      obtain ⟨j, hj⟩ : ∃ j, i - k = j + 1 := ⟨i - k - 1, by omega⟩
+      have hj1 : j + 1 < l'.length := by omega
+      refine ex_mono (ex_siftBody hA hk hinv hj1 hL
+          (by rw [h1' _ (by simp [scr])]; exact ha)
+          (by rw [Env.get?_set_ne _ (by decide), hJ, hj])
+          (by rw [Env.get?_set_ne _ (by decide), hJ1, hj, u32_pred (by omega)])
+          (h2' _ (by simp [scr])) (h2' _ (by simp [scr])) (h2' _ (by simp [scr]))) ?_
+      rintro σ₁ o ⟨rfl, M'', loc'', rfl, k1, k2, hif⟩
+      refine ⟨rfl, M'', ?_⟩
+      have hk1 : ∀ y, y ∉ scr → loc''.get? y = loc.get? y := fun y hy => by rw [k1 y hy]; exact h1' y hy
+      have hk2 : ∀ y ∈ scr, (loc''.get? y).isSome := fun y hy => (k2 y hy).mpr (h2' y hy)
+      rw [hj, sift_succ hj1] at hsf
+      by_cases hlt : κ l'[j + 1] < κ l'[j]
+      · rw [if_pos hlt] at hif hsf
+        obtain ⟨hinv', hgo', hJ', hJ1'⟩ := hif
+        have hik : i - (k + 1) = j := by omega
+        refine ⟨swapAt l' j, loc'', rfl, hk1, hk2, hinv', by rw [swapAt_length]; exact hlen, Or.inl ⟨?_, by omega, ?_, ?_, ?_⟩⟩
+        · rw [hgo', Env.get?_set_ne _ (by decide)]; exact hgo
+        · rw [hJ', hik]
+        · rw [hJ1', hik]
+        · rw [hsf, hik]
+      · rw [if_neg hlt] at hif hsf
+        obtain ⟨rfl, hgo'⟩ := hif
+        exact ⟨l', loc'', rfl, hk1, hk2, hinv, hlen, Or.inr ⟨hgo', hsf⟩⟩
+    · left
+      refine ⟨ev_var (by rw [Env.get?_set_ne _ (by decide)]; exact hgo), M', _, rfl, h1', h2', ?_⟩
+      rw [hsf]; exact hinv
+  · -- out of iterations
+    rintro σ ⟨M', l', loc', rfl, h1, h2, hinv, -, hc⟩
+    rw [toStore_setLocal]
+    obtain ⟨h1', h2'⟩ := hset M' loc' i h1 h2
+    refine ⟨M', _, rfl, h1', h2', ?_⟩
+    rcases hc with ⟨-, -, -, -, hsf⟩ | ⟨-, hsf⟩
+    · rw [hsf, Nat.sub_self]; exact hinv
+    · rw [hsf]; exact hinv
+
+/-- **The insertion sort**, on the block at `_a` holding `A` (`_n = |A|`):
+the block ends holding `sortL κ A`, and nothing else is written. -/
+theorem ex_sort {m : Mem} {b L : Nat} {A : List Path} {loc : Env} {ks : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    (hA : Arr m b L A) (hk : Keys s κ m A) (hL : L ≤ 2 ^ 30)
+    (ha : loc.get? "_a" = some (.ptr ⟨.blk b, []⟩)) (hn : loc.get? "_n" = some (.u32 (UInt32.ofNat A.length)))
+    (hs : ∀ y ∈ "_i" :: scr, (loc.get? y).isSome)
+    (k : ∀ M' loc', (∀ y, y ∉ "_i" :: scr → loc'.get? y = loc.get? y) → (∀ y ∈ "_i" :: scr, (loc'.get? y).isSome) →
+      Inv m b L A M' (sortL κ A) → Ex p c ks (M'.toStore loc') Q) :
+    Ex p c (sortSS s ++ ks) (m.toStore loc) Q := by
+  have hAL := (arr_vs hA).choose_spec.2.2.2.1
+  let J : Nat → CSubset.Store → Prop := fun i σ => ∃ M' loc', σ = M'.toStore loc' ∧
+    (∀ y, y ∉ "_i" :: scr → loc'.get? y = loc.get? y) ∧ (∀ y ∈ "_i" :: scr, (loc'.get? y).isSome) ∧
+    Inv m b L A M' (isortN κ A i)
+  refine ex_forN_inv (n := A.length) (evalIndex_var hn |>.trans (by rw [toNat_ofNat (by omega)])) J ?_
+    ⟨m, loc, rfl, fun _ _ => rfl, hs, hA, List.Perm.refl _, PWrites.refl _ _⟩ ?_
+  · rintro i σ hi ⟨M', loc', rfl, h1, h2, hinv⟩
+    rw [toStore_setLocal]
+    have hil : i < (isortN κ A i).length := by rw [isortN_length]; exact hi
+    refine ex_mono (ex_outerBody hA hk hinv hil hL
+        (by rw [Env.get?_set_ne _ (by decide), h1 _ (by simp [scr])]; exact ha)
+        (by rw [Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (h2 "_i" (by simp)); rw [hw]; rfl)
+        (fun y hy => by rw [Env.isSome_get?_set]; exact h2 y (List.mem_cons_of_mem _ hy))) ?_
+    rintro σ₁ o ⟨rfl, M'', loc'', rfl, k1, k2, hinv'⟩
+    refine ⟨rfl, M'', loc'', rfl, fun y hy => ?_, fun y hy => ?_, hinv'⟩
+    · rw [k1 y (fun h => hy (List.mem_cons_of_mem _ h)), Env.get?_set_ne _ (fun e => hy (by simp [e]))]
+      exact h1 y hy
+    · rcases List.mem_cons.mp hy with rfl | hy
+      · rw [k1 _ (by simp [scr]), Env.isSome_get?_set]; exact h2 _ (by simp)
+      · exact k2 y hy
+  · rintro σ ⟨M', loc', rfl, h1, h2, hinv⟩
+    rw [toStore_setLocal]
+    refine k M' _ (fun y hy => by rw [Env.get?_set_ne _ (fun e => hy (by simp [e]))]; exact h1 y hy)
+      (fun y hy => by rw [Env.isSome_get?_set]; exact h2 y hy) hinv
+
+end step
+
+end Amcc.Gen.Sort
