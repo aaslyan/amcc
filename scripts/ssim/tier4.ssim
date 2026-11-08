@@ -15,11 +15,24 @@ dmmeta.field  field:Db.order_pool  arg:Order  reftype:Tpool   comment:"Order row
 dmmeta.field  field:Db.tr_order    arg:Order  reftype:Atree   comment:"Orders by price"
 dmmeta.field  field:Db.tr_level    arg:Level  reftype:Atree   comment:"Levels by price, kept by the client"
 dmmeta.field  field:Db.rb_level    arg:Level  reftype:Rbtree  comment:"Levels by price (an Rbtree), kept by the client"
+dmmeta.field  field:Db.ident_char  arg:u8     reftype:Charset comment:"Identifier characters: ranges"
+dmmeta.field  field:Db.white_char  arg:u8     reftype:Charset comment:"White space: single characters, escapes"
+dmmeta.field  field:Db.dir_sep     arg:u8     reftype:Charset comment:"A backslash, read plain"
+dmmeta.field  field:Db.num_char    arg:u8     reftype:Charset comment:"A trailing dash, a range"
+dmmeta.field  field:Db.esc_char    arg:u8     reftype:Charset comment:"An escaped dash"
+dmmeta.field  field:Level.tag_char arg:u8     reftype:Charset comment:"A charset field of a row ctype"
 
 dmmeta.sortfld  field:Level.tr_order  sortfld:Order.time
 dmmeta.sortfld  field:Db.tr_order     sortfld:Order.px
 dmmeta.sortfld  field:Db.tr_level     sortfld:Level.px
 dmmeta.sortfld  field:Db.rb_level     sortfld:Level.px
+
+dmmeta.charset  field:Db.ident_char  expr:a-zA-Z0-9_     charrange:Y  calc:Y  comment:""
+dmmeta.charset  field:Db.white_char  expr:"\t\n\r "    charrange:N  calc:Y  comment:""
+dmmeta.charset  field:Db.dir_sep     expr:"/\\"        charrange:N  calc:N  comment:""
+dmmeta.charset  field:Db.num_char    expr:0-9eE.+-       charrange:Y  calc:N  comment:""
+dmmeta.charset  field:Db.esc_char    expr:"a\\-z"      charrange:Y  calc:Y  comment:""
+dmmeta.charset  field:Level.tag_char expr:A-Z           charrange:Y  calc:Y  comment:""
 
 dmmeta.xref  field:Db.tr_order     inscond:true  via:""
 dmmeta.xref  field:Level.tr_order  inscond:true  via:Order.p_level

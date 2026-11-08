@@ -310,6 +310,8 @@ inductive AttrTag where
   | cascdel
   /-- `dmmeta.bitfld` — a run of bits inside an integer field (card `tier3-small`). -/
   | bitfld
+  /-- `dmmeta.charset` — the characters a `Charset` field matches (card `tier4`). -/
+  | charset
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -331,6 +333,7 @@ def AttrTag.name : AttrTag → String
   | fbuf     => "fbuf"
   | cascdel  => "cascdel"
   | bitfld   => "bitfld"
+  | charset  => "charset"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -384,6 +387,8 @@ inductive AttrData where
   | cascdel
   /-- `offset:`, `width:`, and `srcfield:` split (card `tier3-small`). -/
   | bitfld   (offset width : Nat) (ctype field : Ident)
+  /-- `expr:`, `charrange:` and `calc:` (card `tier4`). -/
+  | charset  (expr : String) (charrange calcQ : Bool)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -398,6 +403,7 @@ def AttrData.tag : AttrData → AttrTag
   | .fbuf ..     => .fbuf
   | .cascdel     => .cascdel
   | .bitfld ..   => .bitfld
+  | .charset ..  => .charset
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -422,6 +428,8 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Fbuf     => some .fbuf
   -- card `tier3-small`
   | .Bitfld   => some .bitfld
+  -- card `tier4`
+  | .Charset  => some .charset
   | _         => none
 
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
@@ -777,6 +785,24 @@ def isReservedName (n : Ident) : Bool := n.toList.head? == some '_'
 def dups (xs : List Ident) : List Ident :=
   (xs.filter (fun x => 1 < xs.countP (fun y => y == x))).eraseDups
 
+/-! ### card `tier4`: `dmmeta.charset` -/
+
+/-- **The runs of characters a charset expression names**, as inclusive
+`(lo, hi)` pairs of character codes, in the order written. With
+`charrange:Y` it is `algo::Charset_ReadStrptrMaybe`'s reading: `\c` is `c`;
+`a-b` with a character after the dash is the run from `a` to `b` (`none`
+if `b < a`, `amc`'s "Invalid char range"); a trailing `\` is nothing; any
+other character is itself.
+With `charrange:N` (`Charset_ReadStrptrPlain`) every character is itself. -/
+def charsetRuns : List Char → Bool → Option (List (Nat × Nat))
+  | [], _ => some []
+  | c :: cs, false => (charsetRuns cs false).map ((c.toNat, c.toNat) :: ·)
+  | '\\' :: c :: cs, true => (charsetRuns cs true).map ((c.toNat, c.toNat) :: ·)
+  | ['\\'], true => some []
+  | a :: '-' :: b :: cs, true =>
+    if b.toNat < a.toNat then none else (charsetRuns cs true).map ((a.toNat, b.toNat) :: ·)
+  | c :: cs, true => (charsetRuns cs true).map ((c.toNat, c.toNat) :: ·)
+
 /-- **Is one attribute record's payload usable?** One arm per table. The
 join, the requirement and the missing-record error are `checkAttr`'s and are
 shared; only this is per-table.
@@ -813,6 +839,13 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   | .cascdel => []
   -- card `tier3-small`: the run's place in its source, by `checkRecords`
   | .bitfld _ w _ _ => if 0 < w then [] else [s!"{owner}.{fname}: bitfld width 0"]
+  -- card `tier4`: the expression reads (`charsetRuns`), every character a byte
+  | .charset e r _ =>
+      match charsetRuns e.toList r with
+      | none => [s!"{owner}.{fname}: charset expr has a range whose end is below its start"]
+      | some rs =>
+        if rs.all (fun (_, hi) => hi < 128) then []
+        else [s!"{owner}.{fname}: charset expr has a character past 127 (amc reads them as signed)"]
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1110,6 +1143,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
       || r == .Atree || r == .Rbtree   -- card `tier4`
   -- card `tier3-small`
   | .bitfld, r => r == .Bitfld
+  -- card `tier4`
+  | .charset, r => r == .Charset
 
 /-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
 def bitfldBits : CSubset.ScalarTy → Nat
@@ -1187,6 +1222,8 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         if h && !u then [s!"{loc}: heaplike:Y requires unique:Y"] else []
       -- card `tier3-small`: the source is an integer `Val` of the same ctype,
       -- the run inside its width, the field itself a scalar
+      -- card `tier4`: the expression by `checkAttrData`
+      | .charset .. => []
       | .bitfld off w c x =>
         (if c == a.ctype then [] else [s!"{loc}: srcfield {c}.{x} is not a field of {a.ctype}"])
         ++ (match scalarField d c x with

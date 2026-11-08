@@ -121,6 +121,7 @@ import Amcc.Gen.VarlenProof
 import Amcc.Gen.FbufProof
 -- card `tier4`
 import Amcc.Gen.RbtreeRest
+import Amcc.Gen.CharsetProof
 import Amcc.Gen.Statements
 
 /-!

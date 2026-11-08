@@ -420,6 +420,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
           ("Remove", s!"Ptr.removeDef ctx_{t}", false)] else [])⟩
     -- card `tier3-small`
     | .Bitfld => some ⟨ix, .Bitfld, [("Get", s!"Bitfld.getDef bf_{t}", false), ("Set", s!"Bitfld.setDef bf_{t}", false)]⟩
+    -- card `tier4`
+    | .Charset => some ⟨ix, .Charset, [("Match", s!"Charset.matchDef ctx_{t} cs_{t}", false)]⟩
     | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
@@ -823,6 +825,30 @@ theorem {t}_{op} : type_of% ({term}) :=
   out := out ++ s!"/-- `{ix.ctx.fn "Set"}` writes the source field alone: `Bitfld.set_writes` for this field. -/
 theorem {t}_SetWrites : type_of% (@Bitfld.set_writes bf_{t}) :=
   @Bitfld.set_writes bf_{t}
+
+"
+  return out
+
+/-! ### card `tier4`: a `Charset` -/
+
+/-- One `Charset` field's section: the runs its expression names (by
+`decide`, from `Dmmeta.charsetRuns`), their bounds, the lookup, and
+`Charset.match_spec` for this field. -/
+def charsetSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Charset`) -/\n\n"
+  if let some (e, r, _) := charsetOf d ix then
+    out := out ++ s!"/-- The runs are what the expression names. -/
+theorem {t}_runs : Dmmeta.charsetRuns {e.quote}.toList {r} = some cs_{t} := by decide
+
+"
+  out := out ++ s!"theorem {t}_fits : Charset.Fits cs_{t} := by decide\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  let term := s!"@Charset.match_spec ctx_{t} cs_{t} program {t}_lk_Match {t}_fits"
+  out := out ++ s!"/-- `{ix.ctx.fn "Match"}`: `Charset.match_spec` for this field. -/
+theorem {t}_Match : type_of% ({term}) :=
+  {term}
 
 "
   return out
@@ -1483,6 +1509,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Thash => thashSection d pf
   | .Ptr => ptrSection pf ++ (if ptrIndexed d pf.ix then ptrIxSection pf else "")   -- card `tier3-small`
   | .Bitfld => bitfldSection pf   -- card `tier3-small`
+  | .Charset => charsetSection d pf   -- card `tier4`
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
   | .Lary => larySection d ixs pf   -- card `lary`
@@ -1521,6 +1548,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some (if ptrIndexed d ix then s!"(Ptr.emitX ctx_{t}).funs" else s!"(Ptr.emit ctx_{t}).funs")
   | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
+  | .Charset => some s!"(Charset.emit ctx_{t} cs_{t}).funs"   -- card `tier4`
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
     match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
@@ -2468,6 +2496,11 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       match bitfldOf d ix with
       | some b => s!"def bf_{tag ix} : Bitfld.Bf := \{ c := ctx_{tag ix}, src := {b.src.quote}, st := {pr b.st}, ft := {pr b.ft}, off := {b.off}, w := {b.w} }\n\n"
       | none => ""
+    -- card `tier4`
+    else if ix.field.reftype == .Charset then
+      match charsetOf d ix with
+      | some (_, _, rs) => s!"/-- The runs `{ix.ownerName}.{ix.field.name}`'s `dmmeta.charset` names. -/\ndef cs_{tag ix} : List (Nat × Nat) := {pr rs}\n\n"
+      | none => ""
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -2594,6 +2627,7 @@ end Generated.{stem}
     else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\n"   -- card `tary-rest`
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
+    else if pf.rt == .Charset then "import Amcc.Gen.CharsetProof\n"   -- card `tier4`
     else if pf.rt == .Ptr && ptrIndexed d pf.ix then "import Amcc.Gen.PtrIx\n"   -- card `tier3-small`
     else ""
   let specs := numbered.map (fun (k, pf) =>

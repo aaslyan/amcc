@@ -10,6 +10,7 @@ import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
 import Amcc.Gen.Cascdel
 import Amcc.Gen.Bitfld
+import Amcc.Gen.Charset
 import Amcc.Gen.Curs
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
@@ -176,6 +177,7 @@ def generated : Reftype → Bool
   | .Fbuf => true
   | .Lary => true   -- card `lary`
   | .Bitfld => true   -- card `tier3-small`
+  | .Charset => true   -- card `tier4`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -205,6 +207,13 @@ def bitfldOf (d : Db) (ix : Indexed) : Option Bitfld.Bf := do
   let st ← scalarField d ix.ownerName x
   let ft ← (d.find? ix.field.arg).bind Ctype.scalar
   pure { c := ix.ctx, src := mangle x, st, ft, off, w }
+
+/-- card `tier4`: a `Charset`'s expression, `charrange`, and the runs it names
+(the checker has read them). -/
+def charsetOf (d : Db) (ix : Indexed) : Option (String × Bool × List (Nat × Nat)) :=
+  match d.attr? .charset ix.ownerName ix.field.name with
+  | some (.charset e r _) => (charsetRuns e.toList r).map (e, r, ·)
+  | _ => none
 
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
@@ -245,6 +254,10 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Bitfld => match bitfldOf d ix with
     | some b => .ok (Bitfld.emit b)
     | none => .error s!"{ix.ownerName}.{ix.field.name}: Bitfld without a usable dmmeta.bitfld"
+  -- card `tier4`
+  | .Charset => match charsetOf d ix with
+    | some (_, _, rs) => .ok (Charset.emit c rs)
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: Charset without a usable dmmeta.charset"
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
   | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))
