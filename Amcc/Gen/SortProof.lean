@@ -460,4 +460,161 @@ theorem sort_spec {u : Bool} {op : String} (hlk : lookupFun p (s.c.fn op) = .ok 
   obtain ⟨rfl, h3, h4⟩ := h2
   exact ⟨m', h1, h3, h4⟩
 
+/-! ## `SortedQ` -/
+
+theorem gss {e : Env} {x : Ident} {v : Value} (h : (e.get? x).isSome) : (e.set x v).get? x = some v := by
+  rw [Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h; rw [hw]; rfl
+
+theorem take_concat {A : List Path} {k : Nat} (hk : k < A.length) : A.take (k + 1) = A.take k ++ [A[k]] := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hk]; rfl
+
+theorem sorted_take_succ {A : List Path} {k : Nat} (hk : k + 1 < A.length) :
+    Sorted κ (A.take (k + 2)) ↔ Sorted κ (A.take (k + 1)) ∧ κ A[k] ≤ κ A[k + 1] := by
+  rw [take_concat hk, sorted_append]
+  constructor
+  · rintro ⟨h1, -, h3⟩
+    exact ⟨h1, h3 _ (by rw [take_concat (show k < A.length by omega)]; exact List.mem_append_right _ (List.mem_singleton_self _)) _ (by simp)⟩
+  · rintro ⟨h1, h2⟩
+    refine ⟨h1, List.pairwise_singleton _ _, fun a ha c hc => ?_⟩
+    simp only [List.mem_singleton] at hc; subst hc
+    rw [take_concat (by omega)] at ha h1
+    rcases List.mem_append.mp ha with ha | ha
+    · exact Nat.le_trans ((sorted_append κ).mp h1 |>.2.2 a ha _ (by simp)) h2
+    · simp at ha; subst ha; exact h2
+
+theorem sorted_take_one (A : List Path) : Sorted κ (A.take 1) := by
+  cases A with
+  | nil => exact List.Pairwise.nil
+  | cons a l => simp [Sorted]
+
+/-- **`SortedQ()`**: whether the rows are in order of their keys. Nothing is written. -/
+theorem sortedQ_spec {u : Bool} (hlk : lookupFun p (s.c.fn "SortedQ") = .ok (sortedQDef s))
+    {m : Mem} {o : Path} {A : List Path} (hown : OwnerAt s.c o)
+    (hr : ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m o A) (hk : Keys s κ m A) (d : Nat) :
+    callAt p d m (s.c.fn "SortedQ") (argsV s.c o) = .ok (m, some (.bool (decide (Sorted κ A)))) := by
+  let t : PtraryC.Pa := { c := s.c, uniq := u }
+  have hr' := hr
+  obtain ⟨mx, hn, hx, hc, hle, h30, hu⟩ := hr'
+  let ls : List LocalDef := [u32L "_n", Ptrary.arrL s.c "_a", u32L "_i", u32L "_j", ptrL "_x" s.c.elem,
+    ptrL "_y" s.c.elem, boolL "_ok"]
+  have hfr := frame_fnPV (c := s.c) hown (PtraryC.Pa.rep_glob t hr hown) (op := "SortedQ") (ps := [])
+    (r := some (.scalar .bool)) (ls := ls)
+    (body := [ set (lv "_n") (s.c.rpf "n"), set (lv "_a") (s.c.rpf "elems"), set (lv "_ok") (bl true)
+      , .forN "_i" (.var "_n") (blk (sortedBody s)), ret (rv "_ok") ]) rfl
+    (by intro ld hld; simp [ls, Ptrary.arrL, ptrL, u32L, boolL, LocalDef.zeroed, nul] at hld
+        rcases hld with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩) (vs := []) rfl
+  rw [List.append_nil] at hfr
+  have hpar : (frameOfV s.c o [] [] ls).get? "parent" = some (.ptr o) := by frame_get hown
+  have hsome : ∀ y ∈ ["_n", "_a", "_i", "_j", "_x", "_y", "_ok"], ((frameOfV s.c o [] [] ls).get? y).isSome := by
+    intro y hy; simp at hy
+    revert hown; unfold OwnerAt frameOfV
+    cases s.c.glob <;> intro hh <;>
+      rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [Env.get?, bp, nlv, initV, ls, Ptrary.arrL, u32L, boolL, ptrL, LocalDef.zeroed]
+  obtain ⟨vE, hvE⟩ : ∃ vE, rdP m o t.eE = some vE := by
+    rcases hc with ⟨-, h⟩ | ⟨-, b, h, -⟩ <;> exact ⟨_, h⟩
+  obtain ⟨m', r, h1, h2⟩ := callAt_ex (d := d)
+    (R := fun m' r => m' = m ∧ r = some (.bool (decide (Sorted κ A)))) hlk hfr rfl (by
+      refine s_var (hsome "_n" (by simp)) (ev_pq hpar hn) ?_
+      refine s_var (by rw [Env.isSome_get?_set]; exact hsome "_a" (by simp))
+        (ev_pq (by rw [Env.get?_set_ne _ (by decide)]; exact hpar) hvE) ?_
+      refine s_var (by rw [Env.isSome_get?_set, Env.isSome_get?_set]; exact hsome "_ok" (by simp)) (e := bl true) rfl ?_
+      generalize hl : (((frameOfV s.c o [] [] ls).set "_n" (.u32 (UInt32.ofNat A.length))).set "_a" vE).set "_ok"
+        (.bool true) = loc
+      have gn : loc.get? "_n" = some (.u32 (UInt32.ofNat A.length)) := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide), Env.get?_set_self]
+        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_n" (by simp)); rw [hw]; rfl
+      have ga : loc.get? "_a" = some vE := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_self, Env.get?_set_ne _ (by decide)]
+        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_a" (by simp)); rw [hw]; rfl
+      have gok : loc.get? "_ok" = some (.bool true) := by
+        rw [← hl, Env.get?_set_self, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]
+        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_ok" (by simp)); rw [hw]; rfl
+      have gs : ∀ y ∈ ["_i", "_j", "_x", "_y"], (loc.get? y).isSome := fun y hy => by
+        rw [← hl, Env.isSome_get?_set, Env.isSome_get?_set, Env.isSome_get?_set]; exact hsome y (by simp at hy ⊢; rcases hy with rfl | rfl | rfl | rfl <;> simp)
+      let K : Nat → CSubset.Store → Prop := fun k σ => ∃ loc', σ = m.toStore loc' ∧
+        loc'.get? "_a" = some vE ∧ loc'.get? "_ok" = some (.bool (decide (Sorted κ (A.take k)))) ∧
+        ∀ y ∈ ["_i", "_j", "_x", "_y"], (loc'.get? y).isSome
+      refine ex_forN_inv (n := A.length) (evalIndex_var gn |>.trans (by rw [toNat_ofNat (by omega)])) K ?_
+        ⟨loc, rfl, ga, by rw [gok]; simp [List.take_zero, Sorted], gs⟩ ?_
+      · rintro k σ hkA ⟨loc', rfl, h1, h2, h3⟩
+        rw [toStore_setLocal]
+        have gi : (loc'.set "_i" (.u32 (UInt32.ofNat k))).get? "_i" = some (.u32 (UInt32.ofNat k)) := by
+          rw [Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (h3 "_i" (by simp)); rw [hw]; rfl
+        have hk32 : k < 2 ^ 32 := by omega
+        have hcnd : evalExpr (m.toStore (loc'.set "_i" (.u32 (UInt32.ofNat k)))) (lt (u32l 0) (rv "_i")) =
+            .ok (.bool (decide (0 < k))) := by
+          refine ev_bin_ok (by decide) (by decide) rfl (ev_var gi) ?_
+          simp only [evalBin, Except.ok.injEq, Value.bool.injEq, decide_eq_decide]
+          rw [UInt32.lt_iff_toNat_lt, toNat_ofNat hk32]; simp
+        refine ex_whenB hcnd (fun hk0 => ?_) (fun hk0 => ?_)
+        · -- compare with the one before
+          have hk0' : 0 < k := by simpa using hk0
+          obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
+          rcases hc with ⟨h0, -⟩ | ⟨hpos, b, hE, hArr, hob⟩
+          · omega
+          rw [hE] at hvE; cases hvE
+          obtain ⟨vs, hbM, -, -, -, hel⟩ := arr_vs hArr
+          have gj1 : ((loc'.set "_i" (.u32 (UInt32.ofNat (j + 1)))).set "_j" (.u32 (UInt32.ofNat j))).get? "_j" =
+              some (.u32 (UInt32.ofNat j)) := by
+            rw [Env.get?_set_self, Env.get?_set_ne _ (by decide)]
+            obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (h3 "_j" (by simp)); rw [hw]; rfl
+          refine s_var (by rw [Env.isSome_get?_set]; exact h3 "_j" (by simp))
+            (ev_bin_ok (by decide) (by decide) (ev_var gi) (b := u32l 1) rfl
+              (show evalBin .sub _ _ = .ok (.u32 (UInt32.ofNat j)) by
+                simp only [evalBin]; rw [show Nat.toUInt32 1 = 1 from rfl, u32_pred (by omega)])) ?_
+          refine s_var (by rw [Env.isSome_get?_set, Env.isSome_get?_set]; exact h3 "_x" (by simp))
+            (ev_idx (by rw [Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact h1)
+              (by rw [Env.get?_set_ne _ (by decide)]; exact gi) hbM
+              (by rw [toNat_ofNat hk32]; exact hel _ hkA)) ?_
+          refine s_var (by rw [Env.isSome_get?_set, Env.isSome_get?_set, Env.isSome_get?_set]; exact h3 "_y" (by simp))
+            (ev_idx (by rw [Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact h1)
+              (by rw [Env.get?_set_ne _ (by decide)]; exact gj1) hbM
+              (by rw [toNat_ofNat (by omega)]; exact hel _ (by omega))) ?_
+          have hkx := hk _ (List.getElem_mem (show j + 1 < A.length from hkA))
+          have hky := hk _ (List.getElem_mem (show j < A.length by omega))
+          refine ex_whenB (ev_bin_ok (by decide) (by decide)
+              (ev_fv (by rw [Env.get?_set_ne _ (by decide), gss (by simp only [Env.isSome_get?_set]; exact h3 "_x" (by simp))])
+                hkx.1 hkx.2)
+              (ev_fv (gss (by simp only [Env.isSome_get?_set]; exact h3 "_y" (by simp))) hky.1 hky.2)
+              (u64_lt (lt64 hkx.2) (lt64 hky.2))) (fun hlt => ?_) (fun hlt => ?_)
+          · refine s_var (by simp [Env.isSome_get?_set]; rw [h2]; rfl) (e := bl false) rfl (ex_nil ⟨rfl, _, rfl, ?_, ?_, ?_⟩)
+            · simp only [Env.get?_set_ne _ (show "_a" ≠ "_ok" by decide), Env.get?_set_ne _ (show "_a" ≠ "_y" by decide),
+                Env.get?_set_ne _ (show "_a" ≠ "_x" by decide), Env.get?_set_ne _ (show "_a" ≠ "_j" by decide),
+                Env.get?_set_ne _ (show "_a" ≠ "_i" by decide)]
+              exact h1
+            · rw [Env.get?_set_self]
+              simp only [Env.get?_set_ne _ (show "_ok" ≠ "_y" by decide), Env.get?_set_ne _ (show "_ok" ≠ "_x" by decide),
+                Env.get?_set_ne _ (show "_ok" ≠ "_j" by decide), Env.get?_set_ne _ (show "_ok" ≠ "_i" by decide), h2]
+              simp only [Option.map_some, Option.some.injEq, Value.bool.injEq]
+              have hlt' : κ A[j + 1] < κ A[j] := by simpa using hlt
+              symm; rw [decide_eq_false_iff_not, sorted_take_succ hkA]; exact fun h => absurd h.2 (by omega)
+            · intro y hy; simp only [Env.isSome_get?_set]; exact h3 y hy
+          · refine ex_nil ⟨rfl, _, rfl, ?_, ?_, ?_⟩
+            · simp only [Env.get?_set_ne _ (show "_a" ≠ "_y" by decide),
+                Env.get?_set_ne _ (show "_a" ≠ "_x" by decide), Env.get?_set_ne _ (show "_a" ≠ "_j" by decide),
+                Env.get?_set_ne _ (show "_a" ≠ "_i" by decide)]
+              exact h1
+            · simp only [Env.get?_set_ne _ (show "_ok" ≠ "_y" by decide), Env.get?_set_ne _ (show "_ok" ≠ "_x" by decide),
+                Env.get?_set_ne _ (show "_ok" ≠ "_j" by decide), Env.get?_set_ne _ (show "_ok" ≠ "_i" by decide), h2]
+              have hlt' : ¬ κ A[j + 1] < κ A[j] := by simpa using hlt
+              congr 2
+              by_cases hs : Sorted κ (A.take (j + 1))
+              · simp only [hs, decide_true]; symm; rw [decide_eq_true_iff, sorted_take_succ hkA]; exact ⟨hs, by omega⟩
+              · simp only [hs, decide_false]; symm; rw [decide_eq_false_iff_not, sorted_take_succ hkA]; exact fun h => hs h.1
+            · intro y hy; simp only [Env.isSome_get?_set]; exact h3 y hy
+        · have hk0' : k = 0 := by simpa using hk0
+          subst hk0'
+          refine ex_nil ⟨rfl, _, rfl, by rw [Env.get?_set_ne _ (by decide)]; exact h1, ?_, ?_⟩
+          · rw [Env.get?_set_ne _ (by decide), h2]
+            rw [decide_eq_true (sorted_take_one A), decide_eq_true (show Sorted κ (A.take 0) by simp [Sorted])]
+          · intro y hy; rw [Env.isSome_get?_set]; exact h3 y hy
+      · rintro σ ⟨loc', rfl, -, h2, -⟩
+        rw [toStore_setLocal]
+        refine ex_ret (x_ret_some (ev_var (by rw [Env.get?_set_ne _ (by decide)]; exact h2))) ⟨rfl, ?_⟩
+        rw [List.take_length]; rfl)
+  obtain ⟨rfl, rfl⟩ := h2
+  exact h1
+
 end Amcc.Gen.Sort

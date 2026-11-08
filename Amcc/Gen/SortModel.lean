@@ -45,6 +45,8 @@ def sortL (l : List α) : List α := isortN κ l l.length
 /-- Sorted by the key: every element's key at most every later one's. -/
 def Sorted (l : List α) : Prop := l.Pairwise (fun a b => κ a ≤ κ b)
 
+instance (l : List α) : Decidable (Sorted κ l) := by unfold Sorted; infer_instance
+
 /-! ## Permutation -/
 
 theorem swapAt_perm : ∀ (l : List α) (j : Nat), (swapAt l j).Perm l
