@@ -329,14 +329,30 @@ def funSig (fd : FunDef) : String :=
   | none    => s!"void {fd.name}({params})"
   | some vt => declareVal vt s!"{fd.name}({params})"
 
+/-- Whether identifier `x` occurs in `t` as a whole word (`atStart`: no
+identifier character just before). -/
+def occursIdAt (x : List Char) (atStart : Bool) : List Char → Bool
+  | [] => false
+  | t@(c :: cs) =>
+    let isIdC (c : Char) : Bool := c.isAlphanum || c == '_'
+    (atStart && t.take x.length == x && !(((t.drop x.length).head?.map isIdC).getD false))
+      || occursIdAt x (!isIdC c) cs
+
+def occursId (x t : List Char) : Bool := occursIdAt x true t
+
 /-- A definition. `env` gives the program's structs and globals; the
 function's own names are added here. -/
 def funDef (env : Env) (fd : FunDef) : String :=
   let env := env.forFun fd
+  let body := stmt env 1 fd.body
+  -- a local the body never names (an emitter's frame local some instances
+  -- don't use) is marked unused, so `-Wall -Werror` accepts it; the parser
+  -- reads the mark and drops it
+  let unused (x : Ident) : Bool := !(occursId x.toList body.toList)
   funSig fd ++ s!" \{\n"
     ++ String.join (fd.locals.map
-        (fun ld => s!"  {declareVal ld.ty ld.name} = {expr env ld.init};\n"))
-    ++ stmt env 1 fd.body
+        (fun ld => s!"  {declareVal ld.ty ld.name}{if unused ld.name then " __attribute__((unused))" else ""} = {expr env ld.init};\n"))
+    ++ body
     ++ s!"}\n"
 
 /-- A prototype: the signature and nothing else. `amc` prefixes each with a

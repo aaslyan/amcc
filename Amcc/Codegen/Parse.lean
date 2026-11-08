@@ -720,13 +720,19 @@ end
 
 /-! ### Declarations -/
 
+/-- `__attribute__((unused))` after a local's declarator: the printer's mark
+on a local the body never names; it carries nothing. -/
+def dropUnused : List Tok → List Tok
+  | .id ['_','_','a','t','t','r','i','b','u','t','e','_','_'] :: .p .lp :: .p .lp :: .id ['u','n','u','s','e','d'] :: .p .rp :: .p .rp :: r => r
+  | r => r
+
 /-- The locals: `T x = e;` while a type begins the line. -/
 def pLocals : Nat → PM (List (Ident × ValTy × PExpr))
   | 0 => fun _ => none
   | n + 1 => fun ts =>
     if !startsTy ts then some ([], ts) else
     match cBaseTy ts with
-    | some ((isC, some b), r) => match pDcl n r with
+    | some ((isC, some b), r) => match (pDcl n r).map (fun (dr : _ × List Tok) => (dr.1, dropUnused dr.2)) with
       | some (d, .p .assign :: r) => match pExpr n r, param (isC, b, d) with
         | some (e, .p .semi :: r), some (x, vt) =>
           (pLocals n r).map fun (ls, r) => ((x, vt, e) :: ls, r)

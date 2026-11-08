@@ -1,0 +1,9 @@
+dmmeta.ctype  ctype:Log  comment:"Root"
+dmmeta.ctype  ctype:Rec  comment:"A record of numbers only, read and printed as one line"
+
+dmmeta.field  field:Rec.id    arg:u64   reftype:Val  comment:""
+dmmeta.field  field:Rec.qty   arg:u32   reftype:Val  comment:""
+dmmeta.field  field:Log.rec_pool  arg:Rec  reftype:Tpool  comment:""
+
+dmmeta.cfmt  cfmt:Rec.String  printfmt:Tuple  read:Y  print:Y  sep:""  genop:Y  comment:""
+amcc.root  ctype:Log  comment:""
