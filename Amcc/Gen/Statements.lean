@@ -369,6 +369,15 @@ def taryRestOps (t : String) (rowOwned : Bool) : List (String × String × Bool)
    ++ (if rowOwned then [("Setary", s!"Tary.setaryDef ctx_{t} structs")] else [])).map
     (fun (op, tm) => (op, tm, false))
 
+/-- card `tier5-triage`: a bit set's functions (`OrBits`/`ClearBits` off the root). -/
+def bitsetOps (t : String) (offRoot : Bool) : List (String × String × Bool) :=
+  ([("N", "nDef"), ("Nbits", "nbitsDef"), ("qGetBit", "qGetBitDef"), ("GetBit", "getBitDef"),
+    ("qSetBit", "qSetBitDef"), ("SetBit", "setBitDef"), ("qClearBit", "qClearBitDef"),
+    ("ClearBit", "clearBitDef"), ("qSetBitVal", "qSetBitValDef"), ("qOrBitVal", "qOrBitValDef"),
+    ("BitsEmptyQ", "bitsEmptyQDef"), ("ClearBitsAll", "clearBitsAllDef")]
+   ++ (if offRoot then [("OrBits", "orBitsDef"), ("ClearBits", "clearBitsDef")] else [])
+   ++ [("Sum1s", "sum1sDef"), ("Sup", "supDef")]).map (fun (op, dn) => (op, s!"Bitset.{dn} bs_{t}", false))
+
 /-- card `tier3-small`: a `Ptr` under an xref (`Ptr.emitX`). -/
 def ptrIndexed (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   ix.field.reftype == .Ptr && (d.attr? .xref ix.ownerName ix.field.name).isSome
@@ -447,6 +456,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     -- card `fbuf`
     | .Fbuf => (fbufOf d ix).map fun (k, n, i) =>
         ⟨ix, .Fbuf, (fbufOps t k n i).map (fun (op, tm) => (op, tm, false))⟩
+    -- card `tier5-triage`: a `Val` here is a bit set
+    | .Val => some ⟨ix, .Val, bitsetOps t ix.ctx.glob.isNone⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -815,6 +826,65 @@ theorem {t}_{op} : type_of% ({term}) :=
   out := out ++ s!"/-- `{ix.ctx.fn "Set"}` writes the source field alone: `Bitfld.set_writes` for this field. -/
 theorem {t}_SetWrites : type_of% (@Bitfld.set_writes bf_{t}) :=
   @Bitfld.set_writes bf_{t}
+
+"
+  return out
+
+/-! ### card `tier5-triage`: a single-word `Bitset`, and `Pmask` -/
+
+/-- A bit set's call specifications: the operation, the theorem, whether it
+takes `Valid` (`OrBits`/`ClearBits` off the root only). -/
+def bitsetSpecs (offRoot : Bool) : List (String × String × Bool) :=
+  [ ("N", "n_spec", false), ("Nbits", "nbits_spec", false), ("qGetBit", "qGetBit_spec", true)
+  , ("GetBit", "getBit_spec", true), ("qSetBit", "qSetBit_spec", true), ("SetBit", "setBit_spec", true)
+  , ("qClearBit", "qClearBit_spec", true), ("ClearBit", "clearBit_spec", true)
+  , ("qSetBitVal", "qSetBitVal_spec", true), ("qOrBitVal", "qOrBitVal_spec", true)
+  , ("BitsEmptyQ", "bitsEmptyQ_spec", true), ("ClearBitsAll", "clearBitsAll_spec", true) ]
+  ++ (if offRoot then [("OrBits", "orBits_spec", true), ("ClearBits", "clearBits_spec", true)] else [])
+  ++ [("Sum1s", "sum1s_spec", true), ("Sup", "sup_spec", true)]
+
+/-- The members of a presence mask (none for a plain bit set). -/
+def pmaskMembersOf (d : Dmmeta.Db) (ix : Indexed) : List Pmask.Pm := ((bitsetOf d ix).map (·.2)).getD []
+
+/-- A presence mask's member functions, for the list of what is covered. -/
+def pmaskFns (d : Dmmeta.Db) (pf : Proved) : List Ident :=
+  if pf.rt != .Val then [] else
+  (pmaskMembersOf d pf.ix).flatMap (fun q =>
+    [q.c.fn (q.nm ++ "Q"), q.c.fn ("Set" ++ q.nm), q.c.fn (q.nm ++ "_GetBit")])
+
+/-- One bit set's section: `Valid` by `decide`, the lookups, a call
+specification per function, `word_writes`; then, for a presence mask, each
+member's `Valid`, lookups and three call specifications. -/
+def bitsetSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Bitset`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : Bitset.Bs.Valid bs_{t} := by decide\n\n"
+  out := out ++ lookups pf s!"bs_{t}.c" ++ "\n"
+  for (op, thm, v) in bitsetSpecs ix.ctx.glob.isNone do
+    let term := s!"@Bitset.{thm} bs_{t} program{if v then s!" {t}_valid" else ""} {t}_lk_{op}"
+    out := out ++ s!"/-- `{ix.ctx.fn op}`: `Bitset.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- The word's writers write the word alone: `Bitset.word_writes` for this field. -/
+theorem {t}_writes : type_of% (@Bitset.word_writes bs_{t}) :=
+  @Bitset.word_writes bs_{t}
+
+"
+  for (q, k) in (pmaskMembersOf d ix).zipIdx do
+    let mq := s!"pm_{t}_{k}"
+    out := out ++ s!"/-! ### `{ix.ownerName}.{ix.field.name}`: member `{q.m}`, bit {q.bit} -/\n\n"
+    out := out ++ s!"theorem {mq}_valid : Pmask.Pm.Valid {mq} := by decide\n\n"
+    for (op, nmE, dn, thm, v) in [(q.nm ++ "Q", s!"{mq}.nm ++ \"Q\"", "presentQDef", "presentQ_spec", true),
+        ("Set" ++ q.nm, s!"\"Set\" ++ {mq}.nm", "setPresentDef", "setPresent_spec", true),
+        (q.nm ++ "_GetBit", s!"{mq}.nm ++ \"_GetBit\"", "getBitDef", "getBit_spec", false)] do
+      out := out ++ s!"theorem {mq}_lk_{op} : lookupFun program ({mq}.c.fn ({nmE})) = .ok (Pmask.{dn} {mq}) := by rfl\n\n"
+      let term := s!"@Pmask.{thm} {mq} program{if v then s!" {mq}_valid" else ""} {mq}_lk_{op}"
+      out := out ++ s!"/-- `{q.c.fn op}`: `Pmask.{thm}` for this member. -/
+theorem {mq}_{op} : type_of% ({term}) :=
+  {term}
 
 "
   return out
@@ -1463,6 +1533,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Thash => thashSection d pf
   | .Ptr => ptrSection pf ++ (if ptrIndexed d pf.ix then ptrIxSection pf else "")   -- card `tier3-small`
   | .Bitfld => bitfldSection pf   -- card `tier3-small`
+  | .Val => bitsetSection d pf   -- card `tier5-triage`
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
   | .Lary => larySection d ixs pf   -- card `lary`
@@ -1506,6 +1577,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some (if ptrIndexed d ix then s!"(Ptr.emitX ctx_{t}).funs" else s!"(Ptr.emit ctx_{t}).funs")
   | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
+  | .Val => some s!"(Bitset.emit bs_{t} pms_{t}).funs"   -- card `tier5-triage`
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
     match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
@@ -2450,6 +2522,15 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       match bitfldOf d ix with
       | some b => s!"def bf_{tag ix} : Bitfld.Bf := \{ c := ctx_{tag ix}, src := {b.src.quote}, st := {pr b.st}, ft := {pr b.ft}, off := {b.off}, w := {b.w} }\n\n"
       | none => ""
+    -- card `tier5-triage`: a bit set, and a presence mask's members
+    else if ix.field.reftype == .Val then
+      match bitsetOf d ix with
+      | some (b, ms) =>
+        s!"def bs_{tag ix} : Bitset.Bs := \{ c := ctx_{tag ix}, t := {pr b.t} }\n\n" ++
+        String.join (ms.zipIdx.map (fun (q, k) =>
+          s!"def pm_{tag ix}_{k} : Pmask.Pm := \{ b := bs_{tag ix}, m := {q.m.quote}, bit := {q.bit}, nm := {q.nm.quote} }\n\n")) ++
+        s!"def pms_{tag ix} : List Pmask.Pm := [{", ".intercalate (ms.zipIdx.map (fun (_, k) => s!"pm_{tag ix}_{k}"))}]\n\n"
+      | none => ""
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -2477,6 +2558,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
         if f == s!"{c}_ReadStrptrMaybe" || f == s!"{c}_ReadFieldMaybe" || f == s!"{c}_Print" ||
           fs.any (fun fl => f == Templates.Ssim.fieldReadName c fl) then some k else none))
       |>.orElse (fun _ => ccov.findSome? (fun (ix, op, _, _, k) => if f == ix.ctx.fn op then some k else none))
+      -- card `tier5-triage`: a presence mask's member functions, in the mask's module
+      |>.orElse (fun _ => numbered.findSome? (fun (k, pf) => if (pmaskFns d pf).contains f then some (k + 1) else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -2575,6 +2658,7 @@ end Generated.{stem}
     else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\n"   -- card `tary-rest`
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
+    else if pf.rt == .Val then "import Amcc.Gen.BitsetProof\n"   -- card `tier5-triage`
     else if pf.rt == .Ptr && ptrIndexed d pf.ix then "import Amcc.Gen.PtrIx\n"   -- card `tier3-small`
     else ""
   let specs := numbered.map (fun (k, pf) =>
