@@ -734,6 +734,156 @@ theorem Slot_zd_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : De
       view.Abs m' (rem_Slot_zd_fill s ob idx b) :=
   ix_remove_callAt view_names hA (k := i_Slot_zd_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_zd_fill (.inl (.blk ob) "slot" idx.toNat)) hb d
 
+/-! ### `Slot.tr_fill` (`Rbtree`) -/
+
+/-- Rows currently in `Slot.tr_fill`. -/
+def ix_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) : List FillId :=
+  s.ix i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)
+
+/-- Pure model insert of row `b` into `Slot.tr_fill`. -/
+def ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) : Db :=
+  s.setIx i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat) ((view.ix i_Slot_tr_fill).insN (view.key s i_Slot_tr_fill) (ix_Slot_tr_fill s ob idx) b)
+
+/-- Pure model remove of row `b` from `Slot.tr_fill`. -/
+def rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) : Db :=
+  s.setIx i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat) ((ix_Slot_tr_fill s ob idx).erase b)
+
+@[simp] theorem ix_Slot_tr_fill_ins_self (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (ins_Slot_tr_fill s ob idx b) ob idx = Rbtree.Side.insertBy (fun r => ((getFill s r).qty).toNat) true b (ix_Slot_tr_fill s ob idx) := by
+  have hk : (view.key s i_Slot_tr_fill ∘ rowP) = (fun r => ((getFill s r).qty).toNat) := by
+    funext r; exact (toNat_decU64 (s.val (.row r) "qty")).symm
+  simp [ix_Slot_tr_fill, ins_Slot_tr_fill]; rw [← hk]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_self (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (rem_Slot_tr_fill s ob idx b) ob idx = (ix_Slot_tr_fill s ob idx).erase b := by
+  simp [ix_Slot_tr_fill, rem_Slot_tr_fill]
+
+theorem mem_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b r : FillId) :
+    r ∈ ix_Slot_tr_fill (ins_Slot_tr_fill s ob idx b) ob idx ↔ r = b ∨ r ∈ ix_Slot_tr_fill s ob idx := by
+  simpa [ix_Slot_tr_fill, ins_Slot_tr_fill] using view.mem_insN i_Slot_tr_fill (view.key s i_Slot_tr_fill) (ix_Slot_tr_fill s ob idx) b r
+
+@[simp] theorem ins_Slot_tr_fill_live (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    (ins_Slot_tr_fill s ob idx b).live = s.live := rfl
+
+@[simp] theorem rem_Slot_tr_fill_live (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    (rem_Slot_tr_fill s ob idx b).live = s.live := rfl
+
+@[simp] theorem ins_Slot_tr_fill_val (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    (ins_Slot_tr_fill s ob idx b).val = s.val := rfl
+
+@[simp] theorem rem_Slot_tr_fill_val (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    (rem_Slot_tr_fill s ob idx b).val = s.val := rfl
+
+@[simp] theorem key_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (k : Fin view.ni) :
+    view.key (ins_Slot_tr_fill s ob idx b) k = view.key s k := rfl
+
+@[simp] theorem key_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (k : Fin view.ni) :
+    view.key (rem_Slot_tr_fill s ob idx b) k = view.key s k := rfl
+
+@[simp] theorem getOrder_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : OrderId) :
+    getOrder (ins_Slot_tr_fill s ob idx b) r = getOrder s r := rfl
+
+@[simp] theorem getOrder_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : OrderId) :
+    getOrder (rem_Slot_tr_fill s ob idx b) r = getOrder s r := rfl
+
+@[simp] theorem getDesk_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : DeskId) :
+    getDesk (ins_Slot_tr_fill s ob idx b) r = getDesk s r := rfl
+
+@[simp] theorem getDesk_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : DeskId) :
+    getDesk (rem_Slot_tr_fill s ob idx b) r = getDesk s r := rfl
+
+@[simp] theorem getAccount_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : AccountId) :
+    getAccount (ins_Slot_tr_fill s ob idx b) r = getAccount s r := rfl
+
+@[simp] theorem getAccount_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : AccountId) :
+    getAccount (rem_Slot_tr_fill s ob idx b) r = getAccount s r := rfl
+
+@[simp] theorem getFill_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : FillId) :
+    getFill (ins_Slot_tr_fill s ob idx b) r = getFill s r := rfl
+
+@[simp] theorem getFill_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) (r : FillId) :
+    getFill (rem_Slot_tr_fill s ob idx b) r = getFill s r := rfl
+
+@[simp] theorem key_Slot_tr_fill_eq (s : Db) (b : FillId) :
+    view.key s i_Slot_tr_fill (rowP b) = ((getFill s b).qty).toNat :=
+  (toNat_decU64 (s.val (.row b) "qty")).symm
+
+/-- Pure model lookup in `Slot.tr_fill` for key `k`. -/
+def find_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (k : UInt64) : Option FillId :=
+  (ix_Slot_tr_fill s ob idx).find? (fun b => (getFill s b).qty == k)
+
+theorem find_Slot_tr_fill_ins_same (s : Db) (ob : DeskId) (idx : UInt32) {b : FillId} {k : UInt64}
+    (hb : (getFill s b).qty = k)
+    (hno : ∀ r ∈ ix_Slot_tr_fill s ob idx, (getFill s r).qty ≠ k) :
+    find_Slot_tr_fill (ins_Slot_tr_fill s ob idx b) ob idx k = some b := by
+  unfold find_Slot_tr_fill; rw [ix_Slot_tr_fill_ins_self]; simp only [getFill_ins_Slot_tr_fill]
+  exact find?_insertBy_u64_same (fun r => (getFill s r).qty) hb hno
+
+theorem find_Slot_tr_fill_ins_other (s : Db) (ob : DeskId) (idx : UInt32) {b : FillId} {k : UInt64}
+    (hb : (getFill s b).qty ≠ k) :
+    find_Slot_tr_fill (ins_Slot_tr_fill s ob idx b) ob idx k = find_Slot_tr_fill s ob idx k := by
+  unfold find_Slot_tr_fill; rw [ix_Slot_tr_fill_ins_self]; simp only [getFill_ins_Slot_tr_fill]
+  exact find?_insertBy_u64_other (fun r => (getFill s r).qty) hb (ix_Slot_tr_fill s ob idx)
+
+theorem find_Slot_tr_fill_rem_other (s : Db) (ob : DeskId) (idx : UInt32) {b : FillId} {k : UInt64}
+    (hb : (getFill s b).qty ≠ k) :
+    find_Slot_tr_fill (rem_Slot_tr_fill s ob idx b) ob idx k = find_Slot_tr_fill s ob idx k := by
+  unfold find_Slot_tr_fill; rw [ix_Slot_tr_fill_rem_self]; simp only [getFill_rem_Slot_tr_fill]
+  exact find?_erase_of_false (P := fun r => (getFill s r).qty == k) (beq_false_of_ne hb) (ix_Slot_tr_fill s ob idx)
+
+theorem find_Slot_tr_fill_rem_same (s : Db) (ob : DeskId) (idx : UInt32) {b : FillId} {k : UInt64}
+    (hnd : (ix_Slot_tr_fill s ob idx).Nodup)
+    (huniq : ∀ r ∈ ix_Slot_tr_fill s ob idx, (getFill s r).qty = k → r = b) :
+    find_Slot_tr_fill (rem_Slot_tr_fill s ob idx b) ob idx k = none := by
+  unfold find_Slot_tr_fill; rw [ix_Slot_tr_fill_rem_self]; simp only [getFill_rem_Slot_tr_fill, List.find?_eq_none]
+  intro r hr hk
+  have hrb := huniq r (List.mem_of_mem_erase hr) (beq_iff_eq.mp hk)
+  subst hrb
+  exact List.Nodup.not_mem_erase hnd hr
+
+theorem sorted_Slot_tr_fill_ins (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId)
+    (h : (ix_Slot_tr_fill s ob idx).Pairwise (fun a c => (getFill s a).qty ≤ (getFill s c).qty)) :
+    (ix_Slot_tr_fill (ins_Slot_tr_fill s ob idx b) ob idx).Pairwise
+      (fun a c => (getFill (ins_Slot_tr_fill s ob idx b) a).qty ≤ (getFill (ins_Slot_tr_fill s ob idx b) c).qty) := by
+  rw [ix_Slot_tr_fill_ins_self]; simp only [getFill_ins_Slot_tr_fill]
+  exact insertBy_u64_sorted (fun r => (getFill s r).qty) b h
+
+/-- `Slot_tr_fill_First`: return the minimum-key row of `Slot.tr_fill`, leaving memory unchanged. -/
+theorem Slot_tr_fill_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3) (d : Nat) :
+    callAt program d m "Slot_tr_fill_First" [.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] =
+      .ok (m, some (encR (ix_Slot_tr_fill s ob idx).head?)) :=
+  rbtree_first_callAt view_names (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) d (t := tr_Slot_tr_fill) rfl (fun _ _ _ _ h => h) Slot_tr_fill_lk_First hA
+
+/-- `Slot_tr_fill_Next`: return the next row after `b` in `Slot.tr_fill`, leaving memory unchanged. -/
+theorem Slot_tr_fill_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+    {b : FillId} (hb : b ∈ ix_Slot_tr_fill s ob idx) (d : Nat) :
+    callAt program d m "Slot_tr_fill_Next" [.ptr (rowP b)] =
+      .ok (m, some (encR (nextAfter (ix_Slot_tr_fill s ob idx) b))) :=
+  rbtree_next_callAt view_names (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) d (t := tr_Slot_tr_fill) rfl (fun _ _ _ _ h => h) Slot_tr_fill_lk_Next hb hA
+
+/-- `Slot_tr_fill_Find`: look up key `k` in `Slot.tr_fill`, leaving memory unchanged. -/
+theorem Slot_tr_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+    (k : UInt64) (d : Nat) :
+    callAt program (d + 1) m "Slot_tr_fill_Find" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.u64 k]) =
+      .ok (m, some (encR (find_Slot_tr_fill s ob idx k))) :=
+  rbtree_find_u64_callAt view_names (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) d (t := tr_Slot_tr_fill) rfl rfl
+    (key_Slot_tr_fill_eq s) (fun _ _ _ _ h => h) Slot_tr_fill_valid Slot_tr_fill_names Slot_tr_fill_lk_Find k hA
+
+/-- `Slot_tr_fill_Insert`: ordered insert of row `b` into `Slot.tr_fill`. -/
+theorem Slot_tr_fill_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+    {b : FillId} (hb : b ∈ s.live p_Fill) (hout : ∀ o', b ∉ s.ix i_Slot_tr_fill o')
+    (hlen : (ix_Slot_tr_fill s ob idx).length + 3 < 2 ^ 29) (d : Nat) :
+    ∃ m', callAt program (d + 3) m "Slot_tr_fill_Insert" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
+      view.Abs m' (ins_Slot_tr_fill s ob idx b) :=
+  ix_insert_const_callAt view_names hA (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) hb hout trivial rfl hlen d
+
+/-- `Slot_tr_fill_Remove`: remove row `b` from `Slot.tr_fill`. -/
+theorem Slot_tr_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+    {b : FillId} (hb : b ∈ ix_Slot_tr_fill s ob idx) (d : Nat) :
+    ∃ m', callAt program (d + 4) m "Slot_tr_fill_Remove" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
+      view.Abs m' (rem_Slot_tr_fill s ob idx b) :=
+  ix_remove_callAt view_names hA (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) hb d
+
 /-! ### `Slot.rb_fill` (`Rbtree`) -/
 
 /-- Rows currently in `Slot.rb_fill`. -/
@@ -1700,6 +1850,156 @@ theorem Exch_zd_live_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
       view.Abs m' (rem_Exch_zd_live s b) :=
   ix_remove_callAt view_names hA (k := i_Exch_zd_live) (rfl : view.Owner s i_Exch_zd_live (.glob view.g)) hb d
 
+/-! ### `Exch.tr_order` (`Rbtree`) -/
+
+/-- Rows currently in `Exch.tr_order`. -/
+def ix_Exch_tr_order (s : Db) : List OrderId :=
+  s.ix i_Exch_tr_order (.glob view.g)
+
+/-- Pure model insert of row `b` into `Exch.tr_order`. -/
+def ins_Exch_tr_order (s : Db) (b : OrderId) : Db :=
+  s.setIx i_Exch_tr_order (.glob view.g) ((view.ix i_Exch_tr_order).insN (view.key s i_Exch_tr_order) (ix_Exch_tr_order s) b)
+
+/-- Pure model remove of row `b` from `Exch.tr_order`. -/
+def rem_Exch_tr_order (s : Db) (b : OrderId) : Db :=
+  s.setIx i_Exch_tr_order (.glob view.g) ((ix_Exch_tr_order s).erase b)
+
+@[simp] theorem ix_Exch_tr_order_ins_self (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (ins_Exch_tr_order s b) = Rbtree.Side.insertBy (fun r => ((getOrder s r).price).toNat) true b (ix_Exch_tr_order s) := by
+  have hk : (view.key s i_Exch_tr_order ∘ rowP) = (fun r => ((getOrder s r).price).toNat) := by
+    funext r; exact (toNat_decU64 (s.val (.row r) "price")).symm
+  simp [ix_Exch_tr_order, ins_Exch_tr_order]; rw [← hk]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_self (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (rem_Exch_tr_order s b) = (ix_Exch_tr_order s).erase b := by
+  simp [ix_Exch_tr_order, rem_Exch_tr_order]
+
+theorem mem_ins_Exch_tr_order (s : Db) (b r : OrderId) :
+    r ∈ ix_Exch_tr_order (ins_Exch_tr_order s b) ↔ r = b ∨ r ∈ ix_Exch_tr_order s := by
+  simpa [ix_Exch_tr_order, ins_Exch_tr_order] using view.mem_insN i_Exch_tr_order (view.key s i_Exch_tr_order) (ix_Exch_tr_order s) b r
+
+@[simp] theorem ins_Exch_tr_order_live (s : Db) (b : OrderId) :
+    (ins_Exch_tr_order s b).live = s.live := rfl
+
+@[simp] theorem rem_Exch_tr_order_live (s : Db) (b : OrderId) :
+    (rem_Exch_tr_order s b).live = s.live := rfl
+
+@[simp] theorem ins_Exch_tr_order_val (s : Db) (b : OrderId) :
+    (ins_Exch_tr_order s b).val = s.val := rfl
+
+@[simp] theorem rem_Exch_tr_order_val (s : Db) (b : OrderId) :
+    (rem_Exch_tr_order s b).val = s.val := rfl
+
+@[simp] theorem key_ins_Exch_tr_order (s : Db) (b : OrderId) (k : Fin view.ni) :
+    view.key (ins_Exch_tr_order s b) k = view.key s k := rfl
+
+@[simp] theorem key_rem_Exch_tr_order (s : Db) (b : OrderId) (k : Fin view.ni) :
+    view.key (rem_Exch_tr_order s b) k = view.key s k := rfl
+
+@[simp] theorem getOrder_ins_Exch_tr_order (s : Db) (b : OrderId) (r : OrderId) :
+    getOrder (ins_Exch_tr_order s b) r = getOrder s r := rfl
+
+@[simp] theorem getOrder_rem_Exch_tr_order (s : Db) (b : OrderId) (r : OrderId) :
+    getOrder (rem_Exch_tr_order s b) r = getOrder s r := rfl
+
+@[simp] theorem getDesk_ins_Exch_tr_order (s : Db) (b : OrderId) (r : DeskId) :
+    getDesk (ins_Exch_tr_order s b) r = getDesk s r := rfl
+
+@[simp] theorem getDesk_rem_Exch_tr_order (s : Db) (b : OrderId) (r : DeskId) :
+    getDesk (rem_Exch_tr_order s b) r = getDesk s r := rfl
+
+@[simp] theorem getAccount_ins_Exch_tr_order (s : Db) (b : OrderId) (r : AccountId) :
+    getAccount (ins_Exch_tr_order s b) r = getAccount s r := rfl
+
+@[simp] theorem getAccount_rem_Exch_tr_order (s : Db) (b : OrderId) (r : AccountId) :
+    getAccount (rem_Exch_tr_order s b) r = getAccount s r := rfl
+
+@[simp] theorem getFill_ins_Exch_tr_order (s : Db) (b : OrderId) (r : FillId) :
+    getFill (ins_Exch_tr_order s b) r = getFill s r := rfl
+
+@[simp] theorem getFill_rem_Exch_tr_order (s : Db) (b : OrderId) (r : FillId) :
+    getFill (rem_Exch_tr_order s b) r = getFill s r := rfl
+
+@[simp] theorem key_Exch_tr_order_eq (s : Db) (b : OrderId) :
+    view.key s i_Exch_tr_order (rowP b) = ((getOrder s b).price).toNat :=
+  (toNat_decU64 (s.val (.row b) "price")).symm
+
+/-- Pure model lookup in `Exch.tr_order` for key `k`. -/
+def find_Exch_tr_order (s : Db) (k : UInt64) : Option OrderId :=
+  (ix_Exch_tr_order s).find? (fun b => (getOrder s b).price == k)
+
+theorem find_Exch_tr_order_ins_same (s : Db) {b : OrderId} {k : UInt64}
+    (hb : (getOrder s b).price = k)
+    (hno : ∀ r ∈ ix_Exch_tr_order s, (getOrder s r).price ≠ k) :
+    find_Exch_tr_order (ins_Exch_tr_order s b) k = some b := by
+  unfold find_Exch_tr_order; rw [ix_Exch_tr_order_ins_self]; simp only [getOrder_ins_Exch_tr_order]
+  exact find?_insertBy_u64_same (fun r => (getOrder s r).price) hb hno
+
+theorem find_Exch_tr_order_ins_other (s : Db) {b : OrderId} {k : UInt64}
+    (hb : (getOrder s b).price ≠ k) :
+    find_Exch_tr_order (ins_Exch_tr_order s b) k = find_Exch_tr_order s k := by
+  unfold find_Exch_tr_order; rw [ix_Exch_tr_order_ins_self]; simp only [getOrder_ins_Exch_tr_order]
+  exact find?_insertBy_u64_other (fun r => (getOrder s r).price) hb (ix_Exch_tr_order s)
+
+theorem find_Exch_tr_order_rem_other (s : Db) {b : OrderId} {k : UInt64}
+    (hb : (getOrder s b).price ≠ k) :
+    find_Exch_tr_order (rem_Exch_tr_order s b) k = find_Exch_tr_order s k := by
+  unfold find_Exch_tr_order; rw [ix_Exch_tr_order_rem_self]; simp only [getOrder_rem_Exch_tr_order]
+  exact find?_erase_of_false (P := fun r => (getOrder s r).price == k) (beq_false_of_ne hb) (ix_Exch_tr_order s)
+
+theorem find_Exch_tr_order_rem_same (s : Db) {b : OrderId} {k : UInt64}
+    (hnd : (ix_Exch_tr_order s).Nodup)
+    (huniq : ∀ r ∈ ix_Exch_tr_order s, (getOrder s r).price = k → r = b) :
+    find_Exch_tr_order (rem_Exch_tr_order s b) k = none := by
+  unfold find_Exch_tr_order; rw [ix_Exch_tr_order_rem_self]; simp only [getOrder_rem_Exch_tr_order, List.find?_eq_none]
+  intro r hr hk
+  have hrb := huniq r (List.mem_of_mem_erase hr) (beq_iff_eq.mp hk)
+  subst hrb
+  exact List.Nodup.not_mem_erase hnd hr
+
+theorem sorted_Exch_tr_order_ins (s : Db) (b : OrderId)
+    (h : (ix_Exch_tr_order s).Pairwise (fun a c => (getOrder s a).price ≤ (getOrder s c).price)) :
+    (ix_Exch_tr_order (ins_Exch_tr_order s b)).Pairwise
+      (fun a c => (getOrder (ins_Exch_tr_order s b) a).price ≤ (getOrder (ins_Exch_tr_order s b) c).price) := by
+  rw [ix_Exch_tr_order_ins_self]; simp only [getOrder_ins_Exch_tr_order]
+  exact insertBy_u64_sorted (fun r => (getOrder s r).price) b h
+
+/-- `Exch_tr_order_First`: return the minimum-key row of `Exch.tr_order`, leaving memory unchanged. -/
+theorem Exch_tr_order_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) (d : Nat) :
+    callAt program d m "Exch_tr_order_First" ([] : List Value) =
+      .ok (m, some (encR (ix_Exch_tr_order s).head?)) :=
+  rbtree_first_callAt view_names (k := i_Exch_tr_order) (rfl : view.Owner s i_Exch_tr_order (.glob view.g)) d (t := tr_Exch_tr_order) rfl (fun _ _ _ _ h => h) Exch_tr_order_lk_First hA
+
+/-- `Exch_tr_order_Next`: return the next row after `b` in `Exch.tr_order`, leaving memory unchanged. -/
+theorem Exch_tr_order_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s)
+    {b : OrderId} (hb : b ∈ ix_Exch_tr_order s) (d : Nat) :
+    callAt program d m "Exch_tr_order_Next" [.ptr (rowP b)] =
+      .ok (m, some (encR (nextAfter (ix_Exch_tr_order s) b))) :=
+  rbtree_next_callAt view_names (k := i_Exch_tr_order) (rfl : view.Owner s i_Exch_tr_order (.glob view.g)) d (t := tr_Exch_tr_order) rfl (fun _ _ _ _ h => h) Exch_tr_order_lk_Next hb hA
+
+/-- `Exch_tr_order_Find`: look up key `k` in `Exch.tr_order`, leaving memory unchanged. -/
+theorem Exch_tr_order_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
+    (k : UInt64) (d : Nat) :
+    callAt program (d + 1) m "Exch_tr_order_Find" [.u64 k] =
+      .ok (m, some (encR (find_Exch_tr_order s k))) :=
+  rbtree_find_u64_callAt view_names (k := i_Exch_tr_order) (rfl : view.Owner s i_Exch_tr_order (.glob view.g)) d (t := tr_Exch_tr_order) rfl rfl
+    (key_Exch_tr_order_eq s) (fun _ _ _ _ h => h) Exch_tr_order_valid Exch_tr_order_names Exch_tr_order_lk_Find k hA
+
+/-- `Exch_tr_order_Insert`: ordered insert of row `b` into `Exch.tr_order`. -/
+theorem Exch_tr_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
+    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_tr_order o')
+    (hlen : (ix_Exch_tr_order s).length + 3 < 2 ^ 29) (d : Nat) :
+    ∃ m', callAt program (d + 3) m "Exch_tr_order_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
+      view.Abs m' (ins_Exch_tr_order s b) :=
+  ix_insert_const_callAt view_names hA (k := i_Exch_tr_order) (rfl : view.Owner s i_Exch_tr_order (.glob view.g)) hb hout trivial rfl hlen d
+
+/-- `Exch_tr_order_Remove`: remove row `b` from `Exch.tr_order`. -/
+theorem Exch_tr_order_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
+    {b : OrderId} (hb : b ∈ ix_Exch_tr_order s) (d : Nat) :
+    ∃ m', callAt program (d + 4) m "Exch_tr_order_Remove" [.ptr (rowP b)] = .ok (m', none) ∧
+      view.Abs m' (rem_Exch_tr_order s b) :=
+  ix_remove_callAt view_names hA (k := i_Exch_tr_order) (rfl : view.Owner s i_Exch_tr_order (.glob view.g)) hb d
+
 /-! ### `Exch.rb_order` (`Rbtree`) -/
 
 /-- Rows currently in `Exch.rb_order`. -/
@@ -2158,6 +2458,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
       view.Abs m' (rem_Account_zd_hold s ob b) :=
   ix_remove_callAt view_names hA (k := i_Account_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Account_zd_hold (.row ob)) hb d
 
+@[simp] theorem ix_Slot_tr_fill_ins_Slot_zd_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (ins_Slot_zd_fill s ob idx b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Slot_zd_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Slot_zd_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (rem_Slot_zd_fill s ob idx b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Slot_zd_fill, State.setIx_any]; rfl
+
 @[simp] theorem ix_Slot_rb_fill_ins_Slot_zd_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
     ix_Slot_rb_fill (ins_Slot_zd_fill s ob idx b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
   simp only [ix_Slot_rb_fill, ins_Slot_zd_fill, State.setIx_any]; rfl
@@ -2222,6 +2530,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Slot_zd_fill s ob idx b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Slot_zd_fill, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Slot_zd_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_tr_order (ins_Slot_zd_fill s ob idx b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Slot_zd_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Slot_zd_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_tr_order (rem_Slot_zd_fill s ob idx b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Slot_zd_fill, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Slot_zd_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
     ix_Exch_rb_order (ins_Slot_zd_fill s ob idx b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Slot_zd_fill, State.setIx_any]; rfl
@@ -2254,6 +2570,118 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Account_zd_hold (rem_Slot_zd_fill s ob idx b) ob' = ix_Account_zd_hold s ob' := by
   simp only [ix_Account_zd_hold, rem_Slot_zd_fill, State.setIx_any]; rfl
 
+@[simp] theorem ix_Slot_zd_fill_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_zd_fill (ins_Slot_tr_fill s ob idx b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
+  simp only [ix_Slot_zd_fill, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_zd_fill_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_zd_fill (rem_Slot_tr_fill s ob idx b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
+  simp only [ix_Slot_zd_fill, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_rb_fill_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_rb_fill (ins_Slot_tr_fill s ob idx b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
+  simp only [ix_Slot_rb_fill, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_rb_fill_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_rb_fill (rem_Slot_tr_fill s ob idx b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
+  simp only [ix_Slot_rb_fill, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_order_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (b : FillId) :
+    ix_Desk_zd_order (ins_Slot_tr_fill s ob idx b) ob' = ix_Desk_zd_order s ob' := by
+  simp only [ix_Desk_zd_order, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_order_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (b : FillId) :
+    ix_Desk_zd_order (rem_Slot_tr_fill s ob idx b) ob' = ix_Desk_zd_order s ob' := by
+  simp only [ix_Desk_zd_order, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_spare_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (b : FillId) :
+    ix_Desk_zd_spare (ins_Slot_tr_fill s ob idx b) ob' = ix_Desk_zd_spare s ob' := by
+  simp only [ix_Desk_zd_spare, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_spare_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (b : FillId) :
+    ix_Desk_zd_spare (rem_Slot_tr_fill s ob idx b) ob' = ix_Desk_zd_spare s ob' := by
+  simp only [ix_Desk_zd_spare, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_bh_spare_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (b : FillId) :
+    ix_Desk_bh_spare (ins_Slot_tr_fill s ob idx b) ob' = ix_Desk_bh_spare s ob' := by
+  simp only [ix_Desk_bh_spare, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_bh_spare_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (b : FillId) :
+    ix_Desk_bh_spare (rem_Slot_tr_fill s ob idx b) ob' = ix_Desk_bh_spare s ob' := by
+  simp only [ix_Desk_bh_spare, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_order_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_ind_order (ins_Slot_tr_fill s ob idx b) = ix_Exch_ind_order s := by
+  simp only [ix_Exch_ind_order, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_order_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_ind_order (rem_Slot_tr_fill s ob idx b) = ix_Exch_ind_order s := by
+  simp only [ix_Exch_ind_order, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_acct_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_ind_acct (ins_Slot_tr_fill s ob idx b) = ix_Exch_ind_acct s := by
+  simp only [ix_Exch_ind_acct, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_acct_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_ind_acct (rem_Slot_tr_fill s ob idx b) = ix_Exch_ind_acct s := by
+  simp only [ix_Exch_ind_acct, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_fill_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_ind_fill (ins_Slot_tr_fill s ob idx b) = ix_Exch_ind_fill s := by
+  simp only [ix_Exch_ind_fill, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_fill_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_ind_fill (rem_Slot_tr_fill s ob idx b) = ix_Exch_ind_fill s := by
+  simp only [ix_Exch_ind_fill, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_zd_live_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_zd_live (ins_Slot_tr_fill s ob idx b) = ix_Exch_zd_live s := by
+  simp only [ix_Exch_zd_live, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_zd_live_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_zd_live (rem_Slot_tr_fill s ob idx b) = ix_Exch_zd_live s := by
+  simp only [ix_Exch_zd_live, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_tr_order (ins_Slot_tr_fill s ob idx b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_tr_order (rem_Slot_tr_fill s ob idx b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_rb_order_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_rb_order (ins_Slot_tr_fill s ob idx b) = ix_Exch_rb_order s := by
+  simp only [ix_Exch_rb_order, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_rb_order_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_rb_order (rem_Slot_tr_fill s ob idx b) = ix_Exch_rb_order s := by
+  simp only [ix_Exch_rb_order, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_bh_order_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_bh_order (ins_Slot_tr_fill s ob idx b) = ix_Exch_bh_order s := by
+  simp only [ix_Exch_bh_order, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_bh_order_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_bh_order (rem_Slot_tr_fill s ob idx b) = ix_Exch_bh_order s := by
+  simp only [ix_Exch_bh_order, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_order_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : AccountId) (b : FillId) :
+    ix_Account_zd_order (ins_Slot_tr_fill s ob idx b) ob' = ix_Account_zd_order s ob' := by
+  simp only [ix_Account_zd_order, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_order_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : AccountId) (b : FillId) :
+    ix_Account_zd_order (rem_Slot_tr_fill s ob idx b) ob' = ix_Account_zd_order s ob' := by
+  simp only [ix_Account_zd_order, rem_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_hold_ins_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : AccountId) (b : FillId) :
+    ix_Account_zd_hold (ins_Slot_tr_fill s ob idx b) ob' = ix_Account_zd_hold s ob' := by
+  simp only [ix_Account_zd_hold, ins_Slot_tr_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_hold_rem_Slot_tr_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : AccountId) (b : FillId) :
+    ix_Account_zd_hold (rem_Slot_tr_fill s ob idx b) ob' = ix_Account_zd_hold s ob' := by
+  simp only [ix_Account_zd_hold, rem_Slot_tr_fill, State.setIx_any]; rfl
+
 @[simp] theorem ix_Slot_zd_fill_ins_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
     ix_Slot_zd_fill (ins_Slot_rb_fill s ob idx b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, ins_Slot_rb_fill, State.setIx_any]; rfl
@@ -2261,6 +2689,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
     ix_Slot_zd_fill (rem_Slot_rb_fill s ob idx b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Slot_rb_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (ins_Slot_rb_fill s ob idx b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Slot_rb_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (rem_Slot_rb_fill s ob idx b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Slot_rb_fill, State.setIx_any]; rfl
 
 @[simp] theorem ix_Desk_zd_order_ins_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (ob' : DeskId) (b : FillId) :
     ix_Desk_zd_order (ins_Slot_rb_fill s ob idx b) ob' = ix_Desk_zd_order s ob' := by
@@ -2318,6 +2754,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Slot_rb_fill s ob idx b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Slot_rb_fill, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_tr_order (ins_Slot_rb_fill s ob idx b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Slot_rb_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
+    ix_Exch_tr_order (rem_Slot_rb_fill s ob idx b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Slot_rb_fill, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Slot_rb_fill (s : Db) (ob : DeskId) (idx : UInt32) (b : FillId) :
     ix_Exch_rb_order (ins_Slot_rb_fill s ob idx b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Slot_rb_fill, State.setIx_any]; rfl
@@ -2357,6 +2801,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Desk_zd_order (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Desk_zd_order s ob b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Desk_zd_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Desk_zd_order (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Desk_zd_order s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Desk_zd_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Desk_zd_order (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Desk_zd_order s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Desk_zd_order, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Desk_zd_order (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Desk_zd_order s ob b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -2414,6 +2866,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Desk_zd_order s ob b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Desk_zd_order, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Desk_zd_order (s : Db) (ob : DeskId) (b : OrderId) :
+    ix_Exch_tr_order (ins_Desk_zd_order s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Desk_zd_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Desk_zd_order (s : Db) (ob : DeskId) (b : OrderId) :
+    ix_Exch_tr_order (rem_Desk_zd_order s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Desk_zd_order, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Desk_zd_order (s : Db) (ob : DeskId) (b : OrderId) :
     ix_Exch_rb_order (ins_Desk_zd_order s ob b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Desk_zd_order, State.setIx_any]; rfl
@@ -2453,6 +2913,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Desk_zd_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Desk_zd_spare s ob b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Desk_zd_spare, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Desk_zd_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Desk_zd_spare s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Desk_zd_spare, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Desk_zd_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Desk_zd_spare s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Desk_zd_spare, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Desk_zd_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Desk_zd_spare s ob b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -2510,6 +2978,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Desk_zd_spare s ob b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Desk_zd_spare, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Desk_zd_spare (s : Db) (ob : DeskId) (b : OrderId) :
+    ix_Exch_tr_order (ins_Desk_zd_spare s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Desk_zd_spare, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Desk_zd_spare (s : Db) (ob : DeskId) (b : OrderId) :
+    ix_Exch_tr_order (rem_Desk_zd_spare s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Desk_zd_spare, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Desk_zd_spare (s : Db) (ob : DeskId) (b : OrderId) :
     ix_Exch_rb_order (ins_Desk_zd_spare s ob b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Desk_zd_spare, State.setIx_any]; rfl
@@ -2549,6 +3025,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Desk_bh_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Desk_bh_spare s ob b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Desk_bh_spare, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Desk_bh_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Desk_bh_spare s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Desk_bh_spare, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Desk_bh_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Desk_bh_spare s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Desk_bh_spare, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Desk_bh_spare (s : Db) (ob : DeskId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Desk_bh_spare s ob b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -2606,6 +3090,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Desk_bh_spare s ob b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Desk_bh_spare, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Desk_bh_spare (s : Db) (ob : DeskId) (b : OrderId) :
+    ix_Exch_tr_order (ins_Desk_bh_spare s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Desk_bh_spare, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Desk_bh_spare (s : Db) (ob : DeskId) (b : OrderId) :
+    ix_Exch_tr_order (rem_Desk_bh_spare s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Desk_bh_spare, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Desk_bh_spare (s : Db) (ob : DeskId) (b : OrderId) :
     ix_Exch_rb_order (ins_Desk_bh_spare s ob b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Desk_bh_spare, State.setIx_any]; rfl
@@ -2645,6 +3137,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Exch_ind_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Exch_ind_order s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Exch_ind_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Exch_ind_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Exch_ind_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Exch_ind_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Exch_ind_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Exch_ind_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Exch_ind_order, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Exch_ind_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Exch_ind_order s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -2702,6 +3202,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Exch_ind_order s b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Exch_ind_order, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Exch_ind_order (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (ins_Exch_ind_order s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Exch_ind_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Exch_ind_order (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (rem_Exch_ind_order s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Exch_ind_order, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Exch_ind_order (s : Db) (b : OrderId) :
     ix_Exch_rb_order (ins_Exch_ind_order s b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Exch_ind_order, State.setIx_any]; rfl
@@ -2741,6 +3249,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Exch_ind_acct (s : Db) (ob' : DeskId) (idx' : UInt32) (b : AccountId) :
     ix_Slot_zd_fill (rem_Exch_ind_acct s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Exch_ind_acct, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Exch_ind_acct (s : Db) (ob' : DeskId) (idx' : UInt32) (b : AccountId) :
+    ix_Slot_tr_fill (ins_Exch_ind_acct s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Exch_ind_acct, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Exch_ind_acct (s : Db) (ob' : DeskId) (idx' : UInt32) (b : AccountId) :
+    ix_Slot_tr_fill (rem_Exch_ind_acct s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Exch_ind_acct, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Exch_ind_acct (s : Db) (ob' : DeskId) (idx' : UInt32) (b : AccountId) :
     ix_Slot_rb_fill (ins_Exch_ind_acct s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -2798,6 +3314,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Exch_ind_acct s b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Exch_ind_acct, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Exch_ind_acct (s : Db) (b : AccountId) :
+    ix_Exch_tr_order (ins_Exch_ind_acct s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Exch_ind_acct, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Exch_ind_acct (s : Db) (b : AccountId) :
+    ix_Exch_tr_order (rem_Exch_ind_acct s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Exch_ind_acct, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Exch_ind_acct (s : Db) (b : AccountId) :
     ix_Exch_rb_order (ins_Exch_ind_acct s b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Exch_ind_acct, State.setIx_any]; rfl
@@ -2837,6 +3361,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Exch_ind_fill (s : Db) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
     ix_Slot_zd_fill (rem_Exch_ind_fill s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Exch_ind_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Exch_ind_fill (s : Db) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (ins_Exch_ind_fill s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Exch_ind_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Exch_ind_fill (s : Db) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
+    ix_Slot_tr_fill (rem_Exch_ind_fill s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Exch_ind_fill, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Exch_ind_fill (s : Db) (ob' : DeskId) (idx' : UInt32) (b : FillId) :
     ix_Slot_rb_fill (ins_Exch_ind_fill s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -2894,6 +3426,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Exch_ind_fill s b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Exch_ind_fill, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Exch_ind_fill (s : Db) (b : FillId) :
+    ix_Exch_tr_order (ins_Exch_ind_fill s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Exch_ind_fill, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Exch_ind_fill (s : Db) (b : FillId) :
+    ix_Exch_tr_order (rem_Exch_ind_fill s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Exch_ind_fill, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Exch_ind_fill (s : Db) (b : FillId) :
     ix_Exch_rb_order (ins_Exch_ind_fill s b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Exch_ind_fill, State.setIx_any]; rfl
@@ -2933,6 +3473,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Exch_zd_live (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Exch_zd_live s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Exch_zd_live, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Exch_zd_live (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Exch_zd_live s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Exch_zd_live, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Exch_zd_live (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Exch_zd_live s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Exch_zd_live, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Exch_zd_live (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Exch_zd_live s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -2990,6 +3538,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_ind_fill (rem_Exch_zd_live s b) = ix_Exch_ind_fill s := by
   simp only [ix_Exch_ind_fill, rem_Exch_zd_live, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Exch_zd_live (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (ins_Exch_zd_live s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Exch_zd_live, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Exch_zd_live (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (rem_Exch_zd_live s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Exch_zd_live, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Exch_zd_live (s : Db) (b : OrderId) :
     ix_Exch_rb_order (ins_Exch_zd_live s b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Exch_zd_live, State.setIx_any]; rfl
@@ -3022,6 +3578,118 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Account_zd_hold (rem_Exch_zd_live s b) ob' = ix_Account_zd_hold s ob' := by
   simp only [ix_Account_zd_hold, rem_Exch_zd_live, State.setIx_any]; rfl
 
+@[simp] theorem ix_Slot_zd_fill_ins_Exch_tr_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_zd_fill (ins_Exch_tr_order s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
+  simp only [ix_Slot_zd_fill, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_zd_fill_rem_Exch_tr_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_zd_fill (rem_Exch_tr_order s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
+  simp only [ix_Slot_zd_fill, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Exch_tr_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Exch_tr_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Exch_tr_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Exch_tr_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_rb_fill_ins_Exch_tr_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_rb_fill (ins_Exch_tr_order s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
+  simp only [ix_Slot_rb_fill, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_rb_fill_rem_Exch_tr_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_rb_fill (rem_Exch_tr_order s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
+  simp only [ix_Slot_rb_fill, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_order_ins_Exch_tr_order (s : Db) (ob' : DeskId) (b : OrderId) :
+    ix_Desk_zd_order (ins_Exch_tr_order s b) ob' = ix_Desk_zd_order s ob' := by
+  simp only [ix_Desk_zd_order, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_order_rem_Exch_tr_order (s : Db) (ob' : DeskId) (b : OrderId) :
+    ix_Desk_zd_order (rem_Exch_tr_order s b) ob' = ix_Desk_zd_order s ob' := by
+  simp only [ix_Desk_zd_order, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_spare_ins_Exch_tr_order (s : Db) (ob' : DeskId) (b : OrderId) :
+    ix_Desk_zd_spare (ins_Exch_tr_order s b) ob' = ix_Desk_zd_spare s ob' := by
+  simp only [ix_Desk_zd_spare, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_zd_spare_rem_Exch_tr_order (s : Db) (ob' : DeskId) (b : OrderId) :
+    ix_Desk_zd_spare (rem_Exch_tr_order s b) ob' = ix_Desk_zd_spare s ob' := by
+  simp only [ix_Desk_zd_spare, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_bh_spare_ins_Exch_tr_order (s : Db) (ob' : DeskId) (b : OrderId) :
+    ix_Desk_bh_spare (ins_Exch_tr_order s b) ob' = ix_Desk_bh_spare s ob' := by
+  simp only [ix_Desk_bh_spare, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Desk_bh_spare_rem_Exch_tr_order (s : Db) (ob' : DeskId) (b : OrderId) :
+    ix_Desk_bh_spare (rem_Exch_tr_order s b) ob' = ix_Desk_bh_spare s ob' := by
+  simp only [ix_Desk_bh_spare, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_order_ins_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_ind_order (ins_Exch_tr_order s b) = ix_Exch_ind_order s := by
+  simp only [ix_Exch_ind_order, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_order_rem_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_ind_order (rem_Exch_tr_order s b) = ix_Exch_ind_order s := by
+  simp only [ix_Exch_ind_order, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_acct_ins_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_ind_acct (ins_Exch_tr_order s b) = ix_Exch_ind_acct s := by
+  simp only [ix_Exch_ind_acct, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_acct_rem_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_ind_acct (rem_Exch_tr_order s b) = ix_Exch_ind_acct s := by
+  simp only [ix_Exch_ind_acct, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_fill_ins_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_ind_fill (ins_Exch_tr_order s b) = ix_Exch_ind_fill s := by
+  simp only [ix_Exch_ind_fill, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_ind_fill_rem_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_ind_fill (rem_Exch_tr_order s b) = ix_Exch_ind_fill s := by
+  simp only [ix_Exch_ind_fill, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_zd_live_ins_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_zd_live (ins_Exch_tr_order s b) = ix_Exch_zd_live s := by
+  simp only [ix_Exch_zd_live, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_zd_live_rem_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_zd_live (rem_Exch_tr_order s b) = ix_Exch_zd_live s := by
+  simp only [ix_Exch_zd_live, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_rb_order_ins_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_rb_order (ins_Exch_tr_order s b) = ix_Exch_rb_order s := by
+  simp only [ix_Exch_rb_order, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_rb_order_rem_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_rb_order (rem_Exch_tr_order s b) = ix_Exch_rb_order s := by
+  simp only [ix_Exch_rb_order, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_bh_order_ins_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_bh_order (ins_Exch_tr_order s b) = ix_Exch_bh_order s := by
+  simp only [ix_Exch_bh_order, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_bh_order_rem_Exch_tr_order (s : Db) (b : OrderId) :
+    ix_Exch_bh_order (rem_Exch_tr_order s b) = ix_Exch_bh_order s := by
+  simp only [ix_Exch_bh_order, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_order_ins_Exch_tr_order (s : Db) (ob' : AccountId) (b : OrderId) :
+    ix_Account_zd_order (ins_Exch_tr_order s b) ob' = ix_Account_zd_order s ob' := by
+  simp only [ix_Account_zd_order, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_order_rem_Exch_tr_order (s : Db) (ob' : AccountId) (b : OrderId) :
+    ix_Account_zd_order (rem_Exch_tr_order s b) ob' = ix_Account_zd_order s ob' := by
+  simp only [ix_Account_zd_order, rem_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_hold_ins_Exch_tr_order (s : Db) (ob' : AccountId) (b : OrderId) :
+    ix_Account_zd_hold (ins_Exch_tr_order s b) ob' = ix_Account_zd_hold s ob' := by
+  simp only [ix_Account_zd_hold, ins_Exch_tr_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Account_zd_hold_rem_Exch_tr_order (s : Db) (ob' : AccountId) (b : OrderId) :
+    ix_Account_zd_hold (rem_Exch_tr_order s b) ob' = ix_Account_zd_hold s ob' := by
+  simp only [ix_Account_zd_hold, rem_Exch_tr_order, State.setIx_any]; rfl
+
 @[simp] theorem ix_Slot_zd_fill_ins_Exch_rb_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (ins_Exch_rb_order s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, ins_Exch_rb_order, State.setIx_any]; rfl
@@ -3029,6 +3697,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Exch_rb_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Exch_rb_order s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Exch_rb_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Exch_rb_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Exch_rb_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Exch_rb_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Exch_rb_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Exch_rb_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Exch_rb_order, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Exch_rb_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Exch_rb_order s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -3094,6 +3770,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Exch_rb_order s b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Exch_rb_order, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Exch_rb_order (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (ins_Exch_rb_order s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Exch_rb_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Exch_rb_order (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (rem_Exch_rb_order s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Exch_rb_order, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_bh_order_ins_Exch_rb_order (s : Db) (b : OrderId) :
     ix_Exch_bh_order (ins_Exch_rb_order s b) = ix_Exch_bh_order s := by
   simp only [ix_Exch_bh_order, ins_Exch_rb_order, State.setIx_any]; rfl
@@ -3125,6 +3809,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Exch_bh_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Exch_bh_order s b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Exch_bh_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Exch_bh_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Exch_bh_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Exch_bh_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Exch_bh_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Exch_bh_order s b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Exch_bh_order, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Exch_bh_order (s : Db) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Exch_bh_order s b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -3190,6 +3882,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Exch_bh_order s b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Exch_bh_order, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Exch_bh_order (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (ins_Exch_bh_order s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Exch_bh_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Exch_bh_order (s : Db) (b : OrderId) :
+    ix_Exch_tr_order (rem_Exch_bh_order s b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Exch_bh_order, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Exch_bh_order (s : Db) (b : OrderId) :
     ix_Exch_rb_order (ins_Exch_bh_order s b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Exch_bh_order, State.setIx_any]; rfl
@@ -3221,6 +3921,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Account_zd_order (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Account_zd_order s ob b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Account_zd_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Account_zd_order (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Account_zd_order s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Account_zd_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Account_zd_order (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Account_zd_order s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Account_zd_order, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Account_zd_order (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Account_zd_order s ob b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -3286,6 +3994,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
     ix_Exch_zd_live (rem_Account_zd_order s ob b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Account_zd_order, State.setIx_any]; rfl
 
+@[simp] theorem ix_Exch_tr_order_ins_Account_zd_order (s : Db) (ob : AccountId) (b : OrderId) :
+    ix_Exch_tr_order (ins_Account_zd_order s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Account_zd_order, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Account_zd_order (s : Db) (ob : AccountId) (b : OrderId) :
+    ix_Exch_tr_order (rem_Account_zd_order s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Account_zd_order, State.setIx_any]; rfl
+
 @[simp] theorem ix_Exch_rb_order_ins_Account_zd_order (s : Db) (ob : AccountId) (b : OrderId) :
     ix_Exch_rb_order (ins_Account_zd_order s ob b) = ix_Exch_rb_order s := by
   simp only [ix_Exch_rb_order, ins_Account_zd_order, State.setIx_any]; rfl
@@ -3317,6 +4033,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Slot_zd_fill_rem_Account_zd_hold (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_zd_fill (rem_Account_zd_hold s ob b) ob' idx' = ix_Slot_zd_fill s ob' idx' := by
   simp only [ix_Slot_zd_fill, rem_Account_zd_hold, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_ins_Account_zd_hold (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (ins_Account_zd_hold s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, ins_Account_zd_hold, State.setIx_any]; rfl
+
+@[simp] theorem ix_Slot_tr_fill_rem_Account_zd_hold (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
+    ix_Slot_tr_fill (rem_Account_zd_hold s ob b) ob' idx' = ix_Slot_tr_fill s ob' idx' := by
+  simp only [ix_Slot_tr_fill, rem_Account_zd_hold, State.setIx_any]; rfl
 
 @[simp] theorem ix_Slot_rb_fill_ins_Account_zd_hold (s : Db) (ob : AccountId) (ob' : DeskId) (idx' : UInt32) (b : OrderId) :
     ix_Slot_rb_fill (ins_Account_zd_hold s ob b) ob' idx' = ix_Slot_rb_fill s ob' idx' := by
@@ -3381,6 +4105,14 @@ theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob :
 @[simp] theorem ix_Exch_zd_live_rem_Account_zd_hold (s : Db) (ob : AccountId) (b : OrderId) :
     ix_Exch_zd_live (rem_Account_zd_hold s ob b) = ix_Exch_zd_live s := by
   simp only [ix_Exch_zd_live, rem_Account_zd_hold, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_ins_Account_zd_hold (s : Db) (ob : AccountId) (b : OrderId) :
+    ix_Exch_tr_order (ins_Account_zd_hold s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, ins_Account_zd_hold, State.setIx_any]; rfl
+
+@[simp] theorem ix_Exch_tr_order_rem_Account_zd_hold (s : Db) (ob : AccountId) (b : OrderId) :
+    ix_Exch_tr_order (rem_Account_zd_hold s ob b) = ix_Exch_tr_order s := by
+  simp only [ix_Exch_tr_order, rem_Account_zd_hold, State.setIx_any]; rfl
 
 @[simp] theorem ix_Exch_rb_order_ins_Account_zd_hold (s : Db) (ob : AccountId) (b : OrderId) :
     ix_Exch_rb_order (ins_Account_zd_hold s ob b) = ix_Exch_rb_order s := by

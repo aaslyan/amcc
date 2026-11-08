@@ -166,7 +166,8 @@ def runGen (path dir : String) (pre : String := "Amcc.Generated") : IO UInt32 :=
   let text ← IO.FS.readFile path
   match Ssim.readDb text with
   | .error e => do IO.eprintln s!"{path}: {e}"; return 1
-  | .ok d =>
+  | .ok d0 =>
+    let d := Amcc.Gen.atreeAsRbtree d0   -- card `tier4`
     match Amcc.Gen.genSchema d with
     | .error e => do IO.eprintln s!"{path}: {e}"; return 1
     | .ok p =>
@@ -189,7 +190,8 @@ def loadSpec (path : String) : IO (Option (String × Dmmeta.Db × CSubset.Progra
   let text ← IO.FS.readFile path
   match Ssim.readDb text with
   | .error e => do IO.eprintln s!"{path}: {e}"; return none
-  | .ok d =>
+  | .ok d0 =>
+    let d := Amcc.Gen.atreeAsRbtree d0   -- card `tier4`
     match Amcc.Gen.genSchema d with
     | .error e => do IO.eprintln s!"{path}: {e}"; return none
     | .ok p => return some (text, d, p)
@@ -237,7 +239,8 @@ def runParseBack (path dir : String) : IO UInt32 := do
   let text ← IO.FS.readFile path
   match Ssim.readDb text with
   | .error e => do IO.eprintln s!"{path}: {e}"; return 1
-  | .ok d =>
+  | .ok d0 =>
+    let d := Amcc.Gen.atreeAsRbtree d0   -- card `tier4`
     match Amcc.Gen.genSchema d with
     | .error e => do IO.eprintln s!"{path}: {e}"; return 1
     | .ok p =>

@@ -43,8 +43,10 @@ def spec : String := "dmmeta.ctype  ctype:Root     comment:\"Database root\"\ndm
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-/-- `Group.tr_bucket`, a `Atree`. -/
+/-- `Group.tr_bucket`, a `Rbtree`. -/
 def ctx_Group_tr_bucket : FieldCtx := { owner := "Group", elem := "Bucket", fld := "tr_bucket", glob := none, xf := "group_tr_bucket" }
+
+def tr_Group_tr_bucket : RbtreeC.Tr := { c := ctx_Group_tr_bucket, key := "key", kt := CSubset.ScalarTy.u64 }
 
 /-- `Group.rb_bucket`, a `Rbtree`. -/
 def ctx_Group_rb_bucket : FieldCtx := { owner := "Group", elem := "Bucket", fld := "rb_bucket", glob := none, xf := "group_rb_bucket" }
@@ -109,7 +111,7 @@ def xr_Item_5 : XrefIx := { ix := { ctx := { owner := "Root", elem := "Item", fl
 /-- `Item`'s indexes, in the order `Item_XrefMaybe` visits them. -/
 def xs_Item : List XrefIx := [xr_Item_0, xr_Item_1, xr_Item_2, xr_Item_3, xr_Item_4, xr_Item_5]
 
-def xr_Bucket_0 : XrefIx := { ix := { ctx := { owner := "Group", elem := "Bucket", fld := "tr_bucket", glob := none, xf := "group_tr_bucket" }, ownerName := "Group", field := { name := "tr_bucket", arg := "Bucket", reftype := Dmmeta.Reftype.Atree, comment := "Buckets ascending by key" }, openHash := false }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_group", viaTo := "Group", uniq := none, uniqStr := false }
+def xr_Bucket_0 : XrefIx := { ix := { ctx := { owner := "Group", elem := "Bucket", fld := "tr_bucket", glob := none, xf := "group_tr_bucket" }, ownerName := "Group", field := { name := "tr_bucket", arg := "Bucket", reftype := Dmmeta.Reftype.Rbtree, comment := "Buckets ascending by key" }, openHash := false }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_group", viaTo := "Group", uniq := none, uniqStr := false }
 def xr_Bucket_1 : XrefIx := { ix := { ctx := { owner := "Group", elem := "Bucket", fld := "rb_bucket", glob := none, xf := "group_rb_bucket" }, ownerName := "Group", field := { name := "rb_bucket", arg := "Bucket", reftype := Dmmeta.Reftype.Rbtree, comment := "The same buckets, in the proved tree" }, openHash := false }, cond := CSubset.Expr.lit (CSubset.Lit.bool true), via := some "p_group", viaTo := "Group", uniq := none, uniqStr := false }
 /-- `Bucket`'s indexes, in the order `Bucket_XrefMaybe` visits them. -/
 def xs_Bucket : List XrefIx := [xr_Bucket_0, xr_Bucket_1]
@@ -119,7 +121,7 @@ def xr_Owner_0 : XrefIx := { ix := { ctx := { owner := "Root", elem := "Owner", 
 def xs_Owner : List XrefIx := [xr_Owner_0]
 
 /-- The structs, with the fields every emitter adds. -/
-def structs : List StructDef := [{ name := "Root_ind_oitem_slot", fields := [("_row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("_hash", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }, { name := "Group", fields := [("mask", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("tr_bucket_root", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("tr_bucket_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_bucket_root", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("rb_bucket_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_bucket_head", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("rb_bucket_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket"))] }, { name := "Bucket", fields := [("key", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("total", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("p_group", CSubset.Ty.ptr (CSubset.Ty.strct "Group")), ("group_tr_bucket_left", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_right", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_up", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_depth", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("group_tr_bucket_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("group_rb_bucket_left", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_right", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_up", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("group_rb_bucket_next", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("zd_item_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bucket_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket"))] }, { name := "Item", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("grp", CSubset.Ty.scalar (CSubset.ScalarTy.u8)), ("key", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("qty", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("deadline", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("parked", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("p_bucket", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("p_owner", CSubset.Ty.ptr (CSubset.Ty.strct "Owner")), ("bucket_zd_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("bucket_zd_item_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("bucket_zd_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("owner_zd_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("owner_zd_item_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("owner_zd_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("ind_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("ind_item_hashval", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("ind_oitem_hashval", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_oitem_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("zd_parked_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("bh_item_idx", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bh_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("rb_item_left", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_right", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_up", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("rb_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("item_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Owner", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("zd_item_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_next", CSubset.Ty.ptr (CSubset.Ty.strct "Owner")), ("ind_owner_hashval", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("owner_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Owner"))] }, { name := "Record", fields := [("a", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("b", CSubset.Ty.scalar (CSubset.ScalarTy.u64))] }, { name := "Root", fields := [("group", CSubset.Ty.arr (CSubset.Ty.strct "Group") 2), ("ind_item_buckets_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.ptr (CSubset.Ty.strct "Item")) 2147483648)), ("ind_item_buckets_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_buckets_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.ptr (CSubset.Ty.strct "Owner")) 2147483648)), ("ind_owner_buckets_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_oitem_slots", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.strct "Root_ind_oitem_slot") 2147483648)), ("ind_oitem_slots_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_oitem_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("zd_parked_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bh_item_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.ptr (CSubset.Ty.strct "Item")) 2147483648)), ("bh_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bh_item_max", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_item_root", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_item_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("record_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.strct "Record") 2147483648)), ("record_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("record_max", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("item_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("bucket_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("owner_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Owner"))] }, { name := "Bucket_zd_item_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Bucket_zd_item_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Owner_zd_item_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Owner_zd_item_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_group_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("index", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }, { name := "Root_ind_item_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("bucket", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_ind_owner_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("bucket", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("row", CSubset.Ty.ptr (CSubset.Ty.strct "Owner"))] }, { name := "Root_zd_parked_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_zd_parked_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_bh_item_unordcurs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("index", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }, { name := "Root_record_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("index", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }]
+def structs : List StructDef := [{ name := "Root_ind_oitem_slot", fields := [("_row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("_hash", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }, { name := "Group", fields := [("mask", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("tr_bucket_root", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("tr_bucket_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("tr_bucket_head", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("tr_bucket_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("rb_bucket_root", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("rb_bucket_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_bucket_head", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("rb_bucket_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket"))] }, { name := "Bucket", fields := [("key", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("total", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("p_group", CSubset.Ty.ptr (CSubset.Ty.strct "Group")), ("group_tr_bucket_left", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_right", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_up", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("group_tr_bucket_next", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_tr_bucket_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("group_rb_bucket_left", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_right", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_up", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("group_rb_bucket_next", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("group_rb_bucket_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("zd_item_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bucket_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket"))] }, { name := "Item", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("grp", CSubset.Ty.scalar (CSubset.ScalarTy.u8)), ("key", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("qty", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("deadline", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("parked", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("p_bucket", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("p_owner", CSubset.Ty.ptr (CSubset.Ty.strct "Owner")), ("bucket_zd_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("bucket_zd_item_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("bucket_zd_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("owner_zd_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("owner_zd_item_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("owner_zd_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("ind_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("ind_item_hashval", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("ind_oitem_hashval", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_oitem_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("zd_parked_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("bh_item_idx", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bh_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("rb_item_left", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_right", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_up", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_is_red", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("rb_item_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_prev", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("item_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Owner", fields := [("id", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("zd_item_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_next", CSubset.Ty.ptr (CSubset.Ty.strct "Owner")), ("ind_owner_hashval", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_in", CSubset.Ty.scalar (CSubset.ScalarTy.bool)), ("owner_pool_next", CSubset.Ty.ptr (CSubset.Ty.strct "Owner"))] }, { name := "Record", fields := [("a", CSubset.Ty.scalar (CSubset.ScalarTy.u64)), ("b", CSubset.Ty.scalar (CSubset.ScalarTy.u64))] }, { name := "Root", fields := [("group", CSubset.Ty.arr (CSubset.Ty.strct "Group") 2), ("ind_item_buckets_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.ptr (CSubset.Ty.strct "Item")) 2147483648)), ("ind_item_buckets_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_buckets_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.ptr (CSubset.Ty.strct "Owner")) 2147483648)), ("ind_owner_buckets_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_owner_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_oitem_slots", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.strct "Root_ind_oitem_slot") 2147483648)), ("ind_oitem_slots_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("ind_oitem_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("zd_parked_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("zd_parked_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bh_item_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.ptr (CSubset.Ty.strct "Item")) 2147483648)), ("bh_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("bh_item_max", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_item_root", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("rb_item_head", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("rb_item_tail", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("record_elems", CSubset.Ty.ptr (CSubset.Ty.arr (CSubset.Ty.strct "Record") 2147483648)), ("record_n", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("record_max", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("item_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("bucket_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Bucket")), ("owner_pool_free", CSubset.Ty.ptr (CSubset.Ty.strct "Owner"))] }, { name := "Bucket_zd_item_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Bucket_zd_item_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Owner_zd_item_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Owner_zd_item_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_group_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("index", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }, { name := "Root_ind_item_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("bucket", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_ind_owner_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("bucket", CSubset.Ty.scalar (CSubset.ScalarTy.u32)), ("row", CSubset.Ty.ptr (CSubset.Ty.strct "Owner"))] }, { name := "Root_zd_parked_curs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_zd_parked_delcurs", fields := [("row", CSubset.Ty.ptr (CSubset.Ty.strct "Item")), ("next", CSubset.Ty.ptr (CSubset.Ty.strct "Item"))] }, { name := "Root_bh_item_unordcurs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("index", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }, { name := "Root_record_curs", fields := [("parent", CSubset.Ty.ptr (CSubset.Ty.strct "Root")), ("index", CSubset.Ty.scalar (CSubset.ScalarTy.u32))] }]
 
 /-- The program the C was printed from: each field's functions are its
 reftype's emitter applied to the field, in the generator's order; the
@@ -128,7 +130,7 @@ def program : Program :=
   { structs := structs
   , globals := [{ name := "g_Root", ty := CSubset.Ty.strct "Root" }]
   , funs :=
-      (Atree.emit ctx_Group_tr_bucket "key" CSubset.ScalarTy.u64).funs ++
+      (Rbtree.emit tr_Group_tr_bucket.c tr_Group_tr_bucket.key tr_Group_tr_bucket.kt).funs ++
       (Rbtree.emit tr_Group_rb_bucket.c tr_Group_rb_bucket.key tr_Group_rb_bucket.kt).funs ++
       (Llist.emit ctx_Bucket_zd_item).funs ++
       (Llist.emit ctx_Owner_zd_item).funs ++
@@ -161,243 +163,244 @@ def program : Program :=
 
 /-! ## Every generated function
 
-* `Group_tr_bucket_Connect` — Atree `Group.tr_bucket`, operation `Connect` — not covered
-* `Group_tr_bucket_Disconnect` — Atree `Group.tr_bucket`, operation `Disconnect` — not covered
-* `Group_tr_bucket_UpdateDepth` — Atree `Group.tr_bucket`, operation `UpdateDepth` — not covered
-* `Group_tr_bucket_TallerChild` — Atree `Group.tr_bucket`, operation `TallerChild` — not covered
-* `Group_tr_bucket_Turn` — Atree `Group.tr_bucket`, operation `Turn` — not covered
-* `Group_tr_bucket_Rebalance` — Atree `Group.tr_bucket`, operation `Rebalance` — not covered
-* `Group_tr_bucket_Propagate` — Atree `Group.tr_bucket`, operation `Propagate` — not covered
-* `Group_tr_bucket_FirstImpl` — Atree `Group.tr_bucket`, operation `FirstImpl` — not covered
-* `Group_tr_bucket_LastImpl` — Atree `Group.tr_bucket`, operation `LastImpl` — not covered
-* `Group_tr_bucket_InTreeQ` — Atree `Group.tr_bucket`, operation `InTreeQ` — not covered
-* `Group_tr_bucket_N` — Atree `Group.tr_bucket`, operation `N` — not covered
-* `Group_tr_bucket_EmptyQ` — Atree `Group.tr_bucket`, operation `EmptyQ` — not covered
-* `Group_tr_bucket_First` — Atree `Group.tr_bucket`, operation `First` — not covered
-* `Group_tr_bucket_Last` — Atree `Group.tr_bucket`, operation `Last` — not covered
-* `Group_tr_bucket_Next` — Atree `Group.tr_bucket`, operation `Next` — not covered
-* `Group_tr_bucket_Prev` — Atree `Group.tr_bucket`, operation `Prev` — not covered
-* `Group_tr_bucket_InsertImpl` — Atree `Group.tr_bucket`, operation `InsertImpl` — not covered
-* `Group_tr_bucket_Insert` — Atree `Group.tr_bucket`, operation `Insert` — not covered
-* `Group_tr_bucket_Remove` — Atree `Group.tr_bucket`, operation `Remove` — not covered
-* `Group_tr_bucket_Find` — Atree `Group.tr_bucket`, operation `Find` — not covered
-* `Group_tr_bucket_FirstGe` — Atree `Group.tr_bucket`, operation `FirstGe` — not covered
-* `Group_rb_bucket_RotateLeft` — Rbtree `Group.rb_bucket`, operation `RotateLeft` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_RotateRight` — Rbtree `Group.rb_bucket`, operation `RotateRight` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_InsertFixup` — Rbtree `Group.rb_bucket`, operation `InsertFixup` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_Place` — Rbtree `Group.rb_bucket`, operation `Place` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_Transplant` — Rbtree `Group.rb_bucket`, operation `Transplant` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_FirstImpl` — Rbtree `Group.rb_bucket`, operation `FirstImpl` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_RemoveFixup` — Rbtree `Group.rb_bucket`, operation `RemoveFixup` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_TreeRemove` — Rbtree `Group.rb_bucket`, operation `TreeRemove` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_LowerBound` — Rbtree `Group.rb_bucket`, operation `LowerBound` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_InsertImpl` — Rbtree `Group.rb_bucket`, operation `InsertImpl` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_RemoveImpl` — Rbtree `Group.rb_bucket`, operation `RemoveImpl` — internal; proved inside the call specifications of `Round1Spec1`
-* `Group_rb_bucket_Insert` — Rbtree `Group.rb_bucket`, operation `Insert` — call specification in `Round1Spec1`
-* `Group_rb_bucket_Remove` — Rbtree `Group.rb_bucket`, operation `Remove` — call specification in `Round1Spec1`
-* `Group_rb_bucket_First` — Rbtree `Group.rb_bucket`, operation `First` — call specification in `Round1Spec1`
-* `Group_rb_bucket_Last` — Rbtree `Group.rb_bucket`, operation `Last` — call specification in `Round1Spec1`
-* `Group_rb_bucket_Next` — Rbtree `Group.rb_bucket`, operation `Next` — call specification in `Round1Spec1`
-* `Group_rb_bucket_Prev` — Rbtree `Group.rb_bucket`, operation `Prev` — call specification in `Round1Spec1`
-* `Group_rb_bucket_InTreeQ` — Rbtree `Group.rb_bucket`, operation `InTreeQ` — call specification in `Round1Spec1`
-* `Group_rb_bucket_N` — Rbtree `Group.rb_bucket`, operation `N` — call specification in `Round1Spec1`
-* `Group_rb_bucket_EmptyQ` — Rbtree `Group.rb_bucket`, operation `EmptyQ` — call specification in `Round1Spec1`
-* `Group_rb_bucket_FirstGe` — Rbtree `Group.rb_bucket`, operation `FirstGe` — call specification in `Round1Spec1`
-* `Group_rb_bucket_Find` — Rbtree `Group.rb_bucket`, operation `Find` — call specification in `Round1Spec1`
-* `Bucket_zd_item_Insert` — Llist `Bucket.zd_item`, operation `Insert` — call specification in `Round1Spec2`
-* `Bucket_zd_item_Remove` — Llist `Bucket.zd_item`, operation `Remove` — call specification in `Round1Spec2`
-* `Bucket_zd_item_First` — Llist `Bucket.zd_item`, operation `First` — call specification in `Round1Spec2`
-* `Bucket_zd_item_Last` — Llist `Bucket.zd_item`, operation `Last` — call specification in `Round1Spec2`
-* `Bucket_zd_item_Next` — Llist `Bucket.zd_item`, operation `Next` — call specification in `Round1Spec2`
-* `Bucket_zd_item_Prev` — Llist `Bucket.zd_item`, operation `Prev` — call specification in `Round1Spec2`
-* `Bucket_zd_item_RemoveFirst` — Llist `Bucket.zd_item`, operation `RemoveFirst` — call specification in `Round1Spec2`
-* `Bucket_zd_item_InLlistQ` — Llist `Bucket.zd_item`, operation `InLlistQ` — call specification in `Round1Spec2`
-* `Bucket_zd_item_N` — Llist `Bucket.zd_item`, operation `N` — call specification in `Round1Spec2`
-* `Bucket_zd_item_EmptyQ` — Llist `Bucket.zd_item`, operation `EmptyQ` — call specification in `Round1Spec2`
-* `Bucket_zd_item_RemoveAll` — Llist `Bucket.zd_item`, operation `RemoveAll` — call specification in `Round1Spec2`
-* `Bucket_zd_item_qLast` — Llist `Bucket.zd_item`, operation `qLast` — call specification in `Round1Spec2`
-* `Owner_zd_item_Insert` — Llist `Owner.zd_item`, operation `Insert` — call specification in `Round1Spec3`
-* `Owner_zd_item_Remove` — Llist `Owner.zd_item`, operation `Remove` — call specification in `Round1Spec3`
-* `Owner_zd_item_First` — Llist `Owner.zd_item`, operation `First` — call specification in `Round1Spec3`
-* `Owner_zd_item_Last` — Llist `Owner.zd_item`, operation `Last` — call specification in `Round1Spec3`
-* `Owner_zd_item_Next` — Llist `Owner.zd_item`, operation `Next` — call specification in `Round1Spec3`
-* `Owner_zd_item_Prev` — Llist `Owner.zd_item`, operation `Prev` — call specification in `Round1Spec3`
-* `Owner_zd_item_RemoveFirst` — Llist `Owner.zd_item`, operation `RemoveFirst` — call specification in `Round1Spec3`
-* `Owner_zd_item_InLlistQ` — Llist `Owner.zd_item`, operation `InLlistQ` — call specification in `Round1Spec3`
-* `Owner_zd_item_N` — Llist `Owner.zd_item`, operation `N` — call specification in `Round1Spec3`
-* `Owner_zd_item_EmptyQ` — Llist `Owner.zd_item`, operation `EmptyQ` — call specification in `Round1Spec3`
-* `Owner_zd_item_RemoveAll` — Llist `Owner.zd_item`, operation `RemoveAll` — call specification in `Round1Spec3`
-* `Owner_zd_item_qLast` — Llist `Owner.zd_item`, operation `qLast` — call specification in `Round1Spec3`
-* `Root_group_Find` — Inlary `Root.group`, operation `Find` — call specification in `Round1Spec4`
-* `Root_group_qFind` — Inlary `Root.group`, operation `qFind` — call specification in `Round1Spec4`
-* `Root_group_N` — Inlary `Root.group`, operation `N` — call specification in `Round1Spec4`
-* `Root_group_Max` — Inlary `Root.group`, operation `Max` — call specification in `Round1Spec4`
-* `Root_ind_item_Hash` — Thash `Root.ind_item`, operation `Hash` — call specification in `Round1Spec5`
-* `Root_ind_item_AbsReserve` — Thash `Root.ind_item`, operation `AbsReserve` — call specification in `Round1Spec5`
-* `Root_ind_item_Reserve` — Thash `Root.ind_item`, operation `Reserve` — call specification in `Round1Spec5`
-* `Root_ind_item_InsertMaybe` — Thash `Root.ind_item`, operation `InsertMaybe` — call specification in `Round1Spec5`
-* `Root_ind_item_Find` — Thash `Root.ind_item`, operation `Find` — call specification in `Round1Spec5`
-* `Root_ind_item_Remove` — Thash `Root.ind_item`, operation `Remove` — call specification in `Round1Spec5`
-* `Root_ind_item_N` — Thash `Root.ind_item`, operation `N` — call specification in `Round1Spec5`
-* `Root_ind_item_InHashQ` — Thash `Root.ind_item`, operation `InHashQ` — call specification in `Round1Spec5`
-* `Root_ind_item_EmptyQ` — Thash `Root.ind_item`, operation `EmptyQ` — call specification in `Round1Spec5`
-* `Root_ind_item_FindX` — Thash `Root.ind_item`, operation `FindX` — call specification in `Round1Spec5`
-* `Root_ind_item_FindRemove` — Thash `Root.ind_item`, operation `FindRemove` — call specification in `Round1Spec5`
-* `Root_ind_owner_Hash` — Thash `Root.ind_owner`, operation `Hash` — call specification in `Round1Spec6`
-* `Root_ind_owner_AbsReserve` — Thash `Root.ind_owner`, operation `AbsReserve` — call specification in `Round1Spec6`
-* `Root_ind_owner_Reserve` — Thash `Root.ind_owner`, operation `Reserve` — call specification in `Round1Spec6`
-* `Root_ind_owner_InsertMaybe` — Thash `Root.ind_owner`, operation `InsertMaybe` — call specification in `Round1Spec6`
-* `Root_ind_owner_Find` — Thash `Root.ind_owner`, operation `Find` — call specification in `Round1Spec6`
-* `Root_ind_owner_Remove` — Thash `Root.ind_owner`, operation `Remove` — call specification in `Round1Spec6`
-* `Root_ind_owner_N` — Thash `Root.ind_owner`, operation `N` — call specification in `Round1Spec6`
-* `Root_ind_owner_InHashQ` — Thash `Root.ind_owner`, operation `InHashQ` — call specification in `Round1Spec6`
-* `Root_ind_owner_EmptyQ` — Thash `Root.ind_owner`, operation `EmptyQ` — call specification in `Round1Spec6`
-* `Root_ind_owner_FindX` — Thash `Root.ind_owner`, operation `FindX` — call specification in `Round1Spec6`
-* `Root_ind_owner_FindRemove` — Thash `Root.ind_owner`, operation `FindRemove` — call specification in `Round1Spec6`
-* `Root_ind_oitem_Hash` — Thash `Root.ind_oitem`, operation `Hash` — call specification in `Round1Spec7`
-* `Root_ind_oitem_AbsReserve` — Thash `Root.ind_oitem`, operation `AbsReserve` — call specification in `Round1Spec7`
-* `Root_ind_oitem_Reserve` — Thash `Root.ind_oitem`, operation `Reserve` — call specification in `Round1Spec7`
-* `Root_ind_oitem_InsertMaybe` — Thash `Root.ind_oitem`, operation `InsertMaybe` — call specification in `Round1Spec7`
-* `Root_ind_oitem_Find` — Thash `Root.ind_oitem`, operation `Find` — call specification in `Round1Spec7`
-* `Root_ind_oitem_Remove` — Thash `Root.ind_oitem`, operation `Remove` — call specification in `Round1Spec7`
-* `Root_ind_oitem_N` — Thash `Root.ind_oitem`, operation `N` — call specification in `Round1Spec7`
-* `Root_ind_oitem_InHashQ` — Thash `Root.ind_oitem`, operation `InHashQ` — call specification in `Round1Spec7`
-* `Root_zd_parked_Insert` — Llist `Root.zd_parked`, operation `Insert` — call specification in `Round1Spec8`
-* `Root_zd_parked_Remove` — Llist `Root.zd_parked`, operation `Remove` — call specification in `Round1Spec8`
-* `Root_zd_parked_First` — Llist `Root.zd_parked`, operation `First` — call specification in `Round1Spec8`
-* `Root_zd_parked_Last` — Llist `Root.zd_parked`, operation `Last` — call specification in `Round1Spec8`
-* `Root_zd_parked_Next` — Llist `Root.zd_parked`, operation `Next` — call specification in `Round1Spec8`
-* `Root_zd_parked_Prev` — Llist `Root.zd_parked`, operation `Prev` — call specification in `Round1Spec8`
-* `Root_zd_parked_RemoveFirst` — Llist `Root.zd_parked`, operation `RemoveFirst` — call specification in `Round1Spec8`
-* `Root_zd_parked_InLlistQ` — Llist `Root.zd_parked`, operation `InLlistQ` — call specification in `Round1Spec8`
-* `Root_zd_parked_N` — Llist `Root.zd_parked`, operation `N` — call specification in `Round1Spec8`
-* `Root_zd_parked_EmptyQ` — Llist `Root.zd_parked`, operation `EmptyQ` — call specification in `Round1Spec8`
-* `Root_zd_parked_RemoveAll` — Llist `Root.zd_parked`, operation `RemoveAll` — call specification in `Round1Spec8`
-* `Root_zd_parked_qLast` — Llist `Root.zd_parked`, operation `qLast` — call specification in `Round1Spec8`
-* `Root_bh_item_Reserve` — Bheap `Root.bh_item`, operation `Reserve` — call specification in `Round1Spec9`
-* `Root_bh_item_Upheap` — Bheap `Root.bh_item`, operation `Upheap` — call specification in `Round1Spec9`
-* `Root_bh_item_Downheap` — Bheap `Root.bh_item`, operation `Downheap` — call specification in `Round1Spec9`
-* `Root_bh_item_Insert` — Bheap `Root.bh_item`, operation `Insert` — call specification in `Round1Spec9`
-* `Root_bh_item_Remove` — Bheap `Root.bh_item`, operation `Remove` — call specification in `Round1Spec9`
-* `Root_bh_item_First` — Bheap `Root.bh_item`, operation `First` — call specification in `Round1Spec9`
-* `Root_bh_item_RemoveFirst` — Bheap `Root.bh_item`, operation `RemoveFirst` — call specification in `Round1Spec9`
-* `Root_bh_item_InBheapQ` — Bheap `Root.bh_item`, operation `InBheapQ` — call specification in `Round1Spec9`
-* `Root_bh_item_N` — Bheap `Root.bh_item`, operation `N` — call specification in `Round1Spec9`
-* `Root_bh_item_ElemLt` — Bheap `Root.bh_item`, operation `ElemLt` — call specification in `Round1Spec9`
-* `Root_bh_item_ElemLtval` — Bheap `Root.bh_item`, operation `ElemLtval` — call specification in `Round1Spec9`
-* `Root_bh_item_EmptyQ` — Bheap `Root.bh_item`, operation `EmptyQ` — call specification in `Round1Spec9`
-* `Root_bh_item_RemoveAll` — Bheap `Root.bh_item`, operation `RemoveAll` — call specification in `Round1Spec9`
-* `Root_bh_item_Reheap` — Bheap `Root.bh_item`, operation `Reheap` — call specification in `Round1Spec9`
-* `Root_bh_item_ReheapFirst` — Bheap `Root.bh_item`, operation `ReheapFirst` — call specification in `Round1Spec9`
-* `Root_bh_item_Set` — Bheap `Root.bh_item`, operation `Set` — call specification in `Round1Spec9`
-* `Root_bh_item_SetIfBetter` — Bheap `Root.bh_item`, operation `SetIfBetter` — call specification in `Round1Spec9`
-* `Root_bh_item_Dealloc` — Bheap `Root.bh_item`, operation `Dealloc` — call specification in `Round1Spec9`
-* `Root_rb_item_RotateLeft` — Rbtree `Root.rb_item`, operation `RotateLeft` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_RotateRight` — Rbtree `Root.rb_item`, operation `RotateRight` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_InsertFixup` — Rbtree `Root.rb_item`, operation `InsertFixup` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_Place` — Rbtree `Root.rb_item`, operation `Place` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_Transplant` — Rbtree `Root.rb_item`, operation `Transplant` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_FirstImpl` — Rbtree `Root.rb_item`, operation `FirstImpl` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_RemoveFixup` — Rbtree `Root.rb_item`, operation `RemoveFixup` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_TreeRemove` — Rbtree `Root.rb_item`, operation `TreeRemove` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_LowerBound` — Rbtree `Root.rb_item`, operation `LowerBound` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_InsertImpl` — Rbtree `Root.rb_item`, operation `InsertImpl` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_RemoveImpl` — Rbtree `Root.rb_item`, operation `RemoveImpl` — internal; proved inside the call specifications of `Round1Spec10`
-* `Root_rb_item_Insert` — Rbtree `Root.rb_item`, operation `Insert` — call specification in `Round1Spec10`
-* `Root_rb_item_Remove` — Rbtree `Root.rb_item`, operation `Remove` — call specification in `Round1Spec10`
-* `Root_rb_item_First` — Rbtree `Root.rb_item`, operation `First` — call specification in `Round1Spec10`
-* `Root_rb_item_Last` — Rbtree `Root.rb_item`, operation `Last` — call specification in `Round1Spec10`
-* `Root_rb_item_Next` — Rbtree `Root.rb_item`, operation `Next` — call specification in `Round1Spec10`
-* `Root_rb_item_Prev` — Rbtree `Root.rb_item`, operation `Prev` — call specification in `Round1Spec10`
-* `Root_rb_item_InTreeQ` — Rbtree `Root.rb_item`, operation `InTreeQ` — call specification in `Round1Spec10`
-* `Root_rb_item_N` — Rbtree `Root.rb_item`, operation `N` — call specification in `Round1Spec10`
-* `Root_rb_item_EmptyQ` — Rbtree `Root.rb_item`, operation `EmptyQ` — call specification in `Round1Spec10`
-* `Root_rb_item_FirstGe` — Rbtree `Root.rb_item`, operation `FirstGe` — call specification in `Round1Spec10`
-* `Root_rb_item_Find` — Rbtree `Root.rb_item`, operation `Find` — call specification in `Round1Spec10`
-* `Root_record_AbsReserve` — Tary `Root.record`, operation `AbsReserve` — call specification in `Round1Spec11`
-* `Root_record_Reserve` — Tary `Root.record`, operation `Reserve` — call specification in `Round1Spec11`
-* `Root_record_Alloc` — Tary `Root.record`, operation `Alloc` — call specification in `Round1Spec11`
-* `Root_record_N` — Tary `Root.record`, operation `N` — call specification in `Round1Spec11`
-* `Root_record_qFind` — Tary `Root.record`, operation `qFind` — call specification in `Round1Spec11`
-* `Root_record_Find` — Tary `Root.record`, operation `Find` — call specification in `Round1Spec11`
-* `Root_record_RemoveAll` — Tary `Root.record`, operation `RemoveAll` — call specification in `Round1Spec11`
-* `Root_record_EmptyQ` — Tary `Root.record`, operation `EmptyQ` — call specification in `Round1Spec11`
-* `Root_record_Max` — Tary `Root.record`, operation `Max` — call specification in `Round1Spec11`
-* `Root_record_Last` — Tary `Root.record`, operation `Last` — call specification in `Round1Spec11`
-* `Root_record_qLast` — Tary `Root.record`, operation `qLast` — call specification in `Round1Spec11`
-* `Root_record_RemoveLast` — Tary `Root.record`, operation `RemoveLast` — call specification in `Round1Spec11`
-* `Root_record_Remove` — Tary `Root.record`, operation `Remove` — call specification in `Round1Spec11`
-* `Root_record_AllocN` — Tary `Root.record`, operation `AllocN` — call specification in `Round1Spec11`
-* `Root_record_AllocNVal` — Tary `Root.record`, operation `AllocNVal` — call specification in `Round1Spec11`
-* `Root_record_AllocNAt` — Tary `Root.record`, operation `AllocNAt` — call specification in `Round1Spec11`
-* `Root_record_AllocAt` — Tary `Root.record`, operation `AllocAt` — call specification in `Round1Spec11`
-* `Item_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec15`
-* `Item_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec15`
-* `Bucket_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — not covered (one of its indexes is an `Atree`)
-* `Bucket_Unxref` — xref: remove from every index, clear the `via`s — not covered (one of its indexes is an `Atree`)
-* `Owner_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec16`
-* `Owner_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec16`
-* `Root_item_pool_AllocMaybe` — Tpool `Root.item_pool`, operation `AllocMaybe` — call specification in `Round1Spec12`
-* `Root_item_pool_Alloc` — Tpool `Root.item_pool`, operation `Alloc` — call specification in `Round1Spec12`
-* `Root_item_pool_Delete` — Tpool `Root.item_pool`, operation `Delete` — call specification in `Round1Spec12`
-* `Root_item_pool_Reserve` — Tpool `Root.item_pool`, operation `Reserve` — call specification in `Round1Spec12`
-* `Root_bucket_pool_AllocMaybe` — Tpool `Root.bucket_pool`, operation `AllocMaybe` — call specification in `Round1Spec13`
-* `Root_bucket_pool_Alloc` — Tpool `Root.bucket_pool`, operation `Alloc` — call specification in `Round1Spec13`
-* `Root_bucket_pool_Delete` — Tpool `Root.bucket_pool`, operation `Delete` — call specification in `Round1Spec13`
-* `Root_bucket_pool_Reserve` — Tpool `Root.bucket_pool`, operation `Reserve` — call specification in `Round1Spec13`
-* `Root_owner_pool_AllocMaybe` — Tpool `Root.owner_pool`, operation `AllocMaybe` — call specification in `Round1Spec14`
-* `Root_owner_pool_Alloc` — Tpool `Root.owner_pool`, operation `Alloc` — call specification in `Round1Spec14`
-* `Root_owner_pool_Delete` — Tpool `Root.owner_pool`, operation `Delete` — call specification in `Round1Spec14`
-* `Root_owner_pool_Reserve` — Tpool `Root.owner_pool`, operation `Reserve` — call specification in `Round1Spec14`
-* `Root_ind_item_GetOrCreate` — Thash `Root.ind_item`, operation `GetOrCreate` — call specification in `Round1Spec17`
-* `Root_ind_owner_GetOrCreate` — Thash `Root.ind_owner`, operation `GetOrCreate` — call specification in `Round1Spec18`
-* `Bucket_zd_item_curs_Reset` — Llist `Bucket.zd_item`, operation `curs_Reset` — call specification in `Round1Spec2`
-* `Bucket_zd_item_curs_ValidQ` — Llist `Bucket.zd_item`, operation `curs_ValidQ` — call specification in `Round1Spec2`
-* `Bucket_zd_item_curs_Access` — Llist `Bucket.zd_item`, operation `curs_Access` — call specification in `Round1Spec2`
-* `Bucket_zd_item_curs_Next` — Llist `Bucket.zd_item`, operation `curs_Next` — call specification in `Round1Spec2`
-* `Bucket_zd_item_delcurs_Reset` — Llist `Bucket.zd_item`, operation `delcurs_Reset` — call specification in `Round1Spec2`
-* `Bucket_zd_item_delcurs_ValidQ` — Llist `Bucket.zd_item`, operation `delcurs_ValidQ` — call specification in `Round1Spec2`
-* `Bucket_zd_item_delcurs_Access` — Llist `Bucket.zd_item`, operation `delcurs_Access` — call specification in `Round1Spec2`
-* `Bucket_zd_item_delcurs_Next` — Llist `Bucket.zd_item`, operation `delcurs_Next` — call specification in `Round1Spec2`
-* `Owner_zd_item_curs_Reset` — Llist `Owner.zd_item`, operation `curs_Reset` — call specification in `Round1Spec3`
-* `Owner_zd_item_curs_ValidQ` — Llist `Owner.zd_item`, operation `curs_ValidQ` — call specification in `Round1Spec3`
-* `Owner_zd_item_curs_Access` — Llist `Owner.zd_item`, operation `curs_Access` — call specification in `Round1Spec3`
-* `Owner_zd_item_curs_Next` — Llist `Owner.zd_item`, operation `curs_Next` — call specification in `Round1Spec3`
-* `Owner_zd_item_delcurs_Reset` — Llist `Owner.zd_item`, operation `delcurs_Reset` — call specification in `Round1Spec3`
-* `Owner_zd_item_delcurs_ValidQ` — Llist `Owner.zd_item`, operation `delcurs_ValidQ` — call specification in `Round1Spec3`
-* `Owner_zd_item_delcurs_Access` — Llist `Owner.zd_item`, operation `delcurs_Access` — call specification in `Round1Spec3`
-* `Owner_zd_item_delcurs_Next` — Llist `Owner.zd_item`, operation `delcurs_Next` — call specification in `Round1Spec3`
-* `Root_group_curs_Reset` — Inlary `Root.group`, operation `curs_Reset` — call specification in `Round1Spec4`
-* `Root_group_curs_ValidQ` — Inlary `Root.group`, operation `curs_ValidQ` — call specification in `Round1Spec4`
-* `Root_group_curs_Access` — Inlary `Root.group`, operation `curs_Access` — call specification in `Round1Spec4`
-* `Root_group_curs_Next` — Inlary `Root.group`, operation `curs_Next` — call specification in `Round1Spec4`
-* `Root_ind_item_curs_Scan` — Thash `Root.ind_item`, operation `curs_Scan` — internal; proved inside the call specifications of `Round1Spec5`
-* `Root_ind_item_curs_Reset` — Thash `Root.ind_item`, operation `curs_Reset` — call specification in `Round1Spec5`
-* `Root_ind_item_curs_ValidQ` — Thash `Root.ind_item`, operation `curs_ValidQ` — call specification in `Round1Spec5`
-* `Root_ind_item_curs_Access` — Thash `Root.ind_item`, operation `curs_Access` — call specification in `Round1Spec5`
-* `Root_ind_item_curs_Next` — Thash `Root.ind_item`, operation `curs_Next` — call specification in `Round1Spec5`
-* `Root_ind_owner_curs_Scan` — Thash `Root.ind_owner`, operation `curs_Scan` — internal; proved inside the call specifications of `Round1Spec6`
-* `Root_ind_owner_curs_Reset` — Thash `Root.ind_owner`, operation `curs_Reset` — call specification in `Round1Spec6`
-* `Root_ind_owner_curs_ValidQ` — Thash `Root.ind_owner`, operation `curs_ValidQ` — call specification in `Round1Spec6`
-* `Root_ind_owner_curs_Access` — Thash `Root.ind_owner`, operation `curs_Access` — call specification in `Round1Spec6`
-* `Root_ind_owner_curs_Next` — Thash `Root.ind_owner`, operation `curs_Next` — call specification in `Round1Spec6`
-* `Root_zd_parked_curs_Reset` — Llist `Root.zd_parked`, operation `curs_Reset` — call specification in `Round1Spec8`
-* `Root_zd_parked_curs_ValidQ` — Llist `Root.zd_parked`, operation `curs_ValidQ` — call specification in `Round1Spec8`
-* `Root_zd_parked_curs_Access` — Llist `Root.zd_parked`, operation `curs_Access` — call specification in `Round1Spec8`
-* `Root_zd_parked_curs_Next` — Llist `Root.zd_parked`, operation `curs_Next` — call specification in `Round1Spec8`
-* `Root_zd_parked_delcurs_Reset` — Llist `Root.zd_parked`, operation `delcurs_Reset` — call specification in `Round1Spec8`
-* `Root_zd_parked_delcurs_ValidQ` — Llist `Root.zd_parked`, operation `delcurs_ValidQ` — call specification in `Round1Spec8`
-* `Root_zd_parked_delcurs_Access` — Llist `Root.zd_parked`, operation `delcurs_Access` — call specification in `Round1Spec8`
-* `Root_zd_parked_delcurs_Next` — Llist `Root.zd_parked`, operation `delcurs_Next` — call specification in `Round1Spec8`
-* `Root_bh_item_qFind` — Bheap `Root.bh_item`, operation `qFind` — internal; proved inside the call specifications of `Round1Spec9`
-* `Root_bh_item_unordcurs_Reset` — Bheap `Root.bh_item`, operation `unordcurs_Reset` — call specification in `Round1Spec9`
-* `Root_bh_item_unordcurs_ValidQ` — Bheap `Root.bh_item`, operation `unordcurs_ValidQ` — call specification in `Round1Spec9`
-* `Root_bh_item_unordcurs_Access` — Bheap `Root.bh_item`, operation `unordcurs_Access` — call specification in `Round1Spec9`
-* `Root_bh_item_unordcurs_Next` — Bheap `Root.bh_item`, operation `unordcurs_Next` — call specification in `Round1Spec9`
-* `Root_record_curs_Reset` — Tary `Root.record`, operation `curs_Reset` — call specification in `Round1Spec11`
-* `Root_record_curs_ValidQ` — Tary `Root.record`, operation `curs_ValidQ` — call specification in `Round1Spec11`
-* `Root_record_curs_Access` — Tary `Root.record`, operation `curs_Access` — call specification in `Round1Spec11`
-* `Root_record_curs_Next` — Tary `Root.record`, operation `curs_Next` — call specification in `Round1Spec11`
+* `Group_tr_bucket_RotateLeft` — Rbtree `Group.tr_bucket`, operation `RotateLeft` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_RotateRight` — Rbtree `Group.tr_bucket`, operation `RotateRight` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_InsertFixup` — Rbtree `Group.tr_bucket`, operation `InsertFixup` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_Place` — Rbtree `Group.tr_bucket`, operation `Place` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_Transplant` — Rbtree `Group.tr_bucket`, operation `Transplant` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_FirstImpl` — Rbtree `Group.tr_bucket`, operation `FirstImpl` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_RemoveFixup` — Rbtree `Group.tr_bucket`, operation `RemoveFixup` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_TreeRemove` — Rbtree `Group.tr_bucket`, operation `TreeRemove` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_LowerBound` — Rbtree `Group.tr_bucket`, operation `LowerBound` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_InsertImpl` — Rbtree `Group.tr_bucket`, operation `InsertImpl` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_RemoveImpl` — Rbtree `Group.tr_bucket`, operation `RemoveImpl` — internal; proved inside the call specifications of `Round1Spec1`
+* `Group_tr_bucket_Insert` — Rbtree `Group.tr_bucket`, operation `Insert` — call specification in `Round1Spec1`
+* `Group_tr_bucket_Remove` — Rbtree `Group.tr_bucket`, operation `Remove` — call specification in `Round1Spec1`
+* `Group_tr_bucket_First` — Rbtree `Group.tr_bucket`, operation `First` — call specification in `Round1Spec1`
+* `Group_tr_bucket_Last` — Rbtree `Group.tr_bucket`, operation `Last` — call specification in `Round1Spec1`
+* `Group_tr_bucket_Next` — Rbtree `Group.tr_bucket`, operation `Next` — call specification in `Round1Spec1`
+* `Group_tr_bucket_Prev` — Rbtree `Group.tr_bucket`, operation `Prev` — call specification in `Round1Spec1`
+* `Group_tr_bucket_InTreeQ` — Rbtree `Group.tr_bucket`, operation `InTreeQ` — call specification in `Round1Spec1`
+* `Group_tr_bucket_N` — Rbtree `Group.tr_bucket`, operation `N` — call specification in `Round1Spec1`
+* `Group_tr_bucket_EmptyQ` — Rbtree `Group.tr_bucket`, operation `EmptyQ` — call specification in `Round1Spec1`
+* `Group_tr_bucket_FirstGe` — Rbtree `Group.tr_bucket`, operation `FirstGe` — call specification in `Round1Spec1`
+* `Group_tr_bucket_Find` — Rbtree `Group.tr_bucket`, operation `Find` — call specification in `Round1Spec1`
+* `Group_rb_bucket_RotateLeft` — Rbtree `Group.rb_bucket`, operation `RotateLeft` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_RotateRight` — Rbtree `Group.rb_bucket`, operation `RotateRight` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_InsertFixup` — Rbtree `Group.rb_bucket`, operation `InsertFixup` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_Place` — Rbtree `Group.rb_bucket`, operation `Place` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_Transplant` — Rbtree `Group.rb_bucket`, operation `Transplant` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_FirstImpl` — Rbtree `Group.rb_bucket`, operation `FirstImpl` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_RemoveFixup` — Rbtree `Group.rb_bucket`, operation `RemoveFixup` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_TreeRemove` — Rbtree `Group.rb_bucket`, operation `TreeRemove` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_LowerBound` — Rbtree `Group.rb_bucket`, operation `LowerBound` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_InsertImpl` — Rbtree `Group.rb_bucket`, operation `InsertImpl` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_RemoveImpl` — Rbtree `Group.rb_bucket`, operation `RemoveImpl` — internal; proved inside the call specifications of `Round1Spec2`
+* `Group_rb_bucket_Insert` — Rbtree `Group.rb_bucket`, operation `Insert` — call specification in `Round1Spec2`
+* `Group_rb_bucket_Remove` — Rbtree `Group.rb_bucket`, operation `Remove` — call specification in `Round1Spec2`
+* `Group_rb_bucket_First` — Rbtree `Group.rb_bucket`, operation `First` — call specification in `Round1Spec2`
+* `Group_rb_bucket_Last` — Rbtree `Group.rb_bucket`, operation `Last` — call specification in `Round1Spec2`
+* `Group_rb_bucket_Next` — Rbtree `Group.rb_bucket`, operation `Next` — call specification in `Round1Spec2`
+* `Group_rb_bucket_Prev` — Rbtree `Group.rb_bucket`, operation `Prev` — call specification in `Round1Spec2`
+* `Group_rb_bucket_InTreeQ` — Rbtree `Group.rb_bucket`, operation `InTreeQ` — call specification in `Round1Spec2`
+* `Group_rb_bucket_N` — Rbtree `Group.rb_bucket`, operation `N` — call specification in `Round1Spec2`
+* `Group_rb_bucket_EmptyQ` — Rbtree `Group.rb_bucket`, operation `EmptyQ` — call specification in `Round1Spec2`
+* `Group_rb_bucket_FirstGe` — Rbtree `Group.rb_bucket`, operation `FirstGe` — call specification in `Round1Spec2`
+* `Group_rb_bucket_Find` — Rbtree `Group.rb_bucket`, operation `Find` — call specification in `Round1Spec2`
+* `Bucket_zd_item_Insert` — Llist `Bucket.zd_item`, operation `Insert` — call specification in `Round1Spec3`
+* `Bucket_zd_item_Remove` — Llist `Bucket.zd_item`, operation `Remove` — call specification in `Round1Spec3`
+* `Bucket_zd_item_First` — Llist `Bucket.zd_item`, operation `First` — call specification in `Round1Spec3`
+* `Bucket_zd_item_Last` — Llist `Bucket.zd_item`, operation `Last` — call specification in `Round1Spec3`
+* `Bucket_zd_item_Next` — Llist `Bucket.zd_item`, operation `Next` — call specification in `Round1Spec3`
+* `Bucket_zd_item_Prev` — Llist `Bucket.zd_item`, operation `Prev` — call specification in `Round1Spec3`
+* `Bucket_zd_item_RemoveFirst` — Llist `Bucket.zd_item`, operation `RemoveFirst` — call specification in `Round1Spec3`
+* `Bucket_zd_item_InLlistQ` — Llist `Bucket.zd_item`, operation `InLlistQ` — call specification in `Round1Spec3`
+* `Bucket_zd_item_N` — Llist `Bucket.zd_item`, operation `N` — call specification in `Round1Spec3`
+* `Bucket_zd_item_EmptyQ` — Llist `Bucket.zd_item`, operation `EmptyQ` — call specification in `Round1Spec3`
+* `Bucket_zd_item_RemoveAll` — Llist `Bucket.zd_item`, operation `RemoveAll` — call specification in `Round1Spec3`
+* `Bucket_zd_item_qLast` — Llist `Bucket.zd_item`, operation `qLast` — call specification in `Round1Spec3`
+* `Owner_zd_item_Insert` — Llist `Owner.zd_item`, operation `Insert` — call specification in `Round1Spec4`
+* `Owner_zd_item_Remove` — Llist `Owner.zd_item`, operation `Remove` — call specification in `Round1Spec4`
+* `Owner_zd_item_First` — Llist `Owner.zd_item`, operation `First` — call specification in `Round1Spec4`
+* `Owner_zd_item_Last` — Llist `Owner.zd_item`, operation `Last` — call specification in `Round1Spec4`
+* `Owner_zd_item_Next` — Llist `Owner.zd_item`, operation `Next` — call specification in `Round1Spec4`
+* `Owner_zd_item_Prev` — Llist `Owner.zd_item`, operation `Prev` — call specification in `Round1Spec4`
+* `Owner_zd_item_RemoveFirst` — Llist `Owner.zd_item`, operation `RemoveFirst` — call specification in `Round1Spec4`
+* `Owner_zd_item_InLlistQ` — Llist `Owner.zd_item`, operation `InLlistQ` — call specification in `Round1Spec4`
+* `Owner_zd_item_N` — Llist `Owner.zd_item`, operation `N` — call specification in `Round1Spec4`
+* `Owner_zd_item_EmptyQ` — Llist `Owner.zd_item`, operation `EmptyQ` — call specification in `Round1Spec4`
+* `Owner_zd_item_RemoveAll` — Llist `Owner.zd_item`, operation `RemoveAll` — call specification in `Round1Spec4`
+* `Owner_zd_item_qLast` — Llist `Owner.zd_item`, operation `qLast` — call specification in `Round1Spec4`
+* `Root_group_Find` — Inlary `Root.group`, operation `Find` — call specification in `Round1Spec5`
+* `Root_group_qFind` — Inlary `Root.group`, operation `qFind` — call specification in `Round1Spec5`
+* `Root_group_N` — Inlary `Root.group`, operation `N` — call specification in `Round1Spec5`
+* `Root_group_Max` — Inlary `Root.group`, operation `Max` — call specification in `Round1Spec5`
+* `Root_ind_item_Hash` — Thash `Root.ind_item`, operation `Hash` — call specification in `Round1Spec6`
+* `Root_ind_item_AbsReserve` — Thash `Root.ind_item`, operation `AbsReserve` — call specification in `Round1Spec6`
+* `Root_ind_item_Reserve` — Thash `Root.ind_item`, operation `Reserve` — call specification in `Round1Spec6`
+* `Root_ind_item_InsertMaybe` — Thash `Root.ind_item`, operation `InsertMaybe` — call specification in `Round1Spec6`
+* `Root_ind_item_Find` — Thash `Root.ind_item`, operation `Find` — call specification in `Round1Spec6`
+* `Root_ind_item_Remove` — Thash `Root.ind_item`, operation `Remove` — call specification in `Round1Spec6`
+* `Root_ind_item_N` — Thash `Root.ind_item`, operation `N` — call specification in `Round1Spec6`
+* `Root_ind_item_InHashQ` — Thash `Root.ind_item`, operation `InHashQ` — call specification in `Round1Spec6`
+* `Root_ind_item_EmptyQ` — Thash `Root.ind_item`, operation `EmptyQ` — call specification in `Round1Spec6`
+* `Root_ind_item_FindX` — Thash `Root.ind_item`, operation `FindX` — call specification in `Round1Spec6`
+* `Root_ind_item_FindRemove` — Thash `Root.ind_item`, operation `FindRemove` — call specification in `Round1Spec6`
+* `Root_ind_owner_Hash` — Thash `Root.ind_owner`, operation `Hash` — call specification in `Round1Spec7`
+* `Root_ind_owner_AbsReserve` — Thash `Root.ind_owner`, operation `AbsReserve` — call specification in `Round1Spec7`
+* `Root_ind_owner_Reserve` — Thash `Root.ind_owner`, operation `Reserve` — call specification in `Round1Spec7`
+* `Root_ind_owner_InsertMaybe` — Thash `Root.ind_owner`, operation `InsertMaybe` — call specification in `Round1Spec7`
+* `Root_ind_owner_Find` — Thash `Root.ind_owner`, operation `Find` — call specification in `Round1Spec7`
+* `Root_ind_owner_Remove` — Thash `Root.ind_owner`, operation `Remove` — call specification in `Round1Spec7`
+* `Root_ind_owner_N` — Thash `Root.ind_owner`, operation `N` — call specification in `Round1Spec7`
+* `Root_ind_owner_InHashQ` — Thash `Root.ind_owner`, operation `InHashQ` — call specification in `Round1Spec7`
+* `Root_ind_owner_EmptyQ` — Thash `Root.ind_owner`, operation `EmptyQ` — call specification in `Round1Spec7`
+* `Root_ind_owner_FindX` — Thash `Root.ind_owner`, operation `FindX` — call specification in `Round1Spec7`
+* `Root_ind_owner_FindRemove` — Thash `Root.ind_owner`, operation `FindRemove` — call specification in `Round1Spec7`
+* `Root_ind_oitem_Hash` — Thash `Root.ind_oitem`, operation `Hash` — call specification in `Round1Spec8`
+* `Root_ind_oitem_AbsReserve` — Thash `Root.ind_oitem`, operation `AbsReserve` — call specification in `Round1Spec8`
+* `Root_ind_oitem_Reserve` — Thash `Root.ind_oitem`, operation `Reserve` — call specification in `Round1Spec8`
+* `Root_ind_oitem_InsertMaybe` — Thash `Root.ind_oitem`, operation `InsertMaybe` — call specification in `Round1Spec8`
+* `Root_ind_oitem_Find` — Thash `Root.ind_oitem`, operation `Find` — call specification in `Round1Spec8`
+* `Root_ind_oitem_Remove` — Thash `Root.ind_oitem`, operation `Remove` — call specification in `Round1Spec8`
+* `Root_ind_oitem_N` — Thash `Root.ind_oitem`, operation `N` — call specification in `Round1Spec8`
+* `Root_ind_oitem_InHashQ` — Thash `Root.ind_oitem`, operation `InHashQ` — call specification in `Round1Spec8`
+* `Root_zd_parked_Insert` — Llist `Root.zd_parked`, operation `Insert` — call specification in `Round1Spec9`
+* `Root_zd_parked_Remove` — Llist `Root.zd_parked`, operation `Remove` — call specification in `Round1Spec9`
+* `Root_zd_parked_First` — Llist `Root.zd_parked`, operation `First` — call specification in `Round1Spec9`
+* `Root_zd_parked_Last` — Llist `Root.zd_parked`, operation `Last` — call specification in `Round1Spec9`
+* `Root_zd_parked_Next` — Llist `Root.zd_parked`, operation `Next` — call specification in `Round1Spec9`
+* `Root_zd_parked_Prev` — Llist `Root.zd_parked`, operation `Prev` — call specification in `Round1Spec9`
+* `Root_zd_parked_RemoveFirst` — Llist `Root.zd_parked`, operation `RemoveFirst` — call specification in `Round1Spec9`
+* `Root_zd_parked_InLlistQ` — Llist `Root.zd_parked`, operation `InLlistQ` — call specification in `Round1Spec9`
+* `Root_zd_parked_N` — Llist `Root.zd_parked`, operation `N` — call specification in `Round1Spec9`
+* `Root_zd_parked_EmptyQ` — Llist `Root.zd_parked`, operation `EmptyQ` — call specification in `Round1Spec9`
+* `Root_zd_parked_RemoveAll` — Llist `Root.zd_parked`, operation `RemoveAll` — call specification in `Round1Spec9`
+* `Root_zd_parked_qLast` — Llist `Root.zd_parked`, operation `qLast` — call specification in `Round1Spec9`
+* `Root_bh_item_Reserve` — Bheap `Root.bh_item`, operation `Reserve` — call specification in `Round1Spec10`
+* `Root_bh_item_Upheap` — Bheap `Root.bh_item`, operation `Upheap` — call specification in `Round1Spec10`
+* `Root_bh_item_Downheap` — Bheap `Root.bh_item`, operation `Downheap` — call specification in `Round1Spec10`
+* `Root_bh_item_Insert` — Bheap `Root.bh_item`, operation `Insert` — call specification in `Round1Spec10`
+* `Root_bh_item_Remove` — Bheap `Root.bh_item`, operation `Remove` — call specification in `Round1Spec10`
+* `Root_bh_item_First` — Bheap `Root.bh_item`, operation `First` — call specification in `Round1Spec10`
+* `Root_bh_item_RemoveFirst` — Bheap `Root.bh_item`, operation `RemoveFirst` — call specification in `Round1Spec10`
+* `Root_bh_item_InBheapQ` — Bheap `Root.bh_item`, operation `InBheapQ` — call specification in `Round1Spec10`
+* `Root_bh_item_N` — Bheap `Root.bh_item`, operation `N` — call specification in `Round1Spec10`
+* `Root_bh_item_ElemLt` — Bheap `Root.bh_item`, operation `ElemLt` — call specification in `Round1Spec10`
+* `Root_bh_item_ElemLtval` — Bheap `Root.bh_item`, operation `ElemLtval` — call specification in `Round1Spec10`
+* `Root_bh_item_EmptyQ` — Bheap `Root.bh_item`, operation `EmptyQ` — call specification in `Round1Spec10`
+* `Root_bh_item_RemoveAll` — Bheap `Root.bh_item`, operation `RemoveAll` — call specification in `Round1Spec10`
+* `Root_bh_item_Reheap` — Bheap `Root.bh_item`, operation `Reheap` — call specification in `Round1Spec10`
+* `Root_bh_item_ReheapFirst` — Bheap `Root.bh_item`, operation `ReheapFirst` — call specification in `Round1Spec10`
+* `Root_bh_item_Set` — Bheap `Root.bh_item`, operation `Set` — call specification in `Round1Spec10`
+* `Root_bh_item_SetIfBetter` — Bheap `Root.bh_item`, operation `SetIfBetter` — call specification in `Round1Spec10`
+* `Root_bh_item_Dealloc` — Bheap `Root.bh_item`, operation `Dealloc` — call specification in `Round1Spec10`
+* `Root_rb_item_RotateLeft` — Rbtree `Root.rb_item`, operation `RotateLeft` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_RotateRight` — Rbtree `Root.rb_item`, operation `RotateRight` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_InsertFixup` — Rbtree `Root.rb_item`, operation `InsertFixup` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_Place` — Rbtree `Root.rb_item`, operation `Place` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_Transplant` — Rbtree `Root.rb_item`, operation `Transplant` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_FirstImpl` — Rbtree `Root.rb_item`, operation `FirstImpl` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_RemoveFixup` — Rbtree `Root.rb_item`, operation `RemoveFixup` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_TreeRemove` — Rbtree `Root.rb_item`, operation `TreeRemove` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_LowerBound` — Rbtree `Root.rb_item`, operation `LowerBound` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_InsertImpl` — Rbtree `Root.rb_item`, operation `InsertImpl` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_RemoveImpl` — Rbtree `Root.rb_item`, operation `RemoveImpl` — internal; proved inside the call specifications of `Round1Spec11`
+* `Root_rb_item_Insert` — Rbtree `Root.rb_item`, operation `Insert` — call specification in `Round1Spec11`
+* `Root_rb_item_Remove` — Rbtree `Root.rb_item`, operation `Remove` — call specification in `Round1Spec11`
+* `Root_rb_item_First` — Rbtree `Root.rb_item`, operation `First` — call specification in `Round1Spec11`
+* `Root_rb_item_Last` — Rbtree `Root.rb_item`, operation `Last` — call specification in `Round1Spec11`
+* `Root_rb_item_Next` — Rbtree `Root.rb_item`, operation `Next` — call specification in `Round1Spec11`
+* `Root_rb_item_Prev` — Rbtree `Root.rb_item`, operation `Prev` — call specification in `Round1Spec11`
+* `Root_rb_item_InTreeQ` — Rbtree `Root.rb_item`, operation `InTreeQ` — call specification in `Round1Spec11`
+* `Root_rb_item_N` — Rbtree `Root.rb_item`, operation `N` — call specification in `Round1Spec11`
+* `Root_rb_item_EmptyQ` — Rbtree `Root.rb_item`, operation `EmptyQ` — call specification in `Round1Spec11`
+* `Root_rb_item_FirstGe` — Rbtree `Root.rb_item`, operation `FirstGe` — call specification in `Round1Spec11`
+* `Root_rb_item_Find` — Rbtree `Root.rb_item`, operation `Find` — call specification in `Round1Spec11`
+* `Root_record_AbsReserve` — Tary `Root.record`, operation `AbsReserve` — call specification in `Round1Spec12`
+* `Root_record_Reserve` — Tary `Root.record`, operation `Reserve` — call specification in `Round1Spec12`
+* `Root_record_Alloc` — Tary `Root.record`, operation `Alloc` — call specification in `Round1Spec12`
+* `Root_record_N` — Tary `Root.record`, operation `N` — call specification in `Round1Spec12`
+* `Root_record_qFind` — Tary `Root.record`, operation `qFind` — call specification in `Round1Spec12`
+* `Root_record_Find` — Tary `Root.record`, operation `Find` — call specification in `Round1Spec12`
+* `Root_record_RemoveAll` — Tary `Root.record`, operation `RemoveAll` — call specification in `Round1Spec12`
+* `Root_record_EmptyQ` — Tary `Root.record`, operation `EmptyQ` — call specification in `Round1Spec12`
+* `Root_record_Max` — Tary `Root.record`, operation `Max` — call specification in `Round1Spec12`
+* `Root_record_Last` — Tary `Root.record`, operation `Last` — call specification in `Round1Spec12`
+* `Root_record_qLast` — Tary `Root.record`, operation `qLast` — call specification in `Round1Spec12`
+* `Root_record_RemoveLast` — Tary `Root.record`, operation `RemoveLast` — call specification in `Round1Spec12`
+* `Root_record_Remove` — Tary `Root.record`, operation `Remove` — call specification in `Round1Spec12`
+* `Root_record_AllocN` — Tary `Root.record`, operation `AllocN` — call specification in `Round1Spec12`
+* `Root_record_AllocNVal` — Tary `Root.record`, operation `AllocNVal` — call specification in `Round1Spec12`
+* `Root_record_AllocNAt` — Tary `Root.record`, operation `AllocNAt` — call specification in `Round1Spec12`
+* `Root_record_AllocAt` — Tary `Root.record`, operation `AllocAt` — call specification in `Round1Spec12`
+* `Item_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec16`
+* `Item_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec16`
+* `Bucket_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec17`
+* `Bucket_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec17`
+* `Owner_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec18`
+* `Owner_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec18`
+* `Root_item_pool_AllocMaybe` — Tpool `Root.item_pool`, operation `AllocMaybe` — call specification in `Round1Spec13`
+* `Root_item_pool_Alloc` — Tpool `Root.item_pool`, operation `Alloc` — call specification in `Round1Spec13`
+* `Root_item_pool_Delete` — Tpool `Root.item_pool`, operation `Delete` — call specification in `Round1Spec13`
+* `Root_item_pool_Reserve` — Tpool `Root.item_pool`, operation `Reserve` — call specification in `Round1Spec13`
+* `Root_bucket_pool_AllocMaybe` — Tpool `Root.bucket_pool`, operation `AllocMaybe` — call specification in `Round1Spec14`
+* `Root_bucket_pool_Alloc` — Tpool `Root.bucket_pool`, operation `Alloc` — call specification in `Round1Spec14`
+* `Root_bucket_pool_Delete` — Tpool `Root.bucket_pool`, operation `Delete` — call specification in `Round1Spec14`
+* `Root_bucket_pool_Reserve` — Tpool `Root.bucket_pool`, operation `Reserve` — call specification in `Round1Spec14`
+* `Root_owner_pool_AllocMaybe` — Tpool `Root.owner_pool`, operation `AllocMaybe` — call specification in `Round1Spec15`
+* `Root_owner_pool_Alloc` — Tpool `Root.owner_pool`, operation `Alloc` — call specification in `Round1Spec15`
+* `Root_owner_pool_Delete` — Tpool `Root.owner_pool`, operation `Delete` — call specification in `Round1Spec15`
+* `Root_owner_pool_Reserve` — Tpool `Root.owner_pool`, operation `Reserve` — call specification in `Round1Spec15`
+* `Root_ind_item_GetOrCreate` — Thash `Root.ind_item`, operation `GetOrCreate` — call specification in `Round1Spec19`
+* `Root_ind_owner_GetOrCreate` — Thash `Root.ind_owner`, operation `GetOrCreate` — call specification in `Round1Spec20`
+* `Bucket_zd_item_curs_Reset` — Llist `Bucket.zd_item`, operation `curs_Reset` — call specification in `Round1Spec3`
+* `Bucket_zd_item_curs_ValidQ` — Llist `Bucket.zd_item`, operation `curs_ValidQ` — call specification in `Round1Spec3`
+* `Bucket_zd_item_curs_Access` — Llist `Bucket.zd_item`, operation `curs_Access` — call specification in `Round1Spec3`
+* `Bucket_zd_item_curs_Next` — Llist `Bucket.zd_item`, operation `curs_Next` — call specification in `Round1Spec3`
+* `Bucket_zd_item_delcurs_Reset` — Llist `Bucket.zd_item`, operation `delcurs_Reset` — call specification in `Round1Spec3`
+* `Bucket_zd_item_delcurs_ValidQ` — Llist `Bucket.zd_item`, operation `delcurs_ValidQ` — call specification in `Round1Spec3`
+* `Bucket_zd_item_delcurs_Access` — Llist `Bucket.zd_item`, operation `delcurs_Access` — call specification in `Round1Spec3`
+* `Bucket_zd_item_delcurs_Next` — Llist `Bucket.zd_item`, operation `delcurs_Next` — call specification in `Round1Spec3`
+* `Owner_zd_item_curs_Reset` — Llist `Owner.zd_item`, operation `curs_Reset` — call specification in `Round1Spec4`
+* `Owner_zd_item_curs_ValidQ` — Llist `Owner.zd_item`, operation `curs_ValidQ` — call specification in `Round1Spec4`
+* `Owner_zd_item_curs_Access` — Llist `Owner.zd_item`, operation `curs_Access` — call specification in `Round1Spec4`
+* `Owner_zd_item_curs_Next` — Llist `Owner.zd_item`, operation `curs_Next` — call specification in `Round1Spec4`
+* `Owner_zd_item_delcurs_Reset` — Llist `Owner.zd_item`, operation `delcurs_Reset` — call specification in `Round1Spec4`
+* `Owner_zd_item_delcurs_ValidQ` — Llist `Owner.zd_item`, operation `delcurs_ValidQ` — call specification in `Round1Spec4`
+* `Owner_zd_item_delcurs_Access` — Llist `Owner.zd_item`, operation `delcurs_Access` — call specification in `Round1Spec4`
+* `Owner_zd_item_delcurs_Next` — Llist `Owner.zd_item`, operation `delcurs_Next` — call specification in `Round1Spec4`
+* `Root_group_curs_Reset` — Inlary `Root.group`, operation `curs_Reset` — call specification in `Round1Spec5`
+* `Root_group_curs_ValidQ` — Inlary `Root.group`, operation `curs_ValidQ` — call specification in `Round1Spec5`
+* `Root_group_curs_Access` — Inlary `Root.group`, operation `curs_Access` — call specification in `Round1Spec5`
+* `Root_group_curs_Next` — Inlary `Root.group`, operation `curs_Next` — call specification in `Round1Spec5`
+* `Root_ind_item_curs_Scan` — Thash `Root.ind_item`, operation `curs_Scan` — internal; proved inside the call specifications of `Round1Spec6`
+* `Root_ind_item_curs_Reset` — Thash `Root.ind_item`, operation `curs_Reset` — call specification in `Round1Spec6`
+* `Root_ind_item_curs_ValidQ` — Thash `Root.ind_item`, operation `curs_ValidQ` — call specification in `Round1Spec6`
+* `Root_ind_item_curs_Access` — Thash `Root.ind_item`, operation `curs_Access` — call specification in `Round1Spec6`
+* `Root_ind_item_curs_Next` — Thash `Root.ind_item`, operation `curs_Next` — call specification in `Round1Spec6`
+* `Root_ind_owner_curs_Scan` — Thash `Root.ind_owner`, operation `curs_Scan` — internal; proved inside the call specifications of `Round1Spec7`
+* `Root_ind_owner_curs_Reset` — Thash `Root.ind_owner`, operation `curs_Reset` — call specification in `Round1Spec7`
+* `Root_ind_owner_curs_ValidQ` — Thash `Root.ind_owner`, operation `curs_ValidQ` — call specification in `Round1Spec7`
+* `Root_ind_owner_curs_Access` — Thash `Root.ind_owner`, operation `curs_Access` — call specification in `Round1Spec7`
+* `Root_ind_owner_curs_Next` — Thash `Root.ind_owner`, operation `curs_Next` — call specification in `Round1Spec7`
+* `Root_zd_parked_curs_Reset` — Llist `Root.zd_parked`, operation `curs_Reset` — call specification in `Round1Spec9`
+* `Root_zd_parked_curs_ValidQ` — Llist `Root.zd_parked`, operation `curs_ValidQ` — call specification in `Round1Spec9`
+* `Root_zd_parked_curs_Access` — Llist `Root.zd_parked`, operation `curs_Access` — call specification in `Round1Spec9`
+* `Root_zd_parked_curs_Next` — Llist `Root.zd_parked`, operation `curs_Next` — call specification in `Round1Spec9`
+* `Root_zd_parked_delcurs_Reset` — Llist `Root.zd_parked`, operation `delcurs_Reset` — call specification in `Round1Spec9`
+* `Root_zd_parked_delcurs_ValidQ` — Llist `Root.zd_parked`, operation `delcurs_ValidQ` — call specification in `Round1Spec9`
+* `Root_zd_parked_delcurs_Access` — Llist `Root.zd_parked`, operation `delcurs_Access` — call specification in `Round1Spec9`
+* `Root_zd_parked_delcurs_Next` — Llist `Root.zd_parked`, operation `delcurs_Next` — call specification in `Round1Spec9`
+* `Root_bh_item_qFind` — Bheap `Root.bh_item`, operation `qFind` — internal; proved inside the call specifications of `Round1Spec10`
+* `Root_bh_item_unordcurs_Reset` — Bheap `Root.bh_item`, operation `unordcurs_Reset` — call specification in `Round1Spec10`
+* `Root_bh_item_unordcurs_ValidQ` — Bheap `Root.bh_item`, operation `unordcurs_ValidQ` — call specification in `Round1Spec10`
+* `Root_bh_item_unordcurs_Access` — Bheap `Root.bh_item`, operation `unordcurs_Access` — call specification in `Round1Spec10`
+* `Root_bh_item_unordcurs_Next` — Bheap `Root.bh_item`, operation `unordcurs_Next` — call specification in `Round1Spec10`
+* `Root_record_curs_Reset` — Tary `Root.record`, operation `curs_Reset` — call specification in `Round1Spec12`
+* `Root_record_curs_ValidQ` — Tary `Root.record`, operation `curs_ValidQ` — call specification in `Round1Spec12`
+* `Root_record_curs_Access` — Tary `Root.record`, operation `curs_Access` — call specification in `Round1Spec12`
+* `Root_record_curs_Next` — Tary `Root.record`, operation `curs_Next` — call specification in `Round1Spec12`
 -/
 
 end Generated.round1

@@ -1,5 +1,4 @@
 import Amcc.Gen.Llist
-import Amcc.Gen.Atree
 import Amcc.Gen.Rbtree
 import Amcc.Gen.Thash
 import Amcc.Gen.Ohash
@@ -220,7 +219,8 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     | _ => .error s!"{ix.ownerName}.{ix.field.name}: missing dmmeta.{tag.name}"
   match ix.field.reftype with
   | .Llist => .ok (Llist.emit c)
-  | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Atree.emit c k t)
+  -- card `tier4`: an `Atree` is generated as an `Rbtree` (`atreeAsRbtree` does it first)
+  | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   | .Rbtree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   -- card `bheap-rest`: the rest of `amc`'s functions; `Set` reads the `inscond`
   | .Bheap => do let (k, t) ← keyOf .sortfld; .ok (Bheap.emitAll c k t (bheapCond d ix))
@@ -386,9 +386,21 @@ def cursEmit (d : Db) (ix : Indexed) : Option Curs.CEmit :=
   | .Bheap => some (Curs.bheapEmit c)
   | _ => none
 
+/-! ### card `tier4` -/
+
+/-- **An `Atree` field is generated as an `Rbtree`** (`docs/DIVERGENCE.md`
+§4.26): the same API (`Insert`, `Remove`, `First`, `Last`, `Next`, `Prev`,
+`FirstGe`, `LastLt`, `RemoveFirst`, `RemoveAll`, `InTreeQ`, `EmptyQ`, `curs`,
+`Cascdel`), proved; `amc`'s AVL balancing is internal to it. Every pass sees
+the field as an `Rbtree`: the generator, the statements, the fuzzer. -/
+def atreeAsRbtree (d : Db) : Db :=
+  { d with ctypes := d.ctypes.map fun c =>
+      { c with fields := c.fields.map fun f =>
+          if f.reftype == .Atree then { f with reftype := .Rbtree } else f } }
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
-  let d := d0.layoutSorted
+  let d := (atreeAsRbtree d0).layoutSorted   -- card `tier4`
   match check d with
   | [] => pure ()
   | e :: _ => throw s!"schema rejected: {e}"

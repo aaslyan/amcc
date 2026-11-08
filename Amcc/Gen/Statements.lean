@@ -1480,14 +1480,9 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
 field has none). The arguments are `emitField`'s. -/
 def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) : Option String :=
   let t := tag ix
-  let key (tg : Dmmeta.AttrTag) : String × ScalarTy :=
-    match d.attr? tg ix.ownerName ix.field.name with
-    | some (.sortfld ct x) | some (.thash ct x _ _) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
-    | _ => ("", .u64)
   match ix.field.reftype with
   | .Llist => some s!"(Llist.emit ctx_{t}).funs"
   | .Rbtree => some s!"(Rbtree.emit tr_{t}.c tr_{t}.key tr_{t}.kt).funs"
-  | .Atree => let (k, kt) := key .sortfld; some s!"(Atree.emit ctx_{t} {k.quote} {pr kt}).funs"
   | .Bheap => some s!"(Bheap.emitAll bh_{t}.c bh_{t}.key bh_{t}.kt bh_{t}.cond).funs"   -- card `bheap-rest`
   | .Thash =>
     if ix.openHash then some s!"(Ohash.emit oh_{t}.c oh_{t}.key oh_{t}.kt).funs"

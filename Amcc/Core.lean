@@ -103,7 +103,6 @@ import Amcc.Gen.RbtreeSide
 import Amcc.Gen.RbtreeC
 import Amcc.Gen.RbtreeProof
 import Amcc.Logic.Path
-import Amcc.Gen.Atree
 import Amcc.Gen.Thash
 import Amcc.Gen.Seq
 import Amcc.Gen.Schema
