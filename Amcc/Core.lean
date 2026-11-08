@@ -116,6 +116,8 @@ import Amcc.Gen.SpanLibFuzz
 import Amcc.Gen.SsimFuzz
 import Amcc.Gen.SsimProof
 import Amcc.Gen.SsimPrint
+import Amcc.Gen.Fconst
+import Amcc.Gen.FconstProof
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`

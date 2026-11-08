@@ -18,6 +18,7 @@ import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
 import Amcc.Templates.Fbuf
 import Amcc.Templates.Ssim
+import Amcc.Gen.Fconst
 
 /-!
 # A whole schema into one translation unit
@@ -446,10 +447,25 @@ def atreeAsRbtree (d : Db) : Db :=
       { c with fields := c.fields.map fun f =>
           if f.reftype == .Atree then { f with reftype := .Rbtree } else f } }
 
+/-! ### card `t5a`: `Fconst` -/
+
+/-- The fields with `dmmeta.fconst` records, each with its constants in file
+order. -/
+def fconstFields (d : Db) : List Fconst.Fc :=
+  let keys := (d.fconsts.map (fun k => (k.ctype, k.field))).eraseDups
+  keys.filterMap fun (c, f) => do
+    let t ← scalarField d c f
+    some { owner := mangle c, fld := mangle f, ty := t
+         , cs := (fconstsOf d c f).map (fun k => (k.name.toUTF8.toList, k.value)) }
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
   let d := (atreeAsRbtree d0).layoutSorted   -- card `tier4`
   match check d with
+  | [] => pure ()
+  | e :: _ => throw s!"schema rejected: {e}"
+  -- card `t5a`: the `fconst` records (outside `check`, whose shape `LayoutWf` reads)
+  match checkFconsts d.withBuiltins with
   | [] => pure ()
   | e :: _ => throw s!"schema rejected: {e}"
   let r ← match d.root with
@@ -489,6 +505,7 @@ def genSchema (d0 : Db) : Except String Program := do
   -- library functions they call
   let ssim ← Templates.Ssim.gen full
   let curs := ixs.filterMap (cursEmit full)   -- card `cursors`
+  let fcs := fconstFields full   -- card `t5a`
   let p : Program :=
     { structs := structs ++ curs.flatMap (·.structs)
     , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
@@ -496,8 +513,19 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ (cascdels full ixs).filterMap (fun (ix, del) => cascdelDef ix del)   -- card `cascdel`
         ++ getOrCreates full ixs
         ++ curs.flatMap (·.funs)   -- card `cursors`
-        ++ ssim }
+        ++ ssim
+        ++ fcs.flatMap Fconst.defs   -- card `t5a`
+    , consts := fcs.flatMap Fconst.consts }
+  -- card `t5a`: a constant's name is no other C name
+  let cnames := p.consts.map (·.name)
+  let others := p.funs.map (·.name) ++ p.globals.map (·.name)
+  for n in cnames do
+    if others.contains n then throw s!"fconst: the constant {n} has the name of a generated function"
+  match dups cnames with
+  | [] => pure ()
+  | n :: _ => throw s!"fconst: two constants generate the C name {n}"
   -- `span_eq`, for a string-keyed `Thash` (card `thash-strkey`)
-  return if ssim.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p
+  -- (card `t5a`: `Fconst.Print` calls `ssim_put_u64`, its reader the span parsers)
+  return if ssim.isEmpty && fcs.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p
 
 end Amcc.Gen

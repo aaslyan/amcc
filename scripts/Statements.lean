@@ -230,7 +230,14 @@ def tier5TriageSpecs : List Name :=
    ``Amcc.Gen.Bitset.sup_spec, ``Amcc.Gen.Bitset.word_writes,
    ``Amcc.Gen.Pmask.presentQ_spec, ``Amcc.Gen.Pmask.setPresent_spec, ``Amcc.Gen.Pmask.getBit_spec]
 
+/-- card `t5a`: `Fconst`'s call specifications (`Gen/FconstProof.lean`). -/
+def t5aSpecs : List Name :=
+  [``Amcc.Gen.Fconst.getEnum_spec, ``Amcc.Gen.Fconst.setEnum_spec, ``Amcc.Gen.Fconst.setStrptrMaybe_spec,
+   ``Amcc.Gen.Fconst.setStrptr_spec, ``Amcc.Gen.Fconst.readStrptrMaybe_spec, ``Amcc.Gen.Fconst.toCstr_spec,
+   ``Amcc.Gen.Fconst.print_spec]
+
 def isSpec (n : Name) : Bool :=
+  t5aSpecs.contains n ||   -- card `t5a`
   tier4Specs.contains n ||   -- card `tier4`
   tier3LastSpecs.contains n ||   -- card `tier3-last`
   tier5TriageSpecs.contains n ||   -- card `tier5-triage`

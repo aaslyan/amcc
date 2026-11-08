@@ -122,6 +122,8 @@ structure Raw where
   comments : List (Ident × String) := []
   /-- `dmmeta.cfmt` ctypes (card `ssim-read`). -/
   cfmts : List Ident := []
+  /-- `dmmeta.fconst` records (card `t5a`). -/
+  fconsts : List Dmmeta.Fconst := []
   deriving Inhabited
 
 /-- A builtin is not a declarable ctype: `Db.withBuiltins` supplies `u32`,
@@ -303,6 +305,18 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
       .error "dmmeta.cfmt: only cfmt:<ctype>.String printfmt:Tuple read:Y print:Y"
     else if r.cfmts.contains c then .error s!"dmmeta.cfmt {c}: declared twice"
     else .ok { r with cfmts := r.cfmts ++ [c] }
+  -- card `t5a`: `fconst:<ctype>.<field>/<name>`, a decimal `value:`
+  | "dmmeta.fconst" =>
+    let key ← need t "fconst"
+    match key.splitOn "/" with
+    | [q, name] =>
+      let (ctype, field) ← splitQual q
+      let v ← need t "value"
+      match digitsToNat? v.toList with
+      | some n => .ok { r with fconsts := r.fconsts ++ [{ ctype, field, name, value := n
+                                                        , comment := (t.get? "comment").getD "" }] }
+      | none => .error s!"fconst {key}: value:{v} is not a decimal number (only decimal values are generated)"
+    | _ => .error s!"fconst {key}: expected <ctype>.<field>/<name>"
   | "amcc.root" =>
     let n ← need t "ctype"
     match r.root with
@@ -334,13 +348,16 @@ def assemble (r : Raw) : Except String Db := do
   | none => pure ()
   for c in r.cfmts do
     if !r.ctypes.contains c then throw s!"dmmeta.cfmt: ctype {c} is not declared"
+  for k in r.fconsts do
+    if !r.ctypes.contains k.ctype then throw s!"fconst {k.ctype}.{k.field}/{k.name}: ctype {k.ctype} is not declared"
   .ok { ctypes := r.ctypes.map (fun n =>
           { name := n
           , fields := (r.fields.filter (fun cf => cf.1 == n)).map Prod.snd
           , comment := ((r.comments.find? (fun c => c.1 == n)).map Prod.snd).getD "" })
       , attrs  := r.attrs
       , root   := r.root
-      , cfmts  := r.cfmts }
+      , cfmts  := r.cfmts
+      , fconsts := r.fconsts }
 
 /-- **Located tuples into a schema.** Record-level rejections are prefixed
 with the line they came from; the whole-file conditions `assemble` checks are
@@ -393,11 +410,18 @@ def cfmtTuple (c : Ident) : Tuple :=
   , attrs := [⟨"cfmt", c ++ ".String"⟩, ⟨"printfmt", "Tuple"⟩, ⟨"read", "Y"⟩, ⟨"print", "Y"⟩,
               ⟨"sep", ""⟩, ⟨"genop", "Y"⟩, ⟨"comment", ""⟩] }
 
+/-- card `t5a` -/
+def fconstTuple (k : Dmmeta.Fconst) : Tuple :=
+  { head := "dmmeta.fconst"
+  , attrs := [⟨"fconst", k.ctype ++ "." ++ k.field ++ "/" ++ k.name⟩, ⟨"value", toString k.value⟩,
+              ⟨"comment", k.comment⟩] }
+
 def ofDb (d : Db) : List Tuple :=
   d.ctypes.map ctypeTuple
     ++ d.ctypes.flatMap (fun c => c.fields.map (fieldTuple c.name))
     ++ d.attrs.map attrTuple
     ++ d.cfmts.map cfmtTuple
+    ++ d.fconsts.map fconstTuple
     ++ (match d.root with | none => [] | some n => [rootTuple n])
 
 /-- **A schema as ssim text.** -/

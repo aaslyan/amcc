@@ -284,6 +284,8 @@ inductive Item where
   | roGlob    : Stor → GlobalDef → Item
   | proto     : Stor → Sig → Item
   | fn        : Stor → Sig → List (Ident × ValTy × PExpr) → PStmt → Item
+  /-- card `t5a`: `static const T name = v;`, a `Program.consts` entry. -/
+  | cnst      : ConstDef → Item
   deriving Repr, Inhabited
 
 abbrev PM (α : Type) := List Tok → Option (α × List Tok)
@@ -771,6 +773,15 @@ def pTrapProto : PM Item := fun ts => match ts with
     else none
   | _ => none
 
+/-- card `t5a`: a named constant's value, as `Print.lit` prints one of type `t`. -/
+def constLit : ScalarTy → Tok → Option Lit
+  | .u8, .num n .u => if n < 256 then some (.u8 (UInt8.ofNat n)) else none
+  | .u32, .num n .u => if n < 4294967296 then some (.u32 (UInt32.ofNat n)) else none
+  | .u64, .num n .ull => if n < 18446744073709551616 then some (.u64 (UInt64.ofNat n)) else none
+  | .bool, .id x =>
+    if x = "true".toList then some (.bool true) else if x = "false".toList then some (.bool false) else none
+  | _, _ => none
+
 /-- A global, a prototype or a function definition. -/
 def pDecl (n : Nat) : PM Item := fun ts =>
   let (isRo, ts) : Bool × List Tok := match ts with
@@ -799,7 +810,12 @@ def pDecl (n : Nat) : PM Item := fun ts =>
               | none => none
             | _ => none
           | none => none
-      else if isC then none
+      else if isC then
+        -- card `t5a`: a named constant
+        match st, b, d, r with
+        | .stat, some (.scalar t), .name x, .p .assign :: tk :: .p .semi :: r =>
+          if isRo then none else (constLit t tk).map fun l => (.cnst ⟨x, l⟩, r)
+        | _, _, _, _ => none
       else match b, r with
         | some b, .p .semi :: r =>
           (tyOf b d).map fun (x, t) => (if isRo then .roGlob st ⟨x, t⟩ else .glob st ⟨x, t⟩, r)
@@ -1061,12 +1077,13 @@ def Item.kind : Item → Nat
   | .strct _ => 0 | .glob _ _ => 1 | .roGlob _ _ => 9 | .proto _ _ => 2
   | .fn .statInline sg _ _ => if isCsName sg.name then 5 else if isStName sg.name then 3 else 6
   | .fn .stat sg _ _ => if isStName sg.name then 6 else 3
-  | .fn _ _ _ _ => 3 | .trapProto => 4 | .allocInc => 7 | .spanHdr => 8
+  | .fn _ _ _ _ => 3 | .trapProto => 4 | .allocInc => 7 | .spanHdr => 8 | .cnst _ => 10
 
 /-- Split items into the header's parts, in the header's order: the trap
 prototype (if any), the structs, the `extern` globals, the `extern const`
 read-only globals, the prototypes. -/
-def headerParts : List Item → Option (Bool × List StructDef × List GlobalDef × List GlobalDef × List Sig)
+def headerParts : List Item →
+    Option (Bool × List StructDef × List ConstDef × List GlobalDef × List GlobalDef × List Sig)
   | .trapProto :: is => do
     let (b, r) ← headerParts is
     if b then none else pure (true, r)
@@ -1074,14 +1091,15 @@ def headerParts : List Item → Option (Bool × List StructDef × List GlobalDef
   | .spanHdr :: _ => none
   | is =>
     let ss := is.filterMap fun | .strct sd => some sd | _ => none
+    let cs := is.filterMap fun | .cnst c => some c | _ => none
     let gs := is.filterMap fun | .glob .ext g => some g | _ => none
     let ros := is.filterMap fun | .roGlob .ext g => some g | _ => none
     let ps := is.filterMap fun | .proto .none sg => some sg | _ => none
-    if is.length = ss.length + gs.length + ros.length + ps.length &&
+    if is.length = ss.length + cs.length + gs.length + ros.length + ps.length &&
        is.map Item.kind =
-         List.replicate ss.length 0 ++ List.replicate gs.length 1 ++
+         List.replicate ss.length 0 ++ List.replicate cs.length 10 ++ List.replicate gs.length 1 ++
          List.replicate ros.length 9 ++ List.replicate ps.length 2
-    then some (false, ss, gs, ros, ps) else none
+    then some (false, ss, cs, gs, ros, ps) else none
 
 /-- The implementation's parts: the globals' definitions, the read-only globals'
 definitions, then the functions. -/
@@ -1110,7 +1128,7 @@ def program2 (hosts : List HostDecl) (h c : String) : Option Program := do
   let (sh, his) : Bool × List Item := match his with
     | .spanHdr :: is => (true, is)
     | is => (false, is)
-  let (tp, ss, gs, ros, ps) ← headerParts his
+  let (tp, ss, cs, gs, ros, ps) ← headerParts his
   let (gs', ros', fs) ← implParts (← items c)
   if gs' ≠ gs || ros' ≠ ros then none
   if ps ≠ fs.map (·.1) then none
@@ -1118,7 +1136,7 @@ def program2 (hosts : List HostDecl) (h c : String) : Option Program := do
   let funs ← fs.mapM fun (sg, ls, b) => resolveFun ctx sg ls b
   if tp ≠ funs.any (fun fd => Print.Stmt.hasTrap fd.body) then none
   if ai ≠ funs.any (fun fd => Print.Stmt.hasAlloc fd.body) then none
-  let p : Program := { structs := ss, globals := gs, funs, hosts, ro := ros }
+  let p : Program := { structs := ss, globals := gs, funs, hosts, ro := ros, consts := cs }
   if sh ≠ Print.usesSpan (Codegen.header p) then none
   pure p
 
@@ -1164,6 +1182,7 @@ def headerBody (p : Program) : String :=
     ++ Print.spanHeader p
     ++ Print.trapProto p
     ++ String.join (p.structs.map (fun sd => Print.structDef sd ++ "\n"))
+    ++ String.join (p.consts.map (fun c => Print.constDef c ++ "\n"))
     ++ String.join (p.globals.map (fun g => Print.globalExtern g ++ "\n"))
     ++ String.join (p.ro.map (fun g => Print.roGlobalExtern g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map Print.funProto)

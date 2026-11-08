@@ -381,13 +381,13 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Dec	SetDoubleMaybe	0	excluded	tier5-triage	floating point (double); CSubset has none
 5	Dec	qSetDouble	0	excluded	tier5-triage	floating point (double); CSubset has none
 5	Fcast	Cast	0	excluded	tier5-triage	C++ conversion operator
-5	Fconst	GetEnum	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
-5	Fconst	Print	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
-5	Fconst	ReadStrptrMaybe	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
-5	Fconst	SetEnum	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
-5	Fconst	SetStrptr	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
-5	Fconst	SetStrptrMaybe	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
-5	Fconst	ToCstr	0	todo	fconst	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	GetEnum	0	proved	t5a	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	Print	0	proved	t5a	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	ReadStrptrMaybe	0	proved	t5a	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	SetEnum	0	proved	t5a	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	SetStrptr	0	proved	t5a	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	SetStrptrMaybe	0	proved	t5a	named constants of a field: C constants, the name of a value, a value from its name
+5	Fconst	ToCstr	0	proved	t5a	named constants of a field: C constants, the name of a value, a value from its name
 5	Field	Cascdel	0	proved	cascdel	declares the field's Cascdel; its body is the reftype's: Cascdel.llist_after, ptrary_after, thash_after, ptr_after
 5	Field	Cleanup	0	excluded	tier5-triage	Declaration for user-defined cleanup function; declaration of a user-written hook
 5	Field	Concat	0	todo	substr	Generate Concat function if the field is a sourcefield; the source field built from its substr parts

@@ -444,6 +444,16 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Charset  => some .charset
   | _         => none
 
+/-- card `t5a`: one `dmmeta.fconst` record, `fconst:<ctype>.<field>/<name>
+value:<n>`: a name for a value of the field. -/
+structure Fconst where
+  ctype : Ident
+  field : Ident
+  name  : String
+  value : Nat
+  comment : String := ""
+  deriving DecidableEq, Repr, Inhabited, BEq
+
 /-- The ctypes of one schema, **in declaration order**. Order is meaningful:
 a layout-carrying field may only name a ctype declared earlier. -/
 structure Db where
@@ -457,6 +467,8 @@ structure Db where
   read:Y print:Y` record: read from and printed as one ssim line (card
   `ssim-read`). -/
   cfmts  : List Ident := []
+  /-- The `dmmeta.fconst` records, in file order (card `t5a`). -/
+  fconsts : List Fconst := []
   deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace Db
@@ -1355,6 +1367,40 @@ def fieldCNames (d : Db) : List Ident :=
 /-- Every `<ctype>_<field>` in the schema. -/
 def qualNames (d : Db) : List Ident :=
   d.ctypes.flatMap (fun c => c.fields.map (fun f => qualName c.name f.name))
+
+/-! ### card `t5a`: `dmmeta.fconst` -/
+
+/-- The constants of field `owner.f`, in file order. -/
+def fconstsOf (d : Db) (owner f : Ident) : List Fconst :=
+  d.fconsts.filter (fun k => k.ctype == owner && k.field == f)
+
+/-- Every `fconst` against the schema: an integer `Val`/`Pkey` field that is
+not a bit set or a `Bitfld`'s source, of a ctype without a `cfmt`; a value
+within the field's width; a name that is a C identifier's tail, once per
+field. -/
+def checkFconsts (d : Db) : List String :=
+  d.fconsts.flatMap (fun k =>
+    let loc := s!"fconst {k.ctype}.{k.field}/{k.name}"
+    match d.field? k.ctype k.field with
+    | none => [s!"{loc}: no such field"]
+    | some f =>
+      (if f.reftype == .Val || f.reftype == .Pkey then [] else
+        [s!"{loc}: constants of a {f.reftype.name} field are not generated"])
+      ++ (match scalarField d k.ctype k.field with
+          | some .bool | none =>
+            [s!"{loc}: only an integer field (u8, u32, u64) gets constants this round (amc's string constants are const char *)"]
+          | some t => if k.value < 2 ^ bitfldBits t then [] else [s!"{loc}: value {k.value} does not fit in the field"])
+      ++ (if k.name.isEmpty then [s!"{loc}: an empty name"] else [])
+      ++ (if k.name.all (fun c => c.isAlphanum || c == '_') then [] else
+        [s!"{loc}: the name is not made of letters, digits and _"])
+      ++ (if d.bitsetQ k.ctype k.field || d.attrs.any (fun a => match a.data with
+            | .bitfld _ _ c x => c == k.ctype && x == k.field
+            | _ => false) then
+          [s!"{loc}: a bit set or a Bitfld's source gets no constant functions (amc: FieldBitsetQ)"] else [])
+      ++ (if d.cfmts.contains k.ctype then
+          [s!"{loc}: {k.ctype} has a cfmt; reading and printing a named field in the ssim line is not generated this round"]
+          else []))
+  ++ (dups (d.fconsts.map (fun k => s!"{k.ctype}.{k.field}/{k.name}"))).map (fun n => s!"fconst {n}: declared twice")
 
 /-- Violations, empty when the schema is well-formed. Checked against the db
 **with builtins**, so `u32` and friends resolve. -/

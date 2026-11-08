@@ -1218,3 +1218,23 @@ three unverified links in a chain whose middle is machine-checked.
   does not check, and returns `false` after the other indexes were written.
   `Xref.ptrIx`'s `Fit` is the field empty or holding the row, its `Ok` the
   row apart from the owner.
+- `Fconst` (`dmmeta.fconst`, `Gen/Fconst.lean`): the names are
+  `static const T <Owner>_<field>_<name>` in the header (`amc`: a C++ enum
+  `<ns>_<Ctype>_<field>_<name>` with its `_N`); the functions take the
+  row's pointer, the root's address under the root (`amc` takes none there).
+  `GetEnum` returns, and `SetEnum` takes, the field's type (`amc`: the enum).
+  CSubset has no string constants: `ToCstr` writes the first name of the
+  value into the caller's line `uint8_t (*out)[1024]` from `pos` and returns
+  the position after it, `pos` when the value has none (`amc`: a static C
+  string or `NULL`); `Print` does the same with the name or the number
+  (`amc` appends to a `cstring`). `SetStrptrMaybe` compares the span with
+  each name in file order (`amc` switches on the length and the first eight
+  bytes; the same answer, the first constant of a name).
+  `ReadStrptrMaybe` is emitted for every such field (`amc`: only in a ctype
+  with a `cfmt`); its number is decimal, within the field's width, as the
+  ssim reader's. Rejected: string-valued fields (`amc`'s `const char *`
+  constants), `bool`, values other than decimal numbers (`LE_STR…`, C
+  expressions), empty names or names with other than letters, digits and
+  `_`, a bit set or a `Bitfld`'s source (`amc` emits no functions there), a
+  ctype with a `cfmt` (the ssim line would read and print the field by name,
+  `amc`'s behaviour; not generated this round), a name given twice.

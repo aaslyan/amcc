@@ -2524,6 +2524,45 @@ theorem {t}_{nm} : type_of% ({term}) :=
 "
   return out
 
+/-! ### card `t5a`: `Fconst` -/
+
+/-- A field with constants: its prefix in the file. -/
+def fcTag (f : Fconst.Fc) : String := s!"{f.owner}_{f.fld}"
+
+/-- The C names of a field's constant functions. -/
+def fconstFns (f : Fconst.Fc) : List Ident := (Fconst.defs f).map (·.name)
+
+/-- One field's `Fconst` section: `Valid` by `decide`, the lookups, and the
+seven call specifications for this field. -/
+def fconstSection (f : Fconst.Fc) : String := Id.run do
+  let t := fcTag f
+  let mut out := s!"/-! ## `{f.owner}.{f.fld}` (`Fconst`) -/\n\ntheorem fc_{t}_valid : Fconst.Fc.Valid fc_{t} := by decide\n\n"
+  for (op, df) in [("GetEnum", "getEnumDef"), ("SetEnum", "setEnumDef"), ("ToCstr", "toCstrDef"), ("Print", "printDef"),
+      ("SetStrptrMaybe", "setStrptrMaybeDef"), ("SetStrptr", "setStrptrDef")] do
+    out := out ++ s!"theorem fc_{t}_lk_{op} : lookupFun program (fc_{t}.fn {op.quote}) = .ok (Fconst.{df} fc_{t}) := by rfl\n"
+  out := out ++ s!"theorem fc_{t}_lk_ReadStrptrMaybe : lookupFun program (Templates.Ssim.fieldReadName fc_{t}.owner fc_{t}.asFld) =
+    .ok (Fconst.readStrptrMaybeDef fc_{t}) := by rfl
+theorem fc_{t}_lk_u64ok : lookupFun program \"span_parse_u64_ok\" = .ok Amcc.Gen.SpanLib.parseU64OkDef := by rfl
+theorem fc_{t}_lk_u64 : lookupFun program \"span_parse_u64\" = .ok Amcc.Gen.SpanLib.parseU64Def := by rfl
+theorem fc_{t}_lk_put : lookupFun program \"ssim_put_u64\" = .ok Amcc.Gen.SsimLib.putU64Def := by rfl
+
+"
+  let thms : List (String × String) :=
+    [ ("GetEnum", s!"@Fconst.getEnum_spec program fc_{t} fc_{t}_lk_GetEnum"),
+      ("SetEnum", s!"@Fconst.setEnum_spec program fc_{t} fc_{t}_lk_SetEnum"),
+      ("SetStrptrMaybe", s!"@Fconst.setStrptrMaybe_spec program fc_{t} fc_{t}_valid fc_{t}_lk_SetStrptrMaybe"),
+      ("SetStrptr", s!"@Fconst.setStrptr_spec program fc_{t} fc_{t}_valid fc_{t}_lk_SetStrptr fc_{t}_lk_SetStrptrMaybe fc_{t}_lk_SetEnum"),
+      ("ReadStrptrMaybe", s!"@Fconst.readStrptrMaybe_spec program fc_{t} fc_{t}_valid fc_{t}_lk_u64ok fc_{t}_lk_u64 fc_{t}_lk_ReadStrptrMaybe fc_{t}_lk_SetStrptrMaybe"),
+      ("ToCstr", s!"@Fconst.toCstr_spec program fc_{t} fc_{t}_valid fc_{t}_lk_ToCstr"),
+      ("Print", s!"@Fconst.print_spec program fc_{t} fc_{t}_valid fc_{t}_lk_Print fc_{t}_lk_ToCstr fc_{t}_lk_put") ]
+  for (op, term) in thms do
+    out := out ++ s!"/-- `{f.fn op}`: `Fconst` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- **The schema's Lean files**, as (file name, text), named as the modules
 `Amcc.Generated.<Stem>…` this repository builds them as:
 * `<Stem>.lean`: the spec, the schema, the fields, the program, and which
@@ -2554,6 +2593,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool || ix.field.reftype == .Lary || inlaryCounted d ix)
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
   let ssimCs := cfmtCtypes d
+  let fcs := fconstFields d   -- card `t5a`
   let libNames := (p.funs.map (·.name)).filter isLibFun
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
     ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
@@ -2564,6 +2604,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
         if gs.isEmpty then [] else [s!"[{", ".intercalate (gs.map (fun (ix, a) => getOrCreateTerm ix a))}]"])
     ++ ixs.filterMap (cursTerm d)   -- card `cursors`
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
+    ++ fcs.map (fun f => s!"Fconst.defs fc_{fcTag f}")   -- card `t5a`
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
     (if ix.field.reftype == .Rbtree then
@@ -2617,6 +2658,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let sdecls := String.join (ssimCs.map (fun (c, t, fs) =>
     s!"/-- `{c}`'s `cfmt`: the tag and the readable fields. -/\ndef tag_{c} : List UInt8 := {pr t}\n\n" ++
     s!"def fmt_{c} : List Templates.Ssim.Fld := {pr fs}\n\n"))
+  let fdecls := String.join (fcs.map (fun f =>   -- card `t5a`
+    s!"/-- `{f.owner}.{f.fld}`'s `dmmeta.fconst` constants. -/\ndef fc_{fcTag f} : Fconst.Fc := {pr f}\n\n"))
   let numbered := (List.range ps.length).zip ps
   let fieldSpec (x : XrefIx) : Option Nat :=
     numbered.findSome? (fun (k, pf) => if tag pf.ix == tag x.ix then some (k + 1) else none)
@@ -2630,6 +2673,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     (getOrCreateIxs d ixs).map (fun (ix, a) => (ix, "GetOrCreate", "find-or-create", getOrCreateSection ix a))
   let ccov := late.zipIdx.map (fun ((ix, op, what, txt), i) =>
     (ix, op, what, txt, ps.length + xcov.length + scov.length + i + 1))
+  -- card `t5a`: one module per field with constants, last
+  let fcov := fcs.zipIdx.map (fun (f, i) => (f, ps.length + xcov.length + scov.length + ccov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
@@ -2639,6 +2684,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       |>.orElse (fun _ => ccov.findSome? (fun (ix, op, _, _, k) => if f == ix.ctx.fn op then some k else none))
       -- card `tier5-triage`: a presence mask's member functions, in the mask's module
       |>.orElse (fun _ => numbered.findSome? (fun (k, pf) => if (pmaskFns d pf).contains f then some (k + 1) else none))
+      |>.orElse (fun _ => fcov.findSome? (fun (fc, k) => if (fconstFns fc).contains f then some k else none))   -- card `t5a`
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -2685,7 +2731,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ decls ++ xdecls ++ sdecls ++
+" ++ decls ++ xdecls ++ sdecls ++ fdecls ++
 s!"/-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := {pr p.structs}
 
@@ -2696,7 +2742,7 @@ def program : Program :=
   \{ structs := structs
   , globals := {pr p.globals}
   , funs :=
-      {" ++\n      ".intercalate funText} }
+      {" ++\n      ".intercalate funText}{if p.consts.isEmpty then "" else s!"\n  , consts := {pr p.consts}"} }
 
 /-! ## Every generated function
 
@@ -2820,11 +2866,29 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ txt ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let fspecs := fcov.map (fun (f, k) =>   -- card `t5a`
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
+import Amcc.Gen.FconstProof
+
+/-!
+# `{stem}`: `{f.owner}.{f.fld}`'s named values (`Fconst`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ fconstSection f ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + fcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ fspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

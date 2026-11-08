@@ -1233,3 +1233,32 @@ ctype's fields (all but a `Base` and the masks, in order) owns bit `k` (a
 | `Pmask.presentQ_spec` | `<O>_<m>_<nm>Q(o)` | `s.testBit bit` | unchanged |
 | `Pmask.setPresent_spec` | `<O>_<m>_Set<nm>(o)` | — | the mask `s ||| 2^bit` |
 | `Pmask.getBit_spec` | `<O>_<m>_<nm>_GetBit()` | `bit` (as `u32`) | unchanged |
+
+## `Fconst`: the named values of a field (`Amcc.Gen.Fconst`, `Amcc/Gen/Fconst.lean`, `FconstProof.lean`; card `t5a`)
+
+`dmmeta.fconst fconst:<ctype>.<field>/<name> value:<n>` on an integer `Val`
+or `Pkey` field (`u8`, `u32`, `u64`; width `W`) names the value `n`. The
+names become `static const T <Owner>_<field>_<name> = n;` in the header
+(`Program.consts`), and the field gets seven functions over a row pointer
+(`row`; under the root, the root's address). An `Fc` holds the owner, the
+field, its type and the constants `cs` (name bytes, value) in file order;
+`Valid` (by `decide` per field): an integer type, every value below `2^W`,
+every name not empty. The field of the row at `o` holds `enc ty v`.
+
+Model: `nameOf cs v` is the first name of `v`, `valOf cs w` the value of the
+first constant named `w`, `printM cs v` the name or `decStr v`,
+`readM f w` the name's value or the decimal number within `W` bits.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `getEnum_spec` | `GetEnum(row)` | the field | unchanged |
+| `setEnum_spec` | `SetEnum(row, v)` | — | the field `v` |
+| `setStrptrMaybe_spec` | `SetStrptrMaybe(row, s)` | `true` when `valOf cs s = some k` | the field `enc ty k`; unchanged and `false` otherwise |
+| `setStrptr_spec` | `SetStrptr(row, s, dflt)` | — | the field `enc ty k`, or `dflt` |
+| `readStrptrMaybe_spec` | `<Owner>_<field>_ReadStrptrMaybe(row, s)` | `true` when `readM f s = some k` | as `SetStrptrMaybe` with `readM` |
+| `toCstr_spec` | `ToCstr(row, out, pos)` | `pos + len` of `(nameOf cs v).getD []` | the line `wr bs pos name`; nothing written without a name |
+| `print_spec` | `Print(row, out, pos)` | `pos + len` of `printM cs v` | the line `wr bs pos (printM cs v)` |
+
+`s` is the bytes `a … a + n - 1` of an array at `P` (`win bs a n`); the line
+`out` is a `u8` array at `Q`, `pos` plus what is written within it; only the
+line is written by `ToCstr` and `Print`.
