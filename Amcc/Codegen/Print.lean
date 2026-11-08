@@ -503,6 +503,12 @@ a program prints as before (local change). -/
 def hostProtos (p : Program) : String :=
   if p.hosts.isEmpty then "" else String.join (p.hosts.map hostProto) ++ "\n"
 
+/-- card `t5a`: a named constant, `static const T name = v;`. -/
+def constDef (c : ConstDef) : String :=
+  let t : ScalarTy := match c.val with
+    | .u8 _ => .u8 | .u32 _ => .u32 | .u64 _ => .u64 | .bool _ => .bool
+  s!"static const {scalarTy t} {c.name} = {lit c.val};"
+
 /-- One translation unit, in declaration order — which obligations 2 and 4
 made a topological order, so no forward declarations are needed. -/
 def program (p : Program) : String :=
@@ -547,6 +553,7 @@ def header (name : String) (p : Program) : String :=
     ++ spanHeader p
     ++ trapProto p
     ++ String.join (p.structs.map (fun sd => structDef sd ++ "\n"))
+    ++ String.join (p.consts.map (fun c => constDef c ++ "\n"))
     ++ String.join (p.globals.map (fun g => globalExtern g ++ "\n"))
     ++ String.join (p.ro.map (fun g => roGlobalExtern g ++ "\n"))
     ++ String.intercalate "\n" (p.funs.map funProto)

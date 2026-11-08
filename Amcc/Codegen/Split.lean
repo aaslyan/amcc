@@ -70,7 +70,7 @@ def defs (p : Program) : List Decl :=
 /-- **The split.** A partition of the definitions, plus the mirroring that
 gives the header its `extern`s and prototypes. -/
 def split (p : Program) : Program × Program :=
-  ( { structs := p.structs, globals := p.globals, funs := p.funs, ro := p.ro }
+  ( { structs := p.structs, globals := p.globals, funs := p.funs, ro := p.ro, consts := p.consts }
   , { structs := [],        globals := p.globals, funs := p.funs, ro := p.ro } )
 
 /-- The header half. -/

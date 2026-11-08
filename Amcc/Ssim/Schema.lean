@@ -125,6 +125,8 @@ structure Raw where
   /-- card `t5c`: `dmmeta.ccmp` records and `dmmeta.chash` ctypes. -/
   ccmps : List Dmmeta.Ccmp := []
   chashes : List Ident := []
+  /-- `dmmeta.fconst` records (card `t5a`). -/
+  fconsts : List Dmmeta.Fconst := []
   deriving Inhabited
 
 /-- A builtin is not a declarable ctype: `Db.withBuiltins` supplies `u32`,
@@ -333,6 +335,18 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
       .error s!"dmmeta.chash {c}: only hashtype:CRC32 is generated"
     else if r.chashes.contains c then .error s!"dmmeta.chash {c}: declared twice"
     else .ok { r with chashes := r.chashes ++ [c] }
+  -- card `t5a`: `fconst:<ctype>.<field>/<name>`, a decimal `value:`
+  | "dmmeta.fconst" =>
+    let key ← need t "fconst"
+    match key.splitOn "/" with
+    | [q, name] =>
+      let (ctype, field) ← splitQual q
+      let v ← need t "value"
+      match digitsToNat? v.toList with
+      | some n => .ok { r with fconsts := r.fconsts ++ [{ ctype, field, name, value := n
+                                                        , comment := (t.get? "comment").getD "" }] }
+      | none => .error s!"fconst {key}: value:{v} is not a decimal number (only decimal values are generated)"
+    | _ => .error s!"fconst {key}: expected <ctype>.<field>/<name>"
   | "amcc.root" =>
     let n ← need t "ctype"
     match r.root with
@@ -369,6 +383,8 @@ def assemble (r : Raw) : Except String Db := do
     if !r.ctypes.contains c.ctype then throw s!"dmmeta.ccmp: ctype {c.ctype} is not declared"
   for c in r.chashes do
     if !r.ctypes.contains c then throw s!"dmmeta.chash: ctype {c} is not declared"
+  for k in r.fconsts do
+    if !r.ctypes.contains k.ctype then throw s!"fconst {k.ctype}.{k.field}/{k.name}: ctype {k.ctype} is not declared"
   .ok { ctypes := r.ctypes.map (fun n =>
           { name := n
           , fields := (r.fields.filter (fun cf => cf.1 == n)).map Prod.snd
@@ -377,7 +393,8 @@ def assemble (r : Raw) : Except String Db := do
       , root   := r.root
       , cfmts  := r.cfmts
       , ccmps  := r.ccmps     -- card `t5c`
-      , chashes := r.chashes }
+      , chashes := r.chashes
+      , fconsts := r.fconsts }
 
 /-- **Located tuples into a schema.** Record-level rejections are prefixed
 with the line they came from; the whole-file conditions `assemble` checks are
@@ -439,6 +456,11 @@ def ccmpTuple (c : Dmmeta.Ccmp) : Tuple :=
 
 def chashTuple (c : Ident) : Tuple :=
   { head := "dmmeta.chash", attrs := [⟨"ctype", c⟩, ⟨"hashtype", "CRC32"⟩, ⟨"comment", ""⟩] }
+/-- card `t5a` -/
+def fconstTuple (k : Dmmeta.Fconst) : Tuple :=
+  { head := "dmmeta.fconst"
+  , attrs := [⟨"fconst", k.ctype ++ "." ++ k.field ++ "/" ++ k.name⟩, ⟨"value", toString k.value⟩,
+              ⟨"comment", k.comment⟩] }
 
 def ofDb (d : Db) : List Tuple :=
   d.ctypes.map ctypeTuple
@@ -446,6 +468,7 @@ def ofDb (d : Db) : List Tuple :=
     ++ d.attrs.map attrTuple
     ++ d.cfmts.map cfmtTuple
     ++ d.ccmps.map ccmpTuple ++ d.chashes.map chashTuple   -- card `t5c`
+    ++ d.fconsts.map fconstTuple
     ++ (match d.root with | none => [] | some n => [rootTuple n])
 
 /-- **A schema as ssim text.** -/

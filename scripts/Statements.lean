@@ -244,8 +244,15 @@ def t5cSpecs : List Name :=
    ``Amcc.Gen.Sort.lt_spec, ``Amcc.Gen.Sort.swap_spec, ``Amcc.Gen.Sort.rotleft_spec, ``Amcc.Gen.Sort.sortedQ_spec,
    ``Amcc.Gen.Sort.intInsertionSort_spec, ``Amcc.Gen.Sort.sort_spec]
 
+/-- card `t5a`: `Fconst`'s call specifications (`Gen/FconstProof.lean`). -/
+def t5aSpecs : List Name :=
+  [``Amcc.Gen.Fconst.getEnum_spec, ``Amcc.Gen.Fconst.setEnum_spec, ``Amcc.Gen.Fconst.setStrptrMaybe_spec,
+   ``Amcc.Gen.Fconst.setStrptr_spec, ``Amcc.Gen.Fconst.readStrptrMaybe_spec, ``Amcc.Gen.Fconst.toCstr_spec,
+   ``Amcc.Gen.Fconst.print_spec]
+
 def isSpec (n : Name) : Bool :=
   t5cSpecs.contains n ||   -- card `t5c`
+  t5aSpecs.contains n ||   -- card `t5a`
   tier4Specs.contains n ||   -- card `tier4`
   tier3LastSpecs.contains n ||   -- card `tier3-last`
   tier5TriageSpecs.contains n ||   -- card `tier5-triage`

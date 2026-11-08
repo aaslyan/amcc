@@ -39,6 +39,9 @@ inductive Arg where
   /-- A span of `off … off + len - 1` of the byte array field `f` of handle
   `h` (card `smallstr-strptr`). -/
   | span (k : Nat) (f : Ident) (off len : Nat)
+  /-- card `t5a`: the address of the byte array field `f` of handle `h`, as a
+  line `uint8_t (*out)[N]` (`Fconst.ToCstr`, `Print`). -/
+  | bytes (k : Nat) (f : Ident)
   deriving Repr, Inhabited
 
 inductive Op where
@@ -57,6 +60,7 @@ def Arg.render : Arg → String
   | .h k => s!"h{k}"
   | .null => "null"
   | .span k f o n => s!"@{k}.{f}.{o}.{n}"
+  | .bytes k f => s!"&{k}.{f}"   -- card `t5a`
 
 def Op.render : Op → String
   | .call f as => " ".intercalate (["call", f] ++ as.map Arg.render)
@@ -145,6 +149,17 @@ def St.argVal (st : St) : ValTy → Arg → Option Value
         | none => none
       | _ => none
     else none
+  -- card `t5a`: a row's byte array as a line
+  | .ptr (.arr (.scalar .u8) n), .bytes k f =>
+    if k < st.hs.size && st.live[k]! then
+      match st.hs[k]!.v with
+      | .ptr P =>
+        let Q : Path := { P with steps := P.steps ++ [.fld f] }
+        match bytesAt st.m Q with
+        | some bs => if bs.length == n then some (.ptr Q) else none
+        | none => none
+      | _ => none
+    else none
   | _, _ => none
 
 /-- Mark the handles whose block the memory no longer holds. -/
@@ -200,7 +215,8 @@ every function but the two copies. -/
 def strptrOracle (fd : FunDef) (m m' : Mem) (vs : List Value) : Bool :=
   let isSet := endsWith fd.name "_SetStrptr"
   let isAdd := endsWith fd.name "_AddStrptr"
-  if !(isSet || isAdd) then true
+  -- card `t5a`: `Fconst`'s `SetStrptr(row, s, dflt)` is not a string copy
+  if !(isSet || isAdd) || fd.params.length == 3 then true
   else
     match fd.params, vs with
     | [(_, .ptr (.strct owner)), _], [.ptr P, .span Q o n] =>
@@ -538,6 +554,10 @@ structure Info where
   /-- card `cursors`: each cursor's prefix `<Owner>_<f>_<k>` and the types of
   `Reset`'s arguments after the cursor (the owner, or none under the root). -/
   curs : List (Ident × List ValTy × Ident) := []
+  /-- card `t5a`: a constant field's name readers and the lengths worth
+  drawing (its names', a few digits): their spans are drawn near the start
+  of a line, where `ToCstr` and `Print` write. -/
+  fspans : List (Ident × List Nat) := []
 
 /-- card `cursors`: the cursors of a program: a `<pre>_Reset` whose first
 parameter points at the struct `<pre>`. -/
@@ -600,7 +620,10 @@ def info (d0 : Dmmeta.Db) (p : Program) : Info :=
       match t with
       | .arr (.scalar .u8) k => some (sd.name, f, k)
       | _ => none))
-  , curs := cursorsOf p }
+  , curs := cursorsOf p
+  , fspans := (fconstFields d).flatMap (fun fc =>
+      let ls := (fc.cs.map (·.1.length) ++ [1, 2, 3]).eraseDups
+      [fc.fn "SetStrptrMaybe", fc.fn "SetStrptr", Templates.Ssim.fieldReadName fc.owner fc.asFld].map (·, ls)) }
 
 def weight (faults : Bool) (f : String) : Nat :=
   -- with faults injected, a pool's trapping `Alloc` ends the run at its first
@@ -668,6 +691,20 @@ def drawSpan (inf : Info) (st : St) (r : Rng) : Rng × Arg :=
       let (r, n) := r.next (k - o + 1)
       (r, .span h f o n)
 
+/-- card `t5a`: a line argument: a live row's byte array of the line's length. -/
+def drawBytes (inf : Info) (st : St) (r : Rng) (n : Nat) : Rng × Arg :=
+  let cands := inf.bytes.flatMap (fun (s, f, k) => if k == n then (st.ofStruct s).map (fun h => (h, f)) else [])
+  if cands.isEmpty then (r, .null)
+  else
+    let (r, i) := r.next cands.length
+    let (h, f) := cands[i]!
+    (r, .bytes h f)
+
+/-- A line parameter, `uint8_t (*)[n]`. -/
+def lineLen? : ValTy → Option Nat
+  | .ptr (.arr (.scalar .u8) n) => some n
+  | _ => none
+
 def pickWeighted (faults : Bool) (r : Rng) (fs : List FunDef) (often : List Ident := []) : Rng × Option FunDef :=
   let w := fun f => if often.contains f then 6 else weight faults f
   let total := fs.foldl (fun a f => a + w f.name) 0
@@ -701,7 +738,10 @@ def drawOp (faults : Bool) (inf : Info) (st : St) (r : Rng) : Rng × Option Op :
     | none => (r, none)
     | some fd =>
       let (r, as) := fd.params.foldl (fun (r, as) (_, t) =>
-        let (r, a) := if t == .span then drawSpan inf st r else drawArg st r t
+        let (r, a) := if t == .span then drawSpan inf st r else
+          match lineLen? t with   -- card `t5a`
+          | some n => drawBytes inf st r n
+          | none => drawArg st r t
         (r, as ++ [a])) (r, [])
       -- a string hash's `Find`: half the time, a row's key
       let (r, as) : Rng × List Arg := match inf.skeys.find? (fun x => x.1 == fd.name), as with
@@ -718,6 +758,31 @@ def drawOp (faults : Bool) (inf : Info) (st : St) (r : Rng) : Rng × Option Op :
               | _ => 0
             (r, [Arg.span hs[i]! k 0 cnt])
         | _, _ => (r, as)
+      -- card `t5a`: a name reader's span, two in three near a line's start
+      let (r, as) : Rng × List Arg := match inf.fspans.find? (fun x => x.1 == fd.name) with
+        | some (_, ls) =>
+          let (r, z) := r.next 3
+          if z == 0 || ls.isEmpty then (r, as) else
+          let (r, o) := r.next 4
+          let (r, i) := r.next ls.length
+          let own : Option Nat := match as with
+            | .h k :: _ => if k < st.hs.size then some k else none
+            | _ => none
+          (r, as.map (fun a => match a with
+            | .span j f _ _ =>
+              match own with
+              | some k => if j < st.hs.size && st.hs[k]!.s == st.hs[j]!.s then .span k f o ls[i]! else .span j f o ls[i]!
+              | none => .span j f o ls[i]!
+            | a => a))
+        | none => (r, as)
+      -- card `t5a`: `ToCstr` and `Print` write two in three into the row's
+      -- own line, near its start
+      let (r, as) : Rng × List Arg := match as with
+        | [.h k, .bytes j f, .num pos] =>
+          let (r, z) := r.next 3
+          if z == 0 || k ≥ st.hs.size || j ≥ st.hs.size || st.hs[k]!.s != st.hs[j]!.s then (r, as)
+          else let (r, o) := r.next 4; (r, [.h k, .bytes k f, .num (if pos < 4 then pos else o)])
+        | _ => (r, as)
       -- one copy in three reads the row's own array (aliasing)
       let (r, z) := r.next 3
       let as := match as with
@@ -914,6 +979,7 @@ def cTy : ValTy → String
 def parseArg (i : Nat) : ValTy → String
   | .ptr (.strct s) => s!"(struct {s} *)arg_ptr(tok[{i}])"
   | .span => s!"arg_span(tok[{i}])"
+  | .ptr (.arr (.scalar .u8) _) => s!"arg_bytes(tok[{i}])"   -- card `t5a`
   | .ptr (.arr _ _) => s!"arg_ptr(tok[{i}])"   -- card `tier3-last`
   | .scalar .bool => s!"(bool)(strtoull(tok[{i}], NULL, 10) != 0)"
   | t => s!"({cTy t})strtoull(tok[{i}], NULL, 10)"
@@ -950,10 +1016,24 @@ def spanHelpers (inf : Info) : String :=
   sscanf(t, \"@%d.%63[^.].%u.%u\", &h, f, &o, &n);
 {cases}  amcc_span z = \{ NULL, 0 }; return z;
 }
-static void put_span(amcc_span s) \{
+static __attribute__((unused)) void put_span(amcc_span s) \{
   printf(\"span %u:\", (unsigned)s.n);
   for (uint32_t i = 0; i < s.n; i++) printf(i ? \",%u\" : \"%u\", (unsigned)s.p[i]);
   printf(\"\\n\");
+}
+"
+
+/-- card `t5a`: line arguments, when a function takes one: `&h.f` is the
+address of `H[h]->f`. -/
+def bytesHelper (inf : Info) : String :=
+  if !inf.funs.any (fun fd => fd.params.any (fun (_, t) => (lineLen? t).isSome)) then ""
+  else
+    let cases := String.join (inf.bytes.map (fun (s, f, _) =>
+      s!"  if (!strcmp(T[h], \"{s}\") && !strcmp(f, \"{f}\")) return &((struct {s} *)H[h])->{f};\n"))
+    s!"static void *arg_bytes(const char *t) \{
+  int h = 0; char f[64] = \"\";
+  sscanf(t, \"&%d.%63s\", &h, f);
+{cases}  return NULL;
 }
 "
 
@@ -1007,7 +1087,7 @@ static void put_ptr(const void *p, const char *t) \{
   if (!p) \{ puts(\"null\"); return; }
   printf(\"h%d\\n\", ptr_h(p, t));
 }
-{spanHelpers inf}
+{spanHelpers inf}{bytesHelper inf}
 int main(int argc, char **argv) \{
   (void)arg_ptr; (void)put_ptr;  /* a schema may hand no pointer in or out */
   (void)ptr_h;

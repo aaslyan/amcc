@@ -1,0 +1,24 @@
+dmmeta.ctype  ctype:Db     comment:"Root: a mode, a line to print into, a pool of orders"
+dmmeta.ctype  ctype:Order  comment:"An order: a side, a state and a kind, each with named values"
+
+dmmeta.field  field:Db.mode        arg:u8     reftype:Val     comment:"A mode under the root"
+dmmeta.field  field:Db.line        arg:u8     reftype:Inlary  comment:"The line ToCstr and Print write into"
+dmmeta.field  field:Db.order_pool  arg:Order  reftype:Tpool   comment:"Orders"
+
+dmmeta.field  field:Order.side   arg:u8   reftype:Val     comment:"Buy or sell"
+dmmeta.field  field:Order.state  arg:u32  reftype:Val     comment:"Two names for one value"
+dmmeta.field  field:Order.kind   arg:u64  reftype:Val     comment:"Names longer than eight bytes, a value past 2^63"
+
+dmmeta.inlary  field:Db.line  min:1024  max:1024  comment:""
+
+dmmeta.fconst  fconst:Db.mode/off             value:0                     comment:""
+dmmeta.fconst  fconst:Db.mode/on              value:1                     comment:""
+dmmeta.fconst  fconst:Order.side/buy          value:1                     comment:"Buy"
+dmmeta.fconst  fconst:Order.side/sell         value:2                     comment:"Sell"
+dmmeta.fconst  fconst:Order.state/new         value:0                     comment:""
+dmmeta.fconst  fconst:Order.state/filled      value:3                     comment:""
+dmmeta.fconst  fconst:Order.state/done        value:3                     comment:"A second name for 3"
+dmmeta.fconst  fconst:Order.kind/limit        value:7                     comment:""
+dmmeta.fconst  fconst:Order.kind/market_on_close  value:18000000000000000000  comment:""
+
+amcc.root  ctype:Db  comment:""

@@ -539,6 +539,14 @@ structure HostDecl where
   ret    : Option ValTy
   deriving DecidableEq, Repr, Inhabited
 
+/-- card `t5a`: a named constant, `static const T name = v;` in the header,
+for the client's C (`dmmeta.fconst`). No function reads it: the generated
+code writes the value as a literal, so it has no semantics of its own. -/
+structure ConstDef where
+  name : Ident
+  val  : Lit
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A whole translation unit.
 
 Order is meaningful in all three lists: it is what makes struct nesting and
@@ -553,6 +561,8 @@ structure Program where
   /-- Read-only globals (`Root.ro`), filled by the kernel before the first
   verified call and never written by verified code. -/
   ro      : List GlobalDef := []
+  /-- Named constants (card `t5a`), printed in the header only. -/
+  consts  : List ConstDef := []
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Signed-word operator helpers (`cs_*`)

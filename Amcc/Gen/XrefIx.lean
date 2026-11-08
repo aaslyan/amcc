@@ -170,7 +170,7 @@ def llistIx (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .
   wnR _ h := h
   uniqKey := none
   find := fun _ h => nomatch h
-  fitTriv := fun _ => trivial
+  fitTriv := fun _ _ => trivial
 
 end llist
 
@@ -424,7 +424,7 @@ def rbtreeIx (p : Program) (key : Path → Nat) (hv : t.Valid) (hok : TreeNamesO
     rcases h with h | h | h | h | h | h | h <;> simp [h]
   uniqKey := none
   find := fun _ h => nomatch h
-  fitTriv := fun _ => trivial
+  fitTriv := fun _ _ => trivial
 
 end rbtree
 
@@ -878,7 +878,7 @@ def thashNuIx (p : Program) (hv : t.Valid) (hnu : t.uniq = false) {harg : Expr}
   wnR := thashG_wnR t
   uniqKey := none
   find := fun _ h => nomatch h
-  fitTriv := fun _ => trivial
+  fitTriv := fun _ _ => trivial
 
 end thashG
 
@@ -1014,7 +1014,7 @@ def ptraryIx (p : Program) (hv : t.Valid) (hu : t.uniq = true)
   wnR _ h := h
   uniqKey := none
   find := fun _ h => nomatch h
-  fitTriv := fun _ => trivial
+  fitTriv := fun _ _ => trivial
 
 end ptrary
 
@@ -1131,7 +1131,7 @@ def ptraryHIx (p : Program) (hv : t.Valid)
   wnR _ h := h
   uniqKey := none
   find := fun _ h => nomatch h
-  fitTriv := fun _ => trivial
+  fitTriv := fun _ _ => trivial
 
 end ptraryH
 
@@ -1139,8 +1139,10 @@ end ptraryH
 
 A `Ptr` under an xref as an index: the view is the list of at most one row
 (`Ptr.Rep`); `XrefMaybe` calls `InsertMaybe`, whose answer is `true` when the
-field is empty, which `Ok` asks for (the view `[]`) together with the row
-being apart from the owner. A ready row has its flag clear. -/
+field is empty or holds the row. card `t5a`: that is `Fit`, which
+`XrefMaybe` checks first with `Get()` (as a unique hash with `Find`), so a
+full `Ptr` stops the call before any index is written; `Ok` asks only for the
+row to be apart from the owner. A ready row has its flag clear. -/
 
 section ptr
 open Amcc.Gen.Ptr
@@ -1159,7 +1161,8 @@ theorem ptr_fld {m m' : Mem} {o : Path}
 /-- **A `Ptr` under an xref as an index.** -/
 def ptrIx (p : Program) (hv : Ptr.Valid c)
     (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Ptr.insertMaybeDef c))
-    (hlkR : lookupFun p (c.fn "Remove") = .ok (Ptr.removeDef c)) : IxSpec p c where
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (Ptr.removeDef c))
+    (hlkG : lookupFun p (c.fn "Get") = .ok (Ptr.getDef c)) : IxSpec p c where
   V := List Path
   Rep := Ptr.Rep c
   mem v q := q ∈ v
@@ -1171,15 +1174,21 @@ def ptrIx (p : Program) (hv : Ptr.Valid c)
   rn := [Ptr.inF c]
   aux _ _ _ := False
   Ready m _ _ q := rdP m q (Ptr.inF c) = some (.bool false)
-  Fit _ _ _ _ := True
-  Ok o v q := v = [] ∧ Sep o q
+  Fit _ _ v q := v = [] ∨ v = [q]
+  Ok o _ q := Sep o q
   insOp := "InsertMaybe"
   insRet := some (.bool true)
   kIns := 0
   kRem := 0
   kFind := 0
   insert := by
-    intro m o v q d _ hown hr hrdy _ ⟨hv0, hsep⟩
+    intro m o v q d _ hown hr hrdy hfit hsep
+    have hv0 : v = [] := by
+      rcases hfit with h | rfl
+      · exact h
+      · have h1 := (hr.2.2 q (List.mem_singleton_self _)).1
+        have h2 : rdP m q (Ptr.inF c) = some (.bool false) := hrdy
+        rw [h2] at h1; cases h1
     subst hv0
     have hq1 : (rdP (wrP m o c.fld (.ptr q)) q (Ptr.inF c)).isSome := by
       simp only [rdP]; rw [readMem_wrP_of (field_apart hv hsep)]; exact isSome_of_rdP hrdy
@@ -1222,7 +1231,7 @@ def ptrIx (p : Program) (hv : Ptr.Valid c)
     show rdP m' q (Ptr.inF c) = _
     unfold rdP at h ⊢
     rw [hag _ (Or.inl ⟨q, Ptr.inF c, rfl, List.mem_singleton_self _, rfl⟩)]; exact h
-  fitReads := fun _ _ _ _ => trivial
+  fitReads := fun _ _ h _ => h
   auxReads := fun _ _ => Iff.rfl
   auxPtr := fun _ _ h => h.elim
   repReadable := by
@@ -1246,7 +1255,17 @@ def ptrIx (p : Program) (hv : Ptr.Valid c)
   wnR _ h := h
   uniqKey := none
   find := fun _ h => nomatch h
-  fitTriv := fun _ => trivial
+  getChk := true
+  get := by
+    intro m o v q d _ hown hr _
+    refine ⟨encV v, get_spec hlkG hown hr.1 (d + 0), ?_, ?_⟩
+    · match v, hr.2.1 with
+      | [], _ => simp [encV]
+      | [x], _ => simp [encV]
+    · match v with
+      | [] => exact Or.inl rfl
+      | x :: _ => exact Or.inr ⟨x, rfl⟩
+  fitTriv := fun _ h => nomatch h
 
 end ptr
 
