@@ -201,7 +201,15 @@ def cursorsSpecs : List Name :=
    ``Amcc.Gen.ThashC.G.tScan_spec, ``Amcc.Gen.ThashC.G.tReset_spec, ``Amcc.Gen.ThashC.G.tValidQ_spec,
    ``Amcc.Gen.ThashC.G.tAccess_spec, ``Amcc.Gen.ThashC.G.tNext_spec, ``Amcc.Gen.ThashC.G.tkeeps]
 
+/-- card `tier4`: the `Rbtree`'s (an `Atree`'s) cursor and `Cascdel`
+(`Gen/RbtreeRest.lean`; its `rep_*` are caught by their prefix), and
+`Charset.Match` (`Gen/CharsetProof.lean`). -/
+def tier4Specs : List Name :=
+  [``Amcc.Gen.Rbtree.rReset_spec, ``Amcc.Gen.Rbtree.rNext_spec, ``Amcc.Gen.Rbtree.rkeeps,
+   ``Amcc.Gen.Cascdel.rbtree_after, ``Amcc.Gen.Charset.match_spec]
+
 def isSpec (n : Name) : Bool :=
+  tier4Specs.contains n ||   -- card `tier4`
   ssimArraysSpecs.contains n ||   -- card `ssim-arrays`
   tier3SmallSpecs.contains n ||   -- card `tier3-small`
   cursorsSpecs.contains n ||   -- card `cursors`

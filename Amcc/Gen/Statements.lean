@@ -65,7 +65,10 @@ def rbtreeOps : List (String × String × Bool) :=
   , ("Next", "Rbtree.nextDef T.c", false), ("Prev", "Rbtree.prevDef T.c", false)
   , ("InTreeQ", "Rbtree.inTreeQDef T.c", false), ("N", "Rbtree.nDef T.c", false)
   , ("EmptyQ", "Rbtree.emptyQDef T.c", false), ("FirstGe", "Rbtree.firstGeDef T.c T.kt", false)
-  , ("Find", "Rbtree.findDef T.c T.key T.kt", false) ]
+  , ("Find", "Rbtree.findDef T.c T.key T.kt", false)
+  -- card `tier4`: the rest of `amc`'s `Atree` API
+  , ("ElemLt", "Rbtree.elemLtDef T.c T.key", false), ("RemoveFirst", "Rbtree.removeFirstDef T.c", false)
+  , ("LastLt", "Rbtree.lastLtDef T.c T.kt", false), ("RemoveAll", "Rbtree.removeAllDef T.c", false) ]
 
 /-- The tree functions `Rbtree.treeNamesOk` takes, in its order. -/
 def rbtreeTree : List String :=
@@ -81,7 +84,12 @@ def rbtreeSpecs : List (String × String × List String) :=
   , ("First", "rep_first", ["First"]), ("Last", "rep_last", ["Last"]), ("N", "rep_n", ["N"])
   , ("EmptyQ", "rep_emptyQ", ["EmptyQ"]), ("Next", "rep_next", ["Next"]), ("Prev", "rep_prev", ["Prev"])
   , ("InTreeQ", "rep_inTreeQ", ["InTreeQ"])
-  , ("FirstGe", "rep_firstGe", ["!V", "!N", "FirstGe"]), ("Find", "rep_find", ["!V", "!N", "Find"]) ]
+  , ("FirstGe", "rep_firstGe", ["!V", "!N", "FirstGe"]), ("Find", "rep_find", ["!V", "!N", "Find"])
+  -- card `tier4`
+  , ("ElemLt", "rep_elemLt", ["ElemLt"])
+  , ("RemoveFirst", "rep_removeFirst", ["!V", "!N", "RemoveImpl", "Remove", "RemoveFirst"])
+  , ("LastLt", "rep_lastLt", ["!V", "!N", "LastLt"])
+  , ("RemoveAll", "rep_removeAll", ["!V", "!N", "RemoveImpl", "Remove", "RemoveFirst", "RemoveAll"]) ]
 
 /-- `Tpool`'s call specifications: the theorem, and its arguments after the
 field (`!Z`: `ZOk`, `!N`: `NextIn`, `!S`: the structs, else a lookup). -/
@@ -412,6 +420,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
           ("Remove", s!"Ptr.removeDef ctx_{t}", false)] else [])⟩
     -- card `tier3-small`
     | .Bitfld => some ⟨ix, .Bitfld, [("Get", s!"Bitfld.getDef bf_{t}", false), ("Set", s!"Bitfld.setDef bf_{t}", false)]⟩
+    -- card `tier4`
+    | .Charset => some ⟨ix, .Charset, [("Match", s!"Charset.matchDef ctx_{t} cs_{t}", false)]⟩
     | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
@@ -815,6 +825,30 @@ theorem {t}_{op} : type_of% ({term}) :=
   out := out ++ s!"/-- `{ix.ctx.fn "Set"}` writes the source field alone: `Bitfld.set_writes` for this field. -/
 theorem {t}_SetWrites : type_of% (@Bitfld.set_writes bf_{t}) :=
   @Bitfld.set_writes bf_{t}
+
+"
+  return out
+
+/-! ### card `tier4`: a `Charset` -/
+
+/-- One `Charset` field's section: the runs its expression names (by
+`decide`, from `Dmmeta.charsetRuns`), their bounds, the lookup, and
+`Charset.match_spec` for this field. -/
+def charsetSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Charset`) -/\n\n"
+  if let some (e, r, _) := charsetOf d ix then
+    out := out ++ s!"/-- The runs are what the expression names. -/
+theorem {t}_runs : Dmmeta.charsetRuns {e.quote}.toList {r} = some cs_{t} := by decide
+
+"
+  out := out ++ s!"theorem {t}_fits : Charset.Fits cs_{t} := by decide\n\n"
+  out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
+  let term := s!"@Charset.match_spec ctx_{t} cs_{t} program {t}_lk_Match {t}_fits"
+  out := out ++ s!"/-- `{ix.ctx.fn "Match"}`: `Charset.match_spec` for this field. -/
+theorem {t}_Match : type_of% ({term}) :=
+  {term}
 
 "
   return out
@@ -1371,6 +1405,10 @@ def cursFuns (d : Dmmeta.Db) (ix : Indexed) : List (String × String × String �
     | .Llist => [("curs", false), ("delcurs", true)].flatMap (fun (k, del) =>
         [ (k, "Reset", s!"Curs.lResetDef @C {k.quote} {del}", false), (k, "ValidQ", s!"Curs.lValidQDef @C {k.quote}", false)
         , (k, "Access", s!"Curs.lAccessDef @C {k.quote}", false), (k, "Next", s!"Curs.lNextDef @C {k.quote} {del}", false) ])
+    -- card `tier4`: the list cursor on an `Rbtree`'s threaded list (`curs` only)
+    | .Rbtree =>
+        [ ("curs", "Reset", "Curs.lResetDef @C \"curs\" false", false), ("curs", "ValidQ", "Curs.lValidQDef @C \"curs\"", false)
+        , ("curs", "Access", "Curs.lAccessDef @C \"curs\"", false), ("curs", "Next", "Curs.lNextDef @C \"curs\" false", false) ]
     | .Thash =>
       [ ("curs", "Scan", "Curs.tScanDef @C \"curs\"", true), ("curs", "Reset", "Curs.tResetDef @C \"curs\"", false)
       , ("curs", "ValidQ", "Curs.lValidQDef @C \"curs\"", false), ("curs", "Access", "Curs.lAccessDef @C \"curs\"", false)
@@ -1400,9 +1438,10 @@ def cursSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
     | .Ptrary => if isHeapPtrary d ix then s!"ph_{t}" else s!"pa_{t}"
     | .Bheap => s!"bh_{t}"
     | .Thash => thashG
+    | .Rbtree => s!"tr_{t}"   -- card `tier4`
     | _ => s!"ctx_{t}"
   let C := match ix.field.reftype with
-    | .Ptrary | .Bheap | .Thash => s!"{who}.c"
+    | .Ptrary | .Bheap | .Thash | .Rbtree => s!"{who}.c"
     | _ => who
   let mut out := s!"/-! ### `{ix.ownerName}.{ix.field.name}`'s cursors (card `cursors`) -/\n\n"
   for (k, op, tm, _) in fs do
@@ -1422,6 +1461,13 @@ def cursSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
       , ("delcurs_Access", "dAccess_spec", s!"@Curs.dAccess_spec {C} \"delcurs\" program {ck "delcurs" "Access"}")
       , ("delcurs_Next", "dNext_spec", s!"@Curs.dNext_spec {C} \"delcurs\" program {ck "delcurs" "Next"} {t}_lk_Next")
       , ("curs_keeps", "lkeeps", s!"@Curs.lkeeps {C}") ]
+    -- card `tier4`
+    | .Rbtree =>
+      [ ("curs_Reset", "Rbtree.rReset_spec", s!"@Rbtree.rReset_spec {who} \"curs\" program {ck "curs" "Reset"} {t}_lk_First")
+      , ("curs_ValidQ", "lValidQ_spec", s!"@Curs.lValidQ_spec {C} \"curs\" program {ck "curs" "ValidQ"}")
+      , ("curs_Access", "lAccess_spec", s!"@Curs.lAccess_spec {C} \"curs\" program {ck "curs" "Access"}")
+      , ("curs_Next", "Rbtree.rNext_spec", s!"@Rbtree.rNext_spec {who} \"curs\" program {ck "curs" "Next"} {t}_lk_Next")
+      , ("curs_keeps", "Rbtree.rkeeps", s!"@Rbtree.rkeeps {who}") ]
     | .Thash =>
       [ ("curs_Scan", "G.tScan_spec", s!"@ThashC.G.tScan_spec {who} \"curs\" program {ck "curs" "Scan"}")
       , ("curs_Reset", "G.tReset_spec", s!"@ThashC.G.tReset_spec {who} \"curs\" program {ck "curs" "Reset"} {ck "curs" "Scan"}")
@@ -1463,6 +1509,7 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Thash => thashSection d pf
   | .Ptr => ptrSection pf ++ (if ptrIndexed d pf.ix then ptrIxSection pf else "")   -- card `tier3-small`
   | .Bitfld => bitfldSection pf   -- card `tier3-small`
+  | .Charset => charsetSection d pf   -- card `tier4`
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
   | .Lary => larySection d ixs pf   -- card `lary`
@@ -1480,14 +1527,9 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
 field has none). The arguments are `emitField`'s. -/
 def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) : Option String :=
   let t := tag ix
-  let key (tg : Dmmeta.AttrTag) : String × ScalarTy :=
-    match d.attr? tg ix.ownerName ix.field.name with
-    | some (.sortfld ct x) | some (.thash ct x _ _) => (Dmmeta.mangle x, (Dmmeta.scalarField d ct x).getD .u64)
-    | _ => ("", .u64)
   match ix.field.reftype with
   | .Llist => some s!"(Llist.emit ctx_{t}).funs"
   | .Rbtree => some s!"(Rbtree.emit tr_{t}.c tr_{t}.key tr_{t}.kt).funs"
-  | .Atree => let (k, kt) := key .sortfld; some s!"(Atree.emit ctx_{t} {k.quote} {pr kt}).funs"
   | .Bheap => some s!"(Bheap.emitAll bh_{t}.c bh_{t}.key bh_{t}.kt bh_{t}.cond).funs"   -- card `bheap-rest`
   | .Thash =>
     if ix.openHash then some s!"(Ohash.emit oh_{t}.c oh_{t}.key oh_{t}.kt).funs"
@@ -1506,6 +1548,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some (if ptrIndexed d ix then s!"(Ptr.emitX ctx_{t}).funs" else s!"(Ptr.emit ctx_{t}).funs")
   | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
+  | .Charset => some s!"(Charset.emit ctx_{t} cs_{t}).funs"   -- card `tier4`
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
     match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
@@ -1535,6 +1578,7 @@ def cursTerm (d : Dmmeta.Db) (ix : Indexed) : Option String :=
   (cursEmit d ix).map fun _ =>
     match ix.field.reftype with
     | .Llist => s!"(Curs.llistEmit ctx_{t}).funs"
+    | .Rbtree => s!"(Curs.rbtreeEmit ctx_{t}).funs"   -- card `tier4`
     | .Thash => s!"(Curs.thashEmit ctx_{t}).funs"
     | .Bheap => s!"(Curs.bheapEmit ctx_{t}).funs"
     | .Inlary => if inlaryCounted d ix then s!"(Curs.arrEmit ctx_{t} ctx_{t}.args).funs" else s!"(Curs.arrEmit ctx_{t} []).funs"
@@ -2325,6 +2369,7 @@ def cascdelTerm (ix : Indexed) (del : Ident) : String :=
   | .Llist => s!"Cascdel.llistDef ctx_{t} {del.quote}"
   | .Ptrary => s!"Cascdel.ptraryDef ctx_{t} {del.quote}"
   | .Ptr => s!"Cascdel.ptrDef ctx_{t} {del.quote}"   -- card `tier3-small`
+  | .Rbtree => s!"Cascdel.llistDef ctx_{t} {del.quote}"   -- card `tier4`
   | _ => s!"Cascdel.thashDef ctx_{t} {del.quote}"
 
 /-- One `Cascdel`'s section: `Cascdel.llist_after`, `ptrary_after` or
@@ -2335,6 +2380,7 @@ def cascdelSection (d : Dmmeta.Db) (ix : Indexed) (del : Ident) : String :=
     | .Llist => ("llist_after", s!"ctx_{t}", [s!"{t}_lk_First"])
     | .Ptrary => ("ptrary_after", s!"pa_{t}", [s!"{t}_lk_qLast"])
     | .Ptr => ("ptr_after", s!"ctx_{t}", [])   -- card `tier3-small`
+    | .Rbtree => ("rbtree_after", s!"tr_{t}", [s!"{t}_lk_First"])   -- card `tier4`
     | _ => ("thash_after", if (strKeyOf d ix).isSome || isNuHash d ix then s!"th_{t}" else s!"th_{t}.toG", [])
   let fc := if ix.field.reftype == .Llist || ix.field.reftype == .Ptr then field else s!"{field}.c"
   let term := s!"@Cascdel.{thm} {field} {del.quote} program {" ".intercalate ([s!"{t}_lk_Cascdel"] ++ lks)}"
@@ -2450,6 +2496,11 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       match bitfldOf d ix with
       | some b => s!"def bf_{tag ix} : Bitfld.Bf := \{ c := ctx_{tag ix}, src := {b.src.quote}, st := {pr b.st}, ft := {pr b.ft}, off := {b.off}, w := {b.w} }\n\n"
       | none => ""
+    -- card `tier4`
+    else if ix.field.reftype == .Charset then
+      match charsetOf d ix with
+      | some (_, _, rs) => s!"/-- The runs `{ix.ownerName}.{ix.field.name}`'s `dmmeta.charset` names. -/\ndef cs_{tag ix} : List (Nat × Nat) := {pr rs}\n\n"
+      | none => ""
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
@@ -2481,6 +2532,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
 import Amcc.Gen.RbtreeProof
+import Amcc.Gen.RbtreeRest
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.ThashInsert
 import Amcc.Gen.ThashStr
@@ -2575,6 +2627,7 @@ end Generated.{stem}
     else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\n"   -- card `tary-rest`
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
+    else if pf.rt == .Charset then "import Amcc.Gen.CharsetProof\n"   -- card `tier4`
     else if pf.rt == .Ptr && ptrIndexed d pf.ix then "import Amcc.Gen.PtrIx\n"   -- card `tier3-small`
     else ""
   let specs := numbered.map (fun (k, pf) =>

@@ -19,47 +19,51 @@ namespace Generated.wide
 
 open CSubset Amcc.Gen Amcc.View
 
-def vixc : Fin 13 → FieldCtx
+def vixc : Fin 15 → FieldCtx
   | ⟨0, _⟩ => ctx_Slot_zd_fill
-  | ⟨1, _⟩ => ctx_Slot_rb_fill
-  | ⟨2, _⟩ => ctx_Desk_zd_order
-  | ⟨3, _⟩ => ctx_Desk_zd_spare
-  | ⟨4, _⟩ => ctx_Desk_bh_spare
-  | ⟨5, _⟩ => ctx_Exch_ind_order
-  | ⟨6, _⟩ => ctx_Exch_ind_acct
-  | ⟨7, _⟩ => ctx_Exch_ind_fill
-  | ⟨8, _⟩ => ctx_Exch_zd_live
-  | ⟨9, _⟩ => ctx_Exch_rb_order
-  | ⟨10, _⟩ => ctx_Exch_bh_order
-  | ⟨11, _⟩ => ctx_Account_zd_order
-  | ⟨_ + 12, _⟩ => ctx_Account_zd_hold
+  | ⟨1, _⟩ => ctx_Slot_tr_fill
+  | ⟨2, _⟩ => ctx_Slot_rb_fill
+  | ⟨3, _⟩ => ctx_Desk_zd_order
+  | ⟨4, _⟩ => ctx_Desk_zd_spare
+  | ⟨5, _⟩ => ctx_Desk_bh_spare
+  | ⟨6, _⟩ => ctx_Exch_ind_order
+  | ⟨7, _⟩ => ctx_Exch_ind_acct
+  | ⟨8, _⟩ => ctx_Exch_ind_fill
+  | ⟨9, _⟩ => ctx_Exch_zd_live
+  | ⟨10, _⟩ => ctx_Exch_tr_order
+  | ⟨11, _⟩ => ctx_Exch_rb_order
+  | ⟨12, _⟩ => ctx_Exch_bh_order
+  | ⟨13, _⟩ => ctx_Account_zd_order
+  | ⟨_ + 14, _⟩ => ctx_Account_zd_hold
 
-def vixv : (k : Fin 13) → VIx program (vixc k)
+def vixv : (k : Fin 15) → VIx program (vixc k)
   | ⟨0, _⟩ => llistV ctx_Slot_zd_fill program Slot_zd_fill_valid Slot_zd_fill_lk_Insert Slot_zd_fill_lk_Remove
-  | ⟨1, _⟩ => rbtreeV tr_Slot_rb_fill program Slot_rb_fill_valid Slot_rb_fill_names (by decide) Slot_rb_fill_lk_InsertImpl Slot_rb_fill_lk_Insert Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove
-  | ⟨2, _⟩ => llistV ctx_Desk_zd_order program Desk_zd_order_valid Desk_zd_order_lk_Insert Desk_zd_order_lk_Remove
-  | ⟨3, _⟩ => llistV ctx_Desk_zd_spare program Desk_zd_spare_valid Desk_zd_spare_lk_Insert Desk_zd_spare_lk_Remove
-  | ⟨4, _⟩ => bheapV bh_Desk_bh_spare program Desk_bh_spare_valid (by decide) Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove
-  | ⟨5, _⟩ => thashV th_Exch_ind_order program Exch_ind_order_valid (by decide) Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve Exch_ind_order_lk_Find Exch_ind_order_lk_Remove
-  | ⟨6, _⟩ => thashV th_Exch_ind_acct program Exch_ind_acct_valid (by decide) Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve Exch_ind_acct_lk_Find Exch_ind_acct_lk_Remove
-  | ⟨7, _⟩ => ohashV oh_Exch_ind_fill program Exch_ind_fill_valid Exch_ind_fill_slotApart Exch_ind_fill_slotZero (by decide) Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove
-  | ⟨8, _⟩ => llistV ctx_Exch_zd_live program Exch_zd_live_valid Exch_zd_live_lk_Insert Exch_zd_live_lk_Remove
-  | ⟨9, _⟩ => rbtreeV tr_Exch_rb_order program Exch_rb_order_valid Exch_rb_order_names (by decide) Exch_rb_order_lk_InsertImpl Exch_rb_order_lk_Insert Exch_rb_order_lk_RemoveImpl Exch_rb_order_lk_Remove
-  | ⟨10, _⟩ => bheapV bh_Exch_bh_order program Exch_bh_order_valid (by decide) Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove
-  | ⟨11, _⟩ => llistV ctx_Account_zd_order program Account_zd_order_valid Account_zd_order_lk_Insert Account_zd_order_lk_Remove
-  | ⟨_ + 12, _⟩ => llistV ctx_Account_zd_hold program Account_zd_hold_valid Account_zd_hold_lk_Insert Account_zd_hold_lk_Remove
+  | ⟨1, _⟩ => rbtreeV tr_Slot_tr_fill program Slot_tr_fill_valid Slot_tr_fill_names (by decide) Slot_tr_fill_lk_InsertImpl Slot_tr_fill_lk_Insert Slot_tr_fill_lk_RemoveImpl Slot_tr_fill_lk_Remove
+  | ⟨2, _⟩ => rbtreeV tr_Slot_rb_fill program Slot_rb_fill_valid Slot_rb_fill_names (by decide) Slot_rb_fill_lk_InsertImpl Slot_rb_fill_lk_Insert Slot_rb_fill_lk_RemoveImpl Slot_rb_fill_lk_Remove
+  | ⟨3, _⟩ => llistV ctx_Desk_zd_order program Desk_zd_order_valid Desk_zd_order_lk_Insert Desk_zd_order_lk_Remove
+  | ⟨4, _⟩ => llistV ctx_Desk_zd_spare program Desk_zd_spare_valid Desk_zd_spare_lk_Insert Desk_zd_spare_lk_Remove
+  | ⟨5, _⟩ => bheapV bh_Desk_bh_spare program Desk_bh_spare_valid (by decide) Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove
+  | ⟨6, _⟩ => thashV th_Exch_ind_order program Exch_ind_order_valid (by decide) Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve Exch_ind_order_lk_Find Exch_ind_order_lk_Remove
+  | ⟨7, _⟩ => thashV th_Exch_ind_acct program Exch_ind_acct_valid (by decide) Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve Exch_ind_acct_lk_Find Exch_ind_acct_lk_Remove
+  | ⟨8, _⟩ => ohashV oh_Exch_ind_fill program Exch_ind_fill_valid Exch_ind_fill_slotApart Exch_ind_fill_slotZero (by decide) Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove
+  | ⟨9, _⟩ => llistV ctx_Exch_zd_live program Exch_zd_live_valid Exch_zd_live_lk_Insert Exch_zd_live_lk_Remove
+  | ⟨10, _⟩ => rbtreeV tr_Exch_tr_order program Exch_tr_order_valid Exch_tr_order_names (by decide) Exch_tr_order_lk_InsertImpl Exch_tr_order_lk_Insert Exch_tr_order_lk_RemoveImpl Exch_tr_order_lk_Remove
+  | ⟨11, _⟩ => rbtreeV tr_Exch_rb_order program Exch_rb_order_valid Exch_rb_order_names (by decide) Exch_rb_order_lk_InsertImpl Exch_rb_order_lk_Insert Exch_rb_order_lk_RemoveImpl Exch_rb_order_lk_Remove
+  | ⟨12, _⟩ => bheapV bh_Exch_bh_order program Exch_bh_order_valid (by decide) Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove
+  | ⟨13, _⟩ => llistV ctx_Account_zd_order program Account_zd_order_valid Account_zd_order_lk_Insert Account_zd_order_lk_Remove
+  | ⟨_ + 14, _⟩ => llistV ctx_Account_zd_hold program Account_zd_hold_valid Account_zd_hold_lk_Insert Account_zd_hold_lk_Remove
 
 def view : VSch program where
   g := "g_Exch"
   np := 4
   pool := fun t => match t.val with | 0 => ctx_Exch_order_pool | 1 => ctx_Exch_desk_pool | 2 => ctx_Exch_acct_pool | 3 => ctx_Exch_fill_pool | _ => ctx_Exch_fill_pool
   structs := structs
-  ni := 13
+  ni := 15
   ixc := vixc
   ix := vixv
-  own := fun t => match t.val with | 0 => (.inl ⟨1, by decide⟩ "slot" 3 : Own 4) | 1 => (.inl ⟨1, by decide⟩ "slot" 3 : Own 4) | 2 => (.rows ⟨1, by decide⟩ : Own 4) | 3 => (.rows ⟨1, by decide⟩ : Own 4) | 4 => (.rows ⟨1, by decide⟩ : Own 4) | 5 => (.root : Own 4) | 6 => (.root : Own 4) | 7 => (.root : Own 4) | 8 => (.root : Own 4) | 9 => (.root : Own 4) | 10 => (.root : Own 4) | 11 => (.rows ⟨2, by decide⟩ : Own 4) | 12 => (.rows ⟨2, by decide⟩ : Own 4) | _ => (.root : Own 4)
-  elem := fun t => match t.val with | 0 => (⟨3, by decide⟩ : Fin 4) | 1 => (⟨3, by decide⟩ : Fin 4) | 2 => (⟨0, by decide⟩ : Fin 4) | 3 => (⟨0, by decide⟩ : Fin 4) | 4 => (⟨0, by decide⟩ : Fin 4) | 5 => (⟨0, by decide⟩ : Fin 4) | 6 => (⟨2, by decide⟩ : Fin 4) | 7 => (⟨3, by decide⟩ : Fin 4) | 8 => (⟨0, by decide⟩ : Fin 4) | 9 => (⟨0, by decide⟩ : Fin 4) | 10 => (⟨0, by decide⟩ : Fin 4) | 11 => (⟨0, by decide⟩ : Fin 4) | 12 => (⟨0, by decide⟩ : Fin 4) | _ => (⟨0, by decide⟩ : Fin 4)
-  keyF := fun t => match t.val with | 0 => none | 1 => some "qty" | 2 => none | 3 => none | 4 => some "due" | 5 => some "id" | 6 => some "id" | 7 => some "id" | 8 => none | 9 => some "price" | 10 => some "due" | 11 => none | 12 => none | _ => none
+  own := fun t => match t.val with | 0 => (.inl ⟨1, by decide⟩ "slot" 3 : Own 4) | 1 => (.inl ⟨1, by decide⟩ "slot" 3 : Own 4) | 2 => (.inl ⟨1, by decide⟩ "slot" 3 : Own 4) | 3 => (.rows ⟨1, by decide⟩ : Own 4) | 4 => (.rows ⟨1, by decide⟩ : Own 4) | 5 => (.rows ⟨1, by decide⟩ : Own 4) | 6 => (.root : Own 4) | 7 => (.root : Own 4) | 8 => (.root : Own 4) | 9 => (.root : Own 4) | 10 => (.root : Own 4) | 11 => (.root : Own 4) | 12 => (.root : Own 4) | 13 => (.rows ⟨2, by decide⟩ : Own 4) | 14 => (.rows ⟨2, by decide⟩ : Own 4) | _ => (.root : Own 4)
+  elem := fun t => match t.val with | 0 => (⟨3, by decide⟩ : Fin 4) | 1 => (⟨3, by decide⟩ : Fin 4) | 2 => (⟨3, by decide⟩ : Fin 4) | 3 => (⟨0, by decide⟩ : Fin 4) | 4 => (⟨0, by decide⟩ : Fin 4) | 5 => (⟨0, by decide⟩ : Fin 4) | 6 => (⟨0, by decide⟩ : Fin 4) | 7 => (⟨2, by decide⟩ : Fin 4) | 8 => (⟨3, by decide⟩ : Fin 4) | 9 => (⟨0, by decide⟩ : Fin 4) | 10 => (⟨0, by decide⟩ : Fin 4) | 11 => (⟨0, by decide⟩ : Fin 4) | 12 => (⟨0, by decide⟩ : Fin 4) | 13 => (⟨0, by decide⟩ : Fin 4) | 14 => (⟨0, by decide⟩ : Fin 4) | _ => (⟨0, by decide⟩ : Fin 4)
+  keyF := fun t => match t.val with | 0 => none | 1 => some "qty" | 2 => some "qty" | 3 => none | 4 => none | 5 => some "due" | 6 => some "id" | 7 => some "id" | 8 => some "id" | 9 => none | 10 => some "price" | 11 => some "price" | 12 => some "due" | 13 => none | 14 => none | _ => none
   keyN := fun _ => natOfV
   rootVals := ["p_last"]
   rowVals := fun t => match t.val with | 0 => ["id", "price", "due", "live", "p_desk", "p_acct", "p_peer"] | 1 => ["id", "p_best"] | 2 => ["id"] | 3 => ["id", "qty", "p_slot"] | _ => []
@@ -84,29 +88,33 @@ def p_Account : Fin view.np := ⟨2, by decide⟩
 def p_Fill : Fin view.np := ⟨3, by decide⟩
 /-- The index `Slot.zd_fill` (`Llist`). -/
 def i_Slot_zd_fill : Fin view.ni := ⟨0, by decide⟩
+/-- The index `Slot.tr_fill` (`Rbtree`). -/
+def i_Slot_tr_fill : Fin view.ni := ⟨1, by decide⟩
 /-- The index `Slot.rb_fill` (`Rbtree`). -/
-def i_Slot_rb_fill : Fin view.ni := ⟨1, by decide⟩
+def i_Slot_rb_fill : Fin view.ni := ⟨2, by decide⟩
 /-- The index `Desk.zd_order` (`Llist`). -/
-def i_Desk_zd_order : Fin view.ni := ⟨2, by decide⟩
+def i_Desk_zd_order : Fin view.ni := ⟨3, by decide⟩
 /-- The index `Desk.zd_spare` (`Llist`). -/
-def i_Desk_zd_spare : Fin view.ni := ⟨3, by decide⟩
+def i_Desk_zd_spare : Fin view.ni := ⟨4, by decide⟩
 /-- The index `Desk.bh_spare` (`Bheap`). -/
-def i_Desk_bh_spare : Fin view.ni := ⟨4, by decide⟩
+def i_Desk_bh_spare : Fin view.ni := ⟨5, by decide⟩
 /-- The index `Exch.ind_order` (`Thash`). -/
-def i_Exch_ind_order : Fin view.ni := ⟨5, by decide⟩
+def i_Exch_ind_order : Fin view.ni := ⟨6, by decide⟩
 /-- The index `Exch.ind_acct` (`Thash`). -/
-def i_Exch_ind_acct : Fin view.ni := ⟨6, by decide⟩
+def i_Exch_ind_acct : Fin view.ni := ⟨7, by decide⟩
 /-- The index `Exch.ind_fill` (`Thash`). -/
-def i_Exch_ind_fill : Fin view.ni := ⟨7, by decide⟩
+def i_Exch_ind_fill : Fin view.ni := ⟨8, by decide⟩
 /-- The index `Exch.zd_live` (`Llist`). -/
-def i_Exch_zd_live : Fin view.ni := ⟨8, by decide⟩
+def i_Exch_zd_live : Fin view.ni := ⟨9, by decide⟩
+/-- The index `Exch.tr_order` (`Rbtree`). -/
+def i_Exch_tr_order : Fin view.ni := ⟨10, by decide⟩
 /-- The index `Exch.rb_order` (`Rbtree`). -/
-def i_Exch_rb_order : Fin view.ni := ⟨9, by decide⟩
+def i_Exch_rb_order : Fin view.ni := ⟨11, by decide⟩
 /-- The index `Exch.bh_order` (`Bheap`). -/
-def i_Exch_bh_order : Fin view.ni := ⟨10, by decide⟩
+def i_Exch_bh_order : Fin view.ni := ⟨12, by decide⟩
 /-- The index `Account.zd_order` (`Llist`). -/
-def i_Account_zd_order : Fin view.ni := ⟨11, by decide⟩
+def i_Account_zd_order : Fin view.ni := ⟨13, by decide⟩
 /-- The index `Account.zd_hold` (`Llist`). -/
-def i_Account_zd_hold : Fin view.ni := ⟨12, by decide⟩
+def i_Account_zd_hold : Fin view.ni := ⟨14, by decide⟩
 
 end Generated.wide

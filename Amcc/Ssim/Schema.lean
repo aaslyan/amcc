@@ -242,6 +242,13 @@ def attrHeads : List AttrHead :=
         .ok (.bitfld (← readNat (← need t "offset")) (← readNat (← need t "width")) c f)
     , write := fun a => match a with
         | .bitfld o w c f => [⟨"offset", toString o⟩, ⟨"width", toString w⟩, ⟨"srcfield", qual c f⟩]
+        | _ => [] }
+  -- card `tier4`
+  , { head := "dmmeta.charset", tag := .charset
+    , read := fun t => do
+        .ok (.charset (← need t "expr") (← readBool (← need t "charrange")) (← readBool (← need t "calc")))
+    , write := fun a => match a with
+        | .charset e r c => [⟨"expr", e⟩, ⟨"charrange", if r then "Y" else "N"⟩, ⟨"calc", if c then "Y" else "N"⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the

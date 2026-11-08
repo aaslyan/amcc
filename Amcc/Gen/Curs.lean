@@ -172,4 +172,8 @@ def thashEmit : CEmit := { structs := [tStruct c "curs"], funs := thashFuns c "c
 def bheapEmit : CEmit :=
   { structs := [arrStruct c "unordcurs"], funs := Ptrary.qFindDef c :: arrFuns c "unordcurs" c.args }
 
+/-- card `tier4`: an `Rbtree`'s (an `Atree`'s) `curs`, the list cursor on its
+threaded list (`First`, `Next`); `amc`'s `Atree` has no `delcurs`. -/
+def rbtreeEmit : CEmit := { structs := [lStruct c "curs" false], funs := llistFuns c "curs" false }
+
 end Amcc.Gen.Curs

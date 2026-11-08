@@ -1,5 +1,4 @@
 import Amcc.Gen.Llist
-import Amcc.Gen.Atree
 import Amcc.Gen.Rbtree
 import Amcc.Gen.Thash
 import Amcc.Gen.Ohash
@@ -11,6 +10,7 @@ import Amcc.Gen.InlaryVar
 import Amcc.Gen.BheapRest
 import Amcc.Gen.Cascdel
 import Amcc.Gen.Bitfld
+import Amcc.Gen.Charset
 import Amcc.Gen.Curs
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
@@ -177,6 +177,7 @@ def generated : Reftype → Bool
   | .Fbuf => true
   | .Lary => true   -- card `lary`
   | .Bitfld => true   -- card `tier3-small`
+  | .Charset => true   -- card `tier4`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -207,6 +208,13 @@ def bitfldOf (d : Db) (ix : Indexed) : Option Bitfld.Bf := do
   let ft ← (d.find? ix.field.arg).bind Ctype.scalar
   pure { c := ix.ctx, src := mangle x, st, ft, off, w }
 
+/-- card `tier4`: a `Charset`'s expression, `charrange`, and the runs it names
+(the checker has read them). -/
+def charsetOf (d : Db) (ix : Indexed) : Option (String × Bool × List (Nat × Nat)) :=
+  match d.attr? .charset ix.ownerName ix.field.name with
+  | some (.charset e r _) => (charsetRuns e.toList r).map (e, r, ·)
+  | _ => none
+
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
     Except String Emit :=
@@ -220,7 +228,8 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     | _ => .error s!"{ix.ownerName}.{ix.field.name}: missing dmmeta.{tag.name}"
   match ix.field.reftype with
   | .Llist => .ok (Llist.emit c)
-  | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Atree.emit c k t)
+  -- card `tier4`: an `Atree` is generated as an `Rbtree` (`atreeAsRbtree` does it first)
+  | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   | .Rbtree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   -- card `bheap-rest`: the rest of `amc`'s functions; `Set` reads the `inscond`
   | .Bheap => do let (k, t) ← keyOf .sortfld; .ok (Bheap.emitAll c k t (bheapCond d ix))
@@ -245,6 +254,10 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Bitfld => match bitfldOf d ix with
     | some b => .ok (Bitfld.emit b)
     | none => .error s!"{ix.ownerName}.{ix.field.name}: Bitfld without a usable dmmeta.bitfld"
+  -- card `tier4`
+  | .Charset => match charsetOf d ix with
+    | some (_, _, rs) => .ok (Charset.emit c rs)
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: Charset without a usable dmmeta.charset"
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
   | .Lary => .ok (Lary.emit c structs (unxrefOf c.elem))
@@ -338,6 +351,7 @@ def cascdelDef (ix : Indexed) (del : CSubset.Ident) : Option FunDef :=
   | .Ptrary => some (Cascdel.ptraryDef ix.ctx del)
   | .Thash => if ix.openHash then none else some (Cascdel.thashDef ix.ctx del)
   | .Ptr => some (Cascdel.ptrDef ix.ctx del)   -- card `tier3-small`
+  | .Rbtree => some (Cascdel.llistDef ix.ctx del)   -- card `tier4`: `First` and `n`, as a list's
   | _ => none
 
 /-- `Thash.GetOrCreate`'s arguments for an index (card `cascdel`), when `amc`
@@ -374,6 +388,7 @@ def cursEmit (d : Db) (ix : Indexed) : Option Curs.CEmit :=
   let c := ix.ctx
   match ix.field.reftype with
   | .Llist => some (Curs.llistEmit c)
+  | .Rbtree => some (Curs.rbtreeEmit c)   -- card `tier4`
   | .Thash => if ix.openHash then none else some (Curs.thashEmit c)
   | .Ptrary | .Lary | .Tary => some (Curs.arrEmit c c.args)
   | .Inlary =>
@@ -386,9 +401,21 @@ def cursEmit (d : Db) (ix : Indexed) : Option Curs.CEmit :=
   | .Bheap => some (Curs.bheapEmit c)
   | _ => none
 
+/-! ### card `tier4` -/
+
+/-- **An `Atree` field is generated as an `Rbtree`** (`docs/DIVERGENCE.md`
+§4.26): the same API (`Insert`, `Remove`, `First`, `Last`, `Next`, `Prev`,
+`FirstGe`, `LastLt`, `RemoveFirst`, `RemoveAll`, `InTreeQ`, `EmptyQ`, `curs`,
+`Cascdel`), proved; `amc`'s AVL balancing is internal to it. Every pass sees
+the field as an `Rbtree`: the generator, the statements, the fuzzer. -/
+def atreeAsRbtree (d : Db) : Db :=
+  { d with ctypes := d.ctypes.map fun c =>
+      { c with fields := c.fields.map fun f =>
+          if f.reftype == .Atree then { f with reftype := .Rbtree } else f } }
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
-  let d := d0.layoutSorted
+  let d := (atreeAsRbtree d0).layoutSorted   -- card `tier4`
   match check d with
   | [] => pure ()
   | e :: _ => throw s!"schema rejected: {e}"

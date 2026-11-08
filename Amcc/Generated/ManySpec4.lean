@@ -39,6 +39,14 @@ theorem Book_rb_ord_lk_N : lookupFun program (tr_Book_rb_ord.c.fn "N") = .ok (Rb
 theorem Book_rb_ord_lk_EmptyQ : lookupFun program (tr_Book_rb_ord.c.fn "EmptyQ") = .ok (Rbtree.emptyQDef tr_Book_rb_ord.c) := by rfl
 theorem Book_rb_ord_lk_FirstGe : lookupFun program (tr_Book_rb_ord.c.fn "FirstGe") = .ok (Rbtree.firstGeDef tr_Book_rb_ord.c tr_Book_rb_ord.kt) := by rfl
 theorem Book_rb_ord_lk_Find : lookupFun program (tr_Book_rb_ord.c.fn "Find") = .ok (Rbtree.findDef tr_Book_rb_ord.c tr_Book_rb_ord.key tr_Book_rb_ord.kt) := by rfl
+theorem Book_rb_ord_lk_ElemLt : lookupFun program (tr_Book_rb_ord.c.fn "ElemLt") = .ok (Rbtree.elemLtDef tr_Book_rb_ord.c tr_Book_rb_ord.key) := by rfl
+theorem Book_rb_ord_lk_RemoveFirst : lookupFun program (tr_Book_rb_ord.c.fn "RemoveFirst") = .ok (Rbtree.removeFirstDef tr_Book_rb_ord.c) := by rfl
+theorem Book_rb_ord_lk_LastLt : lookupFun program (tr_Book_rb_ord.c.fn "LastLt") = .ok (Rbtree.lastLtDef tr_Book_rb_ord.c tr_Book_rb_ord.kt) := by rfl
+theorem Book_rb_ord_lk_RemoveAll : lookupFun program (tr_Book_rb_ord.c.fn "RemoveAll") = .ok (Rbtree.removeAllDef tr_Book_rb_ord.c) := by rfl
+theorem Book_rb_ord_lk_curs_Reset : lookupFun program (tr_Book_rb_ord.c.fn "curs_Reset") = .ok (Curs.lResetDef ctx_Book_rb_ord "curs" false) := by rfl
+theorem Book_rb_ord_lk_curs_ValidQ : lookupFun program (tr_Book_rb_ord.c.fn "curs_ValidQ") = .ok (Curs.lValidQDef ctx_Book_rb_ord "curs") := by rfl
+theorem Book_rb_ord_lk_curs_Access : lookupFun program (tr_Book_rb_ord.c.fn "curs_Access") = .ok (Curs.lAccessDef ctx_Book_rb_ord "curs") := by rfl
+theorem Book_rb_ord_lk_curs_Next : lookupFun program (tr_Book_rb_ord.c.fn "curs_Next") = .ok (Curs.lNextDef ctx_Book_rb_ord "curs" false) := by rfl
 
 theorem Book_rb_ord_names : RbtreeC.TreeNamesOk program tr_Book_rb_ord :=
   Rbtree.treeNamesOk Book_rb_ord_lk_RotateLeft Book_rb_ord_lk_RotateRight Book_rb_ord_lk_InsertFixup Book_rb_ord_lk_Place Book_rb_ord_lk_Transplant Book_rb_ord_lk_FirstImpl Book_rb_ord_lk_RemoveFixup Book_rb_ord_lk_TreeRemove Book_rb_ord_lk_LowerBound
@@ -98,9 +106,56 @@ theorem Book_rb_ord_Find : ∀ {m : Mem} {o : Path} {zs : List Path},
     type_of% (Rbtree.rep_find (t := tr_Book_rb_ord) (m := m) (o := o) (zs := zs) (p := program) Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_Find) :=
   Rbtree.rep_find Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_Find
 
+/-- `Book_rb_ord_ElemLt`: `Rbtree.rep_elemLt` for this field. -/
+theorem Book_rb_ord_ElemLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_elemLt (t := tr_Book_rb_ord) (m := m) (o := o) (zs := zs) (p := program) Book_rb_ord_lk_ElemLt) :=
+  Rbtree.rep_elemLt Book_rb_ord_lk_ElemLt
+
+/-- `Book_rb_ord_RemoveFirst`: `Rbtree.rep_removeFirst` for this field. -/
+theorem Book_rb_ord_RemoveFirst : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeFirst (t := tr_Book_rb_ord) (m := m) (o := o) (zs := zs) (p := program) Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_RemoveImpl Book_rb_ord_lk_Remove Book_rb_ord_lk_RemoveFirst) :=
+  Rbtree.rep_removeFirst Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_RemoveImpl Book_rb_ord_lk_Remove Book_rb_ord_lk_RemoveFirst
+
+/-- `Book_rb_ord_LastLt`: `Rbtree.rep_lastLt` for this field. -/
+theorem Book_rb_ord_LastLt : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_lastLt (t := tr_Book_rb_ord) (m := m) (o := o) (zs := zs) (p := program) Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_LastLt) :=
+  Rbtree.rep_lastLt Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_LastLt
+
+/-- `Book_rb_ord_RemoveAll`: `Rbtree.rep_removeAll` for this field. -/
+theorem Book_rb_ord_RemoveAll : ∀ {m : Mem} {o : Path} {zs : List Path},
+    type_of% (Rbtree.rep_removeAll (t := tr_Book_rb_ord) (m := m) (o := o) (zs := zs) (p := program) Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_RemoveImpl Book_rb_ord_lk_Remove Book_rb_ord_lk_RemoveFirst Book_rb_ord_lk_RemoveAll) :=
+  Rbtree.rep_removeAll Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_RemoveImpl Book_rb_ord_lk_Remove Book_rb_ord_lk_RemoveFirst Book_rb_ord_lk_RemoveAll
+
 /-- What the ordered list at `o` depends on: `Rbtree.rep_reads` for this field. -/
 theorem Book_rb_ord_reads (o : Path) (zs : List Path) :
     PReads (Rbtree.repFp tr_Book_rb_ord o zs) (fun m => tr_Book_rb_ord.Rep m o zs) :=
   Rbtree.rep_reads o zs
+
+/-! ### `Book.rb_ord`'s cursors (card `cursors`) -/
+
+theorem Book_rb_ord_ck_curs_Reset : lookupFun program (Curs.fnN tr_Book_rb_ord.c "curs" "Reset") = .ok (Curs.lResetDef tr_Book_rb_ord.c "curs" false) := by rfl
+theorem Book_rb_ord_ck_curs_ValidQ : lookupFun program (Curs.fnN tr_Book_rb_ord.c "curs" "ValidQ") = .ok (Curs.lValidQDef tr_Book_rb_ord.c "curs") := by rfl
+theorem Book_rb_ord_ck_curs_Access : lookupFun program (Curs.fnN tr_Book_rb_ord.c "curs" "Access") = .ok (Curs.lAccessDef tr_Book_rb_ord.c "curs") := by rfl
+theorem Book_rb_ord_ck_curs_Next : lookupFun program (Curs.fnN tr_Book_rb_ord.c "curs" "Next") = .ok (Curs.lNextDef tr_Book_rb_ord.c "curs" false) := by rfl
+
+/-- `Book_rb_ord_curs_Reset`: `Rbtree.rReset_spec` for this field. -/
+theorem Book_rb_ord_curs_Reset : type_of% (@Rbtree.rReset_spec tr_Book_rb_ord "curs" program Book_rb_ord_ck_curs_Reset Book_rb_ord_lk_First) :=
+  @Rbtree.rReset_spec tr_Book_rb_ord "curs" program Book_rb_ord_ck_curs_Reset Book_rb_ord_lk_First
+
+/-- `Book_rb_ord_curs_ValidQ`: `lValidQ_spec` for this field. -/
+theorem Book_rb_ord_curs_ValidQ : type_of% (@Curs.lValidQ_spec tr_Book_rb_ord.c "curs" program Book_rb_ord_ck_curs_ValidQ) :=
+  @Curs.lValidQ_spec tr_Book_rb_ord.c "curs" program Book_rb_ord_ck_curs_ValidQ
+
+/-- `Book_rb_ord_curs_Access`: `lAccess_spec` for this field. -/
+theorem Book_rb_ord_curs_Access : type_of% (@Curs.lAccess_spec tr_Book_rb_ord.c "curs" program Book_rb_ord_ck_curs_Access) :=
+  @Curs.lAccess_spec tr_Book_rb_ord.c "curs" program Book_rb_ord_ck_curs_Access
+
+/-- `Book_rb_ord_curs_Next`: `Rbtree.rNext_spec` for this field. -/
+theorem Book_rb_ord_curs_Next : type_of% (@Rbtree.rNext_spec tr_Book_rb_ord "curs" program Book_rb_ord_ck_curs_Next Book_rb_ord_lk_Next) :=
+  @Rbtree.rNext_spec tr_Book_rb_ord "curs" program Book_rb_ord_ck_curs_Next Book_rb_ord_lk_Next
+
+/-- `Book_rb_ord_curs_keeps`: `Rbtree.rkeeps` for this field. -/
+theorem Book_rb_ord_curs_keeps : type_of% (@Rbtree.rkeeps tr_Book_rb_ord) :=
+  @Rbtree.rkeeps tr_Book_rb_ord
 
 end Generated.many

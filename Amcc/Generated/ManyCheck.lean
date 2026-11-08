@@ -21,10 +21,12 @@ namespace Generated.many
  "Book_rb_ord_RemoveFixup", "Book_rb_ord_TreeRemove", "Book_rb_ord_LowerBound", "Book_rb_ord_InsertImpl",
  "Book_rb_ord_RemoveImpl", "Book_rb_ord_Insert", "Book_rb_ord_Remove", "Book_rb_ord_First", "Book_rb_ord_Last",
  "Book_rb_ord_Next", "Book_rb_ord_Prev", "Book_rb_ord_InTreeQ", "Book_rb_ord_N", "Book_rb_ord_EmptyQ",
- "Book_rb_ord_FirstGe", "Book_rb_ord_Find", "Ord_XrefMaybe", "Ord_Unxref", "Venue_book_pool_AllocMaybe",
- "Venue_book_pool_Alloc", "Venue_book_pool_Delete", "Venue_book_pool_Reserve", "Venue_ord_pool_AllocMaybe",
- "Venue_ord_pool_Alloc", "Venue_ord_pool_Delete", "Venue_ord_pool_Reserve", "Book_zd_ord_curs_Reset",
- "Book_zd_ord_curs_ValidQ", "Book_zd_ord_curs_Access", "Book_zd_ord_curs_Next", "Book_zd_ord_delcurs_Reset",
- "Book_zd_ord_delcurs_ValidQ", "Book_zd_ord_delcurs_Access", "Book_zd_ord_delcurs_Next"]
+ "Book_rb_ord_FirstGe", "Book_rb_ord_Find", "Book_rb_ord_ElemLt", "Book_rb_ord_RemoveFirst", "Book_rb_ord_LastLt",
+ "Book_rb_ord_RemoveAll", "Ord_XrefMaybe", "Ord_Unxref", "Venue_book_pool_AllocMaybe", "Venue_book_pool_Alloc",
+ "Venue_book_pool_Delete", "Venue_book_pool_Reserve", "Venue_ord_pool_AllocMaybe", "Venue_ord_pool_Alloc",
+ "Venue_ord_pool_Delete", "Venue_ord_pool_Reserve", "Book_zd_ord_curs_Reset", "Book_zd_ord_curs_ValidQ",
+ "Book_zd_ord_curs_Access", "Book_zd_ord_curs_Next", "Book_zd_ord_delcurs_Reset", "Book_zd_ord_delcurs_ValidQ",
+ "Book_zd_ord_delcurs_Access", "Book_zd_ord_delcurs_Next", "Book_rb_ord_curs_Reset", "Book_rb_ord_curs_ValidQ",
+ "Book_rb_ord_curs_Access", "Book_rb_ord_curs_Next"]
 
 end Generated.many
