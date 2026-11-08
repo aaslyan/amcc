@@ -1103,3 +1103,39 @@ three unverified links in a chain whose middle is machine-checked.
   (the sorted cursor owns a copy of the heap freed by its destructor; AMCC
   runs no destructors; the walk in key order is `First`/`RemoveFirst`). No
   cursor for the open hash (`Ohash`).
+
+### 4.25 Element spans, `Bheap.Cascdel`, and the last of tier 3 (card `tier3-last`)
+
+- **An `aryptr<E>` is two values**: a pointer to an element array (`E (*)[…]`,
+  the type of `<f>_elems`) and a `u32` count. CSubset has no pointer
+  arithmetic, so the pointer is always to the start of a block: `Getary`
+  returns the owner's `elems` (`NULL` before the first growth; the count is
+  `N()`), and `Addary`, `Insary`, `Setary2` take `(rhs, n_elems)`. A span
+  into the middle of an array, or over an inline array, cannot be passed.
+- `Addary` returns the first inserted element (`NULL` when none), as
+  `AllocN` (§4.18), not an `aryptr`. `Insary` returns nothing, as `amc`'s.
+  `amc`'s second `Setary` (`Setary(const aryptr &)`, an overload) is
+  `<O>_<f>_Setary2`; row-owned only, as `amc`.
+- **Built on the proved calls**: `Addary` is `AllocN(n)` then a copy of
+  `rhs[0 … n-1]` into the new rows, `Insary` is `AllocNAt(n, at)` then the
+  same copy, `Setary2` is `RemoveAll` then `Addary`. Growth happens in
+  `Reserve`, before the copy, as in `amc`.
+- **Alias check**: a non-empty source equal to the array's own block traps
+  (code 8, `trapAlias`), where `amc` exits (`tary_alias`). `amc` tests any
+  overlap with `[elems, elems + max)`; without pointer arithmetic the only
+  overlap is the block itself. `Insary`'s check runs before `AllocNAt`'s
+  position check (trap 6); `amc`'s position check compares `at` with the
+  `elems` pointer (a bug: `u64(at) >= u64(elems+1)`), AMCC's with `n`.
+- A count past the source's own `n` reads its block's unused slots: the
+  call specification requires the source to hold `n` rows (`SrcV`).
+- `Bheap.Cascdel` deletes the heap's top `n` times (`First`, then the
+  pool's `Delete`, whose `Unxref` takes the row out); `amc` deletes from the
+  last slot down after marking each row out of the heap. Same end state; the
+  order differs (key order here).
+- Not generated, with the reasons in `docs/port/cards/tier3-last.md`:
+  `Tary.Eq`, `Tary.Cmp` (`dmmeta.ccmp`), `Bheap.Compact` (`dmmeta.fcompact`,
+  no corpus field), `Val.Init`, `Bitfld.Init` (non-zero `dflt`). A field
+  with a `dflt` other than `""`, `0`, `false` is now rejected by the schema
+  reader (`field <o>.<f>: dflt:<v> (a default other than zero) is not
+  generated; new rows are cleared to zero`); before this card the default
+  was silently ignored.

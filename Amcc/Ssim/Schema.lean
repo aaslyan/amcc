@@ -271,6 +271,10 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
     let (owner, name) ← splitQual q
     let arg ← need t "arg"
     let rt ← readReftype (← need t "reftype")
+    -- card `tier3-last`: a new row is cleared to zero, so only a zero default is honoured
+    if let some v := t.get? "dflt" then
+      if !["", "0", "false"].contains v then
+        throw s!"field {q}: dflt:{v} (a default other than zero) is not generated; new rows are cleared to zero"
     .ok { r with fields := r.fields ++ [(owner, { name, arg, reftype := rt
                                                 , comment := (t.get? "comment").getD "" })] }
   | "dmmeta.cfmt" =>
