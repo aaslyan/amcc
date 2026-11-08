@@ -2635,6 +2635,65 @@ theorem {t}_{op} : type_of% ({term}) :=
 "
   return out
 
+/-! ### card `t6c`: length-framed messages (`Msgs`) and the Kafka codec (`Kafka`) -/
+
+/-- The schema's messages, as the generator resolves them. -/
+def msgsOf (d : Dmmeta.Db) : List Msgs.Mg := (Msgs.resolve d).toOption.getD []
+
+/-- The schema's Kafka ctypes, as the generator resolves them. -/
+def kafkasOf (d : Dmmeta.Db) : List Kafka.Kc := (Kafka.resolve d).toOption.getD []
+
+/-- A message's functions. -/
+def msgsFns (g : Msgs.Mg) : List Ident := (Msgs.defs g).map (·.name)
+
+/-- A message's section: `Valid` by `decide`, the lookups, the call
+specifications; for `Print` and `ReadStrptrMaybe` the record's `cfmt`
+facts, from the record's module. -/
+def msgsSection (g : Msgs.Mg) : String := Id.run do
+  let t := g.owner
+  let mut out := s!"/-! ## `{t}` (`dmmeta.lenfld`): a length-framed message (card `t6c`) -/\n\n" ++
+    s!"theorem mg_{t}_valid : Msgs.Mg.Valid mg_{t} := by decide\n\n" ++
+    s!"theorem mg_{t}_lk_GetMsgLength : lookupFun program mg_{t}.lenFn = .ok (Msgs.lenDef mg_{t}) := by rfl\n\n"
+  let lenTerm := s!"@Msgs.len_spec program mg_{t} mg_{t}_valid mg_{t}_lk_GetMsgLength"
+  out := out ++ s!"/-- `{g.lenFn}`: `Msgs.len_spec`. -/\ntheorem {g.lenFn} : type_of% ({lenTerm}) :=\n  {lenTerm}\n\n"
+  match g.opt with
+  | none => pure ()
+  | some op =>
+    let c := op.arg
+    let opT := s!"(mg_{t}.opt.getD default)"
+    out := out ++ s!"theorem mg_{t}_lk_Get : lookupFun program (mg_{t}.fn {opT} \"Get\") = .ok (Msgs.getDef mg_{t} {opT}) := by rfl\n\n"
+    let mut thms : List (String × String) :=
+      [ ("Get", s!"@Msgs.get_spec program mg_{t} mg_{t}_valid {opT} rfl mg_{t}_lk_Get") ]
+    if op.cfmt then
+      out := out ++ s!"theorem mg_{t}_lk_Print : lookupFun program (mg_{t}.fn {opT} \"Print\") = .ok (Msgs.printDef mg_{t} {opT}) := by rfl\n\n"
+      thms := thms ++ [("Print", s!"@Msgs.print_spec program mg_{t} mg_{t}_valid {opT} rfl mg_{t}_lk_Print {c}_printers tag_{c} fmt_{c} {c}_lk_Print")]
+    if op.readQ then
+      out := out ++ s!"theorem mg_{t}_lk_ReadStrptrMaybe : lookupFun program (mg_{t}.fn {opT} \"ReadStrptrMaybe\") = .ok (Msgs.readDef mg_{t} {opT}) := by rfl\n\n"
+      thms := thms ++ [("ReadStrptrMaybe", s!"@Msgs.read_spec program mg_{t} mg_{t}_valid {opT} rfl mg_{t}_lk_ReadStrptrMaybe tag_{c} fmt_{c} {c}_readers {c}_lk_ReadFieldMaybe {c}_lk_ReadStrptrMaybe {c}_init {c}_distinct (by decide)"),
+        ("ReadPresent", s!"@Msgs.read_present mg_{t} mg_{t}_valid {opT} rfl rfl")]
+    for (nm, term) in thms do
+      out := out ++ s!"/-- `{t}.{op.fld}`: `Msgs` for this `Opt`. -/\ntheorem {t}_{op.fld}_{nm} : type_of% ({term}) :=\n  {term}\n\n"
+  return out
+
+/-- A Kafka ctype's functions. -/
+def kafkaFns (k : Kafka.Kc) : List Ident := (Kafka.defs k).map (·.name)
+
+/-- A Kafka ctype's section: `Valid` by `decide`, the lookups, the two call
+specifications and the round trip. -/
+def kafkaSection (k : Kafka.Kc) : String := Id.run do
+  let t := k.name
+  let mut out := s!"/-! ## `{t}` (`dmmeta.ckafka`): the Kafka codec (card `t6c`) -/\n\n" ++
+    s!"theorem kc_{t}_valid : Kafka.Kc.Valid kc_{t} := by decide\n\n" ++
+    s!"theorem kc_{t}_lk_KafkaEncode : lookupFun program (kc_{t}.fn \"KafkaEncode\") = .ok (Kafka.encodeDef kc_{t}) := by rfl\n" ++
+    s!"theorem kc_{t}_lk_KafkaDecode : lookupFun program (kc_{t}.fn \"KafkaDecode\") = .ok (Kafka.decodeDef kc_{t}) := by rfl\n\n"
+  let thms : List (String × String) :=
+    [ ("KafkaEncode", s!"@Kafka.encode_spec program kc_{t} kc_{t}_valid kc_{t}_lk_KafkaEncode"),
+      ("KafkaDecode", s!"@Kafka.decode_spec program kc_{t} kc_{t}_valid kc_{t}_lk_KafkaDecode"),
+      ("KafkaRoundTrip", s!"@Kafka.roundtrip program kc_{t} kc_{t}_valid kc_{t}_lk_KafkaEncode kc_{t}_lk_KafkaDecode") ]
+  for (nm, term) in thms do
+    out := out ++ s!"/-- `{t}`: `Kafka` for this ctype. -/\ntheorem {t}_{nm} : type_of% ({term}) :=\n  {term}\n\n"
+  return out
+
 /-- **The schema's Lean files**, as (file name, text), named as the modules
 `Amcc.Generated.<Stem>…` this repository builds them as:
 * `<Stem>.lean`: the spec, the schema, the fields, the program, and which
@@ -2667,6 +2726,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let ssimCs := cfmtCtypes d
   let kcs := ccmpCs d   -- card `t5c`
   let fcs := fconstFields d   -- card `t5a`
+  let mgs := msgsOf d   -- card `t6c`
+  let kfs := kafkasOf d   -- card `t6c`
   let libNames := (p.funs.map (·.name)).filter isLibFun
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
     ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
@@ -2679,6 +2740,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     ++ kcs.map (fun cc => s!"Ccmp.funs cc_{cc.name}")   -- card `t5c`
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
     ++ fcs.map (fun f => s!"Fconst.defs fc_{fcTag f}")   -- card `t5a`
+    ++ mgs.map (fun g => s!"Msgs.defs mg_{g.owner}") ++ kfs.map (fun k => s!"Kafka.defs kc_{k.name}")   -- card `t6c`
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
     (if ix.field.reftype == .Rbtree then
@@ -2740,6 +2802,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     s!"def fmt_{c} : List Templates.Ssim.Fld := {pr fs}\n\n"))
   let fdecls := String.join (fcs.map (fun f =>   -- card `t5a`
     s!"/-- `{f.owner}.{f.fld}`'s `dmmeta.fconst` constants. -/\ndef fc_{fcTag f} : Fconst.Fc := {pr f}\n\n"))
+  let mdecls := String.join (mgs.map (fun g =>   -- card `t6c`
+    s!"/-- `{g.owner}`'s `dmmeta.lenfld` message. -/\ndef mg_{g.owner} : Msgs.Mg := {pr g}\n\n")) ++
+    String.join (kfs.map (fun k => s!"/-- `{k.name}`'s `dmmeta.ckafka` codec. -/\ndef kc_{k.name} : Kafka.Kc := {pr k}\n\n"))
   let numbered := (List.range ps.length).zip ps
   let fieldSpec (x : XrefIx) : Option Nat :=
     numbered.findSome? (fun (k, pf) => if tag pf.ix == tag x.ix then some (k + 1) else none)
@@ -2757,6 +2822,10 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let kcov := kcs.zipIdx.map (fun (cc, i) => (cc, ps.length + xcov.length + scov.length + ccov.length + i + 1))
   -- card `t5a`: one module per field with constants, last
   let fcov := fcs.zipIdx.map (fun (f, i) => (f, ps.length + xcov.length + scov.length + ccov.length + kcov.length + i + 1))
+  -- card `t6c`: one module per message, then one per Kafka ctype, last
+  let base6 := ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length
+  let mcov := mgs.zipIdx.map (fun (g, i) => (g, base6 + i + 1))
+  let kfcov := kfs.zipIdx.map (fun (k, i) => (k, base6 + mcov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
@@ -2769,6 +2838,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       -- card `t5c`: a `ccmp` ctype's functions
       |>.orElse (fun _ => kcov.findSome? (fun (cc, k) => if (ccmpOps cc).any (fun (op, _) => f == cc.fn op) then some k else none))
       |>.orElse (fun _ => fcov.findSome? (fun (fc, k) => if (fconstFns fc).contains f then some k else none))   -- card `t5a`
+      |>.orElse (fun _ => mcov.findSome? (fun (g, k) => if (msgsFns g).contains f then some k else none))   -- card `t6c`
+      |>.orElse (fun _ => kfcov.findSome? (fun (kc, k) => if (kafkaFns kc).contains f then some k else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -2815,7 +2886,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ decls ++ xdecls ++ sdecls ++ kdecls ++ fdecls ++
+" ++ decls ++ xdecls ++ sdecls ++ kdecls ++ fdecls ++ mdecls ++
 s!"/-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := {pr p.structs}
 
@@ -2986,11 +3057,51 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ fconstSection f ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let mspecs := mcov.map (fun (g, k) =>   -- card `t6c`
+    let cmod := match g.opt with
+      | some op => (scov.find? (fun (x : CSubset.Ident × List Templates.Ssim.Fld × Nat) => x.1 == op.arg)).map
+          (fun (x : CSubset.Ident × List Templates.Ssim.Fld × Nat) => s!"import {pre}.{M}Spec{x.2.2}\n")
+      | none => none
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ cmod.getD "" ++ s!"import Amcc.Gen.MsgsProof
+
+/-!
+# `{stem}`: `{g.owner}`, a length-framed message (`dmmeta.lenfld`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ msgsSection g ++ s!"end Generated.{stem}
+"))
+  let kfspecs := kfcov.map (fun (kc, k) =>   -- card `t6c`
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
+import Amcc.Gen.KafkaProof
+
+/-!
+# `{stem}`: `{kc.name}`'s Kafka codec (`dmmeta.ckafka`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ kafkaSection kc ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length
+      + mcov.length + kfcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ mspecs ++ kfspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

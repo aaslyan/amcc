@@ -250,7 +250,16 @@ def t5aSpecs : List Name :=
    ``Amcc.Gen.Fconst.setStrptr_spec, ``Amcc.Gen.Fconst.readStrptrMaybe_spec, ``Amcc.Gen.Fconst.toCstr_spec,
    ``Amcc.Gen.Fconst.print_spec]
 
+/-- card `t6c`: length-framed messages (`Gen/MsgsProof.lean`) and the Kafka
+codec (`Gen/KafkaProof.lean`), with its round trip. -/
+def t6cSpecs : List Name :=
+  [``Amcc.Gen.Msgs.len_spec, ``Amcc.Gen.Msgs.get_spec, ``Amcc.Gen.Msgs.print_spec, ``Amcc.Gen.Msgs.read_spec,
+   ``Amcc.Gen.Msgs.read_present, ``Amcc.Gen.Msgs.ev_present,
+   ``Amcc.Gen.Kafka.encode_spec, ``Amcc.Gen.Kafka.decode_spec, ``Amcc.Gen.Kafka.roundtrip,
+   ``Amcc.Gen.Kafka.decM_encM, ``Amcc.Gen.Kafka.decM_encM2]
+
 def isSpec (n : Name) : Bool :=
+  t6cSpecs.contains n ||   -- card `t6c`
   t5cSpecs.contains n ||   -- card `t5c`
   t5aSpecs.contains n ||   -- card `t5a`
   tier4Specs.contains n ||   -- card `tier4`

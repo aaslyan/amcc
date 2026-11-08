@@ -1273,3 +1273,58 @@ three unverified links in a chain whose middle is machine-checked.
   `_`, a bit set or a `Bitfld`'s source (`amc` emits no functions there), a
   ctype with a `cfmt` (the ssim line would read and print the field by name,
   `amc`'s behaviour; not generated this round), a name given twice.
+
+### 4.33 Length-framed messages; the Kafka codec (card `t6c`)
+
+- **The `Opt` record is inline.** AMCC's memory has nothing past a struct,
+  so an `Opt` field `f` of type `C` is the member `C f` the template adds to
+  the owner (`amc`: the bytes after `sizeof(parent)`); the owner's length
+  field (`dmmeta.lenfld`) says whether it is there, as in `amc`. `sizeof`
+  is the packed size of the declared fields (`Msgs.wireSize`: scalars,
+  nested records, `Smallstr` arrays; the `Opt` itself and `Bitfld`s count
+  nothing); a message may hold only `Val`, `Pkey`, `Smallstr` and `Bitfld`
+  fields and one last `Opt`. An `Opt` needs a `dmmeta.lenfld` on its owner
+  (`amc` accepts none, and `Get` is then always `NULL`).
+- **The length tests are exact.** `Get`'s `sizeof(P) + sizeof(C) <=
+  length` (and, for a record with its own length field, its two further
+  tests) are made on `uint64_t` with `extra` moved to the side where it is
+  non-negative, so they are the integer inequalities `amc` writes on `i32`,
+  without its overflow. Length fields are `u8` or `u32`, `scale` 1 … 65535,
+  `|extra|` below 65536 (`amc`: any integer field and `i32`s).
+- `GetMsgLength(row)` returns `uint32_t`, `field * scale - extra` modulo
+  `2^32` (`amc`: `i32`, the same bits).
+- `Opt.Print(row, out)` writes the record's ssim line into the caller's line
+  from its start (`C_Print`) and returns its length, `0` when the record is
+  absent (`amc` appends to a `cstring`; `Msgs` dispatch for a `typefld` is
+  not generated). Emitted when the record has a `cfmt`.
+- `Opt.ReadStrptrMaybe(row, s)` reads the record with `C_ReadStrptrMaybe`
+  and, on success, sets the owner's length field to the least value that
+  makes the record present (`cover`); emitted when the record has a `cfmt`
+  and no length field of its own. `amc` reads only a record that has a
+  length field, appends it to the message being built (`varlenbuf`), sets
+  the record's length field and leaves the owner's to the owner's reader.
+- Not emitted: `Ctype.GetMsgMemptr` and `Opt.Getary` (a struct's bytes as a
+  span: a span is a window onto a `u8` array, and a struct in AMCC's memory
+  is a value, not bytes); a `Varlen` tail with a `dmmeta.lenfld` (card
+  `varlen-elem`).
+- **Kafka** (`dmmeta.ckafka`, `dmmeta.fkafka`): generated for fields of
+  `u8`, `bool`, `u32`, `u64` and `i64` (Kafka's `int8`, `boolean`, `uint32`,
+  `int64` as two's complement); rejected: `flexible_versions` (tagged
+  fields and compact encodings), `nullable_versions`, `tagged_versions`,
+  `kind:response` (its decoder writes `request_api_version`), other field
+  types (`i16`, `i32`, strings, byte arrays, arrays, records: CSubset has no
+  signed or 16-bit type, and no growing buffer). The version is `uint32_t`
+  (`amc`: `i16`); a field's versions are checked in full (`amc` omits the
+  bound it shares with the ctype's, the same answer). `KafkaEncode(row, out,
+  pos, version)` writes into the caller's line from `pos` and returns the
+  position after; it writes nothing and returns `pos` when the version is
+  not valid or the bytes do not fit (`amc` appends to a growing `ByteAry`).
+  `KafkaDecode(row, s, version)` reads from the start of the span and checks
+  that the span holds the whole encoding before writing anything (`amc`
+  decodes field by field, may stop half way, and advances the caller's
+  `memptr`; the length consumed here is `encLen version`).
+- Not generated: `FastEncode`, `FastDecode` (FAST: stop-bit integers,
+  presence maps, operator dictionaries kept across messages, templates;
+  no corpus ctype has a `dmmeta.cfast`); `FixEncode` (emitted by `amc` only
+  for `dmmeta.cfast` ctypes, the FAST template's FIX rendering; the FIX
+  gateway lives in OpenACR).

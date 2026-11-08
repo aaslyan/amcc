@@ -1305,3 +1305,44 @@ first constant named `w`, `printM cs v` the name or `decStr v`,
 `s` is the bytes `a … a + n - 1` of an array at `P` (`win bs a n`); the line
 `out` is a `u8` array at `Q`, `pos` plus what is written within it; only the
 line is written by `ToCstr` and `Print`.
+
+## Length-framed messages, the `Opt` tail, the Kafka codec (`Amcc.Gen.Msgs`, `Amcc.Gen.Kafka`; `Amcc/Gen/Msgs.lean`, `MsgsProof.lean`, `Kafka.lean`, `KafkaProof.lean`; card `t6c`)
+
+`dmmeta.lenfld field:<ctype>.<f> extra:E scale:S` on a `u8` or `u32` field
+makes the ctype a message of length `T n = n * S - E` (`n` the field's
+value). An `Mg` holds the owner, its packed size `hdr`, the length field
+(`Lf`) and its `Opt` (`Op`: the field, the record's struct, its packed size,
+its own length field, whether it has a `cfmt`); `Valid` (by `decide` per
+message) bounds the sizes so the tests do not overflow. The record is inline
+(`C f` on the owner). `Lf.Holds l m q n`: the length field of the object at
+`q` holds `n`, within its width. `present g op n k`: `hdr + size ≤ T n`, and
+for a record with a length field (value `k`) also `size ≤ Tc k` and
+`hdr + Tc k ≤ T n`, as integers.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `Msgs.len_spec` | `<P>_GetMsgLength(row)` | `.u32 (len32 n)`: `T n` mod `2^32` | unchanged |
+| `Msgs.get_spec` | `<P>_<f>_Get(row)` | `&row->f` when `present`, else `NULL` | unchanged |
+| `Msgs.print_spec` | `<P>_<f>_Print(row, out)` | the record's line length when `present`, else `0` | the line `wr bs 0 line` when `present`; only `out` written |
+| `Msgs.read_spec` | `<P>_<f>_ReadStrptrMaybe(row, s)` | `(readLine tag fs s r).1` | the record `RowRep … (readLine …).2`; on success the length field `cover (hdr + size)`; only the record's fields and the length field written |
+
+`Msgs.read_present`: the length `ReadStrptrMaybe` sets makes the record
+present. `Msgs.ev_present`: the emitted test evaluates to `present`.
+
+`dmmeta.ckafka ctype:C valid_versions:V` with `dmmeta.fkafka` records on
+`u8`, `bool`, `u32`, `u64` or `i64` fields: a `Kc` holds the struct, the
+valid versions and the wire fields (`Kf`: C name, type, `lo`, `hi`) in
+declaration order; `Valid` by `decide`. `KRep m o ps`: field `f` of the row
+at `o` holds `x` for each `(f, x)`, within its type. Model: `be w x` (`w`
+bytes, most significant first), `encM v ps` (the version's bytes),
+`encLen v fs`, `decM v ps bs` (values read back; a field the version lacks
+keeps its own), `mix v fs r0 r`.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `Kafka.encode_spec` | `<C>_KafkaEncode(row, out, pos, v)` | `pos + encLen` when `encOk` (version valid, fits the line), else `pos` | the line `wr bs pos (encM v ps)` when `encOk`; only `out` written |
+| `Kafka.decode_spec` | `<C>_KafkaDecode(row, s, v)` | `decOk` (version valid, `encLen ≤ s.n`) | the row `decM v ps s` when `decOk`, else unchanged; only the wire fields written |
+| `Kafka.roundtrip` | `Encode` from `o`, then `Decode` of the bytes written into `o'` | `pos + encLen`, `true` | `o'` holds `mix v fs r0 r` (`o`'s values for the version's fields; `mix_self`) |
+
+Laws: `Kafka.decM_encM` (decoding an encoding gives the values back),
+`decM_encM2` (into a row holding others), `foldBE_be`.
