@@ -1207,3 +1207,38 @@ three unverified links in a chain whose middle is machine-checked.
   `Blkpool`, §4.7), threads (`ZSListMT`), function pointers (`Hook`),
   floating point (`Dec.*Double`), the regex engine (`Regx`, `RegxSql`), and
   user-written hooks; the others are follow-up cards.
+
+### 4.30 A ctype's comparison and hash; sorting a `Ptrary` (card `t5c`)
+
+- `Ctype.Cmp` returns `u8` `0`/`1`/`2` for below/equal/above (`amc`: `i32`
+  `-1`/`0`/`1`): CSubset has no signed type. It is the first differing
+  field's comparison, as `amc`'s chain of field `Cmp`s; `Lt` is the strict
+  lexicographic order as one expression (`amc` calls `Cmp` for more than
+  one field), `Update`'s test is `Eq`'s expression (`amc` calls `Eq`).
+- A `ccmp` ctype's fields must all be scalar `Val`s (`u8`, `u32`, `u64`,
+  `bool`); a field of another reftype (a `Smallstr`, a pointer, a nested
+  ctype, a `Tary`) is rejected, as is an `i64` (it would compare unsigned).
+  `extrn:Y` is rejected; `genop:` is carried but no C++ operators exist.
+  Each field is compared as a number through a cast to `u64`.
+- `Min`/`Max` return a pointer to the lesser (greater) argument; `amc`
+  returns the value (a C subset function returns a scalar or a pointer).
+  Every function takes its rows by pointer (`amc`: by value or reference).
+- `Hash` mixes each field in as `(u32)((((u64)h ^ x) * 0x9E3779B97F4A7C15) >> 32)`,
+  where `amc` chains CRC32C (`_mm_crc32_*`); only `dmmeta.chash
+  hashtype:CRC32` is read, and it needs a `ccmp`. Equal rows hash equal.
+- `Cmp.Cmp`, `Cmp.Lt`, `Cmp.Nextchar` (`dmmeta.fcmp`: a string field
+  compared case-insensitively or in version order) are not generated: no
+  string field is accepted in a `ccmp` ctype yet (card `fcmp`).
+- `dmmeta.fsort` is accepted on a `Ptrary` (not heap-like) only; on a
+  `Tary`, `Inlary` or `Varlen` it is rejected (`not a record for a Tary
+  field`; a follow-up). The key must be a scalar field of the element (not
+  an `i64`).
+- `HeapSort` and `QuickSort` run the insertion sort (one body with
+  `InsertionSort`): the same array, quadratic time. `IntHeapSort` and
+  `IntQuickSort` are not generated. The insertion sort moves an element
+  down by adjacent exchanges (`amc` shifts and stores once); the result
+  is the same (the stable sort).
+- `Swap` and `Rotleft` take the array's owner and indices, not two (three)
+  C++ element references; `Rotleft`'s specification is for three distinct
+  indices (`amc` calls it so). `SortedQ` reads every element (no early
+  return). The helpers are public, as every generated function here.
