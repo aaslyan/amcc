@@ -1029,3 +1029,456 @@ theorem print_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "Print") = .ok (print
 end fdecPrint
 
 end Amcc.Gen.T5b
+
+namespace Amcc.Gen.T5b
+
+open CSubset Amcc.Logic Amcc.Exec Amcc.Gen Amcc.Gen.MemStep
+open Amcc.Gen.Bitfld (ofN)
+open Amcc.Gen.SpanLib (win)
+open Amcc.View (byteAt)
+
+/-! ## `fdec`: `ReadStrptrMaybe` -/
+
+section fdecRead
+
+/-- The reader's state: still valid, a `.` seen, fraction digits kept, the value. -/
+structure RS where
+  ok : Bool
+  dot : Bool
+  nf : Nat
+  val : Nat
+  deriving DecidableEq, Repr
+
+/-- `val * 10 + d` when it stays `≤ L`; invalid otherwise. -/
+def addD (L d : Nat) (s : RS) : RS :=
+  if s.val ≤ (L - d) / 10 then { s with val := s.val * 10 + d } else { s with ok := false }
+
+variable (q : Fd)
+
+/-- One byte after the sign: a `.` (at most one), a digit (kept while fewer
+than `nplace` fraction digits are), anything else invalid. -/
+def rbyte (s : RS) (c : UInt8) : RS :=
+  if c = 46 then { s with ok := s.ok && !s.dot, dot := true }
+  else if 48 ≤ c.toNat ∧ c.toNat ≤ 57 then
+    if s.nf < q.np then
+      if s.dot then { addD q.L (c.toNat - 48) s with nf := s.nf + 1 } else addD q.L (c.toNat - 48) s
+    else s
+  else { s with ok := false }
+
+/-- The missing fraction digits, as zeros. -/
+def rpad (s : RS) (i : Nat) : RS := if s.nf ≤ i then addD q.L 0 s else s
+
+/-- The sign: whether it is `-`, and where the digits start. -/
+def rsign : List UInt8 → Bool × Nat
+  | c :: _ => if c = 43 ∨ c = 45 then (decide (c = 45), 1) else (false, 0)
+  | [] => (false, 0)
+
+def rs0 : RS := ⟨true, false, 0, 0⟩
+
+/-- **The reader on the bytes `w`**: the sign, and the state after the bytes and the padding. -/
+def rscan (w : List UInt8) : Bool × RS :=
+  ((rsign w).1, (List.range q.np).foldl (rpad q) ((w.drop (rsign w).2).foldl (rbyte q) rs0))
+
+/-- Whether `w` reads: valid, and no `-` on an unsigned field. -/
+def readOk (w : List UInt8) : Bool := (rscan q w).2.ok && (q.signed || !(rscan q w).1)
+
+/-- The value `w` reads (the field's two's complement for a negative `i64`). -/
+def readVal (w : List UInt8) : Nat :=
+  if (rscan q w).1 then (if q.signed then (2 ^ 64 - (rscan q w).2.val) % 2 ^ 64 else 0) else (rscan q w).2.val
+
+private def fdI : Fd := { owner := "", fld := "", t := .u64, signed := true, np := 2, fixed := false }
+private def fdU : Fd := { owner := "", fld := "", t := .u32, signed := false, np := 3, fixed := true }
+#guard (readOk fdI "12.345".toUTF8.toList, readVal fdI "12.345".toUTF8.toList) = (true, 1234)
+#guard (readOk fdI "-1.5".toUTF8.toList, readVal fdI "-1.5".toUTF8.toList) = (true, 2 ^ 64 - 150)
+#guard readOk fdI "1.2.3".toUTF8.toList = false
+#guard readOk fdI "92233720368547758.08".toUTF8.toList = false
+#guard (readOk fdI "92233720368547758.07".toUTF8.toList, readVal fdI "92233720368547758.07".toUTF8.toList) = (true, 2 ^ 63 - 1)
+#guard readOk fdU "4294967.296".toUTF8.toList = false
+#guard readOk fdU "-0".toUTF8.toList = false
+#guard (readOk fdU "".toUTF8.toList, readVal fdU "".toUTF8.toList) = (true, 0)
+
+theorem addD_le {L d : Nat} {s : RS} (hd : d ≤ L) (h : s.val ≤ L) : (addD L d s).val ≤ L := by
+  unfold addD; split
+  · next h' => simp only; have := Nat.div_mul_le_self (L - d) 10; omega
+  · exact h
+
+theorem addD_nf (L d : Nat) (s : RS) : (addD L d s).nf = s.nf := by unfold addD; split <;> rfl
+theorem addD_dot (L d : Nat) (s : RS) : (addD L d s).dot = s.dot := by unfold addD; split <;> rfl
+
+/-! ### The scan, on memory -/
+
+/-- The reader's frame. -/
+def rF (inV nV iV cV stV negV dotV nfV valV dV okV : Value) : Env :=
+  [("in", inV), ("n", nV), ("i", iV), ("c", cV), ("st", stV), ("neg", negV), ("dot", dotV), ("nf", nfV),
+   ("val", valV), ("d", dV), ("ok", okV)]
+
+/-- The state, in the frame. -/
+def rFs (inV nV iV cV stV negV dV : Value) (s : RS) : Env :=
+  rF inV nV iV cV stV negV (.bool s.dot) (u32v s.nf) (.u64 (UInt64.ofNat s.val)) dV (.bool s.ok)
+
+variable {q} {p : Program} {cl : Cl} {m : Mem}
+
+theorem u64v_toNat {x : Nat} (h : x < 2 ^ 64) : (UInt64.ofNat x).toNat = x := UInt64.toNat_ofNat_of_lt' h
+
+theorem Fd.L_le' : q.L ≤ 2 ^ 64 - 1 := by unfold Fd.L; split; omega; split <;> omega
+theorem Fd.L_ge : 2 ^ 32 - 1 ≤ q.L := by unfold Fd.L; split; omega; split <;> omega
+
+/-- `addDigit` on memory: `addD`. -/
+theorem addDigit_mr {inV nV iV cV stV negV dV : Value} {d : Expr} {dn : Nat} (hd9 : dn ≤ 9) {s : RS}
+    (hsv : s.val ≤ q.L) (hdE : ME m (rFs inV nV iV cV stV negV dV s) d (.u64 (UInt64.ofNat dn)))
+    {as : List Stmt} {Q : Env → Outcome → Prop}
+    (hk : MR p cl as m (rFs inV nV iV cV stV negV dV (addD q.L dn s)) Q) :
+    MR p cl (addDigit q.L d :: as) m (rFs inV nV iV cV stV negV dV s) Q := by
+  have hL := Fd.L_le' (q := q)
+  have hL0 := Fd.L_ge (q := q)
+  have hLd : (Nat.toUInt64 q.L - UInt64.ofNat dn).toNat = q.L - dn := by
+    rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le, u64v_toNat (by omega)]; simp; omega)]
+    simp [u64v_toNat (show dn < 2 ^ 64 by omega)]; omega
+  have hcmp : ME m (rFs inV nV iV cV stV negV dV s) (le (rv "val") (.bin .div (sub (u64l q.L) d) (u64l 10)))
+      (.bool (decide (s.val ≤ (q.L - dn) / 10))) := by
+    refine me_bin (by decide) (by decide) (ev_var rfl)
+      (me_bin (w := .u64 ((Nat.toUInt64 q.L - UInt64.ofNat dn) / 10)) (by decide) (by decide)
+        (me_bin (by decide) (by decide) rfl hdE rfl) rfl (by simp [evalBin, evalDivMod])) ?_
+    simp only [evalBin, Except.ok.injEq, Value.bool.injEq, UInt64.le_iff_toNat_le, UInt64.toNat_div, hLd,
+      u64v_toNat (show s.val < 2 ^ 64 by omega)]
+    rfl
+  refine mr_cond hcmp ?_
+  by_cases h : s.val ≤ (q.L - dn) / 10
+  · have ha : addD q.L dn s = { s with val := s.val * 10 + dn } := by simp [addD, h]
+    rw [ha] at hk
+    simp only [decide_eq_true h, if_true]
+    have hm : s.val * 10 + dn ≤ q.L := by have := Nat.div_mul_le_self (q.L - dn) 10; omega
+    refine mr_blk (mr_svar rfl (me_bin (w := .u64 (UInt64.ofNat (s.val * 10 + dn))) (by decide) (by decide)
+      (me_bin (by decide) (by decide) (ev_var rfl) rfl rfl) hdE ?_) hk)
+    simp only [evalBin, Except.ok.injEq, Value.u64.injEq]
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, UInt64.toNat_mul, u64v_toNat (show s.val < 2 ^ 64 by omega),
+      u64v_toNat (show dn < 2 ^ 64 by omega), u64v_toNat (show s.val * 10 + dn < 2 ^ 64 by omega)]
+    simp; omega
+  · have ha : addD q.L dn s = { s with ok := false } := by simp [addD, h]
+    rw [ha] at hk
+    simp only [decide_eq_false h, Bool.false_eq_true, if_false]
+    exact mr_blk (mr_svar rfl rfl hk)
+
+theorem u32_succ' {x : Nat} (h : x + 1 < 4294967296) :
+    evalBin .add (u32v x) (.u32 (Nat.toUInt32 1)) = .ok (u32v (x + 1)) := by
+  simp only [evalBin, Except.ok.injEq, Value.u32.injEq]
+  apply UInt32.toNat_inj.mp
+  rw [UInt32.toNat_add, u32v_toNat (by omega), u32v_toNat h]; simp; omega
+
+/-- One byte of the reader: `rbyte`. -/
+theorem byte_mr (hv : q.Valid) {P : Path} {bs : List UInt8} {o n : Nat} (hB : readMem m P = some (.arr (bs.map .u8)))
+    (hin : o + n ≤ bs.length) {i st : Nat} (hi : i < n) (hn : n < 4294967296)
+    {nV cV negV dV : Value} {s : RS} (hsv : s.val ≤ q.L) (hnf : s.nf ≤ q.np)
+    {as : List Stmt} {Q : Env → Outcome → Prop}
+    (hk : ∀ cV dV, MR p cl as m (rFs (.span P o n) nV (u32v i) cV (u32v st) negV dV (rbyte q s (byteAt bs (o + i)))) Q) :
+    MR p cl (readByte q ++ as) m (rFs (.span P o n) nV (u32v i) cV (u32v st) negV dV s) Q := by
+  have hi32 : i < 4294967296 := by omega
+  have hnp := hv.2.2.2.1
+  simp only [readByte, List.cons_append, List.nil_append]
+  refine mr_svar rfl (me_spanAt (ev_var rfl) (ev_var rfl) hB hin (by rw [u32v_toNat hi32]; exact hi)) ?_
+  rw [u32v_toNat hi32]
+  generalize hb : byteAt bs (o + i) = b at hk ⊢
+  have hbeq : ∀ k : Nat, k < 256 → (b == Nat.toUInt8 k) = decide (b.toNat = k) := fun k hk => by
+    rw [Bool.eq_iff_iff]; simp only [beq_iff_eq, decide_eq_true_eq]
+    constructor
+    · intro h; subst h; simp; omega
+    · intro h; apply UInt8.toNat_inj.mp; simp; omega
+  refine mr_cond (me_bin (by decide) (by decide) (ev_var rfl) rfl (by simp only [evalBin]; rw [hbeq 46 (by decide)])) ?_
+  by_cases h46 : b.toNat = 46
+  · have hb46 : b = 46 := UInt8.toNat_inj.mp (by simp [h46])
+    simp only [decide_eq_true h46, if_true]
+    refine mr_blk (mr_svar rfl (me_land (ev_var rfl) (me_lnot (ev_var rfl))) (mr_svar rfl rfl ?_))
+    have := hk (.u8 b) dV
+    rw [show rbyte q s b = { s with ok := s.ok && !s.dot, dot := true } by simp [rbyte, hb46]] at this
+    exact this
+  · have hb46 : b ≠ 46 := fun e => h46 (by rw [e]; rfl)
+    simp only [decide_eq_false h46, Bool.false_eq_true, if_false]
+    have hle : ∀ x y : UInt8, decide (x ≤ y) = decide (x.toNat ≤ y.toNat) := fun x y => by
+      simp [UInt8.le_iff_toNat_le]
+    refine mr_cond (me_land (me_bin (by decide) (by decide) rfl (ev_var rfl) rfl)
+      (me_bin (by decide) (by decide) (ev_var rfl) rfl rfl)) ?_
+    simp only [evalBin, hle] at *
+    by_cases hdg : 48 ≤ b.toNat ∧ b.toNat ≤ 57
+    · have e : (decide ((Nat.toUInt8 48).toNat ≤ b.toNat) && decide (b.toNat ≤ (Nat.toUInt8 57).toNat)) = true := by
+        simp; omega
+      rw [e]; simp only [if_true]
+      refine mr_blk (mr_cond (me_lt32 (a := rv "nf") (b := u32l q.np) (by omega) (by omega) (ev_var rfl) rfl) ?_)
+      by_cases hlt : s.nf < q.np
+      · simp only [decide_eq_true hlt, if_true]
+        refine mr_blk (mr_svar rfl (me_bin (w := .u64 (UInt64.ofNat (b.toNat - 48))) (by decide) (by decide)
+          (me_cast (ev_var rfl) rfl) rfl ?_) ?_)
+        · simp only [evalBin, Except.ok.injEq, Value.u64.injEq]
+          apply UInt64.toNat_inj.mp
+          rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le]; simp; omega)]
+          simp; exact (Nat.mod_eq_of_lt (by have := UInt8.toNat_lt b; omega)).symm
+        · refine addDigit_mr (dn := b.toNat - 48) (by omega) hsv (ev_var rfl) ?_
+          refine mr_cond (ev_var (by simp [rFs, rF, addD_dot]; rfl)) ?_
+          by_cases hdot : s.dot
+          · simp only [addD_dot, hdot, if_true]
+            refine mr_blk (mr_svar rfl (me_bin (by decide) (by decide) (ev_var rfl) rfl
+              (by rw [addD_nf]; exact u32_succ' (x := s.nf) (by omega))) ?_)
+            have := hk (.u8 b) (.u64 (UInt64.ofNat (b.toNat - 48)))
+            simp only [rbyte, hb46, if_false, hdg, and_self, if_true, hlt, hdot] at this
+            simp only [rFs, rF, addD_nf] at this ⊢
+            exact this
+          · simp only [addD_dot, hdot, Bool.false_eq_true, if_false]
+            refine mr_skip ?_
+            have := hk (.u8 b) (.u64 (UInt64.ofNat (b.toNat - 48)))
+            simp only [rbyte, hb46, if_false, hdg, and_self, if_true, hlt, hdot, Bool.false_eq_true] at this
+            exact this
+      · simp only [decide_eq_false hlt, Bool.false_eq_true, if_false]
+        refine mr_skip ?_
+        have := hk (.u8 b) dV
+        simp only [rbyte, hb46, if_false, hdg, and_self, if_true, hlt] at this
+        exact this
+    · have e : (decide ((Nat.toUInt8 48).toNat ≤ b.toNat) && decide (b.toNat ≤ (Nat.toUInt8 57).toNat)) = false := by
+        simp; omega
+      rw [e]; simp only [Bool.false_eq_true, if_false]
+      refine mr_blk (mr_svar rfl rfl ?_)
+      have := hk (.u8 b) dV
+      simp only [rbyte, hb46, if_false, hdg] at this
+      exact this
+
+theorem rbyte_inv (hv : q.Valid) {s : RS} (hsv : s.val ≤ q.L) (hnf : s.nf ≤ q.np) (c : UInt8) :
+    (rbyte q s c).val ≤ q.L ∧ (rbyte q s c).nf ≤ q.np := by
+  have hL0 := Fd.L_ge (q := q)
+  unfold rbyte
+  split
+  · exact ⟨hsv, hnf⟩
+  · split
+    · split
+      · next h1 h2 =>
+        have := addD_le (L := q.L) (d := c.toNat - 48) (s := s) (by omega) hsv
+        have hn := addD_nf q.L (c.toNat - 48) s
+        split
+        · exact ⟨this, by simp; omega⟩
+        · exact ⟨this, by omega⟩
+      · exact ⟨hsv, hnf⟩
+    · exact ⟨hsv, hnf⟩
+
+theorem foldl_rbyte_inv (hv : q.Valid) : ∀ (l : List UInt8) (s : RS), s.val ≤ q.L → s.nf ≤ q.np →
+    (l.foldl (rbyte q) s).val ≤ q.L ∧ (l.foldl (rbyte q) s).nf ≤ q.np
+  | [], s, h1, h2 => ⟨h1, h2⟩
+  | c :: l, s, h1, h2 => by
+    have := rbyte_inv hv h1 h2 c
+    exact foldl_rbyte_inv hv l _ this.1 this.2
+
+theorem foldl_rpad_inv : ∀ (j : Nat) (s : RS), s.val ≤ q.L →
+    ((List.range j).foldl (rpad q) s).val ≤ q.L
+  | 0, s, h => h
+  | j + 1, s, h => by
+    rw [List.range_succ, List.foldl_append]
+    have ih := foldl_rpad_inv j s h
+    simp only [List.foldl_cons, List.foldl_nil, rpad]
+    split
+    · exact addD_le (by have := Fd.L_ge (q := q); omega) ih
+    · exact ih
+
+theorem rpad_nf (s : RS) (i : Nat) : (rpad q s i).nf = s.nf := by
+  unfold rpad; split
+  · exact addD_nf _ _ _
+  · rfl
+
+theorem foldl_rpad_nf : ∀ (j : Nat) (s : RS), ((List.range j).foldl (rpad q) s).nf = s.nf
+  | 0, _ => rfl
+  | j + 1, s => by
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, rpad_nf, foldl_rpad_nf j s]
+
+theorem rpad_eq (s : RS) (i : Nat) : rpad q s i = if s.nf ≤ i then addD q.L 0 s else s := rfl
+
+theorem take_drop_succ {w : List UInt8} {st j : Nat} (h : st ≤ j) (hj : j < w.length) :
+    (w.take (j + 1)).drop st = (w.take j).drop st ++ [w.getD j 0] := by
+  rw [List.take_succ, List.drop_append_of_le_length (by simp; omega)]
+  simp [List.getElem?_eq_getElem hj, List.getD_eq_getElem?_getD]
+
+theorem take_drop_nil {w : List UInt8} {st j : Nat} (h : j ≤ st) : (w.take j).drop st = [] := by
+  simp; omega
+
+/-- **The reader's scan**: the sign, then `rscan`'s state. -/
+theorem scan_mr (hv : q.Valid) {P : Path} {bs : List UInt8} {o n : Nat} (hB : readMem m P = some (.arr (bs.map .u8)))
+    (hin : o + n ≤ bs.length) (hn : n < 4294967296) {as : List Stmt} {Q : Env → Outcome → Prop}
+    (hk : ∀ iV cV dV, MR p cl as m (rFs (.span P o n) (u32v n) iV cV (u32v (rsign (win bs o n)).2)
+      (.bool (rsign (win bs o n)).1) dV (rscan q (win bs o n)).2) Q) :
+    MR p cl (readScan q ++ as) m (rF (.span P o n) (.u32 0) (.u32 0) (.u8 0) (.u32 0) (.bool false) (.bool false)
+      (.u32 0) (.u64 0) (.u64 0) (.bool false)) Q := by
+  have hvl : (win bs o n).length = n := Amcc.View.SpanLib.win_length hin
+  have hnp := hv.2.2.2.1
+  simp only [readScan, List.cons_append, List.nil_append]
+  refine mr_svar rfl (me_spanLen (ev_var rfl)) ?_
+  refine mr_svar rfl rfl ?_
+  -- the loops, from the sign on
+  have loops : ∀ (st : Nat) (neg : Bool) (cV : Value), st ≤ 1 → (rsign (win bs o n)) = (neg, st) →
+      MR p cl (.forN "i" (.var "n") (blk [when (le (rv "st") (rv "i")) (readByte q)])
+        :: .forN "i" (.lit q.np) (blk [when (le (rv "nf") (rv "i")) [addDigit q.L (u64l 0)]]) :: as) m
+        (rFs (.span P o n) (u32v n) (.u32 0) cV (u32v st) (.bool neg) (.u64 0) rs0) Q := by
+    intro st neg cV hst hsg
+    rw [hsg] at hk
+    have hb : evalIndex (m.toStore (rFs (.span P o n) (u32v n) (.u32 0) cV (u32v st) (.bool neg) (.u64 0) rs0))
+        (.var "n") = .ok n := by
+      show (Except.ok (UInt32.ofNat n).toNat : Except Err Nat) = .ok n
+      rw [u32v_toNat hn]
+    refine mr_forN (n := n) hb
+      (fun j loc => ∃ iV cV dV, loc = rFs (.span P o n) (u32v n) iV cV (u32v st) (.bool neg) dV
+        (((win bs o n).take j |>.drop st).foldl (rbyte q) rs0))
+      ⟨.u32 0, cV, .u64 0, by simp⟩ (fun j loc hj ⟨iV, cV, dV, hloc⟩ => ?_) (fun loc ⟨iV, cV, dV, hloc⟩ => ?_)
+    · subst hloc
+      have hI := foldl_rbyte_inv hv (((win bs o n).take j).drop st) rs0 (by simp [rs0]) (by simp [rs0])
+      refine mr_cond (me_le32 (a := rv "st") (b := rv "i") (by omega) (by omega) (ev_var rfl) (ev_var rfl)) ?_
+      by_cases hsj : st ≤ j
+      · simp only [decide_eq_true hsj, if_true]
+        refine mr_blk (byte_mr hv hB hin hj hn hI.1 hI.2 (fun cV dV => mr_nil ⟨rfl, ⟨u32v j, cV, dV, ?_⟩⟩))
+        rw [take_drop_succ hsj (by omega), List.foldl_append, getD_win hin hj]; rfl
+      · simp only [decide_eq_false hsj, Bool.false_eq_true, if_false]
+        refine mr_skip (mr_nil ⟨rfl, ⟨u32v j, cV, dV, ?_⟩⟩)
+        rw [take_drop_nil (by omega : j + 1 ≤ st), take_drop_nil (by omega : j ≤ st)]; rfl
+    · subst hloc
+      rw [show (win bs o n).take n = win bs o n from List.take_of_length_le (by omega)]
+      generalize hs1 : ((win bs o n).drop st).foldl (rbyte q) rs0 = s1
+      have hI := foldl_rbyte_inv hv ((win bs o n).drop st) rs0 (by simp [rs0]) (by simp [rs0])
+      rw [hs1] at hI
+      have hb2 : evalIndex (m.toStore ((rFs (.span P o n) (u32v n) iV cV (u32v st) (.bool neg) dV s1).set "i" (u32v n)))
+          (.lit q.np) = .ok q.np := rfl
+      refine mr_forN (n := q.np) hb2
+        (fun j loc => ∃ iV dV, loc = rFs (.span P o n) (u32v n) iV cV (u32v st) (.bool neg) dV
+          ((List.range j).foldl (rpad q) s1))
+        ⟨u32v n, dV, rfl⟩ (fun j loc hj ⟨iV, dV, hloc⟩ => ?_) (fun loc ⟨iV, dV, hloc⟩ => ?_)
+      · subst hloc
+        have hnf : ((List.range j).foldl (rpad q) s1).nf = s1.nf := foldl_rpad_nf j s1
+        have hvl2 := foldl_rpad_inv (q := q) j s1 hI.1
+        refine mr_cond (me_le32 (a := rv "nf") (b := rv "i") (by rw [hnf]; omega) (by omega) (ev_var rfl) (ev_var rfl)) ?_
+        by_cases hle : ((List.range j).foldl (rpad q) s1).nf ≤ j
+        · simp only [decide_eq_true hle, if_true]
+          refine mr_blk (addDigit_mr (dn := 0) (by omega) hvl2 rfl (mr_nil ⟨rfl, ⟨u32v j, dV, ?_⟩⟩))
+          rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, rpad_eq _ j, if_pos hle]
+        · simp only [decide_eq_false hle, Bool.false_eq_true, if_false]
+          refine mr_skip (mr_nil ⟨rfl, ⟨u32v j, dV, ?_⟩⟩)
+          rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, rpad_eq _ j, if_neg hle]; rfl
+      · subst hloc
+        have := hk (u32v q.np) cV dV
+        simp only [rscan, hsg, hs1] at this
+        exact this
+  refine mr_cond (me_lt32 (a := u32l 0) (b := rv "n") (by decide) hn rfl (ev_var rfl)) ?_
+  by_cases hn0 : 0 < n
+  · simp only [decide_eq_true hn0, if_true]
+    have hwc := Amcc.View.SpanLib.win_cons hin hn0
+    refine mr_blk (mr_svar rfl (me_spanAt (ev_var rfl) rfl hB hin (by simpa using hn0)) ?_)
+    simp only [show (UInt32.ofNat 0).toNat = 0 from rfl, Nat.add_zero]
+    generalize hb0 : byteAt bs o = b0 at hwc
+    have hbeq : ∀ k : Nat, k < 256 → (b0 == Nat.toUInt8 k) = decide (b0 = UInt8.ofNat k) := fun k _ => by
+      simp [beq_iff_eq]; rfl
+    refine mr_cond (me_lor (me_bin (by decide) (by decide) (ev_var rfl) rfl rfl)
+      (me_bin (by decide) (by decide) (ev_var rfl) rfl rfl)) ?_
+    by_cases hs : b0 = 43 ∨ b0 = 45
+    · have e : ((b0 == Nat.toUInt8 43) || (b0 == Nat.toUInt8 45)) = true := by
+        rcases hs with h | h <;> subst h <;> decide
+      simp only [evalBin, e, if_true]
+      refine mr_blk (mr_svar rfl (me_bin (by decide) (by decide) (ev_var rfl) rfl rfl) (mr_svar rfl rfl ?_))
+      have hsg : rsign (win bs o n) = (decide (b0 = 45), 1) := by rw [hwc]; simp [rsign, hs]
+      have := loops 1 (decide (b0 = 45)) (.u8 b0) (by omega) hsg
+      have e2 : (b0 == Nat.toUInt8 45) = decide (b0 = 45) := by simp [beq_iff_eq]; rfl
+      rw [e2]
+      exact this
+    · have e : ((b0 == Nat.toUInt8 43) || (b0 == Nat.toUInt8 45)) = false := by
+        simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+        exact ⟨fun h => hs (Or.inl h), fun h => hs (Or.inr h)⟩
+      simp only [evalBin, e, Bool.false_eq_true, if_false]
+      refine mr_skip ?_
+      have hsg : rsign (win bs o n) = (false, 0) := by rw [hwc]; simp [rsign, hs]
+      exact loops 0 false (.u8 b0) (by omega) hsg
+  · simp only [decide_eq_false hn0, Bool.false_eq_true, if_false]
+    refine mr_skip ?_
+    have hn00 : n = 0 := by omega
+    have hsg : rsign (win bs o n) = (false, 0) := by
+      have : win bs o n = [] := by rw [← List.length_eq_zero_iff, hvl, hn00]
+      rw [this]; rfl
+    exact loops 0 false (.u8 0) (by omega) hsg
+
+theorem me_ofV' (hv : q.Valid) {loc : Env} {x : Nat} (he : ME m loc (rv "val") (.u64 (UInt64.ofNat x))) :
+    ME m loc (if q.t == .u64 then rv "val" else .cast q.t (rv "val"))
+      (if q.t = .u64 then .u64 (UInt64.ofNat x) else .u32 (UInt64.ofNat x).toUInt32) := by
+  rcases hv.1 with h | h <;> simp only [h, beq_self_eq_true, if_true, reduceCtorEq, if_false]
+  · exact me_cast he rfl
+  · exact he
+
+/-- **`ReadOk(in)`** (internal): whether the window reads (`readOk`); memory unchanged. -/
+theorem readOk_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "ReadOk") = .ok (readOkDef q)) {m : Mem} {P : Path}
+    {bs : List UInt8} {o n : Nat} (hB : readMem m P = some (.arr (bs.map .u8))) (hin : o + n ≤ bs.length)
+    (hn : n < 4294967296) (d : Nat) :
+    callAt p d m (q.fn "ReadOk") [.span P o n] = .ok (m, some (.bool (readOk q (win bs o n)))) :=
+  mr_callR (fr := rF (.span P o n) (.u32 0) (.u32 0) (.u8 0) (.u32 0) (.bool false) (.bool false)
+      (.u32 0) (.u64 0) (.u64 0) (.bool false)) hlk rfl rfl
+    (scan_mr hv hB hin hn (fun _ _ _ => mr_ret (me_land (ev_var rfl) (me_lor rfl (me_lnot (ev_var rfl)))) rfl))
+
+theorem rscan_le (hv : q.Valid) (w : List UInt8) : (rscan q w).2.val ≤ q.L := by
+  have hI := foldl_rbyte_inv hv (w.drop (rsign w).2) rs0 (by simp [rs0]) (by simp [rs0])
+  exact foldl_rpad_inv (q := q) q.np _ hI.1
+
+/-- **`ReadVal(in)`** (internal): the value the window reads (`readVal`), as
+the field's type; memory unchanged. -/
+theorem readVal_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "ReadVal") = .ok (readValDef q)) {m : Mem} {P : Path}
+    {bs : List UInt8} {o n : Nat} (hB : readMem m P = some (.arr (bs.map .u8))) (hin : o + n ≤ bs.length)
+    (hn : n < 4294967296) (d : Nat) :
+    callAt p d m (q.fn "ReadVal") [.span P o n] = .ok (m, some (ofN q.t (readVal q (win bs o n)))) := by
+  refine mr_callR (fr := rF (.span P o n) (.u32 0) (.u32 0) (.u8 0) (.u32 0) (.bool false) (.bool false)
+      (.u32 0) (.u64 0) (.u64 0) (.bool false)) hlk rfl rfl (scan_mr hv hB hin hn (fun iV cV dV => ?_))
+  have hL := Fd.L_le' (q := q)
+  have hsv : (rscan q (win bs o n)).2.val < 2 ^ 64 := by have := rscan_le hv (win bs o n); omega
+  have hr1 : (rscan q (win bs o n)).1 = (rsign (win bs o n)).1 := rfl
+  unfold readVal
+  rw [hr1]
+  generalize (rscan q (win bs o n)).2 = s at hsv ⊢
+  cases hsg : q.signed
+  · simp only [hsg, Bool.false_eq_true, if_false]
+    refine mr_ret (SsimPrint.me_condE (ev_var rfl) (Bitfld.ev_litOf (Fd.t_ne hv) 0)
+      (me_ofV' (q := q) hv (ev_var rfl))) ?_
+    cases (rsign (win bs o n)).1
+    · rcases hv.1 with h | h
+      · simp only [h, outV, Bool.false_eq_true, if_false, reduceCtorEq, ofN, Option.some.injEq, Value.u32.injEq]
+        apply UInt32.toNat_inj.mp; simp [u64v_toNat hsv]
+      · simp only [h, outV, Bool.false_eq_true, if_false, if_true, ofN]
+    · simp [outV]
+  · have ht := hv.2.1 hsg
+    simp only [hsg, if_true]
+    refine mr_ret (SsimPrint.me_condE (ev_var rfl) (me_bin (by decide) (by decide) rfl (ev_var rfl) rfl) (ev_var rfl)) ?_
+    rw [ht]
+    cases (rsign (win bs o n)).1
+    · simp only [outV, Bool.false_eq_true, if_false, ofN]
+    · simp only [outV, if_true, ofN, Option.some.injEq, Value.u64.injEq]
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_sub, u64v_toNat hsv]; simp
+
+/-- **`ReadStrptrMaybe(in)`**: when the window reads (`readOk`), the field holds
+its value (`readVal`) and `true` is returned; otherwise nothing is written and
+`false` is returned. -/
+theorem readStrptr_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "ReadStrptrMaybe") = .ok (readDef q))
+    (hO : lookupFun p (q.fn "ReadOk") = .ok (readOkDef q)) (hV : lookupFun p (q.fn "ReadVal") = .ok (readValDef q))
+    {m : Mem} {o : Path} {w0 : Value} (hr : rdP m o q.fld = some w0) {P : Path}
+    {bs : List UInt8} {on n : Nat} (hB : readMem m P = some (.arr (bs.map .u8))) (hin : on + n ≤ bs.length)
+    (hn : n < 4294967296) (d : Nat) :
+    callAt p (d + 1) m (q.fn "ReadStrptrMaybe") [.ptr o, .span P on n] =
+      .ok (if readOk q (win bs on n) then wrP m o q.fld (ofN q.t (readVal q (win bs on n))) else m,
+        some (.bool (readOk q (win bs on n)))) := by
+  have hfr : buildFrame m (readDef q) [.ptr o, .span P on n] =
+      .ok [("row", .ptr o), ("in", .span P on n), ("ok", .bool false), ("x", ofN q.t 0)] := by
+    rcases hv.1 with h | h <;> simp [buildFrame, readDef, bindParams, rowP, boolL, LocalDef.zeroed, h, ofN] <;> rfl
+  obtain ⟨m', rv, hc, h1, h2⟩ := callAt_ex (d := d + 1) (fr := [("row", .ptr o), ("in", .span P on n), ("ok", .bool false), ("x", ofN q.t 0)])
+    (R := fun m' rv => m' = (if readOk q (win bs on n) then wrP m o q.fld (ofN q.t (readVal q (win bs on n))) else m) ∧
+      rv = some (.bool (readOk q (win bs on n))))
+    hlk hfr rfl (by
+      refine ex_cons (x_call_some (x := "ok") rfl (mapM_evalExpr_cons (ev_var rfl) mapM_evalExpr_nil)
+        (readOk_spec hv hO hB hin hn d)) ?_
+      refine ex_cond (ev_var rfl) ?_
+      cases hk : readOk q (win bs on n)
+      · simp only [Bool.false_eq_true, if_false]
+        refine ex_cons rfl (ex_ret (x_ret_some (ev_var rfl)) ⟨by simp, rfl⟩)
+      · simp only [if_true]
+        refine ex_blk (ex_cons (x_call_some (x := "x") rfl (mapM_evalExpr_cons (ev_var rfl) mapM_evalExpr_nil)
+          (readVal_spec hv hV hB hin hn d)) ?_)
+        refine ex_cons (x_set_pq (x := "row") rfl hr (ev_var rfl)) ?_
+        exact ex_ret (x_ret_some (ev_var rfl)) ⟨by simp, rfl⟩)
+  rw [hc, h1, h2]
+
+end fdecRead
+
+end Amcc.Gen.T5b

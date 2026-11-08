@@ -2552,16 +2552,22 @@ def t5bItems (d : Dmmeta.Db) : List T5bItem :=
   (T5b.fdecs d).zipIdx.map (fun (q, k) =>
     let x := s!"t5fd_{k}"
     { title := s!"`{q.owner}.{q.fld}` (`fdec`, {q.np} places)"
-      fns := ["GetScale", "GetInt", "Print"].map q.fn
+      fns := ["GetScale", "GetInt", "Print", "ReadOk", "ReadVal", "ReadStrptrMaybe"].map q.fn
       decl := s!"def {x} : T5b.Fd := {pr q}\n\n"
       funs := s!"T5b.Fd.funs {x}"
       body := s!"theorem {x}_valid : T5b.Fd.Valid {x} := by decide\n\n" ++
         t5bLookups x [("GetScale", s!"{x}.fn \"GetScale\"", s!"T5b.getScaleDef {x}"),
           ("GetInt", s!"{x}.fn \"GetInt\"", s!"T5b.getIntDef {x}"), ("Print", s!"{x}.fn \"Print\"", s!"T5b.printDef {x}"),
-          ("put", "\"ssim_put_u64\"", "SsimLib.putU64Def")] ++
+          ("put", "\"ssim_put_u64\"", "SsimLib.putU64Def"), ("ReadOk", s!"{x}.fn \"ReadOk\"", s!"T5b.readOkDef {x}"),
+          ("ReadVal", s!"{x}.fn \"ReadVal\"", s!"T5b.readValDef {x}"),
+          ("ReadStrptrMaybe", s!"{x}.fn \"ReadStrptrMaybe\"", s!"T5b.readDef {x}")] ++
         t5bSpecs x [("GetScale", "getScale_spec", s!"{x} program {x}_valid {x}_lk_GetScale"),
           ("GetInt", "getInt_spec", s!"{x} program {x}_valid {x}_lk_GetInt"),
-          ("Print", "print_spec", s!"{x} program {x}_valid {x}_lk_Print {x}_lk_put")] }) ++
+          ("Print", "print_spec", s!"{x} program {x}_valid {x}_lk_Print {x}_lk_put"),
+          ("ReadOk", "readOk_spec", s!"{x} program {x}_valid {x}_lk_ReadOk"),
+          ("ReadVal", "readVal_spec", s!"{x} program {x}_valid {x}_lk_ReadVal"),
+          ("ReadStrptrMaybe", "readStrptr_spec",
+            s!"{x} program {x}_valid {x}_lk_ReadStrptrMaybe {x}_lk_ReadOk {x}_lk_ReadVal")] }) ++
   (T5b.numstrs d).zipIdx.map (fun (z, k) =>
     let x := s!"t5ns_{k}"
     { title := s!"`{z.owner}.{z.fld}` (`numstr`)"

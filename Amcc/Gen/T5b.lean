@@ -163,19 +163,26 @@ def readScan : List Stmt :=
   , .forN "i" (.var "n") (blk [when (le (rv "st") (rv "i")) (readByte q)])
   , .forN "i" (.lit q.np) (blk [when (le (rv "nf") (rv "i")) [addDigit q.L (u64l 0)]]) ]
 
-/-- `bool ReadStrptrMaybe(row, in)`. -/
+/-- `bool ReadOk(in)`: whether `in` reads (internal). -/
+def readOkDef : FunDef :=
+  { name := q.fn "ReadOk", params := [("in", .span)], ret := some (.scalar .bool), locals := readLocals,
+    body := blk (readScan q ++ [ret (land (rv "ok") (lor (bl q.signed) (lnot (rv "neg"))))]) }
+
+/-- `T ReadVal(in)`: the value `in` reads, when it does (`0` for a `-` on an unsigned field; internal). -/
+def readValDef : FunDef :=
+  { name := q.fn "ReadVal", params := [("in", .span)], ret := some (.scalar q.t), locals := readLocals,
+    body := blk (readScan q ++ [ret (if q.signed then .cond (rv "neg") (sub (u64l 0) (rv "val")) (rv "val")
+      else .cond (rv "neg") (litOf q.t 0) (if q.t == .u64 then rv "val" else .cast q.t (rv "val")))]) }
+
+/-- `bool ReadStrptrMaybe(row, in)`: the field written only when `in` reads. -/
 def readDef : FunDef :=
   { name := q.fn "ReadStrptrMaybe", params := [rowP q.owner, ("in", .span)],
-    ret := some (.scalar .bool), locals := readLocals,
-    body := blk <| readScan q ++
-      (if q.signed then
-        [when (rv "ok") [set (rowF q.fld) (.cond (rv "neg") (sub (u64l 0) (rv "val")) (rv "val"))]]
-      else
-        [ set (lv "ok") (land (rv "ok") (lnot (rv "neg")))
-        , when (rv "ok") [set (rowF q.fld) (if q.t == .u64 then rv "val" else .cast q.t (rv "val"))] ])
-      ++ [ret (rv "ok")] }
+    ret := some (.scalar .bool), locals := [boolL "ok", LocalDef.zeroed "x" q.t],
+    body := blk [ callTo "ok" (q.fn "ReadOk") [rv "in"]
+                , when (rv "ok") [callTo "x" (q.fn "ReadVal") [rv "in"], set (rowF q.fld) (rv "x")]
+                , ret (rv "ok") ] }
 
-def Fd.funs : List FunDef := [getScaleDef q, getIntDef q, printDef q, readDef q]
+def Fd.funs : List FunDef := [getScaleDef q, getIntDef q, printDef q, readOkDef q, readValDef q, readDef q]
 
 /-! ## `numstr` -/
 
