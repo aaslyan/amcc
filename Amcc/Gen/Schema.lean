@@ -13,6 +13,7 @@ import Amcc.Gen.Bitfld
 import Amcc.Gen.Charset
 import Amcc.Gen.Bitset
 import Amcc.Gen.Curs
+import Amcc.Gen.T5b
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -487,8 +488,11 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ (cascdels full ixs).filterMap (fun (ix, del) => cascdelDef ix del)   -- card `cascdel`
         ++ getOrCreates full ixs
         ++ curs.flatMap (·.funs)   -- card `cursors`
-        ++ ssim }
+        ++ ssim
+        ++ T5b.funs full }   -- card `t5b`
   -- `span_eq`, for a string-keyed `Thash` (card `thash-strkey`)
-  return if ssim.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p
+  -- card `t5b`: an `fdec` printer calls `ssim_put_u64`
+  return if ssim.isEmpty && (T5b.fdecs full).isEmpty then Amcc.Gen.SpanLib.withLib p
+    else Amcc.Gen.SsimLib.withLib p
 
 end Amcc.Gen

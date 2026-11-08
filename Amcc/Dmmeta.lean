@@ -316,6 +316,12 @@ inductive AttrTag where
   | fbitset
   /-- `dmmeta.pmaskfld` — an integer `Val` field is a presence mask (card `tier5-triage`). -/
   | pmaskfld
+  /-- `dmmeta.fdec` — an integer `Val` field is a fixed-point decimal (card `t5b`). -/
+  | fdec
+  /-- `dmmeta.numstr` — a `Smallstr` field holds a number (card `t5b`). -/
+  | numstr
+  /-- `dmmeta.substr` — a field is a part of a string field (card `t5b`). -/
+  | substr
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -340,6 +346,9 @@ def AttrTag.name : AttrTag → String
   | charset  => "charset"
   | fbitset  => "fbitset"
   | pmaskfld => "pmaskfld"
+  | fdec     => "fdec"
+  | numstr   => "numstr"
+  | substr   => "substr"
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -399,6 +408,12 @@ inductive AttrData where
   | fbitset
   /-- `filter_print:` (card `tier5-triage`). -/
   | pmaskfld (filterPrint : Bool)
+  /-- `nplace:` and `fixedfmt:` (card `t5b`). -/
+  | fdec     (nplace : Nat) (fixedfmt : Bool)
+  /-- `numtype:`, `base:` and `min_len:` (card `t5b`). -/
+  | numstr   (numtype : Ident) (base minLen : Nat)
+  /-- `expr:` (`algo::Pathcomp`'s steps) and `srcfield:` split (card `t5b`). -/
+  | substr   (expr : String) (ctype field : Ident)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -416,6 +431,9 @@ def AttrData.tag : AttrData → AttrTag
   | .charset ..  => .charset
   | .fbitset     => .fbitset
   | .pmaskfld .. => .pmaskfld
+  | .fdec ..     => .fdec
+  | .numstr ..   => .numstr
+  | .substr ..   => .substr
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -877,6 +895,8 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
         else [s!"{owner}.{fname}: charset expr has a character past 127 (amc reads them as signed)"]
   -- card `tier5-triage`: the word, the members and `filter_print`, by `checkRecords`
   | .fbitset | .pmaskfld _ => []
+  -- card `t5b`: checked against the schema by `checkRecords`
+  | .fdec .. | .numstr .. | .substr .. => []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1180,6 +1200,10 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   -- card `tier5-triage`: a bit set and a presence mask are one integer word
   | .fbitset, r => r == .Val
   | .pmaskfld, r => r == .Val
+  -- card `t5b`
+  | .fdec, r => r == .Val
+  | .numstr, r => r == .Smallstr
+  | .substr, r => r == .Val || r == .Pkey
 
 /-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
 def bitfldBits : CSubset.ScalarTy → Nat
@@ -1211,9 +1235,70 @@ def thashStrKey? (d : Db) (owner f : Ident) : Option (Ident × Nat) :=
     | _ => none
   | _ => none
 
+/-! ### card `t5b`: `fdec`, `numstr`, `substr` -/
+
+/-- The largest value of an `fdec`/`numstr` number type, and whether it is
+signed: `u32`, `u64`, `i64` (the integer types AMCC has but `u8`). -/
+def numLimit : Ident → Option (Nat × Bool)
+  | "u32" => some (2 ^ 32 - 1, false)
+  | "u64" => some (2 ^ 64 - 1, false)
+  | "i64" => some (2 ^ 63 - 1, true)
+  | _ => none
+
+/-- An `fdec` record: an integer field (`u32`, `u64`, `i64`), `10^nplace`
+within its type, not a bit set, not in a `cfmt` ctype. -/
+def checkFdec (d : Db) (loc owner fname : Ident) (f : Field) (np : Nat) : List String :=
+  (match numLimit f.arg with
+   | none => [s!"{loc}: an fdec field must be u32, u64 or i64"]
+   | some (L, _) =>
+     if 1 ≤ np && 10 ^ np ≤ L then [] else [s!"{loc}: nplace {np}: 10^nplace must be in 10..{L}"])
+  ++ (if (d.attr? .fbitset owner fname).isSome || (d.attr? .pmaskfld owner fname).isSome then
+       [s!"{loc}: an fdec field cannot be a bit set"] else [])
+  ++ (if d.cfmts.contains owner then
+       [s!"{loc}: an fdec field in a cfmt ctype is not generated this round"] else [])
+
+/-- A `numstr` record: an `rpascal` string, base 10, a `u32`, `u64` or `i64`
+number, `min_len` at most 1. -/
+def checkNumstr (d : Db) (loc owner fname : Ident) (nt : Ident) (b ml : Nat) : List String :=
+  (match d.smallstr? owner fname with
+   | some (_, .rpascal, _, _) => []
+   | _ => [s!"{loc}: a numstr field must be an rpascal Smallstr"])
+  ++ (if (numLimit nt).isSome then [] else [s!"{loc}: numtype {nt} is not generated (u32, u64, i64)"])
+  ++ (if b == 10 then [] else [s!"{loc}: base {b} is not generated this round (base 10)"])
+  ++ (if ml ≤ 1 then [] else [s!"{loc}: min_len {ml} (zero padding) is not generated this round"])
+
+/-- `Pathcomp`'s steps: three characters each, a byte, then `L`/`R` twice. -/
+def substrSteps (e : String) : Option (List (Nat × Bool × Bool)) :=
+  let rec go : List Char → Option (List (Nat × Bool × Bool))
+    | [] => some []
+    | c :: a :: b :: rest =>
+      if c.toNat < 256 && (a == 'L' || a == 'R') && (b == 'L' || b == 'R') then
+        (go rest).map ((c.toNat, a == 'R', b == 'R') :: ·)
+      else none
+    | _ => none
+  match go e.toList with
+  | some [] => none
+  | r => r
+
+/-- A `substr` record: its field is not a stored field, its source an
+`rpascal` string of the same ctype, its expression a list of steps, its
+ctype not a `cfmt` one. -/
+def checkSubstr (d : Db) (loc owner fname : Ident) (e c x : Ident) : List String :=
+  (if (d.field? owner fname).isSome then [s!"{loc}: a substr field has no storage (its field line is dropped when read)"] else [])
+  ++ (if c == owner then [] else [s!"{loc}: srcfield {c}.{x} is not a field of {owner}"])
+  ++ (match d.smallstr? c x with
+      | some (_, .rpascal, _, _) =>
+        if ((d.field? c x).map (·.reftype)) == some .Smallstr then []
+        else [s!"{loc}: srcfield {c}.{x} must be an rpascal Smallstr"]
+      | _ => [s!"{loc}: srcfield {c}.{x} must be an rpascal Smallstr"])
+  ++ (if (substrSteps e).isSome then [] else [s!"{loc}: expr {e} is not a list of <char><L|R><L|R> steps"])
+  ++ (if d.cfmts.contains owner then [s!"{loc}: a substr field in a cfmt ctype is not generated this round"] else [])
+
 /-- One record against the schema. -/
 def checkRecord (d : Db) (a : Attr) : List String :=
   let loc := s!"{a.data.tag.name} {a.ctype}.{a.field}"
+  -- card `t5b`: a substr field has no storage; the reader drops its field line
+  if let .substr e c x := a.data then checkSubstr d loc a.ctype a.field e c x else
   match d.field? a.ctype a.field with
   | none => [s!"{loc}: no such field"]
   | some f =>
@@ -1271,6 +1356,10 @@ def checkRecord (d : Db) (a : Attr) : List String :=
             | some _ => []
             | none => [s!"{loc}: a Bitfld's arg must be a scalar"])
       -- card `tier5-triage`: one integer word; a mask has a bit per member
+      -- card `t5b`
+      | .fdec np _ => checkFdec d loc a.ctype a.field f np
+      | .numstr nt b ml => checkNumstr d loc a.ctype a.field nt b ml
+      | .substr .. => []
       | .fbitset | .pmaskfld _ =>
         (if a.data == .pmaskfld true then [s!"{loc}: filter_print:Y is not generated this round"] else [])
         ++ if f.reftype != .Val then [] else
