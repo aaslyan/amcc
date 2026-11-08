@@ -587,6 +587,31 @@ wait for a span of elements (card `elem-span`), `Eq`, `Cmp` for `dmmeta.ccmp`
 (card `ccmp`), `Print`, `ReadStrptrMaybe` for the element's ssim functions
 (card `tary-ssim`), `curs` for card `cursors`.
 
+### Element spans (card `tier3-last`; `TarySpan.lean`)
+
+`amc`'s `aryptr<E>` as two values: a pointer to an element array
+(`E (*)[…]`, the type of `<f>_elems`) and a `u32` count. `Getary` returns
+the owner's block; with `N()` it is a source for another array.
+`Src m br esr`: block `br` holds the rows `esr` at its first positions;
+`SrcV m o rv esr`: `rv` is `NULL` with `esr = []`, or such a block apart from
+the owner `o` (`RepB.srcV`: another owner's array, by `Getary`). Each
+function leaves the source as it was. Trap 8 (`trapAlias`): a non-empty
+source that is the array's own block.
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `getary_spec` | `Getary(o)` | `blkV B` (`NULL` before the first growth) | unchanged | nothing |
+| `addary_spec` | `Addary(o, rv, |esr|)`, `SrcV m o rv esr`, `esr = [] ∨ rv ≠ blkV B`, `|es| + |esr| ≤ 2^29` | `NULL` when `esr = []`, else `atV B' |es|` | `RepB … B' mx' (es ++ esr)` | as `AllocN` |
+| `addary_alias` | `Addary(o, blkV B, k)`, `k > 0` | trap | — | — |
+| `insary_spec` | `Insary(o, rv, |esr|, at)`, as `Addary` | — | `es.take at ++ esr ++ es.drop at` | as `AllocNAt`; a trap also when `at > |es|` |
+| `insary_alias` | `Insary(o, blkV B, k, at)`, `k > 0` | trap | — | — |
+| `setary2_spec` | `Setary2(o, rv, |esr|)`, row-owned, as `Addary`, `|esr| ≤ 2^29` | — | `RepB … B' mx' esr` | `opW m o`; a trap only when growth is refused |
+| `setary2_alias` | `Setary2(o, blkV B, k)`, row-owned, `k > 0` | trap | — | — |
+
+Steps: `fill_loop` (the copy loop of `Addary` and `Insary`), `Src.keep`,
+`Src.blk`, `Src.opW`. Not generated (card `tier3-last`): `Eq`, `Cmp`
+(`dmmeta.ccmp`).
+
 ## `Lary` (`Amcc.Gen.Lary`, `Amcc/Gen/LaryC.lean`, `LaryRemove.lean`, `LaryAlloc.lean`; card `lary`)
 
 `amc`'s pool with permanent pointers: level `k` is a block of `2^k`
@@ -1105,6 +1130,15 @@ stated from its callees' answers, which their own theorems give
 | `getOrCreate_created` | `Find` answers `NULL`, `Alloc` row `q` (its key readable), `XrefMaybe(q)` with the key written returns `true` at `m3` | returns `q` at `m3` |
 | `getOrCreate_refused` | as above, `XrefMaybe` returns `false`, then `Delete(q)` | traps, code 7 (`amc`: `vrfy`, `create_error`) |
 | `getOrCreate_noMem` | `Find` answers `NULL`, `Alloc` traps | traps with `Alloc`'s code |
+
+### `Bheap.Cascdel` (card `tier3-last`, `Amcc/Gen/CascdelBheap.lean`)
+
+A `Bheap` with a `dmmeta.cascdel` record (and an xref that `Unxref`
+reaches) gets `Cascdel`: `n` rounds of `First`, then the pool's `Delete`.
+
+| Theorem | Hypothesis on `Delete` (`del`) | Result |
+| --- | --- | --- |
+| `bheap_after` | from `I m rs`, `q ∈ rs`, `del(q)` returns with `I m' (rs.erase q)` | `I m' []` |
 
 ## Cursors (`Amcc.Gen.Curs`, `Amcc/Gen/CursA.lean`, `CursAI.lean`, `CursL.lean`, `CursT.lean`; card `cursors`)
 

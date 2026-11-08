@@ -17,7 +17,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 seeds=()
+only=()
 if [ "${1:-}" = --random ]; then shift; seeds=("$@"); fi
+# card `tier3-last`: `scripts/schema-proofs.sh <file>.ssim ...` checks only those
+if [ "${1:-}" != "" ] && [ "${1:-}" != --random ]; then only=("$@"); fi
 
 lake build >/dev/null
 tmp="$(mktemp -d)"
@@ -82,6 +85,10 @@ check() {
   echo "schema-proofs: $stem OK — $nthm theorems, standard axioms; $cov functions covered, $nc listed as not covered${other:+ (not Atree: $other)}"
 }
 
+if [ ${#only[@]} -gt 0 ]; then
+  for spec in "${only[@]}"; do check "$spec"; done
+  exit 0
+fi
 for spec in scripts/ssim/*.ssim; do check "$spec"; done
 for s in "${seeds[@]+"${seeds[@]}"}"; do
   python3 -I scripts/randschema.py "$s" > "$tmp/rnd$s.ssim"

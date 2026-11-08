@@ -1,6 +1,7 @@
 import Amcc.Generated.Round1
 import Amcc.Gen.TaryShift
 import Amcc.Gen.TaryCopy
+import Amcc.Gen.TarySpan
 
 
 /-!
@@ -36,6 +37,9 @@ theorem Root_record_lk_AllocN : lookupFun program (ctx_Root_record.fn "AllocN") 
 theorem Root_record_lk_AllocNVal : lookupFun program (ctx_Root_record.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_AllocNAt : lookupFun program (ctx_Root_record.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_AllocAt : lookupFun program (ctx_Root_record.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Root_record) := by rfl
+theorem Root_record_lk_Getary : lookupFun program (ctx_Root_record.fn "Getary") = .ok (Tary.getaryDef ctx_Root_record) := by rfl
+theorem Root_record_lk_Addary : lookupFun program (ctx_Root_record.fn "Addary") = .ok (Tary.addaryDef ctx_Root_record structs) := by rfl
+theorem Root_record_lk_Insary : lookupFun program (ctx_Root_record.fn "Insary") = .ok (Tary.insaryDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_curs_Reset : lookupFun program (ctx_Root_record.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Root_record "curs") := by rfl
 theorem Root_record_lk_curs_ValidQ : lookupFun program (ctx_Root_record.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Root_record "curs" ctx_Root_record.args) := by rfl
 theorem Root_record_lk_curs_Access : lookupFun program (ctx_Root_record.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Root_record "curs") := by rfl
@@ -112,6 +116,26 @@ theorem Root_record_AllocNAt : type_of% (@Tary.allocNAt_spec ctx_Root_record str
 /-- `Root_record_AllocAt`: `Tary.allocAt_spec` for this field. -/
 theorem Root_record_AllocAt : type_of% (@Tary.allocAt_spec ctx_Root_record structs program Root_record_lk_AllocAt Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok) :=
   @Tary.allocAt_spec ctx_Root_record structs program Root_record_lk_AllocAt Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok
+
+/-- `Root_record_Getary`: `Tary.getary_spec` for this field. -/
+theorem Root_record_Getary : type_of% (@Tary.getary_spec ctx_Root_record structs program Root_record_lk_Getary) :=
+  @Tary.getary_spec ctx_Root_record structs program Root_record_lk_Getary
+
+/-- `Root_record_Addary`: `Tary.addary_alias` for this field. -/
+theorem Root_record_AddaryAlias : type_of% (@Tary.addary_alias ctx_Root_record structs program Root_record_lk_Addary) :=
+  @Tary.addary_alias ctx_Root_record structs program Root_record_lk_Addary
+
+/-- `Root_record_Addary`: `Tary.addary_spec` for this field. -/
+theorem Root_record_Addary : type_of% (@Tary.addary_spec ctx_Root_record structs program Root_record_lk_Addary Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok) :=
+  @Tary.addary_spec ctx_Root_record structs program Root_record_lk_Addary Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok
+
+/-- `Root_record_Insary`: `Tary.insary_alias` for this field. -/
+theorem Root_record_InsaryAlias : type_of% (@Tary.insary_alias ctx_Root_record structs program Root_record_lk_Insary) :=
+  @Tary.insary_alias ctx_Root_record structs program Root_record_lk_Insary
+
+/-- `Root_record_Insary`: `Tary.insary_spec` for this field. -/
+theorem Root_record_Insary : type_of% (@Tary.insary_spec ctx_Root_record structs program Root_record_lk_Insary Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok) :=
+  @Tary.insary_spec ctx_Root_record structs program Root_record_lk_Insary Root_record_lk_AllocNAt Root_record_lk_AllocN Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_lk_Find Root_record_zok
 
 /-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
 theorem Root_record_reads : type_of% (@Tary.rep_reads ctx_Root_record structs) :=

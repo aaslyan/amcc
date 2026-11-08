@@ -211,6 +211,10 @@ def opFun : String → String
   | "InsertReserved" => "Insert"
   | "InsertMaybeReserved" => "InsertMaybe"
   | "SetarySelf" => "Setary"   -- card `tary-rest`
+  -- card `tier3-last`
+  | "AddaryAlias" => "Addary"
+  | "InsaryAlias" => "Insary"
+  | "Setary2Alias" => "Setary2"
   -- card `bheap-rest`
   | "ReheapIn" | "ReheapNew" => "Reheap"
   | "FirstTop" => "First"
@@ -377,6 +381,14 @@ def taryRestOps (t : String) (rowOwned : Bool) : List (String × String × Bool)
    ++ (if rowOwned then [("Setary", s!"Tary.setaryDef ctx_{t} structs")] else [])).map
     (fun (op, tm) => (op, tm, false))
 
+/-- card `tier3-last`: `Tary`'s element-span functions (`Setary2` for a
+row-owned field only). -/
+def tarySpanOps (t : String) (rowOwned : Bool) : List (String × String × Bool) :=
+  ([ ("Getary", s!"Tary.getaryDef ctx_{t}"), ("Addary", s!"Tary.addaryDef ctx_{t} structs")
+   , ("Insary", s!"Tary.insaryDef ctx_{t} structs") ]
+   ++ (if rowOwned then [("Setary2", s!"Tary.setary2Def ctx_{t}")] else [])).map
+    (fun (op, tm) => (op, tm, false))
+
 /-- card `tier3-small`: a `Ptr` under an xref (`Ptr.emitX`). -/
 def ptrIndexed (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   ix.field.reftype == .Ptr && (d.attr? .xref ix.ownerName ix.field.name).isSome
@@ -426,7 +438,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
         ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]
-        ++ taryRestOps t ix.ctx.glob.isNone⟩
+        ++ taryRestOps t ix.ctx.glob.isNone
+        ++ tarySpanOps t ix.ctx.glob.isNone⟩   -- card `tier3-last`
     -- card `lary`
     | .Lary =>
       let xrefs := (xrefsByElem d ixs).toOption.getD []
@@ -877,6 +890,19 @@ def taryRestSpecs (rowOwned : Bool) : List (String × String × List String) :=
     , ("SetarySelf", "setary_self", ["!G", "Setary", "RemoveAll", "Reserve", "AbsReserve", "!Z"]) ]
   else [])
 
+/-- card `tier3-last`: the element-span functions' call specifications
+(`Gen/TarySpan.lean`), as `tarySpecs`. -/
+def tarySpanSpecs (rowOwned : Bool) : List (String × String × List String) :=
+  [ ("Getary", "getary_spec", ["Getary"]), ("AddaryAlias", "addary_alias", ["Addary"])
+  , ("Addary", "addary_spec", ["Addary", "AllocN", "Alloc", "Reserve", "AbsReserve", "Find", "!Z"])
+  , ("InsaryAlias", "insary_alias", ["Insary"])
+  , ("Insary", "insary_spec", ["Insary", "AllocNAt", "AllocN", "Alloc", "Reserve", "AbsReserve", "Find", "!Z"]) ]
+  ++ (if rowOwned then
+    [ ("Setary2Alias", "setary2_alias", ["!G", "Setary2", "RemoveAll", "Addary"])
+    , ("Setary2", "setary2_spec",
+        ["!G", "Setary2", "RemoveAll", "Addary", "AllocN", "Alloc", "Reserve", "AbsReserve", "Find", "!Z"]) ]
+  else [])
+
 /-- One `Tary` field's section. -/
 def tarySection (pf : Proved) : String := Id.run do
   let ix := pf.ix
@@ -884,7 +910,8 @@ def tarySection (pf : Proved) : String := Id.run do
   let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Tary`) -/\n\n"
   out := out ++ s!"theorem {t}_zok : Tpool.ZOk ctx_{t} structs program := by decide\n\n"
   out := out ++ lookups pf s!"ctx_{t}" ++ "\n"
-  for (nm, thm, as) in tarySpecs ++ taryRestSpecs ix.ctx.glob.isNone do
+  for (nm, thm, as) in tarySpecs ++ taryRestSpecs ix.ctx.glob.isNone
+      ++ tarySpanSpecs ix.ctx.glob.isNone do   -- card `tier3-last`
     let args := " ".intercalate (as.map (fun a =>
       if a == "!Z" then s!"{t}_zok" else if a == "!G" then "rfl" else s!"{t}_lk_{a}"))
     let term := s!"@Tary.{thm} ctx_{t} structs program {args}"
@@ -2370,6 +2397,7 @@ def cascdelTerm (ix : Indexed) (del : Ident) : String :=
   | .Ptrary => s!"Cascdel.ptraryDef ctx_{t} {del.quote}"
   | .Ptr => s!"Cascdel.ptrDef ctx_{t} {del.quote}"   -- card `tier3-small`
   | .Rbtree => s!"Cascdel.llistDef ctx_{t} {del.quote}"   -- card `tier4`
+  | .Bheap => s!"Cascdel.bheapDef ctx_{t} {del.quote}"   -- card `tier3-last`
   | _ => s!"Cascdel.thashDef ctx_{t} {del.quote}"
 
 /-- One `Cascdel`'s section: `Cascdel.llist_after`, `ptrary_after` or
@@ -2381,6 +2409,7 @@ def cascdelSection (d : Dmmeta.Db) (ix : Indexed) (del : Ident) : String :=
     | .Ptrary => ("ptrary_after", s!"pa_{t}", [s!"{t}_lk_qLast"])
     | .Ptr => ("ptr_after", s!"ctx_{t}", [])   -- card `tier3-small`
     | .Rbtree => ("rbtree_after", s!"tr_{t}", [s!"{t}_lk_First"])   -- card `tier4`
+    | .Bheap => ("bheap_after", s!"bh_{t}", [s!"{t}_lk_First"])   -- card `tier3-last`
     | _ => ("thash_after", if (strKeyOf d ix).isSome || isNuHash d ix then s!"th_{t}" else s!"th_{t}.toG", [])
   let fc := if ix.field.reftype == .Llist || ix.field.reftype == .Ptr then field else s!"{field}.c"
   let term := s!"@Cascdel.{thm} {field} {del.quote} program {" ".intercalate ([s!"{t}_lk_Cascdel"] ++ lks)}"
@@ -2624,7 +2653,7 @@ end Generated.{stem}
     -- card `fbuf`
     else if pf.rt == .Fbuf then "import Amcc.Gen.FbufProof\n"
     else if pf.rt == .Lary then "import Amcc.Gen.LaryAlloc\n"   -- card `lary`
-    else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\n"   -- card `tary-rest`
+    else if pf.rt == .Tary then "import Amcc.Gen.TaryShift\nimport Amcc.Gen.TaryCopy\nimport Amcc.Gen.TarySpan\n"   -- card `tary-rest` (card `tier3-last`: and `TarySpan`)
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
     else if pf.rt == .Charset then "import Amcc.Gen.CharsetProof\n"   -- card `tier4`
@@ -2692,6 +2721,7 @@ open CSubset Amcc.Gen Amcc.Logic
   let cspecs := ccov.map (fun (ix, op, what, txt, k) =>
     (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ String.join ((fieldSpec' ix).toList.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
       s!"import Amcc.Gen.CascdelProof
+import Amcc.Gen.CascdelBheap
 
 /-!
 # `{stem}`: `{ix.ownerName}.{ix.field.name}`'s {what} (`{op}`), stated

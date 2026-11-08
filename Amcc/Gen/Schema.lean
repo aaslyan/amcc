@@ -352,6 +352,7 @@ def cascdelDef (ix : Indexed) (del : CSubset.Ident) : Option FunDef :=
   | .Thash => if ix.openHash then none else some (Cascdel.thashDef ix.ctx del)
   | .Ptr => some (Cascdel.ptrDef ix.ctx del)   -- card `tier3-small`
   | .Rbtree => some (Cascdel.llistDef ix.ctx del)   -- card `tier4`: `First` and `n`, as a list's
+  | .Bheap => some (Cascdel.bheapDef ix.ctx del)   -- card `tier3-last`
   | _ => none
 
 /-- `Thash.GetOrCreate`'s arguments for an index (card `cascdel`), when `amc`

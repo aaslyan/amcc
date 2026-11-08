@@ -350,6 +350,9 @@ def program : Program :=
 * `Root_record_AllocNVal` — Tary `Root.record`, operation `AllocNVal` — call specification in `Round1Spec12`
 * `Root_record_AllocNAt` — Tary `Root.record`, operation `AllocNAt` — call specification in `Round1Spec12`
 * `Root_record_AllocAt` — Tary `Root.record`, operation `AllocAt` — call specification in `Round1Spec12`
+* `Root_record_Getary` — Tary `Root.record`, operation `Getary` — call specification in `Round1Spec12`
+* `Root_record_Addary` — Tary `Root.record`, operation `Addary` — call specification in `Round1Spec12`
+* `Root_record_Insary` — Tary `Root.record`, operation `Insary` — call specification in `Round1Spec12`
 * `Item_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec16`
 * `Item_Unxref` — xref: remove from every index, clear the `via`s — call specification in `Round1Spec16`
 * `Bucket_XrefMaybe` — xref: insert into every index whose `inscond` holds, all or nothing — call specification in `Round1Spec17`

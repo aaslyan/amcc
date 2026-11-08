@@ -1,6 +1,7 @@
 import Amcc.Generated.Wide
 import Amcc.Gen.TaryShift
 import Amcc.Gen.TaryCopy
+import Amcc.Gen.TarySpan
 
 
 /-!
@@ -36,6 +37,9 @@ theorem Exch_tick_lk_AllocN : lookupFun program (ctx_Exch_tick.fn "AllocN") = .o
 theorem Exch_tick_lk_AllocNVal : lookupFun program (ctx_Exch_tick.fn "AllocNVal") = .ok (Tary.allocNValDef ctx_Exch_tick structs) := by rfl
 theorem Exch_tick_lk_AllocNAt : lookupFun program (ctx_Exch_tick.fn "AllocNAt") = .ok (Tary.allocNAtDef ctx_Exch_tick structs) := by rfl
 theorem Exch_tick_lk_AllocAt : lookupFun program (ctx_Exch_tick.fn "AllocAt") = .ok (Tary.allocAtDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_Getary : lookupFun program (ctx_Exch_tick.fn "Getary") = .ok (Tary.getaryDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_Addary : lookupFun program (ctx_Exch_tick.fn "Addary") = .ok (Tary.addaryDef ctx_Exch_tick structs) := by rfl
+theorem Exch_tick_lk_Insary : lookupFun program (ctx_Exch_tick.fn "Insary") = .ok (Tary.insaryDef ctx_Exch_tick structs) := by rfl
 theorem Exch_tick_lk_curs_Reset : lookupFun program (ctx_Exch_tick.fn "curs_Reset") = .ok (Curs.aResetDef ctx_Exch_tick "curs") := by rfl
 theorem Exch_tick_lk_curs_ValidQ : lookupFun program (ctx_Exch_tick.fn "curs_ValidQ") = .ok (Curs.aValidQDef ctx_Exch_tick "curs" ctx_Exch_tick.args) := by rfl
 theorem Exch_tick_lk_curs_Access : lookupFun program (ctx_Exch_tick.fn "curs_Access") = .ok (Curs.aAccessDef ctx_Exch_tick "curs") := by rfl
@@ -112,6 +116,26 @@ theorem Exch_tick_AllocNAt : type_of% (@Tary.allocNAt_spec ctx_Exch_tick structs
 /-- `Exch_tick_AllocAt`: `Tary.allocAt_spec` for this field. -/
 theorem Exch_tick_AllocAt : type_of% (@Tary.allocAt_spec ctx_Exch_tick structs program Exch_tick_lk_AllocAt Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok) :=
   @Tary.allocAt_spec ctx_Exch_tick structs program Exch_tick_lk_AllocAt Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok
+
+/-- `Exch_tick_Getary`: `Tary.getary_spec` for this field. -/
+theorem Exch_tick_Getary : type_of% (@Tary.getary_spec ctx_Exch_tick structs program Exch_tick_lk_Getary) :=
+  @Tary.getary_spec ctx_Exch_tick structs program Exch_tick_lk_Getary
+
+/-- `Exch_tick_Addary`: `Tary.addary_alias` for this field. -/
+theorem Exch_tick_AddaryAlias : type_of% (@Tary.addary_alias ctx_Exch_tick structs program Exch_tick_lk_Addary) :=
+  @Tary.addary_alias ctx_Exch_tick structs program Exch_tick_lk_Addary
+
+/-- `Exch_tick_Addary`: `Tary.addary_spec` for this field. -/
+theorem Exch_tick_Addary : type_of% (@Tary.addary_spec ctx_Exch_tick structs program Exch_tick_lk_Addary Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok) :=
+  @Tary.addary_spec ctx_Exch_tick structs program Exch_tick_lk_Addary Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok
+
+/-- `Exch_tick_Insary`: `Tary.insary_alias` for this field. -/
+theorem Exch_tick_InsaryAlias : type_of% (@Tary.insary_alias ctx_Exch_tick structs program Exch_tick_lk_Insary) :=
+  @Tary.insary_alias ctx_Exch_tick structs program Exch_tick_lk_Insary
+
+/-- `Exch_tick_Insary`: `Tary.insary_spec` for this field. -/
+theorem Exch_tick_Insary : type_of% (@Tary.insary_spec ctx_Exch_tick structs program Exch_tick_lk_Insary Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok) :=
+  @Tary.insary_spec ctx_Exch_tick structs program Exch_tick_lk_Insary Exch_tick_lk_AllocNAt Exch_tick_lk_AllocN Exch_tick_lk_Alloc Exch_tick_lk_Reserve Exch_tick_lk_AbsReserve Exch_tick_lk_Find Exch_tick_zok
 
 /-- What the array at `o` depends on: `Tary.rep_reads` for this field. -/
 theorem Exch_tick_reads : type_of% (@Tary.rep_reads ctx_Exch_tick structs) :=

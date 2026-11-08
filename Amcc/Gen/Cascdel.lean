@@ -61,6 +61,11 @@ def ptrDef : FunDef :=
     [ set (lv "_r") (.rd (fx "parent" c.fld))
     , when (notNull "_r" c.elem) [call del [rv "_r"]] ]
 
+/-- card `tier3-last`: a `Bheap`: `_k = n; for (_i < _k) { _r = First(); del(_r); }`,
+the top each round (`amc` deletes from the last slot down; `del`'s `Unxref`
+takes the row out of the heap either way). The same statements as `llistDef`. -/
+def bheapDef : FunDef := llistDef c del
+
 /-! ## `Thash.GetOrCreate` -/
 
 /-- `GetOrCreate`'s trap: `XrefMaybe` refused the new row (`amc`'s `vrfy`,

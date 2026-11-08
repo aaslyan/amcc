@@ -118,6 +118,8 @@ def St.result (st : St) : Option ValTy → Option Value → Option (St × String
   | none, _ => some (st, "ok")
   | some .span, some v => (spanText st.m v).map (fun t => (st, t))
   | some (.ptr (.strct s)), some v => st.handle v s
+  -- card `tier3-last`: `Getary`'s element array is a handle of its own kind
+  | some (.ptr (.arr (.strct s) _)), some v => st.handle v ("[]" ++ s)
   -- card `varlen`: `Addr`'s element pointer is a handle, as the C's `put_ptr`
   | some (.ptr _), some v => st.handle v ""
   | some _, some v => some (st, renderScalar v)
@@ -395,6 +397,34 @@ def walkLoop (p : Program) (pre : Ident) (cp : Value) (ety : Option ValTy) :
       | .error _ => none
     | _ => none
 
+/-- card `tier3-last`: the count of the `Tary` whose block is `v` (a live
+row's or the root's `<f>_elems`, its `<f>_n`). -/
+def spanCount (p : Program) (st : St) (v : Value) : Option Nat :=
+  (List.range st.hs.size).findSome? fun i =>
+    if !st.live[i]! then none else
+    match st.hs[i]!.v, p.structs.find? (fun d => d.name == st.hs[i]!.s) with
+    | .ptr P, some sd => sd.fields.findSome? fun (x, _) =>
+        if x.endsWith "_elems" && readMem st.m { P with steps := P.steps ++ [.fld x] } == some v then
+          match readMem st.m { P with steps := P.steps ++ [.fld (x.dropRight 6 ++ "_n")] } with
+          | some (.u32 n) => some n.toNat
+          | _ => none
+        else none
+    | _, _ => none
+
+/-- card `tier3-last`: an element-span call copies at most the source's
+count (past it the C reads uninitialised memory); a `NULL` source only with
+none. -/
+def spanOk (p : Program) (st : St) (fd : FunDef) (vs : List Value) : Bool :=
+  if !(fd.name.endsWith "_Addary" || fd.name.endsWith "_Insary" || fd.name.endsWith "_Setary2") then true
+  else
+    let arg : Ident → Option Value := fun x => (fd.params.zip vs).find? (fun ((y, _), _) => y == x) |>.map (·.2)
+    match arg "rhs", arg "n_elems" with
+    | some .null, some (.u32 n) => n == 0
+    | some v, some (.u32 n) => match spanCount p st v with
+      | some k => n.toNat ≤ k
+      | none => false
+    | _, _ => false
+
 /-- Run one operation. `none` when the semantics rejects it. A trap is not a
 rejection — it is the program stopping, which C does too — so it comes back
 as the answer `trap k`, and the caller ends the sequence there. -/
@@ -404,6 +434,7 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
     if fd.params.length != as.length then none
     let vs ← (fd.params.zip as).mapM (fun (pt, a) => st.argVal pt.2 a)
     if keyWrite sh st fd vs then none
+    if !spanOk p st fd vs then none   -- card `tier3-last`
     match callFun p st.m f vs with
     | .ok (m', r) =>
       let freed := match r with
@@ -424,6 +455,9 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
       if fd.name.endsWith "_FindX" && k == Thash.trapKey then none
       else if fd.name.endsWith "_GetOrCreate" && k == Cascdel.trapCreate then none
       else if k == Tary.trapBadIndex && (fd.name.endsWith "_AllocNAt" || fd.name.endsWith "_AllocAt") then none
+      -- card `tier3-last`: a position past the end, or a copy from the array itself
+      else if (k == Tary.trapBadIndex || k == Tary.trapAlias) && fd.name.endsWith "_Insary" then none
+      else if k == Tary.trapAlias && (fd.name.endsWith "_Addary" || fd.name.endsWith "_Setary2") then none
       else some (st, s!"trap {k}")
     | .error _ => none
   | .set s h f a => do
@@ -579,6 +613,8 @@ def weight (faults : Bool) (f : String) : Nat :=
   else if endsWithOp f "SetStrptr" || endsWithOp f "AddStrptr" || endsWithOp f "Getary" then 8
   -- card `varlen`: the tail's setter
   else if endsWithOp f "ReadStrptrMaybe" then 8
+  -- card `tier3-last`: the element-span copies (often refused: a count past the source's)
+  else if endsWithOp f "Addary" || endsWithOp f "Insary" || endsWithOp f "Setary2" then 8
   -- card `fbuf`: writes and messages, often
   else if endsWithOp f "WriteAll" || endsWithOp f "GetMsg" || endsWithOp f "SkipMsg" then 8
   else 1
@@ -596,6 +632,12 @@ def drawArg (st : St) (r : Rng) : ValTy → Rng × Arg
   | .scalar _ => let (r, n) := drawNum r; (r, .num n)
   | .ptr (.strct s) =>
     let hs := st.ofStruct s
+    let (r, z) := r.next 12
+    if z == 0 || hs.isEmpty then (r, .null)
+    else let (r, k) := r.next hs.length; (r, .h hs[k]!)
+  -- card `tier3-last`: an element array `Getary` handed out
+  | .ptr (.arr (.strct s) _) =>
+    let hs := st.ofStruct ("[]" ++ s)
     let (r, z) := r.next 12
     if z == 0 || hs.isEmpty then (r, .null)
     else let (r, k) := r.next hs.length; (r, .h hs[k]!)
@@ -872,6 +914,7 @@ def cTy : ValTy → String
 def parseArg (i : Nat) : ValTy → String
   | .ptr (.strct s) => s!"(struct {s} *)arg_ptr(tok[{i}])"
   | .span => s!"arg_span(tok[{i}])"
+  | .ptr (.arr _ _) => s!"arg_ptr(tok[{i}])"   -- card `tier3-last`
   | .scalar .bool => s!"(bool)(strtoull(tok[{i}], NULL, 10) != 0)"
   | t => s!"({cTy t})strtoull(tok[{i}], NULL, 10)"
 
@@ -879,6 +922,7 @@ def printRes (call : String) : Option ValTy → String
   | none => s!"{call}; puts(\"ok\");"
   | some .span => s!"put_span({call});"
   | some (.ptr (.strct u)) => s!"put_ptr({call}, \"{u}\");"
+  | some (.ptr (.arr (.strct u) _)) => s!"put_ptr({call}, \"[]{u}\");"   -- card `tier3-last`
   | some (.ptr _) => s!"put_ptr({call}, \"\");"
   | some (.scalar .bool) => s!"printf(\"%d\\n\", (int)({call}));"
   | some _ => s!"printf(\"%llu\\n\", (unsigned long long)({call}));"

@@ -1,0 +1,33 @@
+dmmeta.ctype  ctype:Db      comment:"Root: a heap of jobs with a cascading delete, an array of ticks, a pool of series"
+dmmeta.ctype  ctype:Job     comment:"A job, in the root heap by priority"
+dmmeta.ctype  ctype:Tick    comment:"A tick"
+dmmeta.ctype  ctype:Series  comment:"A pooled row owning an array of points"
+dmmeta.ctype  ctype:Point   comment:"A point"
+
+dmmeta.field  field:Job.prio      arg:u32    reftype:Val    comment:"Heap key"
+dmmeta.field  field:Job.qty       arg:u64    reftype:Val    dflt:0  comment:"Payload (a zero dflt is accepted)"
+
+dmmeta.field  field:Tick.px       arg:u64    reftype:Val    comment:"Price"
+dmmeta.field  field:Tick.live     arg:bool   reftype:Val    comment:"Flag"
+
+dmmeta.field  field:Point.x       arg:u32    reftype:Val    comment:"Abscissa"
+dmmeta.field  field:Point.y       arg:u8     reftype:Val    comment:"Ordinate"
+
+dmmeta.field  field:Series.id     arg:u64    reftype:Pkey   comment:"Series id"
+dmmeta.field  field:Series.point  arg:Point  reftype:Tary   comment:"The series' points (row-owned)"
+
+dmmeta.field  field:Db.job_pool     arg:Job     reftype:Tpool  comment:"Job rows"
+dmmeta.field  field:Db.bh_job       arg:Job     reftype:Bheap  comment:"Jobs by priority (cascdel)"
+dmmeta.field  field:Db.tick         arg:Tick    reftype:Tary   comment:"Ticks (root-owned)"
+dmmeta.field  field:Db.tick2        arg:Tick    reftype:Tary   comment:"More ticks: a source for the other"
+dmmeta.field  field:Db.series_pool  arg:Series  reftype:Tpool  comment:"Series rows"
+
+dmmeta.sortfld  field:Db.bh_job   sortfld:Job.prio
+dmmeta.xref     field:Db.bh_job   inscond:true  via:""
+dmmeta.cascdel  field:Db.bh_job   comment:""
+
+dmmeta.tary   field:Db.tick        aliased:N
+dmmeta.tary   field:Db.tick2       aliased:N
+dmmeta.tary   field:Series.point   aliased:N
+
+amcc.root  ctype:Db  comment:""
