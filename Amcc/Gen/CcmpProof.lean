@@ -363,35 +363,39 @@ end run
 
 /-! ## The call specifications -/
 
-variable (cc : Cc) {p : Program} {m : Mem} {a b : Path} {xs ys : List Nat}
+variable (cc : Cc) {p : Program}
 
-theorem frame2 (op : String) (r : Option ValTy) (body : List Stmt) :
+theorem frame2 {m : Mem} {a b : Path} (op : String) (r : Option ValTy) (body : List Stmt) :
     buildFrame m (cc.fn2 op r [] body) [.ptr a, .ptr b] = .ok [("lhs", .ptr a), ("rhs", .ptr b)] := rfl
 
-theorem frame2r (op : String) (r : Option ValTy) (body : List Stmt) :
+theorem frame2r {m : Mem} {a b : Path} (op : String) (r : Option ValTy) (body : List Stmt) :
     buildFrame m (cc.fn2 op r [boolL "_r"] body) [.ptr a, .ptr b] =
       .ok [("lhs", .ptr a), ("rhs", .ptr b), ("_r", .bool false)] := rfl
 
 /-- **`Cmp(lhs, rhs)`**: `cmpL xs ys` — `0` below, `1` equal, `2` above. -/
 theorem cmp_spec (hlk : lookupFun p (cc.fn "Cmp") = .ok (cmpDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat}
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "Cmp") [.ptr a, .ptr b] = .ok (m, some (.u8 (cmpL xs ys).toUInt8)) :=
   callAt_ret_read hlk (frame2 cc _ _ _) rfl (ev_cmpE rfl rfl ha hb) d
 
 /-- **`Eq(lhs, rhs)`**: whether every field is equal. -/
 theorem eq_spec (hlk : lookupFun p (cc.fn "Eq") = .ok (eqDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat}
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "Eq") [.ptr a, .ptr b] = .ok (m, some (.bool (decide (xs = ys)))) :=
   callAt_ret_read hlk (frame2 cc _ _ _) rfl (ev_eqE rfl rfl ha hb) d
 
 /-- **`Lt(lhs, rhs)`**: the strict lexicographic order. -/
 theorem lt_spec (hlk : lookupFun p (cc.fn "Lt") = .ok (ltDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat}
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "Lt") [.ptr a, .ptr b] = .ok (m, some (.bool (ltL xs ys))) :=
   callAt_ret_read hlk (frame2 cc _ _ _) rfl (ev_ltE rfl rfl ha hb) d
 
 /-- **`Min(lhs, rhs)`**: `lhs` when it is below `rhs`, else `rhs`. -/
 theorem min_spec (hlk : lookupFun p (cc.fn "Min") = .ok (minDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat}
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "Min") [.ptr a, .ptr b] = .ok (m, some (.ptr (if ltL xs ys then a else b))) := by
   refine callAt_ret_read hlk (frame2 cc _ _ _) rfl ((ev_condE (ev_ltE rfl rfl ha hb) (ev_var rfl) (ev_var rfl)).trans ?_) d
@@ -399,14 +403,16 @@ theorem min_spec (hlk : lookupFun p (cc.fn "Min") = .ok (minDef cc))
 
 /-- **`Max(lhs, rhs)`**: `lhs` when `rhs` is below it, else `rhs`. -/
 theorem max_spec (hlk : lookupFun p (cc.fn "Max") = .ok (maxDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat}
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "Max") [.ptr a, .ptr b] = .ok (m, some (.ptr (if ltL ys xs then a else b))) := by
   refine callAt_ret_read hlk (frame2 cc _ _ _) rfl ((ev_condE (ev_ltE rfl rfl hb ha) (ev_var rfl) (ev_var rfl)).trans ?_) d
   split <;> rfl
 
 /-- A writer: copy when the condition evaluates to `β`. -/
-theorem upd_run (hv : cc.Valid) {op : String} {e : Expr} {β : Bool} (hs : Sep a b)
+theorem upd_run (hv : cc.Valid) {op : String} {e : Expr} {β : Bool}
     (hlk : lookupFun p (cc.fn op) = .ok (cc.fn2 op (some (.scalar .bool)) [boolL "_r"] (updBody cc e)))
+    {m : Mem} {a b : Path} {xs ys : List Nat} (hs : Sep a b)
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys)
     (he : evalExpr (m.toStore [("lhs", .ptr a), ("rhs", .ptr b), ("_r", .bool false)]) e = .ok (.bool β)) (d : Nat) :
     callAt p d m (cc.fn op) [.ptr a, .ptr b] = .ok (if β then wrAll m a cc.fs ys else m, some (.bool β)) := by
@@ -424,30 +430,33 @@ theorem upd_run (hv : cc.Valid) {op : String} {e : Expr} {β : Bool} (hs : Sep a
 
 /-- **`Update(lhs, rhs)`**: when the rows differ, `rhs`'s fields copied
 into `lhs` (`wrAll`); whether they differed. -/
-theorem update_spec (hv : cc.Valid) (hlk : lookupFun p (cc.fn "Update") = .ok (updateDef cc)) (hs : Sep a b)
+theorem update_spec (hv : cc.Valid) (hlk : lookupFun p (cc.fn "Update") = .ok (updateDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat} (hs : Sep a b)
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "Update") [.ptr a, .ptr b] =
       .ok (if xs ≠ ys then wrAll m a cc.fs ys else m, some (.bool (decide (xs ≠ ys)))) := by
-  have := upd_run cc hv hs hlk ha hb (ev_lnot (ev_eqE rfl rfl ha hb)) d
+  have := upd_run cc hv hlk hs ha hb (ev_lnot (ev_eqE rfl rfl ha hb)) d
   simp only [decide_not] at this ⊢
   by_cases h : xs = ys <;> simp_all
 
 /-- **`UpdateMin(lhs, rhs)`**: when `rhs` is below `lhs`, its fields copied in. -/
-theorem updateMin_spec (hv : cc.Valid) (hlk : lookupFun p (cc.fn "UpdateMin") = .ok (updateMinDef cc)) (hs : Sep a b)
+theorem updateMin_spec (hv : cc.Valid) (hlk : lookupFun p (cc.fn "UpdateMin") = .ok (updateMinDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat} (hs : Sep a b)
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "UpdateMin") [.ptr a, .ptr b] =
       .ok (if ltL ys xs then wrAll m a cc.fs ys else m, some (.bool (ltL ys xs))) :=
-  upd_run cc hv hs hlk ha hb (ev_ltE rfl rfl hb ha) d
+  upd_run cc hv hlk hs ha hb (ev_ltE rfl rfl hb ha) d
 
 /-- **`UpdateMax(lhs, rhs)`**: when `lhs` is below `rhs`, `rhs`'s fields copied in. -/
-theorem updateMax_spec (hv : cc.Valid) (hlk : lookupFun p (cc.fn "UpdateMax") = .ok (updateMaxDef cc)) (hs : Sep a b)
+theorem updateMax_spec (hv : cc.Valid) (hlk : lookupFun p (cc.fn "UpdateMax") = .ok (updateMaxDef cc))
+    {m : Mem} {a b : Path} {xs ys : List Nat} (hs : Sep a b)
     (ha : At m a cc.fs xs) (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "UpdateMax") [.ptr a, .ptr b] =
       .ok (if ltL xs ys then wrAll m a cc.fs ys else m, some (.bool (ltL xs ys))) :=
-  upd_run cc hv hs hlk ha hb (ev_ltE rfl rfl ha hb) d
+  upd_run cc hv hlk hs ha hb (ev_ltE rfl rfl ha hb) d
 
 /-- **`Hash(prev, rhs)`**: `rhs`'s fields mixed into `prev`, in order. -/
-theorem hash_spec (hlk : lookupFun p (cc.fn "Hash") = .ok (hashDef cc)) (h : UInt32)
+theorem hash_spec (hlk : lookupFun p (cc.fn "Hash") = .ok (hashDef cc)) {m : Mem} {b : Path} {ys : List Nat} (h : UInt32)
     (hb : At m b cc.fs ys) (d : Nat) :
     callAt p d m (cc.fn "Hash") [.u32 h, .ptr b] = .ok (m, some (.u32 (hashL h ys))) := by
   obtain ⟨m', r, h1, h2⟩ := callAt_ex (d := d) (R := fun m' r => m' = m ∧ r = some (.u32 (hashL h ys)))

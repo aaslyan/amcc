@@ -621,7 +621,7 @@ theorem sortedQ_spec {u : Bool} (hlk : lookupFun p (s.c.fn "SortedQ") = .ok (sor
 
 /-- Three distinct elements rotated left is two exchanges, so a permutation. -/
 theorem rot_perm (A : List Path) {i j k : Nat} (hi : i < A.length) (hj : j < A.length) (hk : k < A.length)
-    (hij : i ≠ j) (hjk : j ≠ k) (hik : i ≠ k) :
+    (_hij : i ≠ j) (hjk : j ≠ k) (hik : i ≠ k) :
     (((A.set i A[j]).set j A[k]).set k A[i]).Perm A := by
   let B := (A.set i A[j]).set j A[i]
   have hB : B.length = A.length := by simp [B]
