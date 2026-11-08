@@ -250,7 +250,15 @@ def t5aSpecs : List Name :=
    ``Amcc.Gen.Fconst.setStrptr_spec, ``Amcc.Gen.Fconst.readStrptrMaybe_spec, ``Amcc.Gen.Fconst.toCstr_spec,
    ``Amcc.Gen.Fconst.print_spec]
 
+/-- card `t6b`: the load path (`Gen/SsimLoadProof.lean`). -/
+def t6bSpecs : List Name :=
+  [``Amcc.Gen.SsimLoad.insertStrptr_kept, ``Amcc.Gen.SsimLoad.insertStrptr_unread,
+   ``Amcc.Gen.SsimLoad.insertStrptr_refused, ``Amcc.Gen.SsimLoad.insertStrptr_noMem,
+   ``Amcc.Gen.SsimLoad.insertMaybe_kept, ``Amcc.Gen.SsimLoad.insertMaybe_refused,
+   ``Amcc.Gen.SsimLoad.insertMaybe_noMem, ``Amcc.Gen.SsimLoad.dispatch_hit, ``Amcc.Gen.SsimLoad.dispatch_miss]
+
 def isSpec (n : Name) : Bool :=
+  t6bSpecs.contains n ||   -- card `t6b`
   t5cSpecs.contains n ||   -- card `t5c`
   t5aSpecs.contains n ||   -- card `t5a`
   tier4Specs.contains n ||   -- card `tier4`

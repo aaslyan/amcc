@@ -20,6 +20,7 @@ import Amcc.Templates.Varlen
 import Amcc.Templates.Fbuf
 import Amcc.Templates.Ssim
 import Amcc.Gen.Fconst
+import Amcc.Gen.SsimLoad
 
 /-!
 # A whole schema into one translation unit
@@ -492,6 +493,26 @@ def fconstFields (d : Db) : List Fconst.Fc :=
     some { owner := mangle c, fld := mangle f, ty := t
          , cs := (fconstsOf d c f).map (fun k => (k.name.toUTF8.toList, k.value)) }
 
+/-! ### card `t6b`: a ssim line into a new row (`ssim-load`) -/
+
+/-- The tables a line can go into: each `cfmt` ctype with a root `Tpool`,
+its pool's `Alloc`/`Delete`, and its `XrefMaybe` when it has
+cross-references. In a schema with a `cfmt`, also every ctype with a root
+`Tpool` whose fields are all scalar `Val`s, for `InsertMaybe`. -/
+def loadsOf (d : Db) (ixs : List Indexed) (xelems : List CSubset.Ident) : List SsimLoad.Ld :=
+  if d.cfmts.isEmpty then [] else
+  d.ctypes.filterMap fun c => do
+    let cn := c.name
+    let pf ← d.cascdelPool? cn
+    let j ← ixs.find? (fun j => j.field.reftype == .Tpool && j.ctx.glob.isSome && j.field.name == pf)
+    let e := mangle cn
+    let cp : Option (List (CSubset.Ident × ScalarTy)) :=
+      c.fields.mapM fun f => (scalarField d cn f.name).map (mangle f.name, ·)
+    let ssim := d.cfmts.contains cn
+    if !ssim && cp.isNone then none else
+    some { elem := e, tag := cn.toUTF8.toList, al := j.ctx.fn "Alloc", del := j.ctx.fn "Delete"
+         , xm := if xelems.contains e then some s!"{e}_XrefMaybe" else none, cp, ssim }
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
   let d := (atreeAsRbtree d0).layoutSorted   -- card `tier4`
@@ -551,6 +572,7 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ ccs.flatMap Ccmp.funs   -- card `t5c`
         ++ ssim
         ++ fcs.flatMap Fconst.defs   -- card `t5a`
+        ++ SsimLoad.funs (mangle r) (loadsOf full ixs (xrefs.map (·.1)))   -- card `t6b`
     , consts := fcs.flatMap Fconst.consts }
   -- card `t5a`: a constant's name is no other C name
   let cnames := p.consts.map (·.name)

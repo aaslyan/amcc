@@ -120,6 +120,8 @@ import Amcc.Gen.SsimProof
 import Amcc.Gen.SsimPrint
 import Amcc.Gen.Fconst
 import Amcc.Gen.FconstProof
+import Amcc.Gen.SsimLoad   -- card `t6b`
+import Amcc.Gen.SsimLoadProof   -- card `t6b`
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`
