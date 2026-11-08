@@ -2325,6 +2325,7 @@ def cascdelTerm (ix : Indexed) (del : Ident) : String :=
   | .Llist => s!"Cascdel.llistDef ctx_{t} {del.quote}"
   | .Ptrary => s!"Cascdel.ptraryDef ctx_{t} {del.quote}"
   | .Ptr => s!"Cascdel.ptrDef ctx_{t} {del.quote}"   -- card `tier3-small`
+  | .Bheap => s!"Cascdel.bheapDef ctx_{t} {del.quote}"   -- card `tier3-last`
   | _ => s!"Cascdel.thashDef ctx_{t} {del.quote}"
 
 /-- One `Cascdel`'s section: `Cascdel.llist_after`, `ptrary_after` or
@@ -2335,6 +2336,7 @@ def cascdelSection (d : Dmmeta.Db) (ix : Indexed) (del : Ident) : String :=
     | .Llist => ("llist_after", s!"ctx_{t}", [s!"{t}_lk_First"])
     | .Ptrary => ("ptrary_after", s!"pa_{t}", [s!"{t}_lk_qLast"])
     | .Ptr => ("ptr_after", s!"ctx_{t}", [])   -- card `tier3-small`
+    | .Bheap => ("bheap_after", s!"bh_{t}", [s!"{t}_lk_First"])   -- card `tier3-last`
     | _ => ("thash_after", if (strKeyOf d ix).isSome || isNuHash d ix then s!"th_{t}" else s!"th_{t}.toG", [])
   let fc := if ix.field.reftype == .Llist || ix.field.reftype == .Ptr then field else s!"{field}.c"
   let term := s!"@Cascdel.{thm} {field} {del.quote} program {" ".intercalate ([s!"{t}_lk_Cascdel"] ++ lks)}"
@@ -2639,6 +2641,7 @@ open CSubset Amcc.Gen Amcc.Logic
   let cspecs := ccov.map (fun (ix, op, what, txt, k) =>
     (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ String.join ((fieldSpec' ix).toList.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
       s!"import Amcc.Gen.CascdelProof
+import Amcc.Gen.CascdelBheap
 
 /-!
 # `{stem}`: `{ix.ownerName}.{ix.field.name}`'s {what} (`{op}`), stated

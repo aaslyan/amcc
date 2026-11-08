@@ -201,7 +201,13 @@ def cursorsSpecs : List Name :=
    ``Amcc.Gen.ThashC.G.tScan_spec, ``Amcc.Gen.ThashC.G.tReset_spec, ``Amcc.Gen.ThashC.G.tValidQ_spec,
    ``Amcc.Gen.ThashC.G.tAccess_spec, ``Amcc.Gen.ThashC.G.tNext_spec, ``Amcc.Gen.ThashC.G.tkeeps]
 
+/-- card `tier3-last`: `Bheap`'s `Cascdel` (`Gen/CascdelBheap.lean`) and `Tary`'s element-span
+functions (`Gen/TarySpan.lean`). -/
+def tier3LastSpecs : List Name :=
+  [``Amcc.Gen.Cascdel.bheap_after]
+
 def isSpec (n : Name) : Bool :=
+  tier3LastSpecs.contains n ||   -- card `tier3-last`
   ssimArraysSpecs.contains n ||   -- card `ssim-arrays`
   tier3SmallSpecs.contains n ||   -- card `tier3-small`
   cursorsSpecs.contains n ||   -- card `cursors`
