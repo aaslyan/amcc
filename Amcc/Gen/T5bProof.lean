@@ -87,7 +87,8 @@ theorem me_ofV (hv : z.Valid) {loc : Env} {e : Expr} {x : UInt64} (he : ME m loc
 
 /-- **`Getnum()`**: the parse of the string (`numV`); memory unchanged. -/
 theorem getnum_spec (hv : z.Valid) (hlk : lookupFun p (z.fn "Getnum") = .ok (getnumDef z))
-    (hP : lookupFun p z.parseFn = .ok z.parseDef) (hR : Smallstr.Rep z.fld z.N m o w) (d : Nat) :
+    (hP : lookupFun p z.parseFn = .ok z.parseDef) {m : Mem} {o : Path} {w : List UInt8}
+    (hR : Smallstr.Rep z.fld z.N m o w) (d : Nat) :
     callAt p (d + 1) m (z.fn "Getnum") [.ptr o] = .ok (m, some (numV z w)) := by
   obtain ⟨hsp, hc⟩ := parse_call hP hR [("row", .ptr o), ("v", .u64 0)] rfl d
   refine mr_callR (fr := [("row", .ptr o), ("v", .u64 0)]) hlk rfl rfl ?_
@@ -114,7 +115,7 @@ theorem me_cnt0 (hR : Smallstr.Rep z.fld z.N m o w) {loc : Env} (hrow : loc.get?
 (`numOk`); memory unchanged. -/
 theorem getnumOk_spec (hv : z.Valid) (hlk : lookupFun p (z.fn "GetnumOk") = .ok (getnumOkDef z))
     (hO : lookupFun p z.okFn = .ok z.okDef) (hP : lookupFun p z.parseFn = .ok z.parseDef)
-    (hR : Smallstr.Rep z.fld z.N m o w) (d : Nat) :
+    {m : Mem} {o : Path} {w : List UInt8} (hR : Smallstr.Rep z.fld z.N m o w) (d : Nat) :
     callAt p (d + 1) m (z.fn "GetnumOk") [.ptr o] = .ok (m, some (.bool (numOk z w))) := by
   rcases hv with ⟨ht | ht, hsg⟩
   · have hs : z.signed = false := by cases h : z.signed; rfl; exact absurd (hsg h) (by rw [ht]; decide)
@@ -160,7 +161,8 @@ def Ns.wide (x : UInt64) : UInt64 := if z.t = .u64 then x else x.toUInt32.toUInt
 /-- **`Geti64()`**: `Getnum`'s value as `i64`; memory unchanged. -/
 theorem geti64_spec (hv : z.Valid) (hlk : lookupFun p (z.fn "Geti64") = .ok (geti64Def z))
     (hG : lookupFun p (z.fn "Getnum") = .ok (getnumDef z))
-    (hP : lookupFun p z.parseFn = .ok z.parseDef) (hR : Smallstr.Rep z.fld z.N m o w) (d : Nat) :
+    (hP : lookupFun p z.parseFn = .ok z.parseDef) {m : Mem} {o : Path} {w : List UInt8}
+    (hR : Smallstr.Rep z.fld z.N m o w) (d : Nat) :
     callAt p (d + 2) m (z.fn "Geti64") [.ptr o] = .ok (m, some (.u64 (z.wide ((z.parse w).getD 0)))) := by
   have hc := getnum_spec hv hG hP hR d
   rcases hv with ⟨ht | ht, hsg⟩
@@ -184,7 +186,7 @@ memory unchanged. -/
 theorem getnumDflt_spec (hv : z.Valid) (hlk : lookupFun p (z.fn "GetnumDflt") = .ok (getnumDfltDef z))
     (hG : lookupFun p (z.fn "Getnum") = .ok (getnumDef z)) (hK : lookupFun p (z.fn "GetnumOk") = .ok (getnumOkDef z))
     (hO : lookupFun p z.okFn = .ok z.okDef) (hP : lookupFun p z.parseFn = .ok z.parseDef)
-    (hR : Smallstr.Rep z.fld z.N m o w) (dflt : Value) (d : Nat) :
+    {m : Mem} {o : Path} {w : List UInt8} (hR : Smallstr.Rep z.fld z.N m o w) (dflt : Value) (d : Nat) :
     callAt p (d + 2) m (z.fn "GetnumDflt") [.ptr o, dflt] =
       .ok (m, some (if numOk z w then numV z w else dflt)) := by
   have hc := getnum_spec hv hG hP hR d
@@ -248,13 +250,13 @@ theorem Fd.S_lt (hv : q.Valid) : q.S < 2 ^ q.w := Nat.lt_of_le_of_lt hv.2.2.2.2 
 theorem Fd.t_ne (hv : q.Valid) : q.t ≠ .bool := by rcases hv.1 with h | h <;> rw [h] <;> decide
 
 /-- **`GetScale()`**: `10^nplace`. -/
-theorem getScale_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "GetScale") = .ok (getScaleDef q)) (d : Nat) :
+theorem getScale_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "GetScale") = .ok (getScaleDef q)) {m : Mem} (d : Nat) :
     callAt p d m (q.fn "GetScale") [] = .ok (m, some (ofN q.t q.S)) :=
   callAt_ret_read hlk rfl rfl (Bitfld.ev_litOf (Fd.t_ne hv) _) d
 
 /-- **`GetInt()`**: the integer part (`intPart`); memory unchanged. -/
 theorem getInt_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "GetInt") = .ok (getIntDef q))
-    {s : Nat} (hs : s < 2 ^ q.w) (hr : rdP m o q.fld = some (ofN q.t s)) (d : Nat) :
+    {m : Mem} {o : Path} {s : Nat} (hs : s < 2 ^ q.w) (hr : rdP m o q.fld = some (ofN q.t s)) (d : Nat) :
     callAt p d m (q.fn "GetInt") [.ptr o] = .ok (m, some (ofN q.t (intPart q s))) := by
   have hrow : Env.get? [("row", Value.ptr o)] "row" = some (.ptr o) := rfl
   refine callAt_ret_read hlk rfl rfl ?_ d
@@ -550,7 +552,7 @@ variable (b : Sb)
 
 /-- **`Get2(s)`**: the window `pcomp` names, as a span of `s`'s array;
 memory unchanged. -/
-theorem get2_spec (hlk : lookupFun q (b.fn "Get2") = .ok (get2Def b)) {P : Path} {bs : List UInt8} {o n : Nat}
+theorem get2_spec (hlk : lookupFun q (b.fn "Get2") = .ok (get2Def b)) {m : Mem} {P : Path} {bs : List UInt8} {o n : Nat}
     (hB : readMem m P = some (.arr (bs.map .u8))) (hin : o + n ≤ bs.length) (hn : n < 4294967296) (d : Nat) :
     callAt q d m (b.fn "Get2") [.span P o n] =
       .ok (m, some (.span P (o + (pcomp (win bs o n) b.steps).1)
@@ -582,7 +584,7 @@ theorem get2_spec (hlk : lookupFun q (b.fn "Get2") = .ok (get2Def b)) {P : Path}
 /-- **`Get()`**: the window `pcomp` names of the source string `w`, as a span
 of the source's array; memory unchanged. -/
 theorem get_spec (hlk : lookupFun q (b.fn "Get") = .ok (getDef b)) (hG : lookupFun q (b.fn "Get2") = .ok (get2Def b))
-    {N : Nat} {o : Path} {w : List UInt8} (hR : Smallstr.Rep b.src N m o w) (d : Nat) :
+    {m : Mem} {N : Nat} {o : Path} {w : List UInt8} (hR : Smallstr.Rep b.src N m o w) (d : Nat) :
     callAt q (d + 1) m (b.fn "Get") [.ptr o] =
       .ok (m, some (.span (fldPath o b.src) (pcomp w b.steps).1 ((pcomp w b.steps).2 - (pcomp w b.steps).1))) := by
   obtain ⟨bsf, h1, h2, h3, hwin, hsp⟩ := SsimPrint.me_strSpan (owner := b.owner) (loc := [("row", .ptr o)]) rfl hR
@@ -931,7 +933,7 @@ theorem me_val (hv : q.Valid) {loc : Env} (hrow : loc.get? "row" = some (.ptr o)
 written. -/
 theorem print_spec (hv : q.Valid) (hlk : lookupFun p (q.fn "Print") = .ok (printDef q))
     (hlk64 : lookupFun p "ssim_put_u64" = .ok SsimLib.putU64Def)
-    {s : Nat} (hs : s < 2 ^ q.w) (hr : rdP m o q.fld = some (ofN q.t s))
+    {m : Mem} {o : Path} {s : Nat} (hs : s < 2 ^ q.w) (hr : rdP m o q.fld = some (ofN q.t s))
     {Q : Path} {bs : List UInt8} (hQ : readMem m Q = some (.arr (bs.map .u8)))
     {pos : Nat} (hpos : pos + (decText q s).length ≤ bs.length) (hb : bs.length < 4294967296) (d : Nat) :
     ∃ m', callAt p (d + 1) m (q.fn "Print") [.ptr o, .ptr Q, u32v pos] =
