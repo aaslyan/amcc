@@ -127,6 +127,8 @@ structure Raw where
   chashes : List Ident := []
   /-- `dmmeta.fconst` records (card `t5a`). -/
   fconsts : List Dmmeta.Fconst := []
+  /-- card `t6a`: non-zero defaults. -/
+  dflts : List (Ident × Ident × Nat) := []
   deriving Inhabited
 
 /-- A builtin is not a declarable ctype: `Db.withBuiltins` supplies `u32`,
@@ -311,11 +313,20 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
     let arg ← need t "arg"
     let rt ← readReftype (← need t "reftype")
     -- card `tier3-last`: a new row is cleared to zero, so only a zero default is honoured
-    if let some v := t.get? "dflt" then
-      if !["", "0", "false"].contains v then
-        throw s!"field {q}: dflt:{v} (a default other than zero) is not generated; new rows are cleared to zero"
+    -- card `t6a`: a non-zero default of a scalar `Val` is written by its ctype's `Init`
+    let dflt ← match t.get? "dflt" with
+      | none => pure 0
+      | some v =>
+        if ["", "0", "false"].contains v then pure 0
+        else if rt == .Val && arg == "bool" && v == "true" then pure 1
+        else match (if rt == .Val then [("u8", 256), ("u32", 4294967296), ("u64", 18446744073709551616)].lookup arg else none),
+            digitsToNat? v.toList with
+          | some lim, some n =>
+            if n < lim then pure n else throw s!"field {q}: dflt:{v} does not fit in {arg}"
+          | _, _ => throw s!"field {q}: dflt:{v} (a default other than zero) is generated only for a u8, u32, u64 or bool Val"
     .ok { r with fields := r.fields ++ [(owner, { name, arg, reftype := rt
-                                                , comment := (t.get? "comment").getD "" })] }
+                                                , comment := (t.get? "comment").getD "" })]
+               , dflts := if dflt == 0 then r.dflts else r.dflts ++ [(owner, name, dflt)] }
   | "dmmeta.cfmt" =>
     -- card `ssim-read`: only the ssim tuple form, read and printed
     let (c, f) ← splitQual (← need t "cfmt")
@@ -402,7 +413,8 @@ def assemble (r : Raw) : Except String Db := do
       , cfmts  := r.cfmts
       , ccmps  := r.ccmps     -- card `t5c`
       , chashes := r.chashes
-      , fconsts := r.fconsts }
+      , fconsts := r.fconsts
+      , dflts := r.dflts }   -- card `t6a`
 
 /-- **Located tuples into a schema.** Record-level rejections are prefixed
 with the line they came from; the whole-file conditions `assemble` checks are
@@ -436,6 +448,14 @@ def fieldTuple (owner : Ident) (f : Field) : Tuple :=
              , ⟨"arg", f.arg⟩
              , ⟨"reftype", f.reftype.name⟩
              , ⟨"comment", f.comment⟩ ] }
+
+/-- card `t6a`: a field's tuple with its non-zero default, before `comment:`. -/
+def fieldTupleD (d : Db) (owner : Ident) (f : Field) : Tuple :=
+  let t := fieldTuple owner f
+  match d.dflts.find? (fun (c, x, _) => c == owner && x == f.name) with
+  | none => t
+  | some (_, _, n) =>
+    { t with attrs := t.attrs.take 3 ++ [⟨"dflt", if f.arg == "bool" then "true" else toString n⟩] ++ t.attrs.drop 3 }
 
 /-- An attribute record, through the registry: the shared `field:` key, then
 whatever its table writes. -/
@@ -472,7 +492,7 @@ def fconstTuple (k : Dmmeta.Fconst) : Tuple :=
 
 def ofDb (d : Db) : List Tuple :=
   d.ctypes.map ctypeTuple
-    ++ d.ctypes.flatMap (fun c => c.fields.map (fieldTuple c.name))
+    ++ d.ctypes.flatMap (fun c => c.fields.map (fieldTupleD d c.name))   -- card `t6a`: with `dflt:`
     ++ d.attrs.map attrTuple
     ++ d.cfmts.map cfmtTuple
     ++ d.ccmps.map ccmpTuple ++ d.chashes.map chashTuple   -- card `t5c`

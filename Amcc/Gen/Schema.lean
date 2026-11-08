@@ -22,6 +22,7 @@ import Amcc.Templates.Ssim
 import Amcc.Gen.Fconst
 import Amcc.Gen.Alias
 import Amcc.Gen.Delptr
+import Amcc.Gen.Init
 
 /-!
 # A whole schema into one translation unit
@@ -308,6 +309,19 @@ def delptrOf (d : Db) (ix : Indexed) : Option Delptr.Dp := do
   pure { c := ix.ctx, t := match c.scalar with
                             | some t => .scalar t
                             | none => .strct (mangle c.name) }
+
+/-- card `t6a`: every ctype with a non-zero default, and its `Init`
+(`Gen/Init.lean`): the scalar `Val` fields with one, in declaration order. -/
+def inits (d : Db) : List Init.In :=
+  d.ctypes.filterMap fun c =>
+    let fs := c.fields.filterMap fun f =>
+      match d.dflts.find? (fun (o, x, _) => o == c.name && x == f.name) with
+      | some (_, _, n) =>
+        if f.reftype == .Val then ((d.find? f.arg).bind Ctype.scalar).map fun t => (mangle f.name, t, n) else none
+      | none => none
+    if fs.isEmpty || c.scalar.isSome then none
+    else some { c := { owner := mangle c.name, elem := mangle c.name, fld := "", xf := ""
+                     , glob := if d.root == some c.name then some (rootGlobal c.name) else none }, fs }
 
 /-- Every alias reader, emitted after the readers they call. -/
 def aliasReaders (d : Db) (ixs : List Indexed) : List FunDef :=
@@ -600,6 +614,7 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ ssim
         ++ fcs.flatMap Fconst.defs   -- card `t5a`
         ++ aliasReaders full ixs   -- card `t6a`
+        ++ (inits full).map Init.initDef   -- card `t6a`
     , consts := fcs.flatMap Fconst.consts }
   -- card `t5a`: a constant's name is no other C name
   let cnames := p.consts.map (·.name)

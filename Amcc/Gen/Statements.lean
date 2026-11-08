@@ -955,6 +955,30 @@ theorem {t}_{op} : type_of% ({term}) :=
 "
   return out
 
+/-- card `t6a`: a ctype's `Init` section: `Valid` by `decide`, the lookup,
+`Init.init_spec`, `reads`, `writes`. -/
+def initSection (q : Init.In) : String :=
+  let c := q.c.owner
+  s!"/-! ## `{c}_Init`: the ctype's defaults -/
+
+theorem ini_{c}_valid : Init.In.Valid ini_{c} := by decide
+
+theorem ini_{c}_lk : lookupFun program ini_{c}.name = .ok (Init.initDef ini_{c}) := by rfl
+
+/-- `{c}_Init`: `Init.init_spec` for this ctype. -/
+theorem {c}_Init : type_of% (@Init.init_spec ini_{c} program ini_{c}_valid ini_{c}_lk) :=
+  @Init.init_spec ini_{c} program ini_{c}_valid ini_{c}_lk
+
+/-- After `{c}_Init` each default is read back: `Init.reads` for this ctype. -/
+theorem {c}_InitReads : type_of% (@Init.reads ini_{c} ini_{c}_valid) :=
+  @Init.reads ini_{c} ini_{c}_valid
+
+/-- `{c}_Init` writes the defaults' fields alone: `Init.writes` for this ctype. -/
+theorem {c}_InitWrites : type_of% (@Init.writes ini_{c}) :=
+  @Init.writes ini_{c}
+
+"
+
 /-! ### card `tier4`: a `Charset` -/
 
 /-- One `Charset` field's section: the runs its expression names (by
@@ -2724,6 +2748,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
   let ssimCs := cfmtCtypes d
   let kcs := ccmpCs d   -- card `t5c`
+  let ins := inits d   -- card `t6a`
   let fcs := fconstFields d   -- card `t5a`
   let libNames := (p.funs.map (·.name)).filter isLibFun
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
@@ -2739,6 +2764,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     ++ fcs.map (fun f => s!"Fconst.defs fc_{fcTag f}")   -- card `t5a`
     ++ (let rs := ixs.filter (fun ix => ix.field.reftype == .Alias && aliasReads d ix)   -- card `t6a`
         if rs.isEmpty then [] else [s!"[{", ".intercalate (rs.map (fun ix => s!"Alias.readDef al_{tag ix}"))}]"])
+    ++ (if ins.isEmpty then [] else [s!"[{", ".intercalate (ins.map (fun q => s!"Init.initDef ini_{q.c.owner}"))}]"])   -- card `t6a`
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
     (if ix.field.reftype == .Rbtree then
@@ -2804,6 +2830,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     s!"/-- `{e}`'s indexes, in the order `{e}_XrefMaybe` visits them. -/\ndef xs_{e} : List XrefIx := [{", ".intercalate (xs.zipIdx.map (fun (_, k) => s!"xr_{e}_{k}"))}]\n\n"))
   -- card `t5c`
   let kdecls := String.join (kcs.map (fun cc => s!"/-- `{cc.name}`'s `ccmp`. -/\ndef cc_{cc.name} : Ccmp.Cc := {pr cc}\n\n"))
+    -- card `t6a`: each ctype's defaults
+    ++ String.join (ins.map (fun q => s!"/-- `{q.c.owner}`'s non-zero defaults. -/\ndef ini_{q.c.owner} : Init.In := {pr q}\n\n"))
   let sdecls := String.join (ssimCs.map (fun (c, t, fs) =>
     s!"/-- `{c}`'s `cfmt`: the tag and the readable fields. -/\ndef tag_{c} : List UInt8 := {pr t}\n\n" ++
     s!"def fmt_{c} : List Templates.Ssim.Fld := {pr fs}\n\n"))
@@ -2826,6 +2854,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let kcov := kcs.zipIdx.map (fun (cc, i) => (cc, ps.length + xcov.length + scov.length + ccov.length + i + 1))
   -- card `t5a`: one module per field with constants, last
   let fcov := fcs.zipIdx.map (fun (f, i) => (f, ps.length + xcov.length + scov.length + ccov.length + kcov.length + i + 1))
+  -- card `t6a`: one module per ctype with an `Init`, last
+  let icov := ins.zipIdx.map (fun (q, i) => (q, ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
@@ -2838,6 +2868,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       -- card `t5c`: a `ccmp` ctype's functions
       |>.orElse (fun _ => kcov.findSome? (fun (cc, k) => if (ccmpOps cc).any (fun (op, _) => f == cc.fn op) then some k else none))
       |>.orElse (fun _ => fcov.findSome? (fun (fc, k) => if (fconstFns fc).contains f then some k else none))   -- card `t5a`
+      |>.orElse (fun _ => icov.findSome? (fun (q, k) => if f == q.name then some k else none))   -- card `t6a`
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -3057,11 +3088,29 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ fconstSection f ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let ispecs := icov.map (fun (q, k) =>   -- card `t6a`
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
+import Amcc.Gen.InitProof
+
+/-!
+# `{stem}`: `{q.c.owner}`'s defaults (`Init`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ initSection q ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + icov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ ispecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

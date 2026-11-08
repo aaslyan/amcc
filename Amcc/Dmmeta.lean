@@ -500,6 +500,10 @@ structure Db where
   chashes : List Ident := []
   /-- The `dmmeta.fconst` records, in file order (card `t5a`). -/
   fconsts : List Fconst := []
+  /-- card `t6a`: each non-zero `dmmeta.field dflt:` of a scalar `Val`, as
+  (ctype, field, value; `true` is `1`), in file order. A ctype with one gets
+  `Init` (`Gen/Init.lean`). -/
+  dflts : List (Ident × Ident × Nat) := []
   deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace Db

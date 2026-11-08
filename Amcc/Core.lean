@@ -124,6 +124,8 @@ import Amcc.Gen.Alias
 import Amcc.Gen.AliasProof
 import Amcc.Gen.Delptr
 import Amcc.Gen.DelptrProof
+import Amcc.Gen.Init
+import Amcc.Gen.InitProof
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`
