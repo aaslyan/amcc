@@ -204,45 +204,45 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 3	Inlary	curs	20	proved	cursors	
 3	Inlary	qFind	20	proved		'quick' Access row by row id. No bounds checking in release.
 3	Inlary	rowid_Get	20	proved	inlary-rest	Compute row id of element given element's address
-4	Charset	Match	23	todo		
-4	Lpool	AllocMem	10	todo		
-4	Lpool	FreeMem	10	todo		Free block of memory previously returned by Lpool.
-4	Lpool	Init	10	todo		
-4	Lpool	N	10	todo		Return number of items in the pool
-4	Lpool	ReallocMem	10	todo		
-4	Lpool	ReserveBuffers	10	todo		Add N buffers of some size to the free store
-4	Atree	Balance	3	todo		
-4	Atree	Cascdel	3	todo		Delete all elements in the tree.
-4	Atree	Connect	3	todo		
-4	Atree	Disconnect	3	todo		Disconnects the subtree(branch) from the parent
-4	Atree	ElemLt	3	todo		
-4	Atree	EmptyQ	3	todo		Return true if index is empty
-4	Atree	First	3	todo		Return pointer to the first(smallest) element in the tree
-4	Atree	FirstGe	3	todo		Find the first element that is greater or equal to a sortfld value
-4	Atree	FirstImpl	3	todo		
-4	Atree	InTreeQ	3	todo		Return true if row is in the tree, false otherwise
-4	Atree	Init	3	todo		
-4	Atree	Insert	3	todo		Insert row into the tree. If row is already in the tree, do nothing.
-4	Atree	InsertImpl	3	todo		Insert row into the tree. If row is already in the tree, do nothing.
-4	Atree	Last	3	todo		Return pointer to the last(largest) element in tree
-4	Atree	LastImpl	3	todo		
-4	Atree	LastLt	3	todo		Find the last element that is smaller or equal to a sortfld value
-4	Atree	Next	3	todo		
-4	Atree	Prev	3	todo		
-4	Atree	Propagate	3	todo		Recalculate depth and keep rebalancing if needed
-4	Atree	Rebalance	3	todo		Rebalances the node if needed.
-4	Atree	Reinsert	3	todo		Reinsert a row with modified key(Reheap semantics)
-4	Atree	Remove	3	todo		Remove element from index. If element is not in index, do nothing.
-4	Atree	RemoveAll	3	todo		Empty the index. (The rows are not deleted)
-4	Atree	RemoveAllImpl	3	todo		Empty the index. (rows may be deleted if cascdel)
-4	Atree	RemoveFirst	3	todo		If the tree is empty, return NULL. Otherwise unlink and return pointer to first element.
-4	Atree	TallerChild	3	todo		Returns the child that has greater height.
-4	Atree	Turn	3	todo		rotates the tree in from->to direction
-4	Atree	UpdateDepth	3	todo		
-4	Atree	curs	3	todo		
-4	Count	Insert	0	todo		
-4	Count	N	0	todo		
-4	Count	Remove	0	todo		
+4	Charset	Match	23	proved	tier4	
+4	Lpool	AllocMem	10	excluded	tier4	untyped blocks (void *) split by pointer arithmetic and copied by memcpy; CSubset memory is structured. AMCC pools are Tpool
+4	Lpool	FreeMem	10	excluded	tier4	untyped blocks (void *) split by pointer arithmetic and copied by memcpy; CSubset memory is structured. AMCC pools are Tpool
+4	Lpool	Init	10	excluded	tier4	sets the free lists to NULL (zero); the pool itself is not generated (untyped blocks, pointer arithmetic, memcpy)
+4	Lpool	N	10	excluded	tier4	counts what AllocMem handed out; the pool is not generated (untyped blocks, pointer arithmetic, memcpy)
+4	Lpool	ReallocMem	10	excluded	tier4	untyped blocks (void *) split by pointer arithmetic and copied by memcpy; CSubset memory is structured. AMCC pools are Tpool
+4	Lpool	ReserveBuffers	10	excluded	tier4	untyped blocks (void *) split by pointer arithmetic and copied by memcpy; CSubset memory is structured. AMCC pools are Tpool
+4	Atree	Balance	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	Cascdel	3	proved	tier4	Delete all elements in the tree.
+4	Atree	Connect	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	Disconnect	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	ElemLt	3	proved	tier4	
+4	Atree	EmptyQ	3	proved	tier4	Return true if index is empty
+4	Atree	First	3	proved	tier4	Return pointer to the first(smallest) element in the tree
+4	Atree	FirstGe	3	proved	tier4	Find the first element that is greater or equal to a sortfld value
+4	Atree	FirstImpl	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	InTreeQ	3	proved	tier4	Return true if row is in the tree, false otherwise
+4	Atree	Init	3	excluded	tier4	zero is the empty tree (Empty.rbtreeZ), as Bheap.Init
+4	Atree	Insert	3	proved	tier4	Insert row into the tree. If row is already in the tree, do nothing.
+4	Atree	InsertImpl	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	Last	3	proved	tier4	Return pointer to the last(largest) element in tree
+4	Atree	LastImpl	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	LastLt	3	proved	tier4	Find the last element that is smaller or equal to a sortfld value
+4	Atree	Next	3	proved	tier4	
+4	Atree	Prev	3	proved	tier4	
+4	Atree	Propagate	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	Rebalance	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	Reinsert	3	excluded	tier4	used after the key changed, when the tree is out of order at the row; Rep includes the order. Remove, change the key, Insert
+4	Atree	Remove	3	proved	tier4	Remove element from index. If element is not in index, do nothing.
+4	Atree	RemoveAll	3	proved	tier4	Empty the index. (The rows are not deleted)
+4	Atree	RemoveAllImpl	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	RemoveFirst	3	proved	tier4	If the tree is empty, return NULL. Otherwise unlink and return pointer to first element.
+4	Atree	TallerChild	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	Turn	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	UpdateDepth	3	excluded	tier4	internal to amc's balancing; AMCC balances as a red-black tree
+4	Atree	curs	3	proved	tier4	
+4	Count	Insert	0	excluded	tier4	no corpus field uses Count; as an xref reftype it needs an IxSpec in every xref proof
+4	Count	N	0	excluded	tier4	no corpus field uses Count; as an xref reftype it needs an IxSpec in every xref proof
+4	Count	Remove	0	excluded	tier4	no corpus field uses Count; as an xref reftype it needs an IxSpec in every xref proof
 5	Global	Init	59	todo		
 5	Global	InitReflection	59	todo		Load statically available data into tables, register tables and database.
 5	Global	InsertStrptrMaybe	59	todo		

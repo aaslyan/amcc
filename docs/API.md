@@ -1125,3 +1125,34 @@ reads (`…keeps`). A schema states each per field as `<f>_<k>_<Op>`.
 | `Llist.curs` | `LCur m cp v rest`: `rest` a suffix of the list, `row` its head | `lReset_spec`, `lValidQ_spec`, `lAccess_spec`, `lNext_spec`, `lkeeps` |
 | `Llist.delcurs` | `DCur m cp v rest`: `rest = x :: r`, `r` a suffix of the list, `x ∉ r`, `row = x`, `next = r`'s head (or empty, `row = NULL`); the body may `Remove` the current row (`dcur_erase`: the cursor stands for the same rest on `v.erase x`) | `dReset_spec`, `dValidQ_spec`, `dAccess_spec`, `dNext_spec`, `dcur_erase` |
 | `Thash.curs` (`ThashC.G`) | `TCur m cp o rs chs rest`: the chains `chs` (`chs.flatten` a permutation of the set `rs`), a bucket `i`, `rest` a non-empty suffix of chain `i` then the chains after `i`; after `Reset` it is `chs.flatten`. `Next` needs the cursor apart from what the hash reads (`TSep`), which `tkeeps` keeps | `G.tScan_spec` (internal), `G.tReset_spec`, `G.tValidQ_spec`, `G.tAccess_spec`, `G.tNext_spec`, `G.tkeeps` |
+
+## `Atree` as `Rbtree`, the rest of the tree's API, `Charset` (card `tier4`; `Amcc/Gen/RbtreeRest.lean`, `CharsetProof.lean`)
+
+An `Atree` field is generated as an `Rbtree` (`Gen.atreeAsRbtree`,
+`docs/DIVERGENCE.md` §4.26): its functions, fields and theorems are the
+`Rbtree`'s, and the "not proved" `Atree` row of the round-1 table above is
+superseded. Every `Rbtree` (so every `Atree`) also gets these, on
+`t.Rep m o zs` as in the `Rbtree` section:
+
+| Theorem | Call | Result | New state | Writes |
+| --- | --- | --- | --- | --- |
+| `rep_elemLt` | `ElemLt(a, b)`, `a, b ∈ zs` | `keyOf a < keyOf b` | unchanged | nothing |
+| `rep_removeFirst` | `RemoveFirst(o)` | `zs.head?` | `Rep … zs.tail`; the head's flag clear, still a node, its list links `NULL` | `sideFp o zs` |
+| `rep_lastLt` | `LastLt(o, kv)`, `kv` a key of value `k` | the last row of key `< k` (`(zs.filter (key · < k)).getLast?`), or `NULL` | unchanged | nothing |
+| `rep_removeAll` | `RemoveAll(o)` | — | `Rep … []`, every row of `zs` reads as not in | `sideFp o zs` |
+| `rReset_spec`, `rNext_spec`, `Curs.lValidQ_spec`, `Curs.lAccess_spec`, `rkeeps` | the cursor `<O>_<f>_curs` (`Curs.llistFuns "curs"`) | `Curs.LCur m cp zs rest`, as `Llist.curs` | | `CW cp ["row"]` |
+| `Cascdel.rbtree_after` | `Cascdel(o)` (with `dmmeta.cascdel`) | — | the client's invariant `I m' []`, as `llist_after` | |
+
+`prevB_lastLt` is the list fact behind `LastLt`: on a sorted list, the row
+before the first of key `≥ k` is the last of key `< k`.
+
+A `Charset` field (`dmmeta.charset field expr charrange calc`) generates
+`bool <O>_<f>_Match(u32 ch)`. `Dmmeta.charsetRuns expr charrange` reads the
+expression into runs `(lo, hi)` (`amc`'s `Charset_ReadStrptrMaybe` with
+`charrange:Y`, each character with `charrange:N`); `Charset.Has rs x`: `x`
+is in one of them. A schema states `<f>_runs` (the runs are what the
+expression names, by `decide`), `<f>_fits` and `<f>_Match`:
+
+| Theorem | Call | Result |
+| --- | --- | --- |
+| `Charset.match_spec` | `Match(ch)`, the runs' ends below `2^32` (`Fits`) | `decide (Has rs ch.toNat)`, memory unchanged |

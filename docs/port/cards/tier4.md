@@ -12,7 +12,7 @@
 | reference templates | `Rbtree` (`Amcc/Gen/RbtreeProof.lean`), `Llist.rep_removeFirst`/`rep_removeAll`, `Curs.lReset_spec`/`lNext_spec`, `Cascdel.llist_after`, `Bitfld` (an attribute table read and checked) |
 | shared files touched | `Dmmeta.lean`, `Ssim/Schema.lean`, `Gen/Schema.lean`, `Gen/Curs.lean`, `Statements.lean`, `scripts/Statements.lean`, `docs/API.md`, `docs/DIVERGENCE.md` (§4.26); `Main.lean` (the normalisation at the entry points) |
 | budget | 6 h in all |
-| status | S0 |
+| status | `proved` (2026-11-07; report `docs/port/reports/tier4.md`) |
 
 ## 1. Scope
 
@@ -118,7 +118,7 @@ E   *O_f_LastLt(O *parent, K key)  { _r = O_f_LowerBound(parent, key); if (_r ==
 void O_f_RemoveAll(O *parent)      { _k = parent->f_n; for (_i < _k) O_f_RemoveFirst(parent); }
 void O_f_Cascdel(O *parent)        { _k = parent->f_n; for (_i < _k) { _r = O_f_First(parent); del(_r); } }
 /* curs: Curs.llistFuns "curs" (the Llist cursor) */
-bool R_f_Match(u32 ch)             { _ret = false; _ret = _ret || ch == c; _ret = _ret || ch - lo < n; ... return _ret; }
+bool O_f_Match(u32 ch)              { return (lo1 <= ch && ch <= hi1) || (ch == c2) || ... || false; }
 ```
 
 ## 5. Theorems (namespace `Amcc.Gen.Rbtree`, `Amcc/Gen/RbtreeRest.lean`)
@@ -133,7 +133,7 @@ bool R_f_Match(u32 ch)             { _ret = false; _ret = _ret || ch == c; _ret 
 - `rReset_spec`, `rNext_spec` (`LCur`), with `Curs.lValidQ_spec`,
   `lAccess_spec` as they are.
 - `Cascdel.rbtree_after`: as `llist_after`.
-- `Charset.match_spec`: `Match(ch)` returns `.bool (decide (ch ∈ set))`.
+- `Charset.match_spec`: `Match(ch)` returns `.bool (decide (Has rs ch.toNat))`, `rs` the runs `charsetRuns` reads.
 
 ## 6. Tests
 
@@ -145,8 +145,8 @@ bool R_f_Match(u32 ch)             { _ret = false; _ret = _ret || ch == c; _ret 
 
 ## 7. Acceptance checklist
 
-- [ ] catalog rows set
-- [ ] every theorem in §5 exists, no `sorry`/`admit`/new `axiom`
-- [ ] gates passed
-- [ ] `docs/API.md`, `docs/DIVERGENCE.md` §4.26
-- [ ] report `docs/port/reports/tier4.md`
+- [x] catalog rows set
+- [x] every theorem in §5 exists, no `sorry`/`admit`/new `axiom`
+- [x] gates passed
+- [x] `docs/API.md`, `docs/DIVERGENCE.md` §4.26
+- [x] report `docs/port/reports/tier4.md`

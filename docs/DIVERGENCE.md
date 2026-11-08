@@ -1103,3 +1103,41 @@ three unverified links in a chain whose middle is machine-checked.
   (the sorted cursor owns a copy of the heap freed by its destructor; AMCC
   runs no destructors; the walk in key order is `First`/`RemoveFirst`). No
   cursor for the open hash (`Ohash`).
+
+### 4.26 `Atree` is the `Rbtree`; `Charset`; `Lpool` and `Count` not generated (card `tier4`)
+
+- **An `Atree` field is generated as an `Rbtree`** (`Gen.atreeAsRbtree`, at
+  `genSchema` and at `amcc`'s entry points, so the statements and the fuzzer
+  read the same schema). This supersedes §4.4: the AVL emitter
+  (`Gen/Atree.lean`) is removed. The functions are `amc`'s `Atree` API; the
+  element's fields are the `Rbtree`'s (`_left`, `_right`, `_up`, `_is_red`,
+  `_next`, `_prev`, `_in`; `amc`: `_left`, `_right`, `_up`, `_depth`) and the
+  owner has `_head` and `_tail`. `amc`'s balancing functions (`Balance`,
+  `Rebalance`, `Turn`, `TallerChild`, `UpdateDepth`, `Propagate`,
+  `Connect`, `Disconnect`, `FirstImpl`, `LastImpl`, `InsertImpl`,
+  `RemoveAllImpl`) have no counterpart: AMCC balances as a red-black tree.
+- Every `Rbtree` gains `ElemLt(a, b)` (no parent, as `Bheap`'s),
+  `RemoveFirst` (returns the row, as `Llist`'s; `amc`'s returns nothing),
+  `LastLt(key)` (the row before `LowerBound`, or the tail; `amc` walks down
+  and back with `Prev`: the same row), `RemoveAll` (`RemoveFirst` `n` times;
+  `amc` clears the links by a recursive walk), `curs` (the list cursor on
+  the threaded list; no `delcurs`, as `amc`'s `Atree`), and `Cascdel` with
+  `dmmeta.cascdel` (`First` and `Delete` `n` times, `Cascdel.llistDef`; `amc`
+  deletes in a post-order walk).
+- Not generated: `Init` (zero is the empty tree), `Reinsert` (it is used
+  after the row's key changed, when the tree is out of order at the row;
+  `Rep` includes the order, so `Remove`'s specification does not apply
+  there — the client calls `Remove`, changes the key, then `Insert`).
+- **`Charset`**: `dmmeta.charset` is read; the function is
+  `<Owner>_<f>_Match(u32 ch)` (`amc`: `<f>Q`), always the range-test form
+  whatever `calc` says (`amc`'s `calc:N` keeps a 256-bit table filled by
+  `Init`), one test per run as written (`lo <= ch && ch <= hi`, or
+  `ch == c`), not per maximal run of the bitmap: the same answer for every
+  `ch`. A character past 127 in the expression is refused (`amc` reads the
+  expression's bytes as signed `char`), as is a range whose end is below its
+  start (`amc`: "Invalid char range").
+- **`Lpool`** is not generated: its blocks are untyped (`void *`), split in
+  halves by pointer arithmetic, and copied by `memcpy`; CSubset's memory is
+  structured. AMCC's pool is `Tpool`.
+- **`Count`** is not generated: no corpus field uses it, and as an xref
+  reftype it needs an `IxSpec` in every xref proof.
