@@ -1233,3 +1233,46 @@ ctype's fields (all but a `Base` and the masks, in order) owns bit `k` (a
 | `Pmask.presentQ_spec` | `<O>_<m>_<nm>Q(o)` | `s.testBit bit` | unchanged |
 | `Pmask.setPresent_spec` | `<O>_<m>_Set<nm>(o)` | — | the mask `s ||| 2^bit` |
 | `Pmask.getBit_spec` | `<O>_<m>_<nm>_GetBit()` | `bit` (as `u32`) | unchanged |
+
+## A ctype's comparison and hash; sorting a `Ptrary` (`Amcc.Gen.Ccmp`, `Amcc.Gen.Sort`; `Amcc/Gen/CcmpProof.lean`, `SortModel.lean`, `SortProof.lean`; card `t5c`)
+
+A `dmmeta.ccmp` record on a ctype whose fields are all scalar `Val`s
+(`u8`, `u32`, `u64`, `bool`; not `i64`) gives it `Cmp` and `Eq`; with
+`order:Y` also `Lt` and `Update`; with `minmax:Y` also `Min`, `Max`,
+`UpdateMin`, `UpdateMax`; a `dmmeta.chash hashtype:CRC32` record adds
+`Hash` (a `Cc`: `name`, `fs`, `order`, `minmax`, `hash`; `Valid`: the field
+names distinct, decided per ctype). Row `q` holds the numbers `xs`, one per
+field, when `At m q fs xs`. Every call takes the two rows by pointer.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `cmp_spec` | `C_Cmp(a, b)` | `cmpL xs ys` (as `u8`: `0` below, `1` equal, `2` above) | unchanged |
+| `eq_spec` | `C_Eq(a, b)` | `xs = ys` | unchanged |
+| `lt_spec` | `C_Lt(a, b)` | `ltL xs ys` | unchanged |
+| `min_spec`, `max_spec` | `C_Min(a, b)`, `C_Max(a, b)` | `a` if `ltL xs ys` else `b`; `a` if `ltL ys xs` else `b` | unchanged |
+| `update_spec` | `C_Update(a, b)`, `Sep a b` | `xs ≠ ys` | `wrAll m a fs ys` when `xs ≠ ys` |
+| `updateMin_spec`, `updateMax_spec` | `(a, b)`, `Sep a b` | `ltL ys xs`, `ltL xs ys` | `wrAll m a fs ys` when the result is `true` |
+| `hash_spec` | `C_Hash(h, b)` | `hashL h ys` | unchanged |
+
+Laws: `cmpL_one` (`1` iff equal, lists of one length), `cmpL_zero` (`0` iff
+`ltL xs ys`), `cmpL_two` (`2` iff `ltL ys xs`), `cmpL_le`; `ltL_irrefl`,
+`ltL_trans`, `ltL_total`, `ltL_asymm` (a strict total order). The copy:
+`at_wrAll` (`a` holds `ys`), `at_wrAll_sep` (a row `Sep` from `a` keeps its
+fields), `wrAll_frame` (nothing but `a`'s fields is written).
+
+A `dmmeta.fsort` record on a `Ptrary` (not heap-like) names a scalar field
+of the element, the key (a `Sort.St`: `c`, `key`, `kt`, `sorttype`).
+`Keys s κ m A`: every row `r` of `A` reads `κ r` there. With the array's
+`Rep m o A` (`PtraryC.Pa`, `unique` `u`):
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `Sort.lt_spec` | `<O>_<f>_Lt(a, b)` | `x < y` (the keys) | unchanged |
+| `Sort.sortedQ_spec` | `SortedQ(o)` | `Sorted κ A` | unchanged |
+| `Sort.sort_spec` | `InsertionSort(o)`, `HeapSort(o)`, `QuickSort(o)` | — | `Rep m' o (sortL κ A)`; only the block written |
+| `Sort.intInsertionSort_spec` | `IntInsertionSort(elems, n)` on a block holding `A` | — | the block holds `sortL κ A`; only the block written |
+| `Sort.swap_spec` | `Swap(o, i, j)`, `i, j < |A|` | — | `Rep m' o ((A.set i A[j]).set j A[i])` |
+| `Sort.rotleft_spec` | `Rotleft(o, i, j, k)`, distinct, in range | — | `Rep m' o (((A.set i A[j]).set j A[k]).set k A[i])` |
+
+Laws (`Gen/SortModel.lean`): `sortL_perm` (`sortL κ A` is a permutation of
+`A`), `sortL_sorted` (it is `Sorted κ`: every key at most every later one).

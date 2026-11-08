@@ -327,15 +327,15 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Blkpool	Init	0	excluded	tier5-triage	allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
 5	Blkpool	ReserveBuffers	0	excluded	tier5-triage	Reserve NBUF buffers of specified size; allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
 5	Blkpool	SetBufferSize	0	excluded	tier5-triage	allocator internals; AMCC allocates each row from the verified runtime (DIVERGENCE 4.7)
-5	Cmp	Cmp	0	todo	ctype-cmp	field comparison for dmmeta.ccmp (Nextchar: version-string order)
-5	Cmp	Lt	0	todo	ctype-cmp	field comparison for dmmeta.ccmp (Nextchar: version-string order)
-5	Cmp	Nextchar	0	todo	ctype-cmp	field comparison for dmmeta.ccmp (Nextchar: version-string order)
+5	Cmp	Cmp	0	todo	fcmp	dmmeta.fcmp: a string field compared case-insensitively or in version order (Nextchar); needs Smallstr fields in a ccmp ctype; follow-up
+5	Cmp	Lt	0	todo	fcmp	dmmeta.fcmp: a string field compared case-insensitively or in version order (Nextchar); needs Smallstr fields in a ccmp ctype; follow-up
+5	Cmp	Nextchar	0	todo	fcmp	dmmeta.fcmp: a string field compared case-insensitively or in version order (Nextchar); needs Smallstr fields in a ccmp ctype; follow-up
 5	Cppfunc	Get	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
 5	Cppfunc	Init	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
 5	Cppfunc	Set	0	excluded	tier5-triage	the field is a C++ expression (dmmeta.cppfunc)
 5	Ctype	AssignOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
-5	Ctype	Cmp	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
-5	Ctype	Eq	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Cmp	0	proved	t5c	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Eq	0	proved	t5c	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
 5	Ctype	EqEnum	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	EqOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	EqOpAryptr	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
@@ -347,15 +347,15 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Ctype	GetMsgLength	0	todo	msgs	Message length (uses length field); length-framed messages: needs lenfld
 5	Ctype	GetMsgMemptr	0	todo	msgs	Memptr encompassing the message (uses length field); length-framed messages: needs lenfld
 5	Ctype	GtOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
-5	Ctype	Hash	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Hash	0	proved	t5c	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
 5	Ctype	Init	0	todo	dflt	writes each field's dflt; AMCC reads no dflt yet (as Val.Init, Bitfld.Init)
 5	Ctype	KafkaDecode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
 5	Ctype	KafkaEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
 5	Ctype	LeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
-5	Ctype	Lt	0	todo	ctype-cmp	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Lt	0	proved	t5c	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
 5	Ctype	LtOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
-5	Ctype	Max	0	todo	ctype-cmp	Return the greater of two values; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
-5	Ctype	Min	0	todo	ctype-cmp	Return the lesser of two values; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Max	0	proved	t5c	Return the greater of two values; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Min	0	proved	t5c	Return the lesser of two values; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
 5	Ctype	NArgs	0	excluded	tier5-triage	Used with command lines; command lines (argv positional fields, subprocess command lines)
 5	Ctype	NeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	Print	0	proved	ssim-read	cfmt printfmt:Tuple: the row as one ssim line into uint8_t (*out)[1024]
@@ -364,9 +364,9 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Ctype	ToCmdline	0	excluded	tier5-triage	command lines (argv positional fields, subprocess command lines)
 5	Ctype	Uninit	0	excluded	tier5-triage	C++ destructor
 5	Ctype	Unref	0	excluded	tier5-triage	amc's tfunc is empty: emits nothing
-5	Ctype	Update	0	todo	ctype-cmp	Set value. Return true if new value is different from old value.; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
-5	Ctype	UpdateMax	0	todo	ctype-cmp	Attempt to make LHS bigger. Return true if it was changed; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
-5	Ctype	UpdateMin	0	todo	ctype-cmp	Attempt to make LHS smaller. Return true if it was changed; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	Update	0	proved	t5c	Set value. Return true if new value is different from old value.; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	UpdateMax	0	proved	t5c	Attempt to make LHS bigger. Return true if it was changed; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
+5	Ctype	UpdateMin	0	proved	t5c	Attempt to make LHS smaller. Return true if it was changed; field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
 5	Ctype	XrefMaybe	0	proved	Xref.xrefMaybe_spec	<elem>_XrefMaybe over every index of the element (XrefProof); Unxref: Xref.unxref_spec
 5	Ctype2	CopyCtor	0	excluded	tier5-triage	C++ constructors and destructor
 5	Ctype2	Ctor	0	excluded	tier5-triage	C++ constructors and destructor
@@ -415,16 +415,16 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Pool	Delete	0	proved	Tpool.allocMaybe_*, Lary.allocMaybe_spec, Delete.delete_spec	the pool tclass's functions, proved per pool (Tpool, Lary, counted Inlary)
 5	Pool	InsertMaybe	0	todo	ssim-load	a row from a value struct: Alloc, copy, XrefMaybe (UpdateMaybe: find by key first)
 5	Pool	UpdateMaybe	0	todo	ssim-load	Insert new value or update existing value; a row from a value struct: Alloc, copy, XrefMaybe (UpdateMaybe: find by key first)
-5	Sort	HeapSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	InsertionSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	IntHeapSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	IntInsertionSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	IntQuickSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	Lt	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	QuickSort	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	Rotleft	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	SortedQ	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
-5	Sort	Swap	0	todo	sort	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	HeapSort	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	InsertionSort	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	IntHeapSort	0	excluded	t5c	amc's heap and quick sort engines; AMCC's HeapSort and QuickSort run the proved insertion sort (DIVERGENCE 4.30)
+5	Sort	IntInsertionSort	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	IntQuickSort	0	excluded	t5c	amc's heap and quick sort engines; AMCC's HeapSort and QuickSort run the proved insertion sort (DIVERGENCE 4.30)
+5	Sort	Lt	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	QuickSort	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	Rotleft	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	SortedQ	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
+5	Sort	Swap	0	proved	t5c	in-place sort of an array by dmmeta.fsort (Lt, Swap, Rotleft: its helpers)
 5	Step	Call	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
 5	Step	FirstChanged	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)
 5	Step	Init	0	excluded	tier5-triage	scheduler steps on algo_lib's main loop and clock (cpu cycles)

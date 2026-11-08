@@ -230,7 +230,22 @@ def tier5TriageSpecs : List Name :=
    ``Amcc.Gen.Bitset.sup_spec, ``Amcc.Gen.Bitset.word_writes,
    ``Amcc.Gen.Pmask.presentQ_spec, ``Amcc.Gen.Pmask.setPresent_spec, ``Amcc.Gen.Pmask.getBit_spec]
 
+/-- card `t5c`: a `ccmp` ctype's order laws and call specifications
+(`Gen/CcmpProof.lean`), and a sorted `Ptrary`'s (`Gen/SortModel.lean`,
+`Gen/SortProof.lean`). -/
+def t5cSpecs : List Name :=
+  [``Amcc.Gen.Ccmp.cmpL_one, ``Amcc.Gen.Ccmp.cmpL_zero, ``Amcc.Gen.Ccmp.cmpL_two, ``Amcc.Gen.Ccmp.cmpL_le,
+   ``Amcc.Gen.Ccmp.ltL_irrefl, ``Amcc.Gen.Ccmp.ltL_trans, ``Amcc.Gen.Ccmp.ltL_total, ``Amcc.Gen.Ccmp.ltL_asymm,
+   ``Amcc.Gen.Ccmp.at_wrAll, ``Amcc.Gen.Ccmp.wrAll_frame, ``Amcc.Gen.Ccmp.at_wrAll_sep,
+   ``Amcc.Gen.Ccmp.cmp_spec, ``Amcc.Gen.Ccmp.eq_spec, ``Amcc.Gen.Ccmp.lt_spec, ``Amcc.Gen.Ccmp.min_spec,
+   ``Amcc.Gen.Ccmp.max_spec, ``Amcc.Gen.Ccmp.update_spec, ``Amcc.Gen.Ccmp.updateMin_spec,
+   ``Amcc.Gen.Ccmp.updateMax_spec, ``Amcc.Gen.Ccmp.hash_spec,
+   ``Amcc.Gen.Sort.sortL_perm, ``Amcc.Gen.Sort.sortL_sorted,
+   ``Amcc.Gen.Sort.lt_spec, ``Amcc.Gen.Sort.swap_spec, ``Amcc.Gen.Sort.rotleft_spec, ``Amcc.Gen.Sort.sortedQ_spec,
+   ``Amcc.Gen.Sort.intInsertionSort_spec, ``Amcc.Gen.Sort.sort_spec]
+
 def isSpec (n : Name) : Bool :=
+  t5cSpecs.contains n ||   -- card `t5c`
   tier4Specs.contains n ||   -- card `tier4`
   tier3LastSpecs.contains n ||   -- card `tier3-last`
   tier5TriageSpecs.contains n ||   -- card `tier5-triage`

@@ -401,6 +401,54 @@ def bitsetOps (t : String) (offRoot : Bool) : List (String × String × Bool) :=
 def ptrIndexed (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   ix.field.reftype == .Ptr && (d.attr? .xref ix.ownerName ix.field.name).isSome
 
+/-! ### card `t5c`: a sorted `Ptrary`, a `ccmp` ctype -/
+
+/-- A sorted `Ptrary`'s functions (`Gen/Sort.lean`), for the field tagged `t`. -/
+def sortOps (t : String) (so : Sort.St) : List (String × String × Bool) :=
+  ([("Swap", "swapDef"), ("Rotleft", "rotleftDef"), ("Lt", "ltDef"), ("SortedQ", "sortedQDef")].map
+      (fun (op, dn) => (op, s!"Sort.{dn} so_{t}", false)))
+  ++ (if Sort.needIns so then [("IntInsertionSort", s!"Sort.intInsertionSortDef so_{t}", false),
+        ("InsertionSort", s!"Sort.sortDef so_{t} \"InsertionSort\"", false)] else [])
+  ++ (if Sort.needHeap so then [("HeapSort", s!"Sort.sortDef so_{t} \"HeapSort\"", false)] else [])
+  ++ (if Sort.needQuick so then [("QuickSort", s!"Sort.sortDef so_{t} \"QuickSort\"", false)] else [])
+
+/-- A sorted `Ptrary`'s sort, when it has one. -/
+def sortOfIx (d : Dmmeta.Db) (ix : Indexed) : Option Sort.St :=
+  if ix.field.reftype == .Ptrary && !d.ptraryHeap ix.ownerName ix.field.name then sortOf d ix else none
+
+/-- The `ccmp` ctypes (`Gen/Ccmp.lean`), as the generator resolves them. -/
+def ccmpCs (d : Dmmeta.Db) : List Ccmp.Cc := (ccmps d).toOption.getD []
+
+/-- A `ccmp` ctype's functions: the operation and the term. -/
+def ccmpOps (cc : Ccmp.Cc) : List (String × String) :=
+  let n := s!"cc_{cc.name}"
+  [("Cmp", s!"Ccmp.cmpDef {n}"), ("Eq", s!"Ccmp.eqDef {n}")]
+  ++ (if cc.order then [("Lt", s!"Ccmp.ltDef {n}"), ("Update", s!"Ccmp.updateDef {n}")] else [])
+  ++ (if cc.minmax then [("Min", s!"Ccmp.minDef {n}"), ("Max", s!"Ccmp.maxDef {n}"),
+        ("UpdateMin", s!"Ccmp.updateMinDef {n}"), ("UpdateMax", s!"Ccmp.updateMaxDef {n}")] else [])
+  ++ (if cc.hash then [("Hash", s!"Ccmp.hashDef {n}")] else [])
+
+/-- A `ccmp` ctype's section: the lookups, `Valid`, and each call
+specification instantiated (`Gen/CcmpProof.lean`). -/
+def ccmpSection (cc : Ccmp.Cc) : String := Id.run do
+  let c := cc.name
+  let n := s!"cc_{c}"
+  let mut out := s!"/-! ## `{c}` (`ccmp`): compared field by field -/\n\n"
+  out := out ++ s!"theorem {c}_valid : Ccmp.Cc.Valid {n} := by decide\n\n"
+  for (op, tm) in ccmpOps cc do
+    out := out ++ s!"theorem {c}_lk_{op} : lookupFun program ({n}.fn {op.quote}) = .ok ({tm}) := by rfl\n"
+  out := out ++ "\n"
+  for (op, _) in ccmpOps cc do
+    let thm := (op.take 1).toLower ++ op.drop 1 ++ "_spec"
+    let v := if op == "Update" || op == "UpdateMin" || op == "UpdateMax" then s!" {c}_valid" else ""
+    let term := s!"@Ccmp.{thm} {n} program{v} {c}_lk_{op}"
+    out := out ++ s!"/-- `{c}_{op}`: `Ccmp.{thm}` for this ctype. -/
+theorem {c}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -472,7 +520,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
       -- card `ptrary-rest`: heap-like
       if d.ptraryHeap ix.ownerName ix.field.name then
         some ⟨ix, .Ptrary, ptraryHOps.map (fun (op, tm) => (op, tm.replace "P." s!"ph_{t}.", false))⟩ else
-      some ⟨ix, .Ptrary, (ptraryOps u).map (fun (op, tm) => (op, tm.replace "P." s!"pa_{t}.", false))⟩
+      some ⟨ix, .Ptrary, (ptraryOps u).map (fun (op, tm) => (op, tm.replace "P." s!"pa_{t}.", false))
+        ++ ((sortOfIx d ix).map (sortOps t)).getD []⟩   -- card `t5c`
     -- card `varlen`
     | .Varlen => some ⟨ix, .Varlen, (varlenOps t (varlenCap d ix)).map (fun (op, tm) => (op, tm, false))⟩
     -- card `fbuf`
@@ -1053,6 +1102,27 @@ theorem {t}_reads : type_of% (@PtraryC.Pa.rep_frame {pa}) :=
   @PtraryC.Pa.rep_frame {pa}
 
 "
+  -- card `t5c`: the sort functions, for every key `κ` of the rows
+  if let some so := sortOfIx d ix then
+    let so' := s!"so_{t}"
+    let specs : List (String × String × Bool × String) :=
+      [ ("Swap", "swap_spec", false, s!"{u}"), ("Rotleft", "rotleft_spec", false, s!"{u}")
+      , ("Lt", "lt_spec", false, ""), ("SortedQ", "sortedQ_spec", true, s!"{u}") ]
+      ++ (if Sort.needIns so then [("IntInsertionSort", "intInsertionSort_spec", true, ""),
+            ("InsertionSort", "sort_spec", true, s!"{u} \"InsertionSort\"")] else [])
+      ++ (if Sort.needHeap so then [("HeapSort", "sort_spec", true, s!"{u} \"HeapSort\"")] else [])
+      ++ (if Sort.needQuick so then [("QuickSort", "sort_spec", true, s!"{u} \"QuickSort\"")] else [])
+    for (op, thm, k, rest) in specs do
+      let term := s!"@Sort.{thm} {so'}{if k then " κ" else ""} program{if rest.isEmpty then "" else " " ++ rest} {t}_lk_{op}"
+      out := out ++ (if k then s!"/-- `{ix.ctx.fn op}`: `Sort.{thm}` for this field, for every key `κ`. -/
+theorem {t}_{op} : ∀ (κ : Path → Nat), type_of% ({term}) :=
+  fun κ => {term}
+
+" else s!"/-- `{ix.ctx.fn op}`: `Sort.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+")
   return out
 
 /-! ### A heap-like `Ptrary` (card `ptrary-rest`) -/
@@ -1641,7 +1711,9 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   -- card `ptrary`
   | .Ptrary =>
     if isHeapPtrary d ix then some s!"(PtraryHeap.emit ctx_{t}).funs" else   -- card `ptrary-rest`
-    some s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs"
+    -- card `t5c`: and its sort functions
+    some (s!"(Ptrary.emit ctx_{t} {d.ptraryUnique ix.ownerName ix.field.name}).funs" ++
+      (if (sortOfIx d ix).isSome then s!" ++ Sort.funs so_{t}" else ""))
   | .Lary => some s!"(Lary.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"   -- card `lary`
   | .Ptr => some (if ptrIndexed d ix then s!"(Ptr.emitX ctx_{t}).funs" else s!"(Ptr.emit ctx_{t}).funs")
   | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
@@ -2554,6 +2626,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let pools := withFuns.filter (fun ix => ix.field.reftype == .Tpool || ix.field.reftype == .Lary || inlaryCounted d ix)
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
   let ssimCs := cfmtCtypes d
+  let kcs := ccmpCs d   -- card `t5c`
   let libNames := (p.funs.map (·.name)).filter isLibFun
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
     ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
@@ -2563,6 +2636,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     ++ (let gs := getOrCreateIxs d ixs
         if gs.isEmpty then [] else [s!"[{", ".intercalate (gs.map (fun (ix, a) => getOrCreateTerm ix a))}]"])
     ++ ixs.filterMap (cursTerm d)   -- card `cursors`
+    ++ kcs.map (fun cc => s!"Ccmp.funs cc_{cc.name}")   -- card `t5c`
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
@@ -2590,7 +2664,11 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     else if isHeapPtrary d ix then
       s!"def ph_{tag ix} : PtraryC.Ph := \{ c := ctx_{tag ix} }\n\n"
     else if ix.field.reftype == .Ptrary then
-      s!"def pa_{tag ix} : PtraryC.Pa := \{ c := ctx_{tag ix}, uniq := {d.ptraryUnique ix.ownerName ix.field.name} }\n\n"
+      s!"def pa_{tag ix} : PtraryC.Pa := \{ c := ctx_{tag ix}, uniq := {d.ptraryUnique ix.ownerName ix.field.name} }\n\n" ++
+      -- card `t5c`: its sort
+      (match sortOfIx d ix with
+       | some so => s!"def so_{tag ix} : Sort.St := \{ c := ctx_{tag ix}, key := {so.key.quote}, kt := {pr so.kt}, sorttype := {so.sorttype.quote} }\n\n"
+       | none => "")
     -- card `tier3-small`
     else if ix.field.reftype == .Bitfld then
       match bitfldOf d ix with
@@ -2614,6 +2692,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
     s!"/-- `{e}`'s indexes, in the order `{e}_XrefMaybe` visits them. -/\ndef xs_{e} : List XrefIx := [{", ".intercalate (xs.zipIdx.map (fun (_, k) => s!"xr_{e}_{k}"))}]\n\n"))
+  -- card `t5c`
+  let kdecls := String.join (kcs.map (fun cc => s!"/-- `{cc.name}`'s `ccmp`. -/\ndef cc_{cc.name} : Ccmp.Cc := {pr cc}\n\n"))
   let sdecls := String.join (ssimCs.map (fun (c, t, fs) =>
     s!"/-- `{c}`'s `cfmt`: the tag and the readable fields. -/\ndef tag_{c} : List UInt8 := {pr t}\n\n" ++
     s!"def fmt_{c} : List Templates.Ssim.Fld := {pr fs}\n\n"))
@@ -2630,6 +2710,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     (getOrCreateIxs d ixs).map (fun (ix, a) => (ix, "GetOrCreate", "find-or-create", getOrCreateSection ix a))
   let ccov := late.zipIdx.map (fun ((ix, op, what, txt), i) =>
     (ix, op, what, txt, ps.length + xcov.length + scov.length + i + 1))
+  -- card `t5c`: one module per `ccmp` ctype, last
+  let kcov := kcs.zipIdx.map (fun (cc, i) => (cc, ps.length + xcov.length + scov.length + ccov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
@@ -2639,6 +2721,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       |>.orElse (fun _ => ccov.findSome? (fun (ix, op, _, _, k) => if f == ix.ctx.fn op then some k else none))
       -- card `tier5-triage`: a presence mask's member functions, in the mask's module
       |>.orElse (fun _ => numbered.findSome? (fun (k, pf) => if (pmaskFns d pf).contains f then some (k + 1) else none))
+      -- card `t5c`: a `ccmp` ctype's functions
+      |>.orElse (fun _ => kcov.findSome? (fun (cc, k) => if (ccmpOps cc).any (fun (op, _) => f == cc.fn op) then some k else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -2685,7 +2769,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ decls ++ xdecls ++ sdecls ++
+" ++ decls ++ xdecls ++ sdecls ++ kdecls ++
 s!"/-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := {pr p.structs}
 
@@ -2744,7 +2828,7 @@ end Generated.{stem}
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}
-" ++ extra pf ++ s!"
+" ++ extra pf ++ (if (sortOfIx d pf.ix).isSome then "import Amcc.Gen.SortProof\n" else "") ++ s!"
 
 /-!
 # `{stem}`: `{pf.ix.ownerName}.{pf.ix.field.name}` (`{pf.rt.name}`), stated
@@ -2820,11 +2904,29 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ txt ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let kspecs := kcov.map (fun (cc, k) =>
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
+import Amcc.Gen.CcmpProof
+
+/-!
+# `{stem}`: `{cc.name}` compared field by field (`ccmp`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ ccmpSection cc ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

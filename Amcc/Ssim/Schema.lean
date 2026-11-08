@@ -122,6 +122,9 @@ structure Raw where
   comments : List (Ident × String) := []
   /-- `dmmeta.cfmt` ctypes (card `ssim-read`). -/
   cfmts : List Ident := []
+  /-- card `t5c`: `dmmeta.ccmp` records and `dmmeta.chash` ctypes. -/
+  ccmps : List Dmmeta.Ccmp := []
+  chashes : List Ident := []
   deriving Inhabited
 
 /-- A builtin is not a declarable ctype: `Db.withBuiltins` supplies `u32`,
@@ -260,6 +263,14 @@ def attrHeads : List AttrHead :=
         .ok (.pmaskfld fp)
     , write := fun a => match a with
         | .pmaskfld fp => [⟨"filter_print", if fp then "Y" else "N"⟩]
+        | _ => [] }
+  -- card `t5c`
+  , { head := "dmmeta.fsort", tag := .fsort
+    , read := fun t => do
+        let (c, f) ← splitQual (← need t "sortfld")
+        .ok (.fsort (← need t "sorttype") c f)
+    , write := fun a => match a with
+        | .fsort ty c f => [⟨"sorttype", ty⟩, ⟨"sortfld", qual c f⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the
@@ -303,6 +314,25 @@ def readTuple (r : Raw) (t : Tuple) : Except String Raw := do
       .error "dmmeta.cfmt: only cfmt:<ctype>.String printfmt:Tuple read:Y print:Y"
     else if r.cfmts.contains c then .error s!"dmmeta.cfmt {c}: declared twice"
     else .ok { r with cfmts := r.cfmts ++ [c] }
+  -- card `t5c`: a ctype's comparison and hash functions
+  | "dmmeta.ccmp" =>
+    let c ← need t "ctype"
+    let yn (k : String) : Except String Bool := match t.get? k with
+      | some v => readBool v
+      | none => .ok false
+    if (← yn "extrn") then .error s!"dmmeta.ccmp {c}: extrn:Y (a user-written comparison) is not generated"
+    else if r.ccmps.any (·.ctype == c) then .error s!"dmmeta.ccmp {c}: declared twice"
+    else .ok { r with ccmps := r.ccmps ++ [{ ctype := c, genop := (← match t.get? "genop" with
+                                                                       | some v => readBool v
+                                                                       | none => .ok true)
+                                           , order := ← yn "order", minmax := ← yn "minmax"
+                                           , comment := (t.get? "comment").getD "" }] }
+  | "dmmeta.chash" =>
+    let c ← need t "ctype"
+    if t.get? "hashtype" != some "CRC32" then
+      .error s!"dmmeta.chash {c}: only hashtype:CRC32 is generated"
+    else if r.chashes.contains c then .error s!"dmmeta.chash {c}: declared twice"
+    else .ok { r with chashes := r.chashes ++ [c] }
   | "amcc.root" =>
     let n ← need t "ctype"
     match r.root with
@@ -334,13 +364,20 @@ def assemble (r : Raw) : Except String Db := do
   | none => pure ()
   for c in r.cfmts do
     if !r.ctypes.contains c then throw s!"dmmeta.cfmt: ctype {c} is not declared"
+  -- card `t5c`
+  for c in r.ccmps do
+    if !r.ctypes.contains c.ctype then throw s!"dmmeta.ccmp: ctype {c.ctype} is not declared"
+  for c in r.chashes do
+    if !r.ctypes.contains c then throw s!"dmmeta.chash: ctype {c} is not declared"
   .ok { ctypes := r.ctypes.map (fun n =>
           { name := n
           , fields := (r.fields.filter (fun cf => cf.1 == n)).map Prod.snd
           , comment := ((r.comments.find? (fun c => c.1 == n)).map Prod.snd).getD "" })
       , attrs  := r.attrs
       , root   := r.root
-      , cfmts  := r.cfmts }
+      , cfmts  := r.cfmts
+      , ccmps  := r.ccmps     -- card `t5c`
+      , chashes := r.chashes }
 
 /-- **Located tuples into a schema.** Record-level rejections are prefixed
 with the line they came from; the whole-file conditions `assemble` checks are
@@ -393,11 +430,22 @@ def cfmtTuple (c : Ident) : Tuple :=
   , attrs := [⟨"cfmt", c ++ ".String"⟩, ⟨"printfmt", "Tuple"⟩, ⟨"read", "Y"⟩, ⟨"print", "Y"⟩,
               ⟨"sep", ""⟩, ⟨"genop", "Y"⟩, ⟨"comment", ""⟩] }
 
+/-- card `t5c`: a `dmmeta.ccmp` record and a `dmmeta.chash` one. -/
+def ccmpTuple (c : Dmmeta.Ccmp) : Tuple :=
+  let yn (b : Bool) : String := if b then "Y" else "N"
+  { head := "dmmeta.ccmp"
+  , attrs := [⟨"ctype", c.ctype⟩, ⟨"extrn", "N"⟩, ⟨"genop", yn c.genop⟩, ⟨"order", yn c.order⟩,
+              ⟨"minmax", yn c.minmax⟩, ⟨"comment", c.comment⟩] }
+
+def chashTuple (c : Ident) : Tuple :=
+  { head := "dmmeta.chash", attrs := [⟨"ctype", c⟩, ⟨"hashtype", "CRC32"⟩, ⟨"comment", ""⟩] }
+
 def ofDb (d : Db) : List Tuple :=
   d.ctypes.map ctypeTuple
     ++ d.ctypes.flatMap (fun c => c.fields.map (fieldTuple c.name))
     ++ d.attrs.map attrTuple
     ++ d.cfmts.map cfmtTuple
+    ++ d.ccmps.map ccmpTuple ++ d.chashes.map chashTuple   -- card `t5c`
     ++ (match d.root with | none => [] | some n => [rootTuple n])
 
 /-- **A schema as ssim text.** -/

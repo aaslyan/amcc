@@ -12,6 +12,7 @@ import Amcc.Gen.Cascdel
 import Amcc.Gen.Bitfld
 import Amcc.Gen.Charset
 import Amcc.Gen.Bitset
+import Amcc.Gen.Sort
 import Amcc.Gen.Curs
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
@@ -234,6 +235,34 @@ def bitsetOf (d : Db) (ix : Indexed) : Option (Bitset.Bs × List Pmask.Pm) := do
     else []
   pure (b, ms)
 
+/-- card `t5c`: a `Ptrary`'s sort (`Gen/Sort.lean`), when it has a
+`dmmeta.fsort`; the checker has made the sort field a scalar of the element. -/
+def sortOf (d : Db) (ix : Indexed) : Option Sort.St :=
+  match d.attr? .fsort ix.ownerName ix.field.name with
+  | some (.fsort ty c x) =>
+    (scalarField d c x).map fun kt => { c := ix.ctx, key := mangle x, kt, sorttype := ty }
+  | _ => none
+
+/-- card `t5c`: a `ccmp` ctype resolved (`Gen/Ccmp.lean`): every field a
+scalar `Val` (not an `i64`, which would compare unsigned). -/
+def ccmpOf (d : Db) (r : Dmmeta.Ccmp) : Except String Ccmp.Cc := do
+  let c ← match d.find? r.ctype with
+    | some c => pure c
+    | none => throw s!"dmmeta.ccmp: ctype {r.ctype} is not declared"
+  let fs ← c.fields.mapM fun f => do
+    if f.reftype != .Val || f.arg == "i64" then
+      throw s!"dmmeta.ccmp {r.ctype}: field {f.name} is not a u8, u32, u64 or bool Val (not generated this round)"
+    match (d.find? f.arg).bind Ctype.scalar with
+    | some t => pure (mangle f.name, t)
+    | none => throw s!"dmmeta.ccmp {r.ctype}: field {f.name} is not a u8, u32, u64 or bool Val (not generated this round)"
+  pure { name := mangle r.ctype, fs, order := r.order, minmax := r.minmax, hash := d.chashes.contains r.ctype }
+
+/-- card `t5c`: every `ccmp` ctype; a `chash` needs a `ccmp`. -/
+def ccmps (d : Db) : Except String (List Ccmp.Cc) := do
+  for h in d.chashes do
+    if !d.ccmps.any (·.ctype == h) then throw s!"dmmeta.chash {h}: generated only with a dmmeta.ccmp"
+  d.ccmps.mapM (ccmpOf d)
+
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
     Except String Emit :=
@@ -266,7 +295,12 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Ptrary =>
     -- card `ptrary-rest`: heap-like (`Gen/PtraryHeap.lean`)
     if d.ptraryHeap ix.ownerName ix.field.name then .ok (PtraryHeap.emit c)
-    else .ok (Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name))
+    else
+      let e := Ptrary.emit c (d.ptraryUnique ix.ownerName ix.field.name)
+      -- card `t5c`: its sort functions
+      match sortOf d ix with
+      | some s => .ok { e with funs := e.funs ++ Sort.funs s }
+      | none => .ok e
   -- card `tier3-small`: under an xref, `InsertMaybe` and `Remove` too
   | .Ptr => .ok (if (d.attr? .xref ix.ownerName ix.field.name).isSome then Ptr.emitX c else Ptr.emit c)
   -- card `tier3-small`
@@ -480,6 +514,7 @@ def genSchema (d0 : Db) : Except String Program := do
   -- library functions they call
   let ssim ← Templates.Ssim.gen full
   let curs := ixs.filterMap (cursEmit full)   -- card `cursors`
+  let ccs ← ccmps full   -- card `t5c`
   let p : Program :=
     { structs := structs ++ curs.flatMap (·.structs)
     , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
@@ -487,6 +522,7 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ (cascdels full ixs).filterMap (fun (ix, del) => cascdelDef ix del)   -- card `cascdel`
         ++ getOrCreates full ixs
         ++ curs.flatMap (·.funs)   -- card `cursors`
+        ++ ccs.flatMap Ccmp.funs   -- card `t5c`
         ++ ssim }
   -- `span_eq`, for a string-keyed `Thash` (card `thash-strkey`)
   return if ssim.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p

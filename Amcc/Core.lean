@@ -76,6 +76,8 @@ import Amcc.Gen.ThashInsert
 import Amcc.Gen.PtrProof
 import Amcc.Gen.BitfldProof
 import Amcc.Gen.BitsetProof
+import Amcc.Gen.CcmpProof
+import Amcc.Gen.SortProof
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.InlaryVarProof
 import Amcc.Gen.TaryC
