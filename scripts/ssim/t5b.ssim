@@ -1,0 +1,37 @@
+dmmeta.ctype  ctype:Db   comment:"Root: a pool of rows"
+dmmeta.ctype  ctype:Row  comment:"Fixed-point decimals, numbers in strings, parts of a path"
+
+dmmeta.field  field:Db.row_pool  arg:Row   reftype:Tpool     comment:"Rows"
+dmmeta.field  field:Db.px        arg:i64   reftype:Val       comment:"A signed price under the root, 8 places"
+
+dmmeta.field  field:Row.id     arg:u64   reftype:Val       comment:"Row id"
+dmmeta.field  field:Row.price  arg:i64   reftype:Val       comment:"Signed, 2 places, trailing zeros trimmed"
+dmmeta.field  field:Row.qty    arg:u32   reftype:Val       comment:"Unsigned, 3 places, fixed"
+dmmeta.field  field:Row.amt    arg:u64   reftype:Val       comment:"Unsigned, 4 places, fixed"
+dmmeta.field  field:Row.num    arg:char  reftype:Smallstr  comment:"A u64 in decimal"
+dmmeta.field  field:Row.small  arg:char  reftype:Smallstr  comment:"A u32 in decimal"
+dmmeta.field  field:Row.sn     arg:char  reftype:Smallstr  comment:"An i64 in decimal"
+dmmeta.field  field:Row.path   arg:char  reftype:Smallstr  comment:"A dotted, slashed name"
+dmmeta.field  field:Row.ns     arg:char  reftype:Val       comment:"Left of the last dot"
+dmmeta.field  field:Row.name   arg:char  reftype:Val       comment:"Right of the last dot"
+
+dmmeta.fdec  field:Db.px      nplace:8  fixedfmt:N  comment:""
+dmmeta.fdec  field:Row.price  nplace:2  fixedfmt:N  comment:""
+dmmeta.fdec  field:Row.qty    nplace:3  fixedfmt:Y  comment:""
+dmmeta.fdec  field:Row.amt    nplace:4  fixedfmt:Y  comment:""
+
+dmmeta.smallstr  field:Row.num    length:20  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Row.small  length:10  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Row.sn     length:8   strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Row.path   length:40  strtype:rpascal  pad:"'0'"  strict:N
+
+dmmeta.numstr  field:Row.num    numtype:u64  base:10  min_len:1
+dmmeta.numstr  field:Row.small  numtype:u32  base:10  min_len:1
+dmmeta.numstr  field:Row.sn     numtype:i64  base:10  min_len:1
+
+dmmeta.substr  field:Row.ns     expr:.RL     srcfield:Row.path  comment:""
+dmmeta.substr  field:Row.name   expr:.RR     srcfield:Row.path  comment:""
+dmmeta.substr  field:Row.first  expr:/LL     srcfield:Row.path  comment:""
+dmmeta.substr  field:Row.mid    expr:/LR.LL  srcfield:Row.path  comment:""
+
+amcc.root  ctype:Db  comment:""

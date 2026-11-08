@@ -78,6 +78,7 @@ import Amcc.Gen.BitfldProof
 import Amcc.Gen.BitsetProof
 import Amcc.Gen.CcmpProof
 import Amcc.Gen.SortProof
+import Amcc.Gen.T5bProof
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.InlaryVarProof
 import Amcc.Gen.TaryC

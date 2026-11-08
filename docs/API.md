@@ -1305,3 +1305,26 @@ first constant named `w`, `printM cs v` the name or `decStr v`,
 `s` is the bytes `a … a + n - 1` of an array at `P` (`win bs a n`); the line
 `out` is a `u8` array at `Q`, `pos` plus what is written within it; only the
 line is written by `ToCstr` and `Print`.
+
+## `fdec`, `numstr`, `substr` (`Amcc.Gen.T5b`, `Amcc/Gen/T5b.lean`, `T5bProof.lean`; card `t5b`)
+
+Memory-level call specifications; each schema states them per field in its
+`t5b` modules (`t5fd_k`, `t5ns_k`, `t5sb_k`, with `Valid` by `decide` and
+the lookups by `rfl`). Every function takes the row.
+
+| function | theorem | says |
+|---|---|---|
+| `O_f_GetScale()` | `T5b.getScale_spec` | `10^nplace` |
+| `O_f_GetInt(row)` | `T5b.getInt_spec` | `intPart q s`: `s / S`, toward zero for `i64` |
+| `O_f_Print(row, out, pos)` | `T5b.print_spec` | the line holds `wr bs pos (decText q s)`, `pos + |decText q s|` returned, only the line written |
+| `O_f_ReadOk(in)`, `O_f_ReadVal(in)` | `T5b.readOk_spec`, `readVal_spec` | `readOk q w`, `readVal q w` (the scan `rscan`); memory unchanged |
+| `O_f_ReadStrptrMaybe(row, in)` | `T5b.readStrptr_spec` | when `readOk`, the field holds `readVal` and `true` is returned; otherwise nothing written, `false` |
+| `O_f_Getnum(row)`, `O_f_GetnumOk(row)` | `T5b.getnum_spec`, `getnumOk_spec` | `numV z w` (the parse, `0` when it fails), `numOk z w` (empty, or a number of the type) |
+| `O_f_Geti64(row)`, `O_f_GetnumDflt(row, d)` | `T5b.geti64_spec`, `getnumDflt_spec` | `Getnum` widened; `numOk ? numV : d` |
+| `O_f_Get2(s)`, `O_f_Get(row)` | `T5b.get2_spec`, `get_spec` | the span `(st, en - st)` of `pcomp w steps` (`amc`'s `Pathcomp` on indices; `pcomp_le`: a window of `w`) |
+
+`decText`/`fracText`/`padDec` (and `decStr_pow_add`: `10^k + f` prints as
+`1` and `f`'s `k` digits), `rscan`/`readOk`/`readVal`, `numV`/`numOk`,
+`scan`/`step1`/`pcomp` are the models; `#guard`s in `T5bProof.lean` pin
+them to `amc`'s examples. `Numstr.SetnumMaybe` is emitted (fuzzed) without
+a call specification yet.

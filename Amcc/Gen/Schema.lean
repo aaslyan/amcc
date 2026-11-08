@@ -14,6 +14,7 @@ import Amcc.Gen.Charset
 import Amcc.Gen.Bitset
 import Amcc.Gen.Sort
 import Amcc.Gen.Curs
+import Amcc.Gen.T5b
 import Amcc.Templates.Layout
 import Amcc.Templates.Smallstr
 import Amcc.Templates.Varlen
@@ -551,6 +552,7 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ ccs.flatMap Ccmp.funs   -- card `t5c`
         ++ ssim
         ++ fcs.flatMap Fconst.defs   -- card `t5a`
+        ++ T5b.funs full   -- card `t5b`
     , consts := fcs.flatMap Fconst.consts }
   -- card `t5a`: a constant's name is no other C name
   let cnames := p.consts.map (·.name)
@@ -562,6 +564,7 @@ def genSchema (d0 : Db) : Except String Program := do
   | n :: _ => throw s!"fconst: two constants generate the C name {n}"
   -- `span_eq`, for a string-keyed `Thash` (card `thash-strkey`)
   -- (card `t5a`: `Fconst.Print` calls `ssim_put_u64`, its reader the span parsers)
-  return if ssim.isEmpty && fcs.isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p
+  -- card `t5b`: an `fdec` printer calls `ssim_put_u64`
+  return if ssim.isEmpty && fcs.isEmpty && (T5b.fdecs full).isEmpty then Amcc.Gen.SpanLib.withLib p else Amcc.Gen.SsimLib.withLib p
 
 end Amcc.Gen

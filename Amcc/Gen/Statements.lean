@@ -2634,6 +2634,76 @@ theorem {t}_{op} : type_of% ({term}) :=
 
 "
   return out
+/-! ### card `t5b`: `fdec`, `numstr`, `substr` -/
+
+/-- One `t5b` field's module: its title, the functions it covers, its
+declaration, its emitter term and its section. -/
+structure T5bItem where
+  title : String
+  fns : List Ident
+  decl : String
+  funs : String
+  body : String
+
+/-- The lookups of a `t5b` field: `(op, name term, definition term)`. -/
+def t5bLookups (x : String) (ls : List (String × String × String)) : String :=
+  String.join (ls.map (fun (op, nm, df) =>
+    s!"theorem {x}_lk_{op} : lookupFun program ({nm}) = .ok ({df}) := by rfl\n")) ++ "\n"
+
+/-- The call specifications of a `t5b` field: `(name, theorem, arguments)`. -/
+def t5bSpecs (x : String) (ls : List (String × String × String)) : String :=
+  String.join (ls.map (fun (op, thm, args) =>
+    let term := s!"@T5b.{thm} {args}"
+    s!"/-- `{op}`: `T5b.{thm}` for this field. -/\ntheorem {x}_{op} : type_of% ({term}) :=\n  {term}\n\n"))
+
+/-- Every `fdec`, `numstr` and `substr` field (`T5b.fdecs`, …), in the order
+`genSchema` emits their functions. -/
+def t5bItems (d : Dmmeta.Db) : List T5bItem :=
+  (T5b.fdecs d).zipIdx.map (fun (q, k) =>
+    let x := s!"t5fd_{k}"
+    { title := s!"`{q.owner}.{q.fld}` (`fdec`, {q.np} places)"
+      fns := ["GetScale", "GetInt", "Print", "ReadOk", "ReadVal", "ReadStrptrMaybe"].map q.fn
+      decl := s!"def {x} : T5b.Fd := {pr q}\n\n"
+      funs := s!"T5b.Fd.funs {x}"
+      body := s!"theorem {x}_valid : T5b.Fd.Valid {x} := by decide\n\n" ++
+        t5bLookups x [("GetScale", s!"{x}.fn \"GetScale\"", s!"T5b.getScaleDef {x}"),
+          ("GetInt", s!"{x}.fn \"GetInt\"", s!"T5b.getIntDef {x}"), ("Print", s!"{x}.fn \"Print\"", s!"T5b.printDef {x}"),
+          ("put", "\"ssim_put_u64\"", "SsimLib.putU64Def"), ("ReadOk", s!"{x}.fn \"ReadOk\"", s!"T5b.readOkDef {x}"),
+          ("ReadVal", s!"{x}.fn \"ReadVal\"", s!"T5b.readValDef {x}"),
+          ("ReadStrptrMaybe", s!"{x}.fn \"ReadStrptrMaybe\"", s!"T5b.readDef {x}")] ++
+        t5bSpecs x [("GetScale", "getScale_spec", s!"{x} program {x}_valid {x}_lk_GetScale"),
+          ("GetInt", "getInt_spec", s!"{x} program {x}_valid {x}_lk_GetInt"),
+          ("Print", "print_spec", s!"{x} program {x}_valid {x}_lk_Print {x}_lk_put"),
+          ("ReadOk", "readOk_spec", s!"{x} program {x}_valid {x}_lk_ReadOk"),
+          ("ReadVal", "readVal_spec", s!"{x} program {x}_valid {x}_lk_ReadVal"),
+          ("ReadStrptrMaybe", "readStrptr_spec",
+            s!"{x} program {x}_valid {x}_lk_ReadStrptrMaybe {x}_lk_ReadOk {x}_lk_ReadVal")] }) ++
+  (T5b.numstrs d).zipIdx.map (fun (z, k) =>
+    let x := s!"t5ns_{k}"
+    { title := s!"`{z.owner}.{z.fld}` (`numstr`)"
+      fns := ["Getnum", "GetnumOk", "Geti64", "GetnumDflt"].map z.fn
+      decl := s!"def {x} : T5b.Ns := {pr z}\n\n"
+      funs := s!"T5b.Ns.funs {x}"
+      body := s!"theorem {x}_valid : T5b.Ns.Valid {x} := by decide\n\n" ++
+        t5bLookups x [("Getnum", s!"{x}.fn \"Getnum\"", s!"T5b.getnumDef {x}"),
+          ("GetnumOk", s!"{x}.fn \"GetnumOk\"", s!"T5b.getnumOkDef {x}"),
+          ("Geti64", s!"{x}.fn \"Geti64\"", s!"T5b.geti64Def {x}"),
+          ("GetnumDflt", s!"{x}.fn \"GetnumDflt\"", s!"T5b.getnumDfltDef {x}"),
+          ("parse", s!"{x}.parseFn", s!"{x}.parseDef"), ("ok", s!"{x}.okFn", s!"{x}.okDef")] ++
+        t5bSpecs x [("Getnum", "getnum_spec", s!"{x} program {x}_valid {x}_lk_Getnum {x}_lk_parse"),
+          ("GetnumOk", "getnumOk_spec", s!"{x} program {x}_valid {x}_lk_GetnumOk {x}_lk_ok {x}_lk_parse"),
+          ("Geti64", "geti64_spec", s!"{x} program {x}_valid {x}_lk_Geti64 {x}_lk_Getnum {x}_lk_parse"),
+          ("GetnumDflt", "getnumDflt_spec",
+            s!"{x} program {x}_valid {x}_lk_GetnumDflt {x}_lk_Getnum {x}_lk_GetnumOk {x}_lk_ok {x}_lk_parse")] }) ++
+  (T5b.substrs d).zipIdx.map (fun (b, k) =>
+    let x := s!"t5sb_{k}"
+    { title := s!"`{b.owner}.{b.fld}` (`substr` of `{b.src}`)"
+      fns := (T5b.Sb.funs b).map (·.name)
+      decl := s!"def {x} : T5b.Sb := {pr b}\n\n"
+      funs := s!"T5b.Sb.funs {x}"
+      body := t5bLookups x [("Get2", s!"{x}.fn \"Get2\"", s!"T5b.get2Def {x}"), ("Get", s!"{x}.fn \"Get\"", s!"T5b.getDef {x}")] ++
+        t5bSpecs x [("Get2", "get2_spec", s!"program {x} {x}_lk_Get2"),
+          ("Get", "get_spec", s!"program {x} {x}_lk_Get {x}_lk_Get2")] })
 
 /-- **The schema's Lean files**, as (file name, text), named as the modules
 `Amcc.Generated.<Stem>…` this repository builds them as:
@@ -2679,6 +2749,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     ++ kcs.map (fun cc => s!"Ccmp.funs cc_{cc.name}")   -- card `t5c`
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
     ++ fcs.map (fun f => s!"Fconst.defs fc_{fcTag f}")   -- card `t5a`
+    ++ (t5bItems d).map (·.funs)   -- card `t5b`
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
     (if ix.field.reftype == .Rbtree then
@@ -2757,6 +2828,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let kcov := kcs.zipIdx.map (fun (cc, i) => (cc, ps.length + xcov.length + scov.length + ccov.length + i + 1))
   -- card `t5a`: one module per field with constants, last
   let fcov := fcs.zipIdx.map (fun (f, i) => (f, ps.length + xcov.length + scov.length + ccov.length + kcov.length + i + 1))
+  -- card `t5b`: one module per `fdec`, `numstr`, `substr` field, after the others
+  let tcov := (t5bItems d).zipIdx.map (fun (it, i) =>
+    (it, ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
@@ -2769,6 +2843,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       -- card `t5c`: a `ccmp` ctype's functions
       |>.orElse (fun _ => kcov.findSome? (fun (cc, k) => if (ccmpOps cc).any (fun (op, _) => f == cc.fn op) then some k else none))
       |>.orElse (fun _ => fcov.findSome? (fun (fc, k) => if (fconstFns fc).contains f then some k else none))   -- card `t5a`
+      |>.orElse (fun _ => tcov.findSome? (fun (it, k) => if it.fns.contains f then some k else none))   -- card `t5b`
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -2815,7 +2890,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ decls ++ xdecls ++ sdecls ++ kdecls ++ fdecls ++
+" ++ decls ++ xdecls ++ sdecls ++ kdecls ++ fdecls ++ String.join ((t5bItems d).map (·.decl)) ++
 s!"/-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := {pr p.structs}
 
@@ -2986,11 +3061,31 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ fconstSection f ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let tspecs := tcov.map (fun (it, k) =>   -- card `t5b`
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
+import Amcc.Gen.T5bProof
+
+/-!
+# `{stem}`: {it.title}, stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+/-! ## {it.title} (card `t5b`) -/
+
+" ++ it.body ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ tspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

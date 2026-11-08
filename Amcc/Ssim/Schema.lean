@@ -273,6 +273,28 @@ def attrHeads : List AttrHead :=
         .ok (.fsort (← need t "sorttype") c f)
     , write := fun a => match a with
         | .fsort ty c f => [⟨"sorttype", ty⟩, ⟨"sortfld", qual c f⟩]
+        | _ => [] }
+  -- card `t5b`
+  , { head := "dmmeta.fdec", tag := .fdec
+    , read := fun t => do
+        let fx ← match t.get? "fixedfmt" with | some v => readBool v | none => .ok false
+        .ok (.fdec (← readNat (← need t "nplace")) fx)
+    , write := fun a => match a with
+        | .fdec n fx => [⟨"nplace", toString n⟩, ⟨"fixedfmt", if fx then "Y" else "N"⟩]
+        | _ => [] }
+  , { head := "dmmeta.numstr", tag := .numstr
+    , read := fun t => do
+        let ml ← match t.get? "min_len" with | some v => readNat v | none => .ok 0
+        .ok (.numstr (← need t "numtype") (← readNat (← need t "base")) ml)
+    , write := fun a => match a with
+        | .numstr nt b ml => [⟨"numtype", nt⟩, ⟨"base", toString b⟩, ⟨"min_len", toString ml⟩]
+        | _ => [] }
+  , { head := "dmmeta.substr", tag := .substr
+    , read := fun t => do
+        let (c, f) ← splitQual (← need t "srcfield")
+        .ok (.substr (← need t "expr") c f)
+    , write := fun a => match a with
+        | .substr e c f => [⟨"expr", e⟩, ⟨"srcfield", qual c f⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the
@@ -387,7 +409,9 @@ def assemble (r : Raw) : Except String Db := do
     if !r.ctypes.contains k.ctype then throw s!"fconst {k.ctype}.{k.field}/{k.name}: ctype {k.ctype} is not declared"
   .ok { ctypes := r.ctypes.map (fun n =>
           { name := n
-          , fields := (r.fields.filter (fun cf => cf.1 == n)).map Prod.snd
+          -- card `t5b`: a field with a `dmmeta.substr` record has no storage; its line is dropped
+          , fields := (r.fields.filter (fun cf => cf.1 == n && !r.attrs.any (fun a =>
+              a.data.tag == .substr && a.ctype == n && a.field == cf.2.name))).map Prod.snd
           , comment := ((r.comments.find? (fun c => c.1 == n)).map Prod.snd).getD "" })
       , attrs  := r.attrs
       , root   := r.root
