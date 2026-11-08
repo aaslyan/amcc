@@ -441,6 +441,24 @@ def spanOk (p : Program) (st : St) (fd : FunDef) (vs : List Value) : Bool :=
       | none => false
     | _, _ => false
 
+/-- card `t5c`: `Swap`/`Rotleft` of a sorted `Ptrary` take indices below its
+`N` (their precondition); one past it is inside the block but past the rows,
+where C and the semantics may hold different stale pointers, so it is not
+drawn. -/
+def idxOk (p : Program) (st : St) (fd : FunDef) (vs : List Value) : Bool :=
+  let k := if fd.name.endsWith "_Swap" then 2 else if fd.name.endsWith "_Rotleft" then 3 else 0
+  if k == 0 then true else
+  let base := fd.name.dropRight (if k == 2 then 5 else 8)
+  let pars := vs.take (vs.length - k)
+  match p.funs.find? (fun d => d.name == base ++ "_N") with
+  | none => true
+  | some _ =>
+    match callFun p st.m (base ++ "_N") pars with
+    | .ok (_, some (.u32 n)) => (vs.drop (vs.length - k)).all (fun v => match v with
+        | .u32 i => i.toNat < n.toNat
+        | _ => false)
+    | _ => false
+
 /-- Run one operation. `none` when the semantics rejects it. A trap is not a
 rejection — it is the program stopping, which C does too — so it comes back
 as the answer `trap k`, and the caller ends the sequence there. -/
@@ -451,6 +469,7 @@ def run (p : Program) (st : St) (sh : List StrHash := []) : Op → Option (St ×
     let vs ← (fd.params.zip as).mapM (fun (pt, a) => st.argVal pt.2 a)
     if keyWrite sh st fd vs then none
     if !spanOk p st fd vs then none   -- card `tier3-last`
+    if !idxOk p st fd vs then none   -- card `t5c`
     match callFun p st.m f vs with
     | .ok (m', r) =>
       let freed := match r with
