@@ -1420,3 +1420,60 @@ keeps its own), `mix v fs r0 r`.
 
 Laws: `Kafka.decM_encM` (decoding an encoding gives the values back),
 `decM_encM2` (into a row holding others), `foldBE_be`.
+
+## A ssim line into a new row (`Amcc.Gen.SsimLoad`, `Amcc/Gen/SsimLoad.lean`, `SsimLoadProof.lean`; card `t6b`)
+
+Each `cfmt` ctype `E` with a root `Tpool` is a table a line can go into (an
+`Ld`: the element, its tag, the pool's `Alloc` and `Delete`, `E_XrefMaybe`
+when `E` has cross-references). Every theorem takes its callees' results as
+hypotheses (as `Cascdel.getOrCreate_*`): discharge them with
+`Tpool.alloc_ok`/`alloc_trap`, `SsimProof.readStrptr_spec`,
+`Xref.xrefMaybe_spec` and `Delete.delete_spec` from the memory in hand.
+`XrefRes p d l m r b m'`: with no `XrefMaybe`, `b = true` and `m' = m`;
+else `XrefMaybe(r)` answers `b` in `m'`.
+
+| Theorem | Call | Hypotheses (callees) | Result | New state |
+| --- | --- | --- | --- | --- |
+| `insertStrptr_kept` | `E_InsertStrptrMaybe(s)` | `Alloc` → `r` in `m1`; `ReadStrptrMaybe(r, s)` → `true` in `m2`; `XrefRes … m2 r true m3` | `r` | `m3` |
+| `insertStrptr_unread` | same | `Alloc` → `r`; the reader → `false` in `m2`; `Delete(r)` from `m2` → `m4` | `NULL` | `m4` |
+| `insertStrptr_refused` | same | the reader → `true`; `XrefRes … false m3`; `Delete(r)` from `m3` → `m4` | `NULL` | `m4` |
+| `insertStrptr_noMem` | same | `Alloc` traps `k` | traps `k` | — |
+| `insertMaybe_kept` | `E_InsertMaybe(rhs)` (scalar fields `fs`, names distinct) | `Alloc` → `r` in `m1`, `Sep r rhs`, `Ccmp.At m1 r fs xs`, `Ccmp.At m1 rhs fs ys`; `XrefRes … (wrAll m1 r fs ys) r true m3` | `r` | `m3` |
+| `insertMaybe_refused` | same | as kept with `false`; `Delete(r)` → `m4` | `NULL` | `m4` |
+| `insertMaybe_noMem` | same | `Alloc` traps `k` | traps `k` | — |
+| `dispatch_hit` | `<Root>_InsertStrptrMaybe(s)`, tables `pre ++ l :: post` | `headW (win bs a n) = l.tag`, no table of `pre` has that tag; `l`'s `InsertStrptrMaybe(s)` → `v` (a row or `NULL`) in `m'` | `isRow v` | `m'` |
+| `dispatch_miss` | same | no table's tag is `headW (win bs a n)` | `false` | unchanged |
+
+`headW w` is the line's first word: leading blanks skipped, up to the next
+blank (what `readLine` compares with the tag). The line is a window of a
+`u8` array (`readMem m P`, `a + n ≤ |bs|`, `n < 2^32`).
+
+## String fields compared (`Amcc.Gen.Fcmp`, `Amcc.Gen.CcmpS`; `Amcc/Gen/FcmpProof.lean`, `CcmpSProof.lean`; card `t6b`)
+
+Model (`Gen/Fcmp.lean`): `cmpW a b` is `0`, `1` or `2`, the first byte that
+differs deciding, a proper prefix below; `foldB ci` maps `A`…`Z` to
+`a`…`z` when `ci`; `cmpF ci a b = cmpW (a.map (foldB ci)) (b.map (foldB ci))`.
+Laws: `cmpW_le`, `cmpW_one` (`1` iff equal), `cmpW_two` (`2` iff the other
+way round is `0`), `cmpW_irrefl`, `cmpW_trans`, `cmpW_total`.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `Fcmp.cmp_mspec` | `span_cmp(a, b, ci)` on windows `wa`, `wb` | `cmpF ci wa wb` (`u8`) | unchanged |
+| `Fcmp.fcmp_spec` | `C_f_Cmp(a, b)`, `Smallstr.Rep f N m a v`, `Rep f N' m b w` | `cmpF ci v w` | unchanged |
+| `Fcmp.flt_spec` | `C_f_Lt(a, b)` | `cmpF ci v w = 0` | unchanged |
+
+A `ccmp` ctype with `rpascal` string fields is a `CcmpS.Cs` (`fs`: each
+field a scalar `val t` or a string `str ci`; `Valid`: the string fields'
+names distinct, by `decide`). Row `q` holds the keys `ks` (`.n x` per scalar
+as `Ccmp.At`, `.s w` per string, `Smallstr.Rep`) when `CcmpS.At m q fs ks`;
+`cmpK fs xs ys` is the first field's verdict that is not `1` (a string's by
+`cmpF ci`). Laws: `cmpK_le`, `cmpK_refl`, `cmpK_swap` (`2` iff the other way
+round is `0`), `cmpK_trans` (`0` is transitive on keys of the fields' kinds,
+`Typed`; `At.typed` gives them): a strict weak order.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `CcmpS.cmp_spec` | `C_Cmp(a, b)` | `cmpK fs xs ys` (`u8`) | unchanged |
+| `CcmpS.eq_spec` | `C_Eq(a, b)` | `cmpK … = 1` | unchanged |
+| `CcmpS.lt_spec` | `C_Lt(a, b)` (`order:Y`) | `cmpK … = 0` | unchanged |
+| `CcmpS.min_spec`, `max_spec` | `C_Min`, `C_Max` (`minmax:Y`) | `a` if `cmpK … = 0` else `b`; `a` if `cmpK … = 2` else `b` | unchanged |

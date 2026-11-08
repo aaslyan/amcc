@@ -132,6 +132,12 @@ import Amcc.Gen.BitcursProof
 -- card `t6c`
 import Amcc.Gen.MsgsProof
 import Amcc.Gen.KafkaProof
+import Amcc.Gen.SsimLoad   -- card `t6b`
+import Amcc.Gen.SsimLoadProof   -- card `t6b`
+import Amcc.Gen.Fcmp   -- card `t6b`
+import Amcc.Gen.FcmpProof   -- card `t6b`
+import Amcc.Gen.CcmpS   -- card `t6b`
+import Amcc.Gen.CcmpSProof   -- card `t6b`
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`

@@ -279,9 +279,25 @@ def t6cSpecs : List Name :=
    ``Amcc.Gen.Kafka.encode_spec, ``Amcc.Gen.Kafka.decode_spec, ``Amcc.Gen.Kafka.roundtrip,
    ``Amcc.Gen.Kafka.decM_encM, ``Amcc.Gen.Kafka.decM_encM2]
 
+/-- card `t6b`: the load path (`Gen/SsimLoadProof.lean`); string fields
+compared (`Gen/FcmpProof.lean`, `Gen/CcmpSProof.lean`). -/
+def t6bSpecs : List Name :=
+  [``Amcc.Gen.SsimLoad.insertStrptr_kept, ``Amcc.Gen.SsimLoad.insertStrptr_unread,
+   ``Amcc.Gen.SsimLoad.insertStrptr_refused, ``Amcc.Gen.SsimLoad.insertStrptr_noMem,
+   ``Amcc.Gen.SsimLoad.insertMaybe_kept, ``Amcc.Gen.SsimLoad.insertMaybe_refused,
+   ``Amcc.Gen.SsimLoad.insertMaybe_noMem, ``Amcc.Gen.SsimLoad.dispatch_hit, ``Amcc.Gen.SsimLoad.dispatch_miss,
+   ``Amcc.Gen.Fcmp.cmpW_le, ``Amcc.Gen.Fcmp.cmpW_one, ``Amcc.Gen.Fcmp.cmpW_two, ``Amcc.Gen.Fcmp.cmpW_irrefl,
+   ``Amcc.Gen.Fcmp.cmpW_trans, ``Amcc.Gen.Fcmp.cmpW_total, ``Amcc.Gen.Fcmp.cmp_mspec,
+   ``Amcc.Gen.Fcmp.fcmp_spec, ``Amcc.Gen.Fcmp.flt_spec,
+   ``Amcc.Gen.CcmpS.cmpK_le, ``Amcc.Gen.CcmpS.cmpK_refl, ``Amcc.Gen.CcmpS.cmpK_swap,
+   ``Amcc.Gen.CcmpS.cmpK_trans, ``Amcc.Gen.CcmpS.At.typed,
+   ``Amcc.Gen.CcmpS.cmp_spec, ``Amcc.Gen.CcmpS.eq_spec, ``Amcc.Gen.CcmpS.lt_spec,
+   ``Amcc.Gen.CcmpS.min_spec, ``Amcc.Gen.CcmpS.max_spec]
+
 def isSpec (n : Name) : Bool :=
   t6aSpecs.contains n ||   -- card `t6a`
   t6cSpecs.contains n ||   -- card `t6c`
+  t6bSpecs.contains n ||   -- card `t6b`
   t5cSpecs.contains n ||   -- card `t5c`
   t5aSpecs.contains n ||   -- card `t5a`
   t5bSpecs.contains n ||   -- card `t5b`

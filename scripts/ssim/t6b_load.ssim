@@ -1,0 +1,31 @@
+dmmeta.ctype  ctype:Db    comment:"Root: three tables loaded from ssim lines"
+dmmeta.ctype  ctype:Sym   comment:"A symbol: found by id, so a line with a known id is refused"
+dmmeta.ctype  ctype:Lvl   comment:"A level: scalar fields only, so InsertMaybe copies it (no cfmt)"
+dmmeta.ctype  ctype:Note  comment:"A note: no index, so every line it reads is kept"
+
+dmmeta.field  field:Sym.id      arg:u64   reftype:Pkey      comment:"Symbol id: the hash key"
+dmmeta.field  field:Sym.sym     arg:char  reftype:Smallstr  comment:"Ticker (rpascal, 8)"
+dmmeta.field  field:Sym.lot     arg:u32   reftype:Val       comment:"Lot size"
+dmmeta.field  field:Lvl.px      arg:u64   reftype:Val       comment:"Price"
+dmmeta.field  field:Lvl.qty     arg:u32   reftype:Val       comment:"Quantity"
+dmmeta.field  field:Lvl.live    arg:bool  reftype:Val       comment:"Listed in Db.zd_live"
+dmmeta.field  field:Note.text   arg:char  reftype:Smallstr  comment:"Text (rpascal, 12)"
+
+dmmeta.field  field:Db.sym_pool   arg:Sym   reftype:Tpool  comment:"Symbols"
+dmmeta.field  field:Db.lvl_pool   arg:Lvl   reftype:Tpool  comment:"Levels"
+dmmeta.field  field:Db.note_pool  arg:Note  reftype:Tpool  comment:"Notes"
+dmmeta.field  field:Db.ind_sym    arg:Sym   reftype:Thash  comment:"Symbols by id"
+dmmeta.field  field:Db.zd_live    arg:Lvl   reftype:Llist  comment:"Live levels"
+
+dmmeta.smallstr  field:Sym.sym    length:8   strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Note.text  length:12  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.thash     field:Db.ind_sym  hashfld:Sym.id  unique:Y
+dmmeta.llist     field:Db.zd_live  havetail:Y  havecount:Y
+
+dmmeta.xref  field:Db.ind_sym  inscond:true      via:""
+dmmeta.xref  field:Db.zd_live  inscond:row.live  via:""
+
+dmmeta.cfmt  cfmt:Sym.String   printfmt:Tuple  read:Y  print:Y  sep:""  genop:Y  comment:""
+
+dmmeta.cfmt  cfmt:Note.String  printfmt:Tuple  read:Y  print:Y  sep:""  genop:Y  comment:""
+amcc.root  ctype:Db  comment:""
