@@ -2683,7 +2683,7 @@ theorem ld_tags : ∀ l' ∈ {all}, l'.tag.length < 4294967296 := by decide
 
 /-- card `t6b`: the `fcmp` section: `span_cmp`'s lookup, and each field's
 `Cmp` and `Lt` instantiated (`Gen/FcmpProof.lean`). -/
-def fcmpSection (fs : List Fcmp.Fc) : String := Id.run do
+def fcmpSection (fs : List Fcmp.Fc) (kss : List CcmpS.Cs) : String := Id.run do
   let mut out := "/-! ## String fields compared (`fcmp`) -/\n\ntheorem fcmp_lk_span_cmp : lookupFun program \"span_cmp\" = .ok Fcmp.cmpDef := by rfl\n\n"
   out := out ++ "/-- `span_cmp`: `Fcmp.cmp_mspec`. -/\ntheorem span_cmp_spec : type_of% (@Fcmp.cmp_mspec program) :=\n  @Fcmp.cmp_mspec program\n\n"
   for f in fs do
@@ -2698,6 +2698,22 @@ theorem {t}_Cmp : type_of% (@Fcmp.fcmp_spec program fk_{t} fk_{t}_lk_Cmp fcmp_lk
 /-- `{f.fn "Lt"}`: `Fcmp.flt_spec` for this field. -/
 theorem {t}_Lt : type_of% (@Fcmp.flt_spec program fk_{t} fk_{t}_lk_Lt fcmp_lk_span_cmp) :=
   @Fcmp.flt_spec program fk_{t} fk_{t}_lk_Lt fcmp_lk_span_cmp
+
+"
+  -- a `ccmp` ctype with string fields (`Gen/CcmpSProof.lean`)
+  for cs in kss do
+    let c := cs.name
+    out := out ++ s!"theorem cs_{c}_valid : CcmpS.Cs.Valid cs_{c} := by decide\n\n"
+    let ops : List (String × String × String) := [("Cmp", "cmpDef", "cmp_spec"), ("Eq", "eqDef", "eq_spec")]
+      ++ (if cs.order then [("Lt", "ltDef", "lt_spec")] else [])
+      ++ (if cs.minmax then [("Min", "minDef", "min_spec"), ("Max", "maxDef", "max_spec")] else [])
+    for (op, df, thm) in ops do
+      let term := s!"@CcmpS.{thm} cs_{c} program cs_{c}_valid cs_{c}_lk_{op} fcmp_lk_span_cmp"
+      out := out ++ s!"theorem cs_{c}_lk_{op} : lookupFun program (cs_{c}.fn \"{op}\") = .ok (CcmpS.{df} cs_{c}) := by rfl
+
+/-- `{cs.fn op}`: `CcmpS.{thm}` for this ctype. -/
+theorem {c}_{op} : type_of% ({term}) :=
+  {term}
 
 "
   return out
@@ -2737,6 +2753,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let lroot := (d.root.map Dmmeta.mangle).getD ""   -- card `t6b`
   let lds := loadLds d ixs   -- card `t6b`
   let fks := fcmpFields d   -- card `t6b`
+  let kss := (ccmpSs d).toOption.getD []   -- card `t6b`
   let libNames := (p.funs.map (·.name)).filter isLibFun
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
     ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
@@ -2750,7 +2767,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
     ++ fcs.map (fun f => s!"Fconst.defs fc_{fcTag f}")   -- card `t5a`
     ++ (if lds.isEmpty then [] else [s!"SsimLoad.funs \"{lroot}\" [{", ".intercalate (lds.map (fun l => s!"ld_{l.elem}"))}]"])   -- card `t6b`
-    ++ (if fks.isEmpty then [] else [s!"fcmpFuns [{", ".intercalate (fks.map (fun f => s!"fk_{f.owner}_{f.fld}"))}]"])   -- card `t6b`
+    ++ (if fks.isEmpty && kss.isEmpty then [] else [s!"fcmpFuns [{", ".intercalate (fks.map (fun f => s!"fk_{f.owner}_{f.fld}"))}] {!kss.isEmpty}"])   -- card `t6b`
+    ++ kss.map (fun cs => s!"CcmpS.funs cs_{cs.name}")
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
     (if ix.field.reftype == .Rbtree then
@@ -2815,7 +2833,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let ldecls := String.join (lds.map (fun l =>   -- card `t6b`
     s!"/-- `{l.elem}`, a table a line can go into. -/\ndef ld_{l.elem} : SsimLoad.Ld := {pr l}\n\n")) ++
     String.join (fks.map (fun f =>
-    s!"/-- `{f.owner}.{f.fld}`'s `dmmeta.fcmp`. -/\ndef fk_{f.owner}_{f.fld} : Fcmp.Fc := {pr f}\n\n"))
+    s!"/-- `{f.owner}.{f.fld}`'s `dmmeta.fcmp`. -/\ndef fk_{f.owner}_{f.fld} : Fcmp.Fc := {pr f}\n\n")) ++
+    String.join (kss.map (fun cs =>
+    s!"/-- `{cs.name}`'s `ccmp`, with string fields. -/\ndef cs_{cs.name} : CcmpS.Cs := {pr cs}\n\n"))
   let numbered := (List.range ps.length).zip ps
   let fieldSpec (x : XrefIx) : Option Nat :=
     numbered.findSome? (fun (k, pf) => if tag pf.ix == tag x.ix then some (k + 1) else none)
@@ -2836,7 +2856,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   -- card `t6b`: one module for the load functions, last
   let lcov : List Nat := if lds.isEmpty then [] else
     [ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + 1]
-  let kfcov : List Nat := if fks.isEmpty then [] else
+  let kfcov : List Nat := if fks.isEmpty && kss.isEmpty then [] else
     [ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + lcov.length + 1]
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
@@ -2851,7 +2871,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       |>.orElse (fun _ => kcov.findSome? (fun (cc, k) => if (ccmpOps cc).any (fun (op, _) => f == cc.fn op) then some k else none))
       |>.orElse (fun _ => fcov.findSome? (fun (fc, k) => if (fconstFns fc).contains f then some k else none))   -- card `t5a`
       |>.orElse (fun _ => lcov.findSome? (fun k => if (loadFns lroot lds).contains f then some k else none))   -- card `t6b`
-      |>.orElse (fun _ => kfcov.findSome? (fun k => if ((fcmpFuns fks).map (·.name)).contains f then some k else none))
+      |>.orElse (fun _ => kfcov.findSome? (fun k => if ((fcmpFuns fks (!kss.isEmpty) ++ kss.flatMap CcmpS.funs).map (·.name)).contains f then some k else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -3090,6 +3110,7 @@ open CSubset Amcc.Gen Amcc.Logic
   let kfspecs := kfcov.map (fun k =>   -- card `t6b`
     (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
 import Amcc.Gen.FcmpProof
+import Amcc.Gen.CcmpSProof
 
 /-!
 # `{stem}`: string fields compared (`fcmp`), stated
@@ -3103,7 +3124,7 @@ namespace Generated.{stem}
 
 open CSubset Amcc.Gen Amcc.Logic
 
-" ++ fcmpSection fks ++ s!"end Generated.{stem}
+" ++ fcmpSection fks kss ++ s!"end Generated.{stem}
 "))
   let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + lcov.length + kfcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"

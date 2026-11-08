@@ -1,13 +1,23 @@
 dmmeta.ctype  ctype:Db    comment:"Root: a pool of symbols"
 dmmeta.ctype  ctype:Sym   comment:"A symbol: its ticker compared byte by byte, its name without case"
+dmmeta.ctype  ctype:Key   comment:"A key of a number and two strings, compared field by field"
 
 dmmeta.field  field:Sym.tick  arg:char  reftype:Smallstr  comment:"Ticker (rpascal, 8)"
 dmmeta.field  field:Sym.name  arg:char  reftype:Smallstr  comment:"Name (rpascal, 20)"
 dmmeta.field  field:Sym.lot   arg:u32   reftype:Val       comment:"Lot size"
 dmmeta.field  field:Db.sym_pool  arg:Sym  reftype:Tpool  comment:"Symbols"
+dmmeta.field  field:Db.key_pool  arg:Key  reftype:Tpool  comment:"Keys"
+dmmeta.field  field:Key.venue  arg:u32   reftype:Val       comment:"First"
+dmmeta.field  field:Key.sym    arg:char  reftype:Smallstr  comment:"Second, without case (rpascal, 6)"
+dmmeta.field  field:Key.acct   arg:char  reftype:Smallstr  comment:"Third, byte order (rpascal, 4)"
+dmmeta.field  field:Key.side   arg:bool  reftype:Val       comment:"Last"
 
 dmmeta.smallstr  field:Sym.tick  length:8   strtype:rpascal  pad:"'0'"  strict:N
 dmmeta.smallstr  field:Sym.name  length:20  strtype:rpascal  pad:"'0'"  strict:N
 dmmeta.fcmp  field:Sym.tick  versionsort:N  casesens:Y  extrn:N  comment:""
 dmmeta.fcmp  field:Sym.name  versionsort:N  casesens:N  extrn:N  comment:""
+dmmeta.smallstr  field:Key.sym   length:6  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.smallstr  field:Key.acct  length:4  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.fcmp  field:Key.sym  versionsort:N  casesens:N  extrn:N  comment:""
+dmmeta.ccmp  ctype:Key  extrn:N  genop:Y  order:Y  minmax:Y  comment:""
 amcc.root  ctype:Db  comment:""

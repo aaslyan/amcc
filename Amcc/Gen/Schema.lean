@@ -22,6 +22,7 @@ import Amcc.Templates.Ssim
 import Amcc.Gen.Fconst
 import Amcc.Gen.SsimLoad
 import Amcc.Gen.Fcmp
+import Amcc.Gen.CcmpS
 
 /-!
 # A whole schema into one translation unit
@@ -269,11 +270,14 @@ def ccmpOf (d : Db) (r : Dmmeta.Ccmp) : Except String Ccmp.Cc := do
     | none => throw s!"dmmeta.ccmp {r.ctype}: field {f.name} is not a u8, u32, u64 or bool Val (not generated this round)"
   pure { name := mangle r.ctype, fs, order := r.order, minmax := r.minmax, hash := d.chashes.contains r.ctype }
 
+/-- card `t6b`: a `ccmp` ctype with a string field (`Gen/CcmpS.lean`). -/
+def ccmpHasStr (d : Db) (cn : Dmmeta.Ident) : Bool := (d.find? cn).any (fun c => c.fields.any (·.reftype == .Smallstr))
+
 /-- card `t5c`: every `ccmp` ctype; a `chash` needs a `ccmp`. -/
 def ccmps (d : Db) : Except String (List Ccmp.Cc) := do
   for h in d.chashes do
     if !d.ccmps.any (·.ctype == h) then throw s!"dmmeta.chash {h}: generated only with a dmmeta.ccmp"
-  d.ccmps.mapM (ccmpOf d)
+  (d.ccmps.filter (fun r => !ccmpHasStr d r.ctype)).mapM (ccmpOf d)   -- card `t6b`: string ctypes apart
 
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
@@ -522,9 +526,39 @@ def fcmpFields (d : Db) : List Fcmp.Fc :=
     | .fcmp _ cs => some { owner := mangle a.ctype, fld := mangle a.field, ci := !cs }
     | _ => none
 
-/-- `span_cmp`, then each field's `Cmp` and `Lt`. -/
-def fcmpFuns (fs : List Fcmp.Fc) : List FunDef :=
-  if fs.isEmpty then [] else Fcmp.cmpDef :: fs.flatMap Fcmp.defs
+/-- `span_cmp` (when a field or a `ccmp` ctype compares strings), then each
+field's `Cmp` and `Lt`. -/
+def fcmpFuns (fs : List Fcmp.Fc) (need : Bool := false) : List FunDef :=
+  if fs.isEmpty && !need then [] else Fcmp.cmpDef :: fs.flatMap Fcmp.defs
+
+/-- A `ccmp` ctype with string fields resolved: an `rpascal` `Smallstr`
+compares as a string (folding case under `fcmp casesens:N`), any other field
+as `ccmpOf`'s scalar; no `chash`. -/
+def ccmpSOf (d : Db) (r : Dmmeta.Ccmp) : Except String CcmpS.Cs := do
+  let c ← match d.find? r.ctype with
+    | some c => pure c
+    | none => throw s!"dmmeta.ccmp: ctype {r.ctype} is not declared"
+  if d.chashes.contains r.ctype then
+    throw s!"dmmeta.chash {r.ctype}: the hash of a string field is not generated"
+  let fs ← c.fields.mapM fun f => do
+    if f.reftype == .Smallstr then
+      match d.smallstr? r.ctype f.name with
+      | some (_, .rpascal, _, _) =>
+        let ci := match d.attr? .fcmp r.ctype f.name with
+          | some (.fcmp _ cs) => !cs
+          | _ => false
+        pure (mangle f.name, CcmpS.FK.str ci)
+      | _ => throw s!"dmmeta.ccmp {r.ctype}: field {f.name} is not an rpascal Smallstr"
+    else if f.reftype != .Val || f.arg == "i64" then
+      throw s!"dmmeta.ccmp {r.ctype}: field {f.name} is not a u8, u32, u64 or bool Val or a Smallstr (not generated this round)"
+    else match (d.find? f.arg).bind Ctype.scalar with
+      | some t => pure (mangle f.name, CcmpS.FK.val t)
+      | none => throw s!"dmmeta.ccmp {r.ctype}: field {f.name} is not a u8, u32, u64 or bool Val (not generated this round)"
+  pure { name := mangle r.ctype, fs, order := r.order, minmax := r.minmax }
+
+/-- The `ccmp` ctypes with string fields. -/
+def ccmpSs (d : Db) : Except String (List CcmpS.Cs) :=
+  (d.ccmps.filter (fun r => ccmpHasStr d r.ctype)).mapM (ccmpSOf d)
 
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
@@ -575,6 +609,7 @@ def genSchema (d0 : Db) : Except String Program := do
   let curs := ixs.filterMap (cursEmit full)   -- card `cursors`
   let ccs ← ccmps full   -- card `t5c`
   let fcs := fconstFields full   -- card `t5a`
+  let kss ← ccmpSs full   -- card `t6b`
   let p : Program :=
     { structs := structs ++ curs.flatMap (·.structs)
     , globals := [{ name := rootGlobal r, ty := .strct (mangle r) }]
@@ -586,7 +621,8 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ ssim
         ++ fcs.flatMap Fconst.defs   -- card `t5a`
         ++ SsimLoad.funs (mangle r) (loadsOf full ixs (xrefs.map (·.1)))   -- card `t6b`
-        ++ fcmpFuns (fcmpFields full)   -- card `t6b`
+        ++ fcmpFuns (fcmpFields full) (!kss.isEmpty)   -- card `t6b`
+        ++ kss.flatMap CcmpS.funs
     , consts := fcs.flatMap Fconst.consts }
   -- card `t5a`: a constant's name is no other C name
   let cnames := p.consts.map (·.name)
