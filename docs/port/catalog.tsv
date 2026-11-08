@@ -106,7 +106,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 2	Llist	delcurs	117	proved	cursors	
 2	Llist	qLast	117	proved	llist-rest	Return reference to last element in the index. No bounds checking.
 3	Val	Get	2794	proved		
-3	Val	Init	2794	excluded	tier3-last	
+3	Val	Init	2794	proved	t6a	a non-zero dflt is written by its ctype's Init (card t6a); zero: the cleared row
 3	Val	N	2794	excluded	tier3-small	
 3	Val	RowidFind	2794	excluded	tier3-small	
 3	Val	Set	2794	proved		
@@ -280,11 +280,11 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Opt	Getary	6	todo	msgs	Access optional portion as an array of bytes; optional tail of a length-framed message: needs lenfld
 5	Opt	Print	6	todo	msgs	optional tail of a length-framed message: needs lenfld
 5	Opt	ReadStrptrMaybe	6	todo	msgs	optional tail of a length-framed message: needs lenfld
-5	Alias	Get	4	todo	alias	a second name for a field: Get/Set read and write the source (a Bitfld of the whole width)
-5	Alias	ReadStrptrMaybe	4	todo	alias	the source field's reader under the alias's name
-5	Alias	Set	4	todo	alias	a second name for a field: Get/Set read and write the source (a Bitfld of the whole width)
-5	Delptr	Access	3	todo	delptr	Get or Create; a row owned through a pointer, allocated on first Access
-5	Delptr	Delete	3	todo	delptr	a row owned through a pointer, allocated on first Access
+5	Alias	Get	4	proved	t6a	a second name for a field: Get reads the source (a scalar Val of the same ctype and type)
+5	Alias	ReadStrptrMaybe	4	proved	t6a	the source field's reader under the alias's name (when the owner has a cfmt)
+5	Alias	Set	4	proved	t6a	a second name for a field: Set writes the source alone
+5	Delptr	Access	3	proved	t6a	Get or Create; returns the pointer; a new block of the zero value on first use, trap 5 when refused
+5	Delptr	Delete	3	proved	t6a	frees the block and clears the pointer; the owner's Delete does not (no destructors): the client calls it first
 5	Delptr	Init	3	excluded	tier5-triage	sets the pointer to NULL: a new row is zero
 5	Delptr	Uninit	3	excluded	tier5-triage	C++ destructor chain (the owner's Uninit)
 5	Regx	Init	3	excluded	tier5-triage	regular-expression engine (algo_lib Regx): a library, not generated code
@@ -302,12 +302,12 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	ZSListMT	Insert	1	excluded	tier5-triage	Insert row. Row must not already be in index. If row is already in index, the behavior is undefined.; multi-threaded list (atomics); CSubset has no threads or atomics
 5	ZSListMT	Remove	1	excluded	tier5-triage	multi-threaded list (atomics); CSubset has no threads or atomics
 5	ZSListMT	RemoveFirst	1	excluded	tier5-triage	If index is empty, return NULL. Otherwise remove and return first key in index.; multi-threaded list (atomics); CSubset has no threads or atomics
-5	Bitset	AllocBit	0	todo	bitset-ary	emitted only for a growable (Tary, counted Inlary) bit set
+5	Bitset	AllocBit	0	todo	bitset-tary	emitted only for a growable bit set: needs a Tary (or counted Inlary) of an integer, which AMCC does not generate (follow-up card bitset-tary)
 5	Bitset	BitsEmptyQ	0	proved	tier5-triage	Check if all the bits in the bitset are equal to zero; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	ClearBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	ClearBits	0	proved	tier5-triage	Zero in PARENT any bits that are set in RHS.; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	ClearBitsAll	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
-5	Bitset	ExpandBits	0	todo	bitset-ary	emitted only for a growable (Tary, counted Inlary) bit set
+5	Bitset	ExpandBits	0	todo	bitset-tary	emitted only for a growable bit set: needs a Tary (or counted Inlary) of an integer, which AMCC does not generate (follow-up card bitset-tary)
 5	Bitset	GetBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	N	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	NBits	0	proved	tier5-triage	Get max # of bits in the bitset; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
@@ -315,7 +315,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Bitset	SetBit	0	proved	tier5-triage	Set bit # BIT_IDX in bit set. If bit index is out of bounds, do nothing.; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	Sum1s	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	Sup	0	proved	tier5-triage	Return smallest number N such that indexes of all 1 bits are below N; one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
-5	Bitset	bitcurs	0	todo	bitset-ary	Return smallest number N such that indexes of all 1 bits are below N; cursor over the set bits (u64_BitScanForward)
+5	Bitset	bitcurs	0	proved	t6a	cursor over the set bits of the one-word bit set (Reset, ValidQ, Access, Next; a loop, not u64_BitScanForward)
 5	Bitset	qClearBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
 5	Bitset	qFind	0	excluded	tier5-triage	Val form: a C++ reference to the word, which is the field itself; array forms use the array's qFind
 5	Bitset	qGetBit	0	proved	tier5-triage	one integer word (Val u8/u32/u64, dmmeta.fbitset); Tary/Inlary words: card bitset-ary
@@ -348,7 +348,7 @@ tier	reftype	function	corpus_fields	amcc	card	amc_comment
 5	Ctype	GetMsgMemptr	0	todo	msgs	Memptr encompassing the message (uses length field); length-framed messages: needs lenfld
 5	Ctype	GtOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)
 5	Ctype	Hash	0	proved	t5c	field-by-field comparison and hash of a ctype (dmmeta.ccmp, chash): composite keys
-5	Ctype	Init	0	todo	dflt	writes each field's dflt; AMCC reads no dflt yet (as Val.Init, Bitfld.Init)
+5	Ctype	Init	0	proved	t6a	<C>_Init(parent) writes each non-zero dflt of a scalar Val; called by the client after Alloc (allocation theorems unchanged)
 5	Ctype	KafkaDecode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
 5	Ctype	KafkaEncode	0	todo	ctype-codec	wire encoders and decoders (FAST, FIX tag=value, Kafka) over byte spans
 5	Ctype	LeOp	0	excluded	tier5-triage	C++ operator; C has none (the comparisons are card ctype-cmp)

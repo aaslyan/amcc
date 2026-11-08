@@ -449,6 +449,21 @@ theorem {c}_{op} : type_of% ({term}) :=
 "
   return out
 
+/-! ### card `t6a`: a bit set's `bitcurs` -/
+
+/-- The cursor's four functions. -/
+def bitcursOps (t : String) : List (String × String × Bool) :=
+  [("Reset", "resetDef"), ("ValidQ", "validQDef"), ("Access", "accessDef"), ("Next", "nextDef")].map
+    (fun (op, dn) => (s!"bitcurs_{op}", s!"Bitcurs.{dn} bs_{t}", false))
+
+/-! ### card `t6a`: `Alias` -/
+
+/-- An alias's functions; the reader when the source has one. -/
+def aliasOps (d : Dmmeta.Db) (ix : Indexed) : List (String × String × Bool) :=
+  let t := tag ix
+  [("Get", s!"Alias.getDef al_{t}", false), ("Set", s!"Alias.setDef al_{t}", false)]
+  ++ (if aliasReads d ix then [("ReadStrptrMaybe", s!"Alias.readDef al_{t}", false)] else [])
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -528,7 +543,11 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     | .Fbuf => (fbufOf d ix).map fun (k, n, i) =>
         ⟨ix, .Fbuf, (fbufOps t k n i).map (fun (op, tm) => (op, tm, false))⟩
     -- card `tier5-triage`: a `Val` here is a bit set
-    | .Val => some ⟨ix, .Val, bitsetOps t ix.ctx.glob.isNone⟩
+    | .Val => some ⟨ix, .Val, bitsetOps t ix.ctx.glob.isNone ++ bitcursOps t⟩   -- card `t6a`: `bitcurs`
+    -- card `t6a`
+    | .Alias => (aliasOf d ix).map fun _ => ⟨ix, .Alias, aliasOps d ix⟩
+    | .Delptr => (delptrOf d ix).map fun _ => ⟨ix, .Delptr,
+        [("Access", s!"Delptr.accessDef dp_{t}", false), ("Delete", s!"Delptr.deleteDef dp_{t}", false)]⟩
     | _ => none
 
 /-- The proved field and operation a generated function is, if it is one. -/
@@ -900,6 +919,89 @@ theorem {t}_SetWrites : type_of% (@Bitfld.set_writes bf_{t}) :=
 
 "
   return out
+
+/-! ### card `t6a`: an alias's section -/
+
+/-! ### card `t6a`: a bit set's `bitcurs` -/
+
+/-- The cursor's call specifications (the lookups are the bit set's). -/
+def bitcursSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := ""
+  for (op, thm, v) in [("Reset", "reset_spec", true), ("ValidQ", "validQ_spec", true), ("Access", "access_spec", false),
+      ("Next", "next_spec", true)] do
+    let term := s!"@Bitcurs.{thm} bs_{t} program{if v then s!" {t}_valid" else ""} {t}_lk_bitcurs_{op}"
+    out := out ++ s!"/-- `{ix.ctx.fn s!"bitcurs_{op}"}`: `Bitcurs.{thm}` for this field. -/
+theorem {t}_bitcurs_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
+/-- One alias's section: the lookups, `Get`, `Set`, `Get` after `Set`, the
+footprint, and the reader. -/
+def aliasSection (d : Dmmeta.Db) (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Alias`) -/\n\n"
+  out := out ++ lookups pf s!"al_{t}.c" ++ "\n"
+  let rd := if aliasReads d ix then [("ReadStrptrMaybe", "readStrptrMaybe_spec", "ReadStrptrMaybe")] else []
+  for (op, thm, lk) in [("Get", "get_spec", "Get"), ("Set", "set_spec", "Set"), ("GetSet", "get_set", "Get")] ++ rd do
+    let term := s!"@Alias.{thm} al_{t} program {t}_lk_{lk}"
+    out := out ++ s!"/-- `{ix.ctx.fn lk}`: `Alias.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  out := out ++ s!"/-- `{ix.ctx.fn "Set"}` writes the source field alone: `Alias.set_writes` for this field. -/
+theorem {t}_SetWrites : type_of% (@Alias.set_writes al_{t}) :=
+  @Alias.set_writes al_{t}
+
+"
+  return out
+
+/-- card `t6a`: one `Delptr`'s section: the lookups and `Access`, `Delete`
+in each case. -/
+def delptrSection (pf : Proved) : String := Id.run do
+  let ix := pf.ix
+  let t := tag ix
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Delptr`) -/\n\n"
+  out := out ++ lookups pf s!"dp_{t}.c" ++ "\n"
+  for (op, thm, lk) in [("AccessSome", "access_some", "Access"), ("AccessNew", "access_new", "Access"),
+      ("AccessRefused", "access_refused", "Access"), ("DeleteNone", "delete_none", "Delete"),
+      ("DeleteSome", "delete_some", "Delete")] do
+    let term := s!"@Delptr.{thm} dp_{t} program {t}_lk_{lk}"
+    out := out ++ s!"/-- `{ix.ctx.fn lk}`: `Delptr.{thm}` for this field. -/
+theorem {t}_{op} : type_of% ({term}) :=
+  {term}
+
+"
+  return out
+
+/-- card `t6a`: a ctype's `Init` section: `Valid` by `decide`, the lookup,
+`Init.init_spec`, `reads`, `writes`. -/
+def initSection (q : Init.In) : String :=
+  let c := q.c.owner
+  s!"/-! ## `{c}_Init`: the ctype's defaults -/
+
+theorem ini_{c}_valid : Init.In.Valid ini_{c} := by decide
+
+theorem ini_{c}_lk : lookupFun program ini_{c}.name = .ok (Init.initDef ini_{c}) := by rfl
+
+/-- `{c}_Init`: `Init.init_spec` for this ctype. -/
+theorem {c}_Init : type_of% (@Init.init_spec ini_{c} program ini_{c}_valid ini_{c}_lk) :=
+  @Init.init_spec ini_{c} program ini_{c}_valid ini_{c}_lk
+
+/-- After `{c}_Init` each default is read back: `Init.reads` for this ctype. -/
+theorem {c}_InitReads : type_of% (@Init.reads ini_{c} ini_{c}_valid) :=
+  @Init.reads ini_{c} ini_{c}_valid
+
+/-- `{c}_Init` writes the defaults' fields alone: `Init.writes` for this ctype. -/
+theorem {c}_InitWrites : type_of% (@Init.writes ini_{c}) :=
+  @Init.writes ini_{c}
+
+"
 
 /-! ### card `tier4`: a `Charset` -/
 
@@ -1676,7 +1778,9 @@ def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   | .Ptr => ptrSection pf ++ (if ptrIndexed d pf.ix then ptrIxSection pf else "")   -- card `tier3-small`
   | .Bitfld => bitfldSection pf   -- card `tier3-small`
   | .Charset => charsetSection d pf   -- card `tier4`
-  | .Val => bitsetSection d pf   -- card `tier5-triage`
+  | .Val => bitsetSection d pf ++ bitcursSection pf   -- card `tier5-triage` (card `t6a`: `bitcurs`)
+  | .Alias => aliasSection d pf   -- card `t6a`
+  | .Delptr => delptrSection pf   -- card `t6a`
   | .Inlary => inlarySection d ixs pf
   | .Tary => tarySection pf
   | .Lary => larySection d ixs pf   -- card `lary`
@@ -1718,7 +1822,9 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   | .Ptr => some (if ptrIndexed d ix then s!"(Ptr.emitX ctx_{t}).funs" else s!"(Ptr.emit ctx_{t}).funs")
   | .Bitfld => some s!"(Bitfld.emit bf_{t}).funs"   -- card `tier3-small`
   | .Charset => some s!"(Charset.emit ctx_{t} cs_{t}).funs"   -- card `tier4`
-  | .Val => some s!"(Bitset.emit bs_{t} pms_{t}).funs"   -- card `tier5-triage`
+  | .Val => some s!"(Bitset.emit bs_{t} pms_{t}).funs ++ Bitcurs.funs bs_{t}"   -- card `tier5-triage` (card `t6a`: `bitcurs`)
+  | .Alias => some s!"(Alias.emit al_{t}).funs"   -- card `t6a`
+  | .Delptr => some s!"(Delptr.emit dp_{t}).funs"   -- card `t6a`
   | .Tpool => some s!"(Tpool.emit ctx_{t} structs ({pr (unxrefOf ix.ctx.elem)})).funs"
   | .Inlary =>
     match (d.find? ix.field.arg).bind Dmmeta.Ctype.scalar, d.inlaryMax? ix.ownerName ix.field.name with
@@ -2736,6 +2842,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let xfuns := p.funs.filter (fun fd => fd.name.endsWith "_XrefMaybe" || fd.name.endsWith "_Unxref")
   let ssimCs := cfmtCtypes d
   let kcs := ccmpCs d   -- card `t5c`
+  let ins := inits d   -- card `t6a`
   let fcs := fconstFields d   -- card `t5a`
   let libNames := (p.funs.map (·.name)).filter isLibFun
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
@@ -2750,6 +2857,9 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
     ++ fcs.map (fun f => s!"Fconst.defs fc_{fcTag f}")   -- card `t5a`
     ++ (t5bItems d).map (·.funs)   -- card `t5b`
+    ++ (let rs := ixs.filter (fun ix => ix.field.reftype == .Alias && aliasReads d ix)   -- card `t6a`
+        if rs.isEmpty then [] else [s!"[{", ".intercalate (rs.map (fun ix => s!"Alias.readDef al_{tag ix}"))}]"])
+    ++ (if ins.isEmpty then [] else [s!"[{", ".intercalate (ins.map (fun q => s!"Init.initDef ini_{q.c.owner}"))}]"])   -- card `t6a`
   let decls := String.join (withFuns.map (fun ix =>
     s!"/-- `{ix.ownerName}.{ix.field.name}`, a `{ix.field.reftype.name}`. -/\ndef ctx_{tag ix} : FieldCtx := {pr ix.ctx}\n\n" ++
     (if ix.field.reftype == .Rbtree then
@@ -2800,12 +2910,23 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
           s!"def pm_{tag ix}_{k} : Pmask.Pm := \{ b := bs_{tag ix}, m := {q.m.quote}, bit := {q.bit}, nm := {q.nm.quote} }\n\n")) ++
         s!"def pms_{tag ix} : List Pmask.Pm := [{", ".intercalate (ms.zipIdx.map (fun (_, k) => s!"pm_{tag ix}_{k}"))}]\n\n"
       | none => ""
+    -- card `t6a`
+    else if ix.field.reftype == .Alias then
+      match aliasOf d ix with
+      | some a => s!"def al_{tag ix} : Alias.Al := \{ c := ctx_{tag ix}, src := {a.src.quote}, t := {pr a.t} }\n\n"
+      | none => ""
+    else if ix.field.reftype == .Delptr then
+      match delptrOf d ix with
+      | some q => s!"def dp_{tag ix} : Delptr.Dp := \{ c := ctx_{tag ix}, t := {pr q.t} }\n\n"
+      | none => ""
     else "")))
   let xdecls := String.join (xrefs.map (fun (e, xs) =>
     String.join (xs.zipIdx.map (fun (x, k) => s!"def xr_{e}_{k} : XrefIx := {pr x}\n")) ++
     s!"/-- `{e}`'s indexes, in the order `{e}_XrefMaybe` visits them. -/\ndef xs_{e} : List XrefIx := [{", ".intercalate (xs.zipIdx.map (fun (_, k) => s!"xr_{e}_{k}"))}]\n\n"))
   -- card `t5c`
   let kdecls := String.join (kcs.map (fun cc => s!"/-- `{cc.name}`'s `ccmp`. -/\ndef cc_{cc.name} : Ccmp.Cc := {pr cc}\n\n"))
+    -- card `t6a`: each ctype's defaults
+    ++ String.join (ins.map (fun q => s!"/-- `{q.c.owner}`'s non-zero defaults. -/\ndef ini_{q.c.owner} : Init.In := {pr q}\n\n"))
   let sdecls := String.join (ssimCs.map (fun (c, t, fs) =>
     s!"/-- `{c}`'s `cfmt`: the tag and the readable fields. -/\ndef tag_{c} : List UInt8 := {pr t}\n\n" ++
     s!"def fmt_{c} : List Templates.Ssim.Fld := {pr fs}\n\n"))
@@ -2831,6 +2952,8 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   -- card `t5b`: one module per `fdec`, `numstr`, `substr` field, after the others
   let tcov := (t5bItems d).zipIdx.map (fun (it, i) =>
     (it, ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + i + 1))
+  -- card `t6a`: one module per ctype with an `Init`, last
+  let icov := ins.zipIdx.map (fun (q, i) => (q, ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
@@ -2844,6 +2967,7 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       |>.orElse (fun _ => kcov.findSome? (fun (cc, k) => if (ccmpOps cc).any (fun (op, _) => f == cc.fn op) then some k else none))
       |>.orElse (fun _ => fcov.findSome? (fun (fc, k) => if (fconstFns fc).contains f then some k else none))   -- card `t5a`
       |>.orElse (fun _ => tcov.findSome? (fun (it, k) => if it.fns.contains f then some k else none))   -- card `t5b`
+      |>.orElse (fun _ => icov.findSome? (fun (q, k) => if f == q.name then some k else none))   -- card `t6a`
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -2944,7 +3068,9 @@ end Generated.{stem}
     else if pf.rt == .Bheap then "import Amcc.Gen.BheapSet\n"   -- card `bheap-rest`
     else if pf.rt == .Bitfld then "import Amcc.Gen.BitfldProof\n"   -- card `tier3-small`
     else if pf.rt == .Charset then "import Amcc.Gen.CharsetProof\n"   -- card `tier4`
-    else if pf.rt == .Val then "import Amcc.Gen.BitsetProof\n"   -- card `tier5-triage`
+    else if pf.rt == .Val then "import Amcc.Gen.BitsetProof\nimport Amcc.Gen.BitcursProof\n"   -- card `tier5-triage` (card `t6a`)
+    else if pf.rt == .Alias then "import Amcc.Gen.AliasProof\n"   -- card `t6a`
+    else if pf.rt == .Delptr then "import Amcc.Gen.DelptrProof\n"   -- card `t6a`
     else if pf.rt == .Ptr && ptrIndexed d pf.ix then "import Amcc.Gen.PtrIx\n"   -- card `tier3-small`
     else ""
   let specs := numbered.map (fun (k, pf) =>
@@ -3081,11 +3207,29 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ it.body ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let ispecs := icov.map (fun (q, k) =>   -- card `t6a`
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}
+import Amcc.Gen.InitProof
+
+/-!
+# `{stem}`: `{q.c.owner}`'s defaults (`Init`), stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ initSection q ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length + icov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ tspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ tspecs ++ ispecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

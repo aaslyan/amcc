@@ -1328,3 +1328,54 @@ the lookups by `rfl`). Every function takes the row.
 `scan`/`step1`/`pcomp` are the models; `#guard`s in `T5bProof.lean` pin
 them to `amc`'s examples. `Numstr.SetnumMaybe` is emitted (fuzzed) without
 a call specification yet.
+
+## `Alias`, `Delptr`, `Ctype.Init`, `Bitset.bitcurs` (card `t6a`; `Amcc/Gen/AliasProof.lean`, `DelptrProof.lean`, `InitProof.lean`, `BitcursProof.lean`)
+
+**`Alias`** (`Amcc.Gen.Alias`): `dmmeta.falias field:<C>.<a> srcfield:<C>.<s>`
+names a scalar `Val` `s` of the same ctype and type (`u8`, `u32`, `u64`,
+`bool`). An `Al` holds the owner context, the source's C name and the type;
+the owner `o` holds `w` at `s` (`rdP m o s = some w`).
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `get_spec` | `<C>_<a>_Get(parent)` | `w` | unchanged |
+| `set_spec` | `<C>_<a>_Set(parent, v)` | — | `wrP m o s v` |
+| `get_set` | `Get` after `Set(v)` | `v` | — |
+| `set_writes` | — | — | `Set` writes `fldPath o s` alone |
+| `readStrptrMaybe_spec` | `<C>_<a>_ReadStrptrMaybe(row, s)` at depth `d + 1` | what `<C>_<s>_ReadStrptrMaybe(row, s)` returns at `d` | what it leaves |
+
+The reader exists when `C` has a `cfmt` and `s` is one of its line's fields.
+
+**`Delptr`** (`Amcc.Gen.Delptr`): the owner's `T *f` (`T` a scalar or a
+record) is `NULL` or a heap block `b` (`Tpool.encR`).
+
+| Theorem | Call | When | Result | New state |
+| --- | --- | --- | --- | --- |
+| `access_some` | `Access(parent)` | `f = b` | `b` | unchanged |
+| `access_new` | `Access(parent)` | `f = NULL`, granted, `m.Fresh` | `m.next` | `wrP (allocM m z ⟨T, none⟩) o f m.next` (`z` the zero of `T`) |
+| `access_refused` | `Access(parent)` | `f = NULL`, refused | trap `trapNoMem` | — |
+| `delete_none` | `Delete(parent)` | `f = NULL` | — | unchanged |
+| `delete_some` | `Delete(parent)` | `f = b`, `b` live, not the owner's block | — | `wrP (freeM m b) o f NULL` |
+
+**`Ctype.Init`** (`Amcc.Gen.Init`): an `In` holds the ctype's context and
+its non-zero defaults `fs` (field, type, value) in declaration order;
+`Valid` (by `decide`): some default, each field once. `litV t n` is the
+value of the literal.
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `init_spec` | `<C>_Init(parent)`, every field of `fs` readable | — | `wrAll m o fs` |
+| `reads` (`init_reads`) | — | — | each field of `fs` reads `litV t n` in `wrAll m o fs` |
+| `writes` (`init_writes`) | — | — | only the fields of `fs` are written |
+
+**`Bitset.bitcurs`** (`Amcc.Gen.Bitcurs`), on a one-word bit set `bs` whose
+word is `s` (`rdP m o f = some (ofN t s)`, `s < 2^W`); the cursor at `cp`
+has the fields `parent`, `bit`. `nextB s k W`: the first bit at or above
+`k` set, `W` when none (`nextB_le`, `nextB_set`, `nextB_least`).
+
+| Theorem | Call | Result | New state |
+| --- | --- | --- | --- |
+| `reset_spec` | `Reset(cp, parent)` | — | `cp.parent = o`, `cp.bit = nextB s 0 W` |
+| `next_spec` | `Next(cp)`, `cp.parent = o`, `cp.bit = j ≤ W` | — | `cp.bit = nextB s (j + 1) W` |
+| `validQ_spec` | `ValidQ(cp)`, `cp.bit = j ≤ W` | `j < W` | unchanged |
+| `access_spec` | `Access(cp)` | `cp.bit` | unchanged |

@@ -1307,3 +1307,35 @@ three unverified links in a chain whose middle is machine-checked.
   (`span_parse_*`, `SetStrptr`). `Get2` is generated for every ctype (`amc`:
   `ssimdb` namespaces only). `Field.Concat` is not generated (it builds a
   heap string). Rejected in a `cfmt` ctype.
+
+### 4.31 `Alias`, `Delptr`, `Ctype.Init`, `Bitset.bitcurs` (card `t6a`)
+
+- `Alias`: the source must be a scalar `Val` (`u8`, `u32`, `u64`, `bool`)
+  of the same ctype and type (`amc` takes any field `AssignExpr` can
+  assign). `ReadStrptrMaybe` exists only where the source has an ssim
+  reader (the owner has a `cfmt`); it is not one of the line's attributes
+  (`amc`'s `ReadFieldMaybe` and its command-line reader accept the alias's
+  name).
+- `Delptr`: `Access` returns `T *` (`amc`: `T&`) and traps 5 when the
+  allocator refuses (`amc`: `FatalErrorExit`); the value starts at `T`'s
+  zero, and a non-zero `dflt:` is still rejected (`amc` constructs
+  `T(dflt)`). `Delete` frees the block with `amcc_free`. No `Init` (a new
+  owner is zero, the pointer `NULL`) and no `Uninit`: AMCC runs no
+  destructors, so deleting or reusing the owner does not free the value —
+  the client calls `Delete` first (`amc`: the owner's destructor does).
+  `T` must be a scalar or a record (`amc`: any `cpptype`).
+- `Ctype.Init`: `<C>_Init(parent)` (the root's: no parameter) writes the
+  non-zero defaults only, and is not called by `Alloc`: rows stay cleared
+  to zero, as every allocation theorem says, and the client calls `Init`
+  after `Alloc` (`amc`'s constructor calls `Init`). Only a `u8`, `u32`,
+  `u64` or `bool` `Val` may have a non-zero `dflt:` (decimal, or `true`);
+  any other is rejected by the reader, as before. The ssim reader still
+  starts an absent attribute at zero, not at its default.
+- `Bitset.bitcurs`: for the one-word bit set only (no array forms yet). The
+  struct holds the owner and the bit (`amc`: the word pointer, the count
+  and the bit); `Next` and `Reset` search with a loop over the word's `W`
+  bits (`amc`: `u64_BitScanForward`); `Access` returns the bit (`amc`:
+  `int&`), `ValidQ` is `bit < W`.
+- `Bitset.ExpandBits`, `AllocBit` are not generated: `amc` emits them only
+  for a `Tary` or counted `Inlary` of words, and AMCC generates neither for
+  an integer element (card `bitset-tary`).

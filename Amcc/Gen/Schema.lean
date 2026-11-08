@@ -21,6 +21,10 @@ import Amcc.Templates.Varlen
 import Amcc.Templates.Fbuf
 import Amcc.Templates.Ssim
 import Amcc.Gen.Fconst
+import Amcc.Gen.Alias
+import Amcc.Gen.Delptr
+import Amcc.Gen.Init
+import Amcc.Gen.Bitcurs
 
 /-!
 # A whole schema into one translation unit
@@ -191,6 +195,8 @@ def generated : Reftype → Bool
   | .Lary => true   -- card `lary`
   | .Bitfld => true   -- card `tier3-small`
   | .Charset => true   -- card `tier4`
+  | .Alias => true   -- card `t6a`
+  | .Delptr => true   -- card `t6a`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -274,6 +280,56 @@ def ccmps (d : Db) : Except String (List Ccmp.Cc) := do
     if !d.ccmps.any (·.ctype == h) then throw s!"dmmeta.chash {h}: generated only with a dmmeta.ccmp"
   d.ccmps.mapM (ccmpOf d)
 
+/-! ### card `t6a`: `Alias` -/
+
+/-- An alias resolved (`Gen/Alias.lean`); the checker has made the source a
+scalar `Val` of the same ctype and type. -/
+def aliasOf (d : Db) (ix : Indexed) : Option Alias.Al := do
+  let (_, x) ← match d.attr? .falias ix.ownerName ix.field.name with
+    | some (.falias c x) => some (c, x)
+    | _ => none
+  let t ← scalarField d ix.ownerName x
+  pure { c := ix.ctx, src := mangle x, t }
+
+/-- Whether an alias has a reader: its owner is read from an ssim line and
+its source is one of the line's fields. -/
+def aliasReads (d : Db) (ix : Indexed) : Bool :=
+  d.cfmts.contains ix.ownerName &&
+    match d.attr? .falias ix.ownerName ix.field.name, d.find? ix.ownerName with
+    | some (.falias _ x), some c =>
+      match c.fields.find? (·.name == x) with
+      | some f => match Templates.Ssim.kindOf d ix.ownerName f with
+        | some (some _) => true
+        | _ => false
+      | none => false
+    | _, _ => false
+
+/-- card `t6a`: a `Delptr` resolved (`Gen/Delptr.lean`): the value's type, a
+scalar or a record. -/
+def delptrOf (d : Db) (ix : Indexed) : Option Delptr.Dp := do
+  let c ← d.find? ix.field.arg
+  pure { c := ix.ctx, t := match c.scalar with
+                            | some t => .scalar t
+                            | none => .strct (mangle c.name) }
+
+/-- card `t6a`: every ctype with a non-zero default, and its `Init`
+(`Gen/Init.lean`): the scalar `Val` fields with one, in declaration order. -/
+def inits (d : Db) : List Init.In :=
+  d.ctypes.filterMap fun c =>
+    let fs := c.fields.filterMap fun f =>
+      match d.dflts.find? (fun (o, x, _) => o == c.name && x == f.name) with
+      | some (_, _, n) =>
+        if f.reftype == .Val then ((d.find? f.arg).bind Ctype.scalar).map fun t => (mangle f.name, t, n) else none
+      | none => none
+    if fs.isEmpty || c.scalar.isSome then none
+    else some { c := { owner := mangle c.name, elem := mangle c.name, fld := "", xf := ""
+                     , glob := if d.root == some c.name then some (rootGlobal c.name) else none }, fs }
+
+/-- Every alias reader, emitted after the readers they call. -/
+def aliasReaders (d : Db) (ixs : List Indexed) : List FunDef :=
+  ixs.filterMap fun ix =>
+    if ix.field.reftype == .Alias && aliasReads d ix then (aliasOf d ix).map Alias.readDef else none
+
 /-- One field's emission, given the final structs (only `Tary` needs them). -/
 def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → Option CSubset.Ident) (ix : Indexed) :
     Except String Emit :=
@@ -322,9 +378,18 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
   | .Charset => match charsetOf d ix with
     | some (_, _, rs) => .ok (Charset.emit c rs)
     | none => .error s!"{ix.ownerName}.{ix.field.name}: Charset without a usable dmmeta.charset"
+  -- card `t6a`
+  | .Alias => match aliasOf d ix with
+    | some a => .ok (Alias.emit a)
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: Alias without a usable dmmeta.falias"
+  | .Delptr => match delptrOf d ix with
+    | some q => .ok (Delptr.emit q)
+    | none => .error s!"{ix.ownerName}.{ix.field.name}: Delptr of an unknown ctype"
   -- card `tier5-triage`: a `Val` here is a bit set (`indexedFields`)
   | .Val => match bitsetOf d ix with
-    | some (b, ms) => .ok (Bitset.emit b ms)
+    -- card `t6a`: and its `bitcurs`
+    | some (b, ms) => let e := Bitset.emit b ms
+      .ok { e with structs := e.structs ++ [Bitcurs.struct b], funs := e.funs ++ Bitcurs.funs b }
     | none => .error s!"{ix.ownerName}.{ix.field.name}: a bit set's word must be an integer field"
   | .Tpool => .ok (Tpool.emit c structs (unxrefOf c.elem))
   -- card `lary`: a pool too; its `RemoveLast` calls `Unxref`
@@ -553,6 +618,8 @@ def genSchema (d0 : Db) : Except String Program := do
         ++ ssim
         ++ fcs.flatMap Fconst.defs   -- card `t5a`
         ++ T5b.funs full   -- card `t5b`
+        ++ aliasReaders full ixs   -- card `t6a`
+        ++ (inits full).map Init.initDef   -- card `t6a`
     , consts := fcs.flatMap Fconst.consts }
   -- card `t5a`: a constant's name is no other C name
   let cnames := p.consts.map (·.name)
