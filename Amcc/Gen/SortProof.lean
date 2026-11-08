@@ -617,4 +617,155 @@ theorem sortedQ_spec {u : Bool} (hlk : lookupFun p (s.c.fn "SortedQ") = .ok (sor
   obtain ⟨rfl, rfl⟩ := h2
   exact h1
 
+/-! ## `Swap`, `Rotleft` -/
+
+/-- Three distinct elements rotated left is two exchanges, so a permutation. -/
+theorem rot_perm (A : List Path) {i j k : Nat} (hi : i < A.length) (hj : j < A.length) (hk : k < A.length)
+    (hij : i ≠ j) (hjk : j ≠ k) (hik : i ≠ k) :
+    (((A.set i A[j]).set j A[k]).set k A[i]).Perm A := by
+  let B := (A.set i A[j]).set j A[i]
+  have hB : B.length = A.length := by simp [B]
+  have hBk : B[k]'(by rw [hB]; exact hk) = A[k] := by
+    simp only [B]; rw [List.getElem_set_ne hjk, List.getElem_set_ne hik]
+  have hBj : B[j]'(by rw [hB]; exact hj) = A[i] := by simp [B]
+  have e : ((A.set i A[j]).set j A[k]).set k A[i] = (B.set j B[k]).set k B[j] := by
+    rw [hBk, hBj]; simp only [B, List.set_set]
+  rw [e]
+  exact (List.set_set_perm (by rw [hB]; exact hj) (by rw [hB]; exact hk)).trans (List.set_set_perm hi hj)
+
+/-- The frame of `Swap`/`Rotleft`. -/
+theorem idx_frame {u : Bool} {m : Mem} {o : Path} {A : List Path} (hown : OwnerAt s.c o)
+    (hr : ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m o A) {op : String} {ps : List (Ident × ValTy)}
+    {vs : List Value} {body : List Stmt} (hm : stmtMentions "parent" (blk body) = true) (hl : ps.length = vs.length) :
+    buildFrame m (s.c.fnP op ps none [Ptrary.arrL s.c "_a", ptrL "_t" s.c.elem] body) (argsV s.c o ++ vs) =
+      .ok (frameOfV s.c o ps vs [Ptrary.arrL s.c "_a", ptrL "_t" s.c.elem]) :=
+  frame_fnPV (c := s.c) hown (PtraryC.Pa.rep_glob { c := s.c, uniq := u } hr hown) hm
+    (by intro ld hld; simp [Ptrary.arrL, ptrL, nul] at hld; rcases hld with rfl | rfl <;> exact Or.inr ⟨_, rfl⟩) hl
+
+/-- **`Swap(i, j)`** (`i`, `j` within the array): elements `i` and `j`
+exchanged; only the block is written. -/
+theorem swap_spec {u : Bool} (hlk : lookupFun p (s.c.fn "Swap") = .ok (swapDef s))
+    {m : Mem} {o : Path} {A : List Path} (hown : OwnerAt s.c o)
+    (hr : ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m o A) {i j : Nat} (hi : i < A.length) (hj : j < A.length)
+    (d : Nat) :
+    ∃ m', callAt p d m (s.c.fn "Swap") (argsV s.c o ++ [.u32 (UInt32.ofNat i), .u32 (UInt32.ofNat j)]) = .ok (m', none) ∧
+      ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m' o ((A.set i A[j]).set j A[i]) ∧
+      PWrites (({ c := s.c, uniq := u } : PtraryC.Pa).blkW m o) m m' := by
+  let t : PtraryC.Pa := { c := s.c, uniq := u }
+  have hr' := hr
+  obtain ⟨mx, hn, hx, hc, hle, h30, hu⟩ := hr'
+  rcases hc with ⟨h0, -⟩ | ⟨hpos, b, hE, hArr, hob⟩
+  · omega
+  obtain ⟨vs, hbM, hvl, -, hlA, hel⟩ := arr_vs hArr
+  have hfr := idx_frame hown hr (op := "Swap") (ps := [("i", .scalar .u32), ("j", .scalar .u32)])
+    (vs := [.u32 (UInt32.ofNat i), .u32 (UInt32.ofNat j)])
+    (body := [ set (lv "_a") (s.c.rpf "elems"), set (lv "_t") (.rd (at_ "_a" "i"))
+      , set (at_ "_a" "i") (.rd (at_ "_a" "j")), set (at_ "_a" "j") (rv "_t") ]) rfl rfl
+  let F := frameOfV s.c o [("i", .scalar .u32), ("j", .scalar .u32)] [.u32 (UInt32.ofNat i), .u32 (UInt32.ofNat j)]
+    [Ptrary.arrL s.c "_a", ptrL "_t" s.c.elem]
+  have fp : F.get? "parent" = some (.ptr o) := by simp only [F]; pa_get hown
+  have fi : F.get? "i" = some (.u32 (UInt32.ofNat i)) := by simp only [F]; pa_get hown
+  have fj : F.get? "j" = some (.u32 (UInt32.ofNat j)) := by simp only [F]; pa_get hown
+  have fa : (F.get? "_a").isSome := by simp only [F]; pa_get hown
+  have ft : (F.get? "_t").isSome := by simp only [F]; pa_get hown
+  have hi32 : i < 2 ^ 32 := by omega
+  have hj32 : j < 2 ^ 32 := by omega
+  obtain ⟨m', r, h1, h2⟩ := callAt_ex (d := d)
+    (R := fun m' r => r = none ∧ t.Rep m' o ((A.set i A[j]).set j A[i]) ∧ PWrites (t.blkW m o) m m') hlk hfr rfl (by
+      refine s_var fa (ev_pq fp hE) ?_
+      have ga : (F.set "_a" (.ptr ⟨.blk b, []⟩)).get? "_a" = some (.ptr ⟨.blk b, []⟩) := gss fa
+      refine s_var (by rw [Env.isSome_get?_set]; exact ft)
+        (ev_idx ga (by rw [Env.get?_set_ne _ (by decide)]; exact fi) hbM (by rw [toNat_ofNat hi32]; exact hel i hi)) ?_
+      generalize hl : (F.set "_a" (.ptr ⟨.blk b, []⟩)).set "_t" (.ptr A[i]) = loc
+      have la : loc.get? "_a" = some (.ptr ⟨.blk b, []⟩) := by rw [← hl, Env.get?_set_ne _ (by decide)]; exact ga
+      have li : loc.get? "i" = some (.u32 (UInt32.ofNat i)) := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact fi
+      have lj : loc.get? "j" = some (.u32 (UInt32.ofNat j)) := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact fj
+      have lt' : loc.get? "_t" = some (.ptr A[i]) := by rw [← hl]; exact gss (by rw [Env.isSome_get?_set]; exact ft)
+      refine ex_cons (x_set_idx la li hbM (by rw [toNat_ofNat hi32]; omega)
+        (ev_idx la lj hbM (by rw [toNat_ofNat hj32]; exact hel j hj))) ?_
+      rw [toNat_ofNat hi32]
+      obtain ⟨hA1, hpw1⟩ := inv_set hArr (PWrites.refl _ _) hbM hi A[j]
+      have hb1 : (wrA m b vs i (.ptr A[j])).hp.get? b = some (.arr (vs.set i (.ptr A[j]))) := by
+        rw [← ThashC.readMem_root]; exact BheapC.Bh.readMem_wrA_self (by rw [ThashC.readMem_root]; exact hbM) _ _
+      refine ex_cons (x_set_idx la lj hb1 (by rw [toNat_ofNat hj32, List.length_set]; omega) (ev_var lt')) ?_
+      rw [toNat_ofNat hj32]
+      obtain ⟨hA2, hpw2⟩ := inv_set hA1 hpw1 hb1 (by rw [List.length_set]; exact hj) A[i]
+      exact ex_nil ⟨rfl, rep_mk hn hx hE hpos hob hle h30 hu hArr hA2 (List.set_set_perm hi hj) hpw2,
+        PWrites.mono (fun w hw => blkW_of hE hw) hpw2⟩)
+  obtain ⟨rfl, h3, h4⟩ := h2
+  exact ⟨m', h1, h3, h4⟩
+
+/-- **`Rotleft(i, j, k)`** (three distinct elements of the array): elements
+`i`, `j`, `k` take the values of `j`, `k`, `i`; only the block is written. -/
+theorem rotleft_spec {u : Bool} (hlk : lookupFun p (s.c.fn "Rotleft") = .ok (rotleftDef s))
+    {m : Mem} {o : Path} {A : List Path} (hown : OwnerAt s.c o)
+    (hr : ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m o A) {i j k : Nat} (hi : i < A.length) (hj : j < A.length)
+    (hk : k < A.length) (hij : i ≠ j) (hjk : j ≠ k) (hik : i ≠ k) (d : Nat) :
+    ∃ m', callAt p d m (s.c.fn "Rotleft")
+        (argsV s.c o ++ [.u32 (UInt32.ofNat i), .u32 (UInt32.ofNat j), .u32 (UInt32.ofNat k)]) = .ok (m', none) ∧
+      ({ c := s.c, uniq := u } : PtraryC.Pa).Rep m' o (((A.set i A[j]).set j A[k]).set k A[i]) ∧
+      PWrites (({ c := s.c, uniq := u } : PtraryC.Pa).blkW m o) m m' := by
+  let t : PtraryC.Pa := { c := s.c, uniq := u }
+  have hr' := hr
+  obtain ⟨mx, hn, hx, hc, hle, h30, hu⟩ := hr'
+  rcases hc with ⟨h0, -⟩ | ⟨hpos, b, hE, hArr, hob⟩
+  · omega
+  obtain ⟨vs, hbM, hvl, -, hlA, hel⟩ := arr_vs hArr
+  have hfr := idx_frame hown hr (op := "Rotleft") (ps := [("i", .scalar .u32), ("j", .scalar .u32), ("k", .scalar .u32)])
+    (vs := [.u32 (UInt32.ofNat i), .u32 (UInt32.ofNat j), .u32 (UInt32.ofNat k)])
+    (body := [ set (lv "_a") (s.c.rpf "elems"), set (lv "_t") (.rd (at_ "_a" "i"))
+      , set (at_ "_a" "i") (.rd (at_ "_a" "j")), set (at_ "_a" "j") (.rd (at_ "_a" "k"))
+      , set (at_ "_a" "k") (rv "_t") ]) rfl rfl
+  let F := frameOfV s.c o [("i", .scalar .u32), ("j", .scalar .u32), ("k", .scalar .u32)]
+    [.u32 (UInt32.ofNat i), .u32 (UInt32.ofNat j), .u32 (UInt32.ofNat k)] [Ptrary.arrL s.c "_a", ptrL "_t" s.c.elem]
+  have fp : F.get? "parent" = some (.ptr o) := by simp only [F]; pa_get hown
+  have fi : F.get? "i" = some (.u32 (UInt32.ofNat i)) := by simp only [F]; pa_get hown
+  have fj : F.get? "j" = some (.u32 (UInt32.ofNat j)) := by simp only [F]; pa_get hown
+  have fk : F.get? "k" = some (.u32 (UInt32.ofNat k)) := by simp only [F]; pa_get hown
+  have fa : (F.get? "_a").isSome := by simp only [F]; pa_get hown
+  have ft : (F.get? "_t").isSome := by simp only [F]; pa_get hown
+  have hi32 : i < 2 ^ 32 := by omega
+  have hj32 : j < 2 ^ 32 := by omega
+  have hk32 : k < 2 ^ 32 := by omega
+  obtain ⟨m', r, h1, h2⟩ := callAt_ex (d := d)
+    (R := fun m' r => r = none ∧ t.Rep m' o (((A.set i A[j]).set j A[k]).set k A[i]) ∧ PWrites (t.blkW m o) m m')
+    hlk hfr rfl (by
+      refine s_var fa (ev_pq fp hE) ?_
+      have ga : (F.set "_a" (.ptr ⟨.blk b, []⟩)).get? "_a" = some (.ptr ⟨.blk b, []⟩) := gss fa
+      refine s_var (by rw [Env.isSome_get?_set]; exact ft)
+        (ev_idx ga (by rw [Env.get?_set_ne _ (by decide)]; exact fi) hbM (by rw [toNat_ofNat hi32]; exact hel i hi)) ?_
+      generalize hl : (F.set "_a" (.ptr ⟨.blk b, []⟩)).set "_t" (.ptr A[i]) = loc
+      have la : loc.get? "_a" = some (.ptr ⟨.blk b, []⟩) := by rw [← hl, Env.get?_set_ne _ (by decide)]; exact ga
+      have li : loc.get? "i" = some (.u32 (UInt32.ofNat i)) := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact fi
+      have lj : loc.get? "j" = some (.u32 (UInt32.ofNat j)) := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact fj
+      have lk : loc.get? "k" = some (.u32 (UInt32.ofNat k)) := by
+        rw [← hl, Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact fk
+      have lt' : loc.get? "_t" = some (.ptr A[i]) := by rw [← hl]; exact gss (by rw [Env.isSome_get?_set]; exact ft)
+      refine ex_cons (x_set_idx la li hbM (by rw [toNat_ofNat hi32]; omega)
+        (ev_idx la lj hbM (by rw [toNat_ofNat hj32]; exact hel j hj))) ?_
+      rw [toNat_ofNat hi32]
+      obtain ⟨hA1, hpw1⟩ := inv_set hArr (PWrites.refl _ _) hbM hi A[j]
+      have hb1 : (wrA m b vs i (.ptr A[j])).hp.get? b = some (.arr (vs.set i (.ptr A[j]))) := by
+        rw [← ThashC.readMem_root]; exact BheapC.Bh.readMem_wrA_self (by rw [ThashC.readMem_root]; exact hbM) _ _
+      have hk1 : (vs.set i (.ptr A[j]))[(UInt32.ofNat k).toNat]? = some (.ptr A[k]) := by
+        rw [toNat_ofNat hk32, List.getElem?_set_ne hik]; exact hel k hk
+      refine ex_cons (x_set_idx la lj hb1 (by rw [toNat_ofNat hj32, List.length_set]; omega) (ev_idx la lk hb1 hk1)) ?_
+      rw [toNat_ofNat hj32]
+      obtain ⟨hA2, hpw2⟩ := inv_set hA1 hpw1 hb1 (by rw [List.length_set]; exact hj) A[k]
+      have hb2 : (wrA (wrA m b vs i (.ptr A[j])) b (vs.set i (.ptr A[j])) j (.ptr A[k])).hp.get? b =
+          some (.arr ((vs.set i (.ptr A[j])).set j (.ptr A[k]))) := by
+        rw [← ThashC.readMem_root]; exact BheapC.Bh.readMem_wrA_self (by rw [ThashC.readMem_root]; exact hb1) _ _
+      refine ex_cons (x_set_idx la lk hb2 (by rw [toNat_ofNat hk32, List.length_set, List.length_set]; omega)
+        (ev_var lt')) ?_
+      rw [toNat_ofNat hk32]
+      obtain ⟨hA3, hpw3⟩ := inv_set hA2 hpw2 hb2 (by rw [List.length_set, List.length_set]; exact hk) A[i]
+      exact ex_nil ⟨rfl, rep_mk hn hx hE hpos hob hle h30 hu hArr hA3 (rot_perm A hi hj hk hij hjk hik) hpw3,
+        PWrites.mono (fun w hw => blkW_of hE hw) hpw3⟩)
+  obtain ⟨rfl, h3, h4⟩ := h2
+  exact ⟨m', h1, h3, h4⟩
+
 end Amcc.Gen.Sort
