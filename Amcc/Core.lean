@@ -122,7 +122,7 @@ import Amcc.Gen.Fconst
 import Amcc.Gen.FconstProof
 -- card `t6c`
 import Amcc.Gen.MsgsProof
-import Amcc.Gen.Kafka
+import Amcc.Gen.KafkaProof
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`

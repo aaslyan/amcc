@@ -88,9 +88,11 @@ def verE (lo : Nat) (hi : Option Nat) : Expr :=
   | lo, none => le (u32l lo) (rv "version")
   | lo, some h => land (le (u32l lo) (rv "version")) (le (rv "version") (u32l h))
 
+/-- `_n += wd` when the version has the field. -/
+def sizeS (f : Kf) : Stmt := when (verE f.lo f.hi) [set (lv "_n") (add (rv "_n") (u32l (wd f.ty)))]
+
 /-- `_n`: the number of bytes of the version's encoding. -/
-def sizeSS : List Stmt :=
-  k.fs.map (fun f => when (verE f.lo f.hi) [set (lv "_n") (add (rv "_n") (u32l (wd f.ty)))])
+def sizeSS : List Stmt := k.fs.map sizeS
 
 /-- Byte `j` (from the least significant) of the field. -/
 def byteE (f : Kf) (j : Nat) : Expr :=
