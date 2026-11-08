@@ -1,0 +1,27 @@
+dmmeta.ctype  ctype:Db    comment:"Root: aliases under the root, a pool of options"
+dmmeta.ctype  ctype:Opt   comment:"Options read from one line, with short aliases"
+dmmeta.ctype  ctype:Box   comment:"A value owned through a pointer"
+
+dmmeta.field  field:Db.verbose    arg:u8    reftype:Val    comment:"Verbosity"
+dmmeta.field  field:Db.v          arg:u8    reftype:Alias  comment:"Alias for verbose"
+dmmeta.field  field:Db.opt_pool   arg:Opt   reftype:Tpool  comment:"Options"
+dmmeta.field  field:Db.cfg        arg:u32   reftype:Delptr  comment:"A count, allocated on first use"
+
+dmmeta.field  field:Opt.name      arg:char  reftype:Smallstr  comment:"A name (rpascal, 8)"
+dmmeta.field  field:Opt.debug     arg:u32   reftype:Val    comment:"Debug level"
+dmmeta.field  field:Opt.help      arg:bool  reftype:Val    comment:"Print help"
+dmmeta.field  field:Opt.limit     arg:u64   reftype:Val    comment:"A limit"
+dmmeta.field  field:Opt.d         arg:u32   reftype:Alias  comment:"Alias for debug"
+dmmeta.field  field:Opt.h         arg:bool  reftype:Alias  comment:"Alias for help"
+dmmeta.field  field:Opt.box       arg:Box   reftype:Delptr  comment:"A row owned by the option"
+
+dmmeta.field  field:Box.a         arg:u64   reftype:Val    comment:""
+dmmeta.field  field:Box.b         arg:u8    reftype:Val    comment:""
+
+dmmeta.falias  field:Db.v   srcfield:Db.verbose  comment:""
+dmmeta.falias  field:Opt.d  srcfield:Opt.debug   comment:""
+dmmeta.falias  field:Opt.h  srcfield:Opt.help    comment:""
+
+dmmeta.smallstr  field:Opt.name  length:8  strtype:rpascal  pad:"'0'"  strict:N
+dmmeta.cfmt  cfmt:Opt.String  printfmt:Tuple  read:Y  print:Y  sep:""  genop:Y  comment:""
+amcc.root  ctype:Db  comment:""

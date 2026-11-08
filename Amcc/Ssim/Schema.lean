@@ -273,6 +273,14 @@ def attrHeads : List AttrHead :=
         .ok (.fsort (← need t "sorttype") c f)
     , write := fun a => match a with
         | .fsort ty c f => [⟨"sorttype", ty⟩, ⟨"sortfld", qual c f⟩]
+        | _ => [] }
+  -- card `t6a`
+  , { head := "dmmeta.falias", tag := .falias
+    , read := fun t => do
+        let (c, f) ← splitQual (← need t "srcfield")
+        .ok (.falias c f)
+    , write := fun a => match a with
+        | .falias c f => [⟨"srcfield", qual c f⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the

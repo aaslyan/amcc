@@ -318,6 +318,8 @@ inductive AttrTag where
   | pmaskfld
   /-- `dmmeta.fsort` — an array field gets sort functions by a field of its element (card `t5c`). -/
   | fsort
+  /-- `dmmeta.falias` — an `Alias` field names another field of its ctype (card `t6a`). -/
+  | falias
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -343,6 +345,7 @@ def AttrTag.name : AttrTag → String
   | fbitset  => "fbitset"
   | pmaskfld => "pmaskfld"
   | fsort    => "fsort"
+  | falias   => "falias"   -- card `t6a`
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -404,6 +407,8 @@ inductive AttrData where
   | pmaskfld (filterPrint : Bool)
   /-- `sorttype:` as written, and `sortfld:` split (card `t5c`). -/
   | fsort    (sorttype : String) (ctype field : Ident)
+  /-- `srcfield:` split (card `t6a`). -/
+  | falias   (ctype field : Ident)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -422,6 +427,7 @@ def AttrData.tag : AttrData → AttrTag
   | .fbitset     => .fbitset
   | .pmaskfld .. => .pmaskfld
   | .fsort ..    => .fsort
+  | .falias ..   => .falias   -- card `t6a`
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -448,6 +454,8 @@ def Reftype.needsAttr : Reftype → Option AttrTag
   | .Bitfld   => some .bitfld
   -- card `tier4`
   | .Charset  => some .charset
+  -- card `t6a`
+  | .Alias    => some .falias
   | _         => none
 
 /-- card `t5c`: a `dmmeta.ccmp` record — `ctype` gets `Cmp` and `Eq`; with
@@ -916,6 +924,8 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   | .fsort ty _ _ =>
       if ty == "InsertionSort" || ty == "HeapSort" || ty == "QuickSort" then []
       else [s!"{owner}.{fname}: fsort sorttype {ty} is not InsertionSort, HeapSort or QuickSort"]
+  -- card `t6a`: the source by `checkRecords`
+  | .falias .. => []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1221,6 +1231,8 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .pmaskfld, r => r == .Val
   -- card `t5c`: an array of pointers (a `Tary` of rows is a follow-up)
   | .fsort, r => r == .Ptrary
+  -- card `t6a`
+  | .falias, r => r == .Alias
 
 /-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
 def bitfldBits : CSubset.ScalarTy → Nat
@@ -1355,6 +1367,14 @@ def checkRecord (d : Db) (a : Attr) : List String :=
             | some _ => []
             | none => [s!"{loc}: sort field {c}.{x} is not a scalar field"])
         ++ (if d.ptraryHeap a.ctype a.field then [s!"{loc}: a heap-like Ptrary is not sorted"] else [])
+      -- card `t6a`: the source a scalar `Val` of the same ctype and the same type
+      | .falias c x =>
+        (if c == a.ctype then [] else [s!"{loc}: srcfield {c}.{x} is not a field of {a.ctype}"])
+        ++ (match d.field? c x with
+            | some g =>
+              if g.reftype == .Val && g.arg == f.arg && g.arg != "i64" && ((d.find? g.arg).bind Ctype.scalar).isSome then []
+              else [s!"{loc}: srcfield {c}.{x} is not a u8, u32, u64 or bool Val of the alias's type {f.arg}"]
+            | none => [s!"{loc}: srcfield {c}.{x}: no such field"])
 
 /-- Every record against the schema, and no field described twice by one
 table. -/

@@ -120,6 +120,10 @@ import Amcc.Gen.SsimProof
 import Amcc.Gen.SsimPrint
 import Amcc.Gen.Fconst
 import Amcc.Gen.FconstProof
+import Amcc.Gen.Alias
+import Amcc.Gen.AliasProof
+import Amcc.Gen.Delptr
+import Amcc.Gen.DelptrProof
 import Amcc.Gen.SmallstrStrptr
 import Amcc.Gen.SmallstrStrptrChecks
 -- card `varlen`
