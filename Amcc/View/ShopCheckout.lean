@@ -286,7 +286,7 @@ theorem Storefront_ord_pool_Delete_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 def checkCartBody : List Stmt :=
   [ .call (some "prod") "Storefront_ind_prod_Find" [.rd (.fld (.deref "it") "prod_id")]
-  , .cond (.bin .eq (.rd (.var "prod")) (.null (.ptr (.strct "Product"))))
+  , .cond (.bin .eq (.rd (.var "prod")) (.null (.strct "Product")))
       (.assign (.var "ok") (.lit (.bool false)))
       (.cond (.bin .lt (.rd (.fld (.deref "prod") "stock")) (.rd (.fld (.deref "it") "qty")))
         (.assign (.var "ok") (.lit (.bool false))) .skip) ]
@@ -296,13 +296,13 @@ def checkCartDef : FunDef :=
     ret := some (.scalar .bool)
     locals :=
       [ ⟨"ok", .scalar .bool, .lit (.bool true)⟩
-      , ⟨"it", .ptr (.strct "CartItem"), .null (.ptr (.strct "CartItem"))⟩
-      , ⟨"prod", .ptr (.strct "Product"), .null (.ptr (.strct "Product"))⟩
+      , ⟨"it", .ptr (.strct "CartItem"), .null (.strct "CartItem")⟩
+      , ⟨"prod", .ptr (.strct "Product"), .null (.strct "Product")⟩
       , ⟨"i", .scalar .u32, .lit (.u32 0)⟩ ]
     body := .block
       [ .call (some "it") "Customer_zd_cart_First" [.rd (.var "cust")]
       , .forW "i" (.lit (2 ^ 29))
-          (.bin .ne (.rd (.var "it")) (.null (.ptr (.strct "CartItem"))))
+          (.bin .ne (.rd (.var "it")) (.null (.strct "CartItem")))
           (.block [ .cond (.rd (.var "ok")) (.block checkCartBody) .skip
                   , .call (some "it") "Customer_zd_cart_Next" [.rd (.var "it")] ])
       , .ret (some (.rd (.var "ok"))) ] }
@@ -321,7 +321,7 @@ theorem Shop_CheckCart_spec {q : Program} (hE : ExtOf program q)
   refine vexr_cursor_while hE (d := d) (B := 2 ^ 29)
     (llist_ix_nodup (k := i_Customer_zd_cart) ⟨cust, hcust, rfl⟩ (fun _ _ _ _ h => h) hA)
     hlen (cartItemOk s) env "ok" "it" "i" "Customer_zd_cart_Next"
-    (.ptr (.strct "CartItem")) (.lit (2 ^ 29)) checkCartBody .null (.u32 0)
+    (.strct "CartItem") (.lit (2 ^ 29)) checkCartBody .null (.u32 0)
     (fun _ _ => rfl) (fun ci hci _ hA0 => Customer_zd_cart_Next_spec hA0 hcust hci (d + 1))
     (fun ci hci prV iV => ?_)
   have hci_live : ci ∈ s.live p_CartItem :=
@@ -364,26 +364,26 @@ def placeOrderDef : FunDef :=
     params := [("cust_id", .scalar .u64), ("prod_id", .scalar .u64),
                ("ord_id", .scalar .u64), ("qty", .scalar .u64)]
     locals :=
-      [ ⟨"cust", .ptr (.strct "Customer"), .null (.ptr (.strct "Customer"))⟩
-      , ⟨"prod", .ptr (.strct "Product"), .null (.ptr (.strct "Product"))⟩
-      , ⟨"ord", .ptr (.strct "ShopOrder"), .null (.ptr (.strct "ShopOrder"))⟩
+      [ ⟨"cust", .ptr (.strct "Customer"), .null (.strct "Customer")⟩
+      , ⟨"prod", .ptr (.strct "Product"), .null (.strct "Product")⟩
+      , ⟨"ord", .ptr (.strct "ShopOrder"), .null (.strct "ShopOrder")⟩
       , ⟨"total", .scalar .u64, .lit (.u64 0)⟩ ]
     body := .block
       [ .call (some "cust") "Storefront_ind_cust_Find" [.rd (.var "cust_id")]
-      , .cond (.bin .eq (.rd (.var "cust")) (.null (.ptr (.strct "Customer"))))
-          (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip
+      , .cond (.bin .eq (.rd (.var "cust")) (.null (.strct "Customer")))
+          (.ret (some (.null (.strct "ShopOrder")))) .skip
       , .call (some "prod") "Storefront_ind_prod_Find" [.rd (.var "prod_id")]
-      , .cond (.bin .eq (.rd (.var "prod")) (.null (.ptr (.strct "Product"))))
-          (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip
+      , .cond (.bin .eq (.rd (.var "prod")) (.null (.strct "Product")))
+          (.ret (some (.null (.strct "ShopOrder")))) .skip
       , .cond (.bin .lt (.rd (.fld (.deref "prod") "stock")) (.rd (.var "qty")))
-          (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip
+          (.ret (some (.null (.strct "ShopOrder")))) .skip
       , .cond (.bin .ne (.rd (.var "qty")) (.lit (.u64 0)))
           (.cond (.bin .lt (.bin .div (.lit (.u64 0xFFFFFFFFFFFFFFFF)) (.rd (.var "qty")))
               (.rd (.fld (.deref "prod") "price")))
-            (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip) .skip
+            (.ret (some (.null (.strct "ShopOrder")))) .skip) .skip
       , .assign (.var "total") (.bin .mul (.rd (.fld (.deref "prod") "price")) (.rd (.var "qty")))
       , .cond (.bin .lt (.rd (.fld (.deref "cust") "balance")) (.rd (.var "total")))
-          (.ret (some (.null (.ptr (.strct "ShopOrder"))))) .skip
+          (.ret (some (.null (.strct "ShopOrder")))) .skip
       , .assign (.fld (.deref "prod") "stock")
           (.bin .sub (.rd (.fld (.deref "prod") "stock")) (.rd (.var "qty")))
       , .assign (.fld (.deref "cust") "balance")
@@ -531,12 +531,12 @@ def cancelOrderDef : FunDef :=
   { name := "Shop_CancelOrder", ret := some (.scalar .bool)
     params := [("cust", .ptr (.strct "Customer")), ("ord", .ptr (.strct "ShopOrder"))]
     locals :=
-      [ ⟨"prod", .ptr (.strct "Product"), .null (.ptr (.strct "Product"))⟩
+      [ ⟨"prod", .ptr (.strct "Product"), .null (.strct "Product")⟩
       , ⟨"new_stock", .scalar .u64, .lit (.u64 0)⟩
       , ⟨"new_bal", .scalar .u64, .lit (.u64 0)⟩ ]
     body := .block
       [ .call (some "prod") "Storefront_ind_prod_Find" [.rd (.fld (.deref "ord") "prod_id")]
-      , .cond (.bin .eq (.rd (.var "prod")) (.null (.ptr (.strct "Product"))))
+      , .cond (.bin .eq (.rd (.var "prod")) (.null (.strct "Product")))
           (.ret (some (.lit (.bool false)))) .skip
       , .assign (.var "new_stock")
           (.bin .add (.rd (.fld (.deref "prod") "stock")) (.rd (.fld (.deref "ord") "qty")))
