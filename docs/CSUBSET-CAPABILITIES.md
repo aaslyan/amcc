@@ -20,7 +20,7 @@ list with a `file:line:col` message.
 | **heap** | allocation and free (`malloc`/`free` shape) through the verified allocator; refusal handled (`NULL`) |
 | **operators** | `+ - * / %`, `& | ^ ~`, `>>`, `== != < <=` (and `> >=` via `c2cs`), `&& || !`, casts between the integer types, `c ? a : b` |
 | **statements** | assignment, `if`/`else`, blocks, `return`, function calls (as statements: `x = f(…);` or `f(…);`) |
-| **loops** | `for (i = 0; i < n; ++i)` with `n` fixed at entry; the same with an extra guard (`&& cond`), which covers "walk until NULL" |
+| **loops** | `for (i = 0; i < n; ++i)` with `n` fixed at entry; the same with an extra guard (`&& cond`), which covers "walk until NULL"; a cursor walk bounded by the index's count field, provable on the database (`Amcc/View/Count.lean`: `veval_cnt`, `vexr_walk`) |
 | **functions** | parameters and locals of scalar or pointer type; one return value; no recursion (callees are defined first) |
 | **outside world** | host calls (`me_emit`-style callbacks: recorded on a trace, no heap effect); `trap(code)` to stop |
 | **data structures** | everything AMCC generates from a schema: pools, lists, red-black trees, hash tables (unique), heaps, arrays, inline arrays, up-pointers, `rpascal` strings (Init, N, Max, Add), with proofs |
