@@ -17,6 +17,8 @@ import Amcc.Generated.ManyModel
 import Amcc.Generated.ShopModel
 import Amcc.View.Tactic
 import Amcc.View.ShopCheckout
+import Amcc.View.Count
+import Amcc.View.ShopCursor
 import Amcc.View.Span
 import Amcc.View.SpanCount
 import Amcc.View.SpanLib
