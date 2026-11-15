@@ -23,10 +23,20 @@ import Amcc.View.ShopCheckout
         return n;
     }
 
+    uint32_t Shop_CountProducts(void) {
+        uint32_t n = 0;
+        for (struct Product *p = Storefront_rb_prod_First(); p != NULL;
+             p = Storefront_rb_prod_Next(p))
+            n++;
+        return n;
+    }
+
 The terms below are what a front end reads them into (the exchange's `c2cs`):
-each walk bounded by the list's count (`cust->zd_cart_n`). `Amcc/View/Count.lean`
-proves them: `Shop_CheckCart_Cursor` computes what `Shop_CheckCart` does
-(`checkCartList`), and `Shop_CountOrders` the length of the customer's orders.
+each walk bounded by the container's count (`cust->zd_cart_n`, or
+`g_Storefront.rb_prod_n` for the price tree the root owns). With the rules of
+`Amcc/View/Count.lean`: `Shop_CheckCart_Cursor` computes what `Shop_CheckCart`
+does (`checkCartList`), `Shop_CountOrders` the number of the customer's orders,
+`Shop_CountProducts` the number of products on the price tree.
 -/
 
 namespace Generated.shop
@@ -188,6 +198,64 @@ theorem Shop_CheckCart_Cursor_spec {q : Program} (hE : ExtOf program q)
         simp [checkCartCursorFrame, Env.set, htake, cartItemOk, hfind, u64_le_eq_not_lt, hlt]
   · rintro _ ⟨iV, prV, rfl⟩
     rw [List.take_length]
+    exact vexr_ret (veval_var rfl) rfl
+
+/-! ## `Shop_CountProducts`: a walk over a tree the root owns -/
+
+def countProductsDef : FunDef :=
+  { name := "Shop_CountProducts",
+    params := [],
+    ret := (some (.scalar .u32)),
+    locals := [{ name := "n", ty := (.scalar .u32), init := (.lit (.u32 0)) },
+               { name := "p", ty := (.ptr (.strct "Product")), init := (.null (.strct "Product")) },
+               { name := "_n", ty := (.scalar .u32), init := (.lit (.u32 0)) },
+               { name := "_i", ty := (.scalar .u32), init := (.lit (.u32 0)) }],
+    body := (.block [
+      (.call (some "p") "Storefront_rb_prod_First" []),
+      (.assign (.var "_n") (.rd (.fld (.glob "g_Storefront") "rb_prod_n"))),
+      (.forW "_i" (.var "_n") (.bin .ne (.rd (.var "p")) (.null (.strct "Product")))
+        (.block [
+          (.assign (.var "n") (.bin .add (.rd (.var "n")) (.lit (.u32 1)))),
+          (.call (some "p") "Storefront_rb_prod_Next" [(.rd (.var "p"))])])),
+      (.ret (some (.rd (.var "n"))))]) }
+
+/-- The frame of `Shop_CountProducts`: its locals. -/
+def countProductsFrame (nV pV cV iV : Value) : Env := [("n", nV), ("p", pV), ("_n", cV), ("_i", iV)]
+
+/-- **`Shop_CountProducts` returns the number of products on the price tree.** -/
+theorem Shop_CountProducts_spec {q : Program} (hE : ExtOf program q)
+    (hlk : lookupFun q "Shop_CountProducts" = .ok countProductsDef)
+    {m : Mem} {s : Db} (hA : view.Abs m s)
+    (hlen : (ix_Storefront_rb_prod s).length < 2 ^ 32) (d : Nat) :
+    callAt q (d + 2) m "Shop_CountProducts" [] =
+      .ok (m, some (.u32 (UInt32.ofNat (ix_Storefront_rb_prod s).length))) := by
+  have hnd : (ix_Storefront_rb_prod s).Nodup :=
+    rbtree_ix_nodup (k := i_Storefront_rb_prod) (o := .glob view.g) rfl (t := tr_Storefront_rb_prod)
+      (fun _ _ _ _ h => h.1) hA
+  refine vcallR hlk (fr := countProductsFrame (.u32 0) .null (.u32 0) (.u32 0)) (fun _ => rfl) rfl ?_ hA
+  vcall_read hE (fun _ hA0 => Storefront_rb_prod_First_spec hA0 (d + 1))
+  refine vexr_svar rfl (veval_cnt_root (k := i_Storefront_rb_prod) rfl rfl) ?_
+  refine vexr_walk hE (d := d + 1) (B := (ix_Storefront_rb_prod s).length) hnd (Nat.le_refl _)
+    "p" "_i" "Storefront_rb_prod_Next" (.strct "Product") (.var "_n")
+    [.assign (.var "n") (.bin .add (.rd (.var "n")) (.lit (.u32 1)))]
+    (fun i loc => ∃ iV, loc = countProductsFrame (.u32 (UInt32.ofNat i))
+      (encR ((ix_Storefront_rb_prod s).drop i).head?)
+      (.u32 (UInt32.ofNat (ix_Storefront_rb_prod s).length)) iV)
+    (fun _ _ => by
+      have hl' : (s.ix i_Storefront_rb_prod (Obj.glob view.g)).length < 4294967296 := hlen
+      simp [evalIndex, Mem.toStore, Store.getLocal, countProductsFrame, Env.set, Env.get?, hl',
+        ix_Storefront_rb_prod])
+    ⟨.u32 0, rfl⟩
+    (by rintro i _ ⟨iV, rfl⟩; rfl)
+    (by rintro i _ v ⟨iV, rfl⟩; exact ⟨v, rfl⟩)
+    (fun ci hci _ hA0 => Storefront_rb_prod_Next_spec hA0 hci (d + 1))
+    ?_ ?_
+  · rintro i hi _ ⟨iV, rfl⟩
+    rw [drop_head?_of_lt hi, encR]
+    refine vexr_svar rfl (veval_bin (by decide) (by decide) (veval_var rfl) (veval_of fun _ => rfl) rfl) ?_
+    refine vexr_nil ⟨rfl, rfl, iV, ?_⟩
+    simp [countProductsFrame, Env.set, UInt32.ofNat_add]
+  · rintro _ ⟨iV, rfl⟩
     exact vexr_ret (veval_var rfl) rfl
 
 end Generated.shop

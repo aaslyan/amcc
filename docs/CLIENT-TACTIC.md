@@ -102,11 +102,11 @@ for (struct CartItem *it = Customer_zd_cart_First(cust); it != NULL; it = Custom
 A front end (the exchange's `c2cs`) reads it with the index's count as the bound: `it = First(o); _n = o->zd_cart_n; forW _i _n (it != NULL) { ...; it = Next(it) }`. Two facts prove such a loop on the database:
 
 * **The count is the list's length.** `abs_cnt`: under `Abs`, an index's count field (`VIx.cntF`) at each owner holds `(s.ix k o).length`, from each index kind's `VIx.cntRead`. As client rules: `veval_cnt` (`cust->zd_cart_n`, through a pointer to the owner) and `veval_cnt_root` (`g_Storefront.rb_prod_n`, an index the root owns).
-* **`vexr_walk`**: a read-only walk over a list (no row twice) by an invariant `A i loc` on the locals after the first `i` rows, with the cursor at the row after them. Any body: unlike `vexr_cursor_while`, nothing is assumed of its shape.
+* **`vexr_walk`**: a read-only walk over a list (no row twice: `llist_ix_nodup` for a list, `rbtree_ix_nodup` for a tree) by an invariant `A i loc` on the locals after the first `i` rows, with the cursor at the row after them. Any body: unlike `vexr_cursor_while`, nothing is assumed of its shape.
 
 `veval_tac` also evaluates `||` and `&&` now (`veval_lor_true`, `veval_lor_false`, `veval_land_false`, `veval_land_true`: the left operand's value decides which applies), so `vstep` goes through `if (prod == NULL || it->qty > prod->stock)`.
 
-The worked example is `Amcc/View/ShopCursor.lean`: `Shop_CheckCart_Cursor` (the cart check as a cursor loop with `||`) computes `checkCartList`, as `Shop_CheckCart` does, and `Shop_CountOrders` returns the number of the customer's orders.
+The worked example is `Amcc/View/ShopCursor.lean`: `Shop_CheckCart_Cursor` (the cart check as a cursor loop with `||`) computes `checkCartList`, as `Shop_CheckCart` does; `Shop_CountOrders` returns the number of the customer's orders, and `Shop_CountProducts` (a walk over the price tree the root owns) the number of products.
 
 ## 4. Measured Results on `ShopCheckout.lean` (Characters & ≤100-Col Lines)
 

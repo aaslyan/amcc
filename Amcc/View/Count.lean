@@ -22,6 +22,8 @@ Two facts make such a loop provable on the database:
   root owns);
 * a read-only walk over a list, by an invariant on the locals after the rows
   walked so far (`vexr_walk`): `vexr_cursor_while` without its fixed body shape.
+  It asks that the list has no row twice: `llist_ix_nodup` for a list,
+  `rbtree_ix_nodup` (here) for a tree.
 
 Everything here is stated for every schema; nothing changes what is proved
 elsewhere.
@@ -58,6 +60,18 @@ theorem veval_cnt_root {k : Fin V.ni} (ho : V.Owner s k (.glob V.g)) {f : Ident}
     (hf : (V.ix k).cntF = some f) :
     V.VEval s loc (.rd (.fld (.glob V.g) f)) (.u32 (UInt32.ofNat (s.ix k (.glob V.g)).length)) :=
   fun m hA => ev_glob (by rw [← rdP_glob]; exact abs_cnt hA ho hf)
+
+/-! ## A tree's list has no row twice -/
+
+/-- **A tree index's list has no row twice**, from the tree model's shape invariant
+(`IsTree.nodup`), as `llist_ix_nodup` is for a list. -/
+theorem rbtree_ix_nodup {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {t : Amcc.Gen.RbtreeC.Tr}
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+    {m : Mem} (hA : V.Abs m s) : (s.ix k o).Nodup := by
+  obtain ⟨_, hAF⟩ := hA
+  obtain ⟨⟨⟨tr, htr, e⟩, -, -⟩, -, -, -⟩ := hR _ _ _ _ (hAF.rep k o ho)
+  simp only [if_true] at e
+  exact nodup_of_map_rowP (e ▸ htr.nodup)
 
 /-! ## `||` and `&&`
 
