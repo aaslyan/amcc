@@ -92,6 +92,7 @@ import Amcc.Gen.CascdelProof
 import Amcc.Gen.CascdelBheap   -- card `tier3-last`
 import Amcc.Gen.EmptyProof
 import Amcc.Gen.OhashProof
+import Amcc.Gen.OhashInsRoom
 import Amcc.Gen.XrefOhash
 import Amcc.Gen.DeleteProof
 import Amcc.Gen.BheapModel
@@ -100,6 +101,7 @@ import Amcc.Gen.BheapUp
 import Amcc.Gen.BheapDown
 import Amcc.Gen.BheapGrow
 import Amcc.Gen.BheapIns
+import Amcc.Gen.BheapInsCore
 import Amcc.Gen.BheapRem
 import Amcc.Gen.BheapProof
 import Amcc.Gen.XrefBheap
