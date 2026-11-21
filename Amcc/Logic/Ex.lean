@@ -599,4 +599,162 @@ theorem callAt_exk {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : Fun
   · exact Or.inl (callAt_ex hlk hfr hb h)
   · exact Or.inr ⟨k, hk, by simp only [callAt, hlk, hfr, bind, Except.bind, execStmt_cl, hb, h1]⟩
 
+/-! ## Unpacking `.seq`, arbitrary-body calls, and early-return `forN` -/
+
+/-- Unpack a leading `.seq a b` inside `Stmt.block` into `a :: b :: as`. -/
+theorem execAt_seq_cons {c : Cl} {a b : Stmt} {as : List Stmt} {σ : CSubset.Store} :
+    execAt prog c (Stmt.block (.seq a b :: as)) σ =
+    execAt prog c (Stmt.block (a :: b :: as)) σ := by
+  rw [execAt_block_cons', execAt_block_cons', x_seq_assoc]
+  simp only [execAt_seq', execAt_block_cons']
+
+theorem ex_seq {c : Cl} {a b : Stmt} {as : List Stmt} {σ : CSubset.Store}
+    {Q : CSubset.Store → Outcome → Prop}
+    (hk : Ex prog c (a :: b :: as) σ Q) : Ex prog c (.seq a b :: as) σ Q := by
+  obtain ⟨σ', o, hx, hpost⟩ := hk
+  exact ⟨σ', o, by rw [execAt_seq_cons]; exact hx, hpost⟩
+
+theorem exk_seq {c : Cl} {a b : Stmt} {as : List Stmt} {σ : CSubset.Store}
+    {Q : CSubset.Store → Outcome → Prop} {T : Nat → Prop}
+    (hk : ExK prog c (a :: b :: as) σ Q T) : ExK prog c (.seq a b :: as) σ Q T := by
+  rcases hk with ⟨σ', o, hx, hpost⟩ | ⟨k, hT, hx⟩
+  · exact Or.inl ⟨σ', o, by rw [execAt_seq_cons]; exact hx, hpost⟩
+  · exact Or.inr ⟨k, hT, by rw [execAt_seq_cons]; exact hx⟩
+
+/-- Entering a function with an arbitrary `fd.body` (not required to be `Stmt.block ss`). -/
+theorem callAt_ex_stmt {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {R : Mem → Option Value → Prop}
+    (hlk : lookupFun prog f = .ok fd) (hfr : buildFrame m fd args = .ok fr)
+    (h : Ex prog (cl prog d) [fd.body] (m.toStore fr) (fun σ o => R σ.toMem (outV o))) :
+    ∃ m' r, callAt prog d m f args = .ok (m', r) ∧ R m' r := by
+  obtain ⟨σ', o, hx, hR⟩ := h
+  have hx' : execAt prog (cl prog d) fd.body (m.toStore fr) = .ok (σ', o) := by
+    simpa [Stmt.block, execAt_seq', x_seq_skip] using hx
+  refine ⟨σ'.toMem, outV o, ?_, hR⟩
+  simp only [callAt, hlk, hfr, bind, Except.bind, execStmt_cl, hx']
+  cases o <;> rfl
+
+/-- Entering a function with an arbitrary `fd.body` that runs to its end or a named trap. -/
+theorem callAt_exk_stmt {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {R : Mem → Option Value → Prop} {T : Nat → Prop}
+    (hlk : lookupFun prog f = .ok fd) (hfr : buildFrame m fd args = .ok fr)
+    (h : ExK prog (cl prog d) [fd.body] (m.toStore fr) (fun σ o => R σ.toMem (outV o)) T) :
+    (∃ m' r, callAt prog d m f args = .ok (m', r) ∧ R m' r) ∨
+      ∃ k, T k ∧ callAt prog d m f args = .error (.trap k) := by
+  rcases h with h | ⟨k, hk, h1⟩
+  · exact Or.inl (callAt_ex_stmt hlk hfr h)
+  · have h1' : execAt prog (cl prog d) fd.body (m.toStore fr) = .error (.trap k) := by
+      simpa [Stmt.block, execAt_seq', x_seq_skip] using h1
+    exact Or.inr ⟨k, hk, by simp only [callAt, hlk, hfr, bind, Except.bind, execStmt_cl, h1']⟩
+
+/-- Entering a read-only function with an arbitrary `fd.body` returning `some w`. -/
+theorem callAt_val_stmt {d : Nat} {m : Mem} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {w : Value} (hlk : lookupFun prog f = .ok fd) (hfr : buildFrame m fd args = .ok fr)
+    (h : Ex prog (cl prog d) [fd.body] (m.toStore fr) (fun σ o => σ.toMem = m ∧ outV o = some w)) :
+    callAt prog d m f args = .ok (m, some w) := by
+  obtain ⟨m', r, hc, rfl, rfl⟩ := callAt_ex_stmt (R := fun m' r => m' = m ∧ r = some w) hlk hfr h
+  exact hc
+
+/-- `forLoop` induction supporting early `return`. -/
+theorem forLoop_inv_early {body : CSubset.Store → Except Err (CSubset.Store × Outcome)}
+    {x : Ident} {N : Nat} (I : Nat → CSubset.Store → Prop)
+    (Ret : CSubset.Store → Option Value → Prop)
+    (hstep : ∀ i σ, i < N → I i σ →
+      ∃ σ₁ o₁, body (σ.setLocal x (.u32 (UInt32.ofNat i))) = .ok (σ₁, o₁) ∧
+        match o₁ with
+        | .normal => I (i + 1) σ₁
+        | .ret v  => Ret σ₁ v) :
+    ∀ rem i σ, i + rem = N → I i σ →
+      ∃ σ' o', forLoop body x i rem σ = .ok (σ', o') ∧
+        match o' with
+        | .normal => ∃ σN, I N σN ∧ σ' = σN.setLocal x (.u32 (UInt32.ofNat N))
+        | .ret v  => Ret σ' v
+  | 0, i, σ, he, h => by
+    have hi : i = N := by omega
+    subst hi
+    exact ⟨_, .normal, rfl, σ, h, rfl⟩
+  | rem + 1, i, σ, he, h => by
+    obtain ⟨σ₁, o₁, hb, h1⟩ := hstep i σ (by omega) h
+    cases o₁ with
+    | ret v =>
+      exact ⟨σ₁, .ret v, by simp only [forLoop, hb, bind, Except.bind], h1⟩
+    | normal =>
+      obtain ⟨σ', o', hl, h2⟩ := forLoop_inv_early I Ret hstep rem (i + 1) σ₁ (by omega) h1
+      exact ⟨σ', o', by simp only [forLoop, hb, bind, Except.bind, hl], h2⟩
+
+/-- `forLoop` induction supporting early `return` and named traps `T`. -/
+theorem forLoop_invK_early {body : CSubset.Store → Except Err (CSubset.Store × Outcome)}
+    {x : Ident} {N : Nat} (I : Nat → CSubset.Store → Prop)
+    (Ret : CSubset.Store → Option Value → Prop) (T : Nat → Prop)
+    (hstep : ∀ i σ, i < N → I i σ →
+      (∃ σ₁ o₁, body (σ.setLocal x (.u32 (UInt32.ofNat i))) = .ok (σ₁, o₁) ∧
+        match o₁ with
+        | .normal => I (i + 1) σ₁
+        | .ret v  => Ret σ₁ v) ∨
+      ∃ k, T k ∧ body (σ.setLocal x (.u32 (UInt32.ofNat i))) = .error (.trap k)) :
+    ∀ rem i σ, i + rem = N → I i σ →
+      (∃ σ' o', forLoop body x i rem σ = .ok (σ', o') ∧
+        match o' with
+        | .normal => ∃ σN, I N σN ∧ σ' = σN.setLocal x (.u32 (UInt32.ofNat N))
+        | .ret v  => Ret σ' v) ∨
+      ∃ k, T k ∧ forLoop body x i rem σ = .error (.trap k)
+  | 0, i, σ, he, h => by
+    have hi : i = N := by omega
+    subst hi
+    exact .inl ⟨_, .normal, rfl, σ, h, rfl⟩
+  | rem + 1, i, σ, he, h => by
+    rcases hstep i σ (by omega) h with ⟨σ₁, o₁, hb, h1⟩ | ⟨k, hk, hb⟩
+    · cases o₁ with
+      | ret v =>
+        exact .inl ⟨σ₁, .ret v, by simp only [forLoop, hb, bind, Except.bind], h1⟩
+      | normal =>
+        rcases forLoop_invK_early I Ret T hstep rem (i + 1) σ₁ (by omega) h1 with ⟨σ', o', hl, h2⟩ | ⟨k, hk, hl⟩
+        · exact .inl ⟨σ', o', by simp only [forLoop, hb, bind, Except.bind, hl], h2⟩
+        · exact .inr ⟨k, hk, by simp only [forLoop, hb, bind, Except.bind, hl]⟩
+    · exact .inr ⟨k, hk, by simp only [forLoop, hb, bind, Except.bind]⟩
+
+/-- A `forN` loop with arbitrary body `Stmt` and possible early `return`, for `Ex`. -/
+theorem ex_forN_early {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    {x : Ident} {bd : Index} {body : Stmt} {n : Nat} (hb : evalIndex σ bd = .ok n)
+    (I : Nat → CSubset.Store → Prop)
+    (hstep : ∀ i σ, i < n → I i σ →
+      Ex prog c [body] (σ.setLocal x (.u32 (UInt32.ofNat i)))
+        (fun σ₁ o => match o with | .normal => I (i + 1) σ₁ | .ret v => Q σ₁ (.ret v)))
+    (h0 : I 0 σ) (k : ∀ σ', I n σ' → Ex prog c as (σ'.setLocal x (.u32 (UInt32.ofNat n))) Q) :
+    Ex prog c (.forN x bd body :: as) σ Q := by
+  obtain ⟨σ', o', hl, hres⟩ := forLoop_inv_early (body := execAt prog c body) (x := x) (N := n) I
+    (fun σ₁ v => Q σ₁ (.ret v))
+    (fun i σ hi hI => by
+      obtain ⟨σ₁, o₁, hx, ho⟩ := hstep i σ hi hI
+      exact ⟨σ₁, o₁, by simpa [Stmt.block, execAt_seq', x_seq_skip] using hx, ho⟩)
+    n 0 σ (by omega) h0
+  cases o' with
+  | ret v => exact ex_forN_ret hb hl hres
+  | normal =>
+    obtain ⟨σN, hIN, rfl⟩ := hres
+    exact ex_forN_normal hb hl (k σN hIN)
+
+/-- A `forN` loop with arbitrary body `Stmt`, possible early `return`, and named traps `T`, for `ExK`. -/
+theorem exk_forN_early {c : Cl} {σ : CSubset.Store} {as : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    {T : Nat → Prop} {x : Ident} {bd : Index} {body : Stmt} {n : Nat} (hb : evalIndex σ bd = .ok n)
+    (I : Nat → CSubset.Store → Prop)
+    (hstep : ∀ i σ, i < n → I i σ →
+      ExK prog c [body] (σ.setLocal x (.u32 (UInt32.ofNat i)))
+        (fun σ₁ o => match o with | .normal => I (i + 1) σ₁ | .ret v => Q σ₁ (.ret v)) T)
+    (h0 : I 0 σ) (k : ∀ σ', I n σ' → ExK prog c as (σ'.setLocal x (.u32 (UInt32.ofNat n))) Q T) :
+    ExK prog c (.forN x bd body :: as) σ Q T := by
+  rcases forLoop_invK_early (body := execAt prog c body) (x := x) (N := n) I
+    (fun σ₁ v => Q σ₁ (.ret v)) T
+    (fun i σ hi hI => by
+      rcases hstep i σ hi hI with ⟨σ₁, o₁, hx, ho⟩ | ⟨kt, hkt, hx⟩
+      · exact .inl ⟨σ₁, o₁, by simpa [Stmt.block, execAt_seq', x_seq_skip] using hx, ho⟩
+      · exact .inr ⟨kt, hkt, by simpa [Stmt.block, execAt_seq', x_seq_skip] using hx⟩)
+    n 0 σ (by omega) h0 with ⟨σ', o', hl, hres⟩ | ⟨kt, hkt, hl⟩
+  · cases o' with
+    | ret v => exact Or.inl (ex_forN_ret hb hl hres)
+    | normal =>
+      obtain ⟨σN, hIN, rfl⟩ := hres
+      exact exk_cons (by rw [x_forN hb]; exact hl) (k σN hIN)
+  · exact exk_head hkt (by rw [x_forN hb]; exact hl)
+
 end Amcc.Exec

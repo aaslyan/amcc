@@ -50,6 +50,10 @@ theorem vexr_cond {e : Expr} {a b : Stmt} {β : Bool} (he : V.VEval s loc e (.bo
 theorem vexr_blk {ss : List Stmt} (hk : V.VExR q c (ss ++ as) s loc Q) : V.VExR q c (Stmt.block ss :: as) s loc Q :=
   fun m hA => ex_blk (hk m hA)
 
+/-- Unpack a leading `.seq a b` in a read-only block, stepping like `.block`. -/
+theorem vexr_seq {a b : Stmt} (hk : V.VExR q c (a :: b :: as) s loc Q) : V.VExR q c (.seq a b :: as) s loc Q :=
+  fun m hA => ex_seq (hk m hA)
+
 theorem vexr_skip (hk : V.VExR q c as s loc Q) : V.VExR q c (.skip :: as) s loc Q :=
   fun m hA => ex_cons rfl (hk m hA)
 
@@ -63,6 +67,29 @@ theorem vexr_read (hE : ExtOf p q) {d : Nat} {x f : Ident} {args : List Expr} {v
   obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
   exact ex_cons (x_call_some hv0 (hargs m hA) (callAt_extOf hE hc)) (hk w hw m hA)
 
+/-- **A `forN` loop with arbitrary body `Stmt` and possible early `return`, read-only.** -/
+theorem vexr_forN_early {x : Ident} {bd : Index} {body : Stmt} {n : Nat}
+    (hb : ∀ m, V.Abs m s → evalIndex (m.toStore loc) bd = .ok n)
+    (I : Nat → Env → Prop) (h0 : I 0 loc)
+    (hstep : ∀ i loc', i < n → I i loc' →
+      V.VExR q c [body] s (loc'.set x (.u32 (UInt32.ofNat i)))
+        (fun loc'' o =>
+          match o with
+          | .normal => I (i + 1) loc''
+          | .ret v  => Q loc'' (.ret v)))
+    (hk : ∀ loc', I n loc' → V.VExR q c as s (loc'.set x (.u32 (UInt32.ofNat n))) Q) :
+    V.VExR q c (.forN x bd body :: as) s loc Q := by
+  intro m hA
+  refine ex_forN_early (hb m hA) (fun i σ => σ.toMem = m ∧ I i σ.loc)
+    (fun i σ hi ⟨h1, h2⟩ => ?_) ⟨rfl, h0⟩ (fun σ ⟨h1, h2⟩ => ?_)
+  · have e : σ = m.toStore σ.loc := by rw [← h1]; rfl
+    rw [e]
+    obtain ⟨σ₁, o, hx, hm, ho⟩ := hstep i σ.loc hi h2 m hA
+    cases o <;> exact ⟨σ₁, _, hx, hm, ho⟩
+  · have e : σ = m.toStore σ.loc := by rw [← h1]; rfl
+    rw [e]
+    exact hk σ.loc h2 m hA
+
 /-- **A `forN` loop that only reads**, by an invariant on the locals. -/
 theorem vexr_forN {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat}
     (hb : ∀ m, V.Abs m s → evalIndex (m.toStore loc) bd = .ok n)
@@ -70,17 +97,14 @@ theorem vexr_forN {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat}
     (hstep : ∀ i loc', i < n → I i loc' →
       V.VExR q c ss s (loc'.set x (.u32 (UInt32.ofNat i))) (fun loc'' o => o = .normal ∧ I (i + 1) loc''))
     (hk : ∀ loc', I n loc' → V.VExR q c as s (loc'.set x (.u32 (UInt32.ofNat n))) Q) :
-    V.VExR q c (.forN x bd (Stmt.block ss) :: as) s loc Q := by
-  intro m hA
-  refine ex_forN_inv (hb m hA) (fun i σ => σ.toMem = m ∧ I i σ.loc)
-    (fun i σ hi ⟨h1, h2⟩ => ?_) ⟨rfl, h0⟩ (fun σ ⟨h1, h2⟩ => ?_)
-  · have e : σ = m.toStore σ.loc := by rw [← h1]; rfl
-    rw [e]
-    obtain ⟨σ₁, o, hx, hm, ho, hI⟩ := hstep i σ.loc hi h2 m hA
-    exact ⟨σ₁, o, hx, ho, hm, hI⟩
-  · have e : σ = m.toStore σ.loc := by rw [← h1]; rfl
-    rw [e]
-    exact hk σ.loc h2 m hA
+    V.VExR q c (.forN x bd (Stmt.block ss) :: as) s loc Q :=
+  vexr_forN_early hb I h0
+    (fun i loc' hi hI => vexr_blk (by
+      rw [List.append_nil]
+      intro m hA
+      obtain ⟨σ₁, o, hx, hm, rfl, hI'⟩ := hstep i loc' hi hI m hA
+      exact ⟨σ₁, .normal, hx, hm, hI'⟩))
+    hk
 
 /-- **A client function that only reads, as a call**: it returns `w`, memory unchanged. -/
 theorem vcallR {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env} {ss : List Stmt} {w : Value}
@@ -88,6 +112,15 @@ theorem vcallR {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env
     (h : V.VExR q (cl q d) ss s fr (fun _ o => outV o = some w)) {m : Mem} (hA : V.Abs m s) :
     callAt q d m f args = .ok (m, some w) :=
   callAt_val hlk (hfr m) hb (by
+    obtain ⟨σ, o, h1, h2, h3⟩ := h m hA
+    exact ⟨σ, o, h1, h2, h3⟩)
+
+/-- **A read-only client function with arbitrary `fd.body` (`.seq` or `.block`), as a call.** -/
+theorem vcallR_stmt {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env} {w : Value}
+    (hlk : lookupFun q f = .ok fd) (hfr : ∀ m : Mem, buildFrame m fd args = .ok fr)
+    (h : V.VExR q (cl q d) [fd.body] s fr (fun _ o => outV o = some w)) {m : Mem} (hA : V.Abs m s) :
+    callAt q d m f args = .ok (m, some w) :=
+  callAt_val_stmt hlk (hfr m) (by
     obtain ⟨σ, o, h1, h2, h3⟩ := h m hA
     exact ⟨σ, o, h1, h2, h3⟩)
 

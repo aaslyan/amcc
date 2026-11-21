@@ -62,6 +62,12 @@ structure VIx (p : Program) (c : FieldCtx) where
   insN_map : ∀ key v b, (insN key v b).map rowP = insL key (v.map rowP) (rowP b)
   /-- What an insert needs, from separation and a size bound. -/
   okOf : ∀ key o v q, SepAll o q v → v.length + 3 < 2 ^ 29 → (S key).Ok o (tv key v) q
+  /-- Per-kind length bound for insert (the true bound of `(S key).Ok`). -/
+  okBound : Nat → Prop := fun n => n + 3 < 2 ^ 29
+  okBound_of_lt29 : ∀ n, n + 3 < 2 ^ 29 → okBound n
+  okOfExact : ∀ key o v q, SepAll o q v → okBound v.length → (S key).Ok o (tv key v) q
+  /-- Every represented view list is duplicate-free. -/
+  rep_nodup : ∀ key m o v, (S key).Rep m o (tv key v) → v.Nodup
   /-- Readiness reads the row's own names only. -/
   rready_reads : ∀ key m m' q, RReady key m q →
     (∀ r, NameFp (· = q) ((S key).rn) r → readMem m' r = readMem m r) → RReady key m' q
@@ -109,6 +115,12 @@ structure VIx (p : Program) (c : FieldCtx) where
   insRoom : ∀ key m o v q d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) → RReady key m q →
     (S key).Ok o (tv key v) q → v.length + 1 ≤ room m o →
     ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧ room m' o = room m o
+  /-- True for indexes that never grow an auxiliary array (`Llist`, `Rbtree`). -/
+  noGrow : Bool := false
+  insNoGrow : noGrow = true → ∀ key m o v q d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) →
+    RReady key m q → (S key).Ok o (tv key v) q →
+    ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧
+      room m' o = room m o
   remRoom : ∀ key m m' o v q d, OwnerAt c o → (S key).Rep m o (tv key v) → q ∈ v →
     callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) → room m' o = room m o
   /-- Whether the reftype has `AbsReserve(n)`: room for `n` rows, by growing. -/
@@ -160,6 +172,11 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   insN_map _ _ _ := by simp
   okOf _ o v q h _ := fun x y hx hy => h x y
     (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all)
+  okBound _ := True
+  okBound_of_lt29 _ _ := trivial
+  okOfExact _ o v q h _ := fun x y hx hy => h x y
+    (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all)
+  rep_nodup _ _ _ _ hr := by obtain ⟨_, hc, _, _⟩ := hr; exact hc.nodup
   rready_reads _ m m' q h hag := lready_reads c q m m' hag h
   rz := [(nextF c, .null), (prevF c, .null), (inF c, .bool false)]
   readyZero _ m q h _ := ⟨⟨none, none, false⟩, ⟨h (nextF c, .null) (by simp), h (prevF c, .null) (by simp),
@@ -180,6 +197,15 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   room_reads _ _ _ _ := rfl
   roomZero _ _ _ := rfl
   insRoom _ m o v q d _ hown hr hrdy hsep _ := by
+    obtain ⟨k, hk, hkf⟩ := hrdy
+    have hq : q ∉ v := fun h => by
+      have h1 := llist_flag_of_rep c hr h
+      have h2 : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
+      rw [hkf] at h2; rw [h1] at h2; cases h2
+    obtain ⟨m', hcall, -, -⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
+    exact ⟨m', _, hcall, rfl⟩
+  noGrow := true
+  insNoGrow _ _ m o v q d _ hown hr hrdy hsep := by
     obtain ⟨k, hk, hkf⟩ := hrdy
     have hq : q ∉ v := fun h => by
       have h1 := llist_flag_of_rep c hr h
@@ -242,6 +268,14 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
   insN_map key v b := (insertBy_map rowP key true b v).symm
   okOf _ o v q h hc := ⟨fun x y hx hy => h x y
     (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), by omega⟩
+  okBound n := n + 2 < 2 ^ 32
+  okBound_of_lt29 _ h := by omega
+  okOfExact _ o v q h hc := ⟨fun x y hx hy => h x y
+    (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  rep_nodup _ _ _ _ hr := by
+    obtain ⟨⟨⟨tr, htr, e⟩, -, -⟩, -, -, -⟩ := hr.1
+    simp only [if_true] at e
+    exact e ▸ htr.nodup
   rready_reads _ m m' q := by
     rintro ⟨hn, hP, hQ, hI, hk⟩ hag
     have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
@@ -292,6 +326,14 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
   room_reads _ _ _ _ := rfl
   roomZero _ _ _ := rfl
   insRoom key m o v q d _ hown hr hrdy hok _ := by
+    obtain ⟨hr, -, -⟩ := hr
+    obtain ⟨⟨nq, hnq⟩, hP, hQ, hI, -⟩ := hrdy
+    obtain ⟨hsep, hc⟩ := hok
+    have hq : q ∉ v := fun h => by have := hr.flag h; rw [hI] at this; cases this
+    obtain ⟨m', hcall, -, -⟩ := rep_insert hv hok' hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
+    exact ⟨m', _, hcall, rfl⟩
+  noGrow := true
+  insNoGrow _ key m o v q d _ hown hr hrdy hok := by
     obtain ⟨hr, -, -⟩ := hr
     obtain ⟨⟨nq, hnq⟩, hP, hQ, hI, -⟩ := hrdy
     obtain ⟨hsep, hc⟩ := hok
@@ -351,6 +393,11 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
   insN_map _ _ _ := rfl
   okOf _ o v q h hc := ⟨fun x y hx hy => h x y
     (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okOfExact _ o v q h hc := ⟨fun x y hx hy => h x y
+    (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okBound_of_lt29 _ h := h
+  insNoGrow h := by cases h
+  rep_nodup _ _ _ _ hr := by obtain ⟨_, _, _, _, _, _, hnd, -⟩ := hr; exact hnd
   rready_reads _ m m' q := by
     rintro ⟨h1, h2, h3, kv, h4, h5⟩ hag
     have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
@@ -468,6 +515,11 @@ def thashNuV (p : Program) (hv : (t.toGU false).Valid) (hkz : RbtreeC.decKey t.k
   insN_map _ _ _ := rfl
   okOf _ o v q h hc := ⟨fun x y hx hy => h x y
     (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okOfExact _ o v q h hc := ⟨fun x y hx hy => h x y
+    (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okBound_of_lt29 _ h := h
+  insNoGrow h := by cases h
+  rep_nodup _ _ _ _ hr := by obtain ⟨_, _, _, _, _, _, hnd, -⟩ := hr; exact hnd
   rready_reads _ m m' q h hag :=
     Xref.thashG_ready_reads (t.toGU false) h (fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩)
   rz := [(t.inl, .bool false), (t.nx, .null), (t.hv, .u32 0), (t.key, zval t.kt)]
@@ -588,6 +640,13 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
   insN_map _ _ _ := rfl
   okOf _ o v q h hc := ⟨fun x y hx hy => h x y
     (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okOfExact _ o v q h hc := ⟨fun x y hx hy => h x y
+    (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okBound_of_lt29 _ h := h
+  insNoGrow h := by cases h
+  rep_nodup _ _ _ _ hr := by
+    obtain ⟨_, _, _, _, _, _, hp, -⟩ := hr
+    exact hp.imp (fun h e => h (by rw [e]))
   rready_reads _ m m' q := by
     rintro ⟨h1, h2, kv, h4, h5⟩ hag
     have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩
@@ -703,6 +762,13 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
   insN_map _ _ _ := rfl
   okOf _ o v q h hc := ⟨fun x y hx hy => h x y
     (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okOfExact _ o v q h hc := ⟨fun x y hx hy => h x y
+    (by rcases hx with rfl | hx <;> simp_all) (by rcases hy with rfl | hy <;> simp_all), hc⟩
+  okBound_of_lt29 _ h := h
+  insNoGrow h := by cases h
+  rep_nodup _ _ _ _ hr := by
+    obtain ⟨_, _, _, _, _, _, _, hperm, hnd, -⟩ := hr
+    exact hperm.nodup_iff.mp hnd
   rready_reads _ m m' q := by
     rintro ⟨h1, h2, h3⟩ hag
     have hR : ∀ f ∈ t.rowFields, rdP m' q f = rdP m q f := fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩

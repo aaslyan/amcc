@@ -1390,6 +1390,234 @@ theorem callFun_ro {p : Program} {m m' : Mem} {f : Ident}
   | normal => cases h; exact k
   | ret w => cases h; exact k
 
+/-! ## Absence of mutable globals (`execStmt_glb_none`)
+
+No statement can introduce a new global binding into `Store.glb`: every write
+through `Root.glob g'` requires `g'` to already resolve in `σ.glb`. Hence any
+name `g` absent from `σ.glb` remains absent after executing any statement or
+function call (so read-only constants in `Store.ro` are never shadowed). -/
+
+private theorem env_get?_set_of_none {e : Env} {k k' : Ident} {v : Value}
+    (hnone : Env.get? e k = none) (hne : k' ≠ k) :
+    Env.get? (Env.set e k' v) k = none := by
+  induction e with
+  | nil => rfl
+  | cons kv rest ih =>
+    rcases kv with ⟨a, b⟩
+    simp only [Env.get?, Env.set] at hnone ⊢
+    by_cases hak : a = k
+    · subst hak; simp at hnone
+    · simp only [hak, ↓reduceIte] at hnone
+      by_cases hak' : a = k'
+      · simp [Env.get?, hne, hak', hnone]
+      · simp [Env.get?, hak, hak', ih hnone]
+
+theorem writeLoc_glb_none {σ σ' : Store} {loc : Loc} {v : Value} {g : Ident}
+    (h : writeLoc σ loc v = .ok σ') (hg : Env.get? σ.glb g = none) :
+    Env.get? σ'.glb g = none := by
+  cases loc with
+  | lcl x =>
+    simp only [writeLoc] at h
+    cases hx : σ.getLocal x with
+    | none => rw [hx] at h; cases h
+    | some _ => rw [hx] at h; cases h; exact hg
+  | glb p =>
+    simp only [writeLoc] at h
+    cases hro : p.root.isRo with
+    | true => rw [hro] at h; cases h
+    | false =>
+      rw [hro, if_neg Bool.false_ne_true] at h
+      cases hw : σ.writePath p v with
+      | none => rw [hw] at h; cases h
+      | some σ'' =>
+        rw [hw] at h; cases h
+        simp only [Store.writePath] at hw
+        cases hr : σ.rootVal p.root with
+        | none => rw [hr] at hw; cases hw
+        | some rv =>
+          rw [hr] at hw; simp only at hw
+          cases hs : rv.setPath p.steps v with
+          | none => rw [hs] at hw; cases hw
+          | some rv' =>
+            rw [hs] at hw; cases hw
+            cases hroot : p.root with
+            | blk _ => exact hg
+            | ro _  => rw [hroot] at hro; cases hro
+            | glob g' =>
+              rw [hroot] at hr
+              simp only [Store.rootVal] at hr
+              have hne : g' ≠ g := fun he => by subst he; rw [hg] at hr; cases hr
+              exact env_get?_set_of_none hg hne
+
+theorem forLoop_glb_none {bodyExec : Store → Except Err (Store × Outcome)} {x g : Ident}
+    (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → Env.get? σ.glb g = none → Env.get? σ'.glb g = none) :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome),
+      forLoop bodyExec x i n σ = .ok (σ', o) → Env.get? σ.glb g = none → Env.get? σ'.glb g = none
+  | 0, _, _, _, _, h, hg => by simp only [forLoop] at h; cases h; exact hg
+  | n + 1, i, σ, σ', o, h, hg => by
+    simp only [forLoop] at h
+    obtain ⟨⟨σ₁, o₁⟩, hr, h⟩ := bindOk h
+    have hg1 := hb _ _ _ hr hg
+    cases o₁ with
+    | normal => exact forLoop_glb_none hb n (i + 1) σ₁ σ' o h hg1
+    | ret _ => cases h; exact hg1
+
+theorem forLoopW_glb_none {bodyExec : Store → Except Err (Store × Outcome)} {ge : Expr} {x g : Ident}
+    (hb : ∀ σ σ' o, bodyExec σ = .ok (σ', o) → Env.get? σ.glb g = none → Env.get? σ'.glb g = none) :
+    ∀ (n i : Nat) (σ σ' : Store) (o : Outcome),
+      forLoopW bodyExec ge x i n σ = .ok (σ', o) → Env.get? σ.glb g = none → Env.get? σ'.glb g = none
+  | 0, _, _, _, _, h, hg => by simp only [forLoopW] at h; cases h; exact hg
+  | n + 1, i, σ, σ', o, h, hg => by
+    simp only [forLoopW] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    cases v with
+    | bool bb =>
+      cases bb with
+      | false => cases h; exact hg
+      | true =>
+        simp only at h
+        obtain ⟨⟨σ₁, o₁⟩, hr, h⟩ := bindOk h
+        have hg1 := hb _ _ _ hr hg
+        cases o₁ with
+        | normal => exact forLoopW_glb_none hb n (i + 1) σ₁ σ' o h hg1
+        | ret _ => cases h; exact hg1
+    | _ => cases h
+
+theorem execAt_glb_none {p : Program} {callee : Stmt → Store → Except Err (Store × Outcome)} {g : Ident}
+    (hc : ∀ fd ∈ p.funs, ∀ σ σ' o, callee fd.body σ = .ok (σ', o) →
+      Env.get? σ.glb g = none → Env.get? σ'.glb g = none) :
+    ∀ (s : Stmt) (σ σ' : Store) (o : Outcome),
+      execAt p callee s σ = .ok (σ', o) → Env.get? σ.glb g = none → Env.get? σ'.glb g = none := by
+  intro s
+  induction s with
+  | skip => intro _ _ _ h hg; simp only [execAt] at h; cases h; exact hg
+  | assign l e =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨loc, _, h⟩ := bindOk h
+    obtain ⟨v, _, h⟩ := bindOk h
+    obtain ⟨σ₁, hw, h⟩ := bindOk h
+    cases h
+    exact writeLoc_glb_none hw hg
+  | seq a b iha ihb =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨⟨σ₁, o₁⟩, ha, h⟩ := bindOk h
+    have hg1 := iha _ _ _ ha hg
+    cases o₁ with
+    | normal => exact ihb _ _ _ h hg1
+    | ret _ => cases h; exact hg1
+  | cond e a b iha ihb =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨v, _, h⟩ := bindOk h
+    cases v with
+    | bool bb =>
+      cases bb with
+      | false => exact ihb _ _ _ h hg
+      | true => exact iha _ _ _ h hg
+    | _ => cases h
+  | forN x bd body ih =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoop_glb_none ih n 0 σ σ' o h hg
+  | forW x bd ge body ih =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨n, _, h⟩ := bindOk h
+    exact forLoopW_glb_none ih n 0 σ σ' o h hg
+  | ret oe =>
+    intro σ σ' o h hg
+    cases oe with
+    | none => simp only [execAt] at h; cases h; exact hg
+    | some e =>
+      simp only [execAt] at h
+      obtain ⟨_, _, h⟩ := bindOk h
+      cases h; exact hg
+  | trap k => intro _ _ _ h _; simp only [execAt] at h; cases h
+  | alloc x t n =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨⟨r, v⟩, _, h⟩ := bindOk h
+    split at h
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact writeLoc_glb_none hw hg
+    · obtain ⟨σ₂, hw, h⟩ := bindOk h
+      cases h
+      exact writeLoc_glb_none hw hg
+  | free x =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    split at h <;> try cases h
+    split at h <;> cases h
+    exact hg
+  | host dst nm es =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    cases hr : σ.host.reply nm vs σ.tr with
+    | ret r =>
+      rw [hr] at h
+      cases dst with
+      | none => cases h; exact hg
+      | some x =>
+        cases r with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₂, hw, h⟩ := bindOk h
+          cases h
+          exact writeLoc_glb_none hw hg
+    | trap _ => rw [hr] at h; cases dst <;> cases h
+    | stuck => rw [hr] at h; cases dst <;> cases h
+  | call x fn es =>
+    intro σ σ' o h hg
+    simp only [execAt] at h
+    obtain ⟨fd, hlk, h⟩ := bindOk h
+    obtain ⟨vs, _, h⟩ := bindOk h
+    obtain ⟨fr, _, h⟩ := bindOk h
+    obtain ⟨⟨σ₁, o₁⟩, hcall, h⟩ := bindOk h
+    have hg1 : Env.get? σ₁.glb g = none := hc fd (lookupFun_mem hlk) _ _ _ hcall hg
+    cases x with
+    | none => cases h; exact hg1
+    | some x =>
+      cases o₁ with
+      | normal => cases h
+      | ret ov =>
+        cases ov with
+        | none => cases h
+        | some w =>
+          simp only at h
+          obtain ⟨σ₃, hw, h⟩ := bindOk h
+          cases h
+          exact writeLoc_glb_none hw hg1
+
+/-- **Frame theorem for absent mutable globals at statement level:** executing any
+statement preserves `Env.get? σ.glb g = none`. -/
+theorem execStmt_glb_none {p : Program} {g : Ident} :
+    ∀ (d : Nat) (s : Stmt) (σ σ' : Store) (o : Outcome),
+      execStmt p d s σ = .ok (σ', o) → Env.get? σ.glb g = none → Env.get? σ'.glb g = none
+  | 0 => execAt_glb_none (fun _ _ _ _ _ h => by cases h)
+  | d + 1 => execAt_glb_none (fun fd _ σ σ' o h hg => execStmt_glb_none d fd.body σ σ' o h hg)
+
+/-- **Frame theorem for absent mutable globals at function-call level:** calling any
+function preserves `Env.get? m.glb g = none`. -/
+theorem callFun_glb_none {p : Program} {m m' : Mem} {f : Ident}
+    {args : List Value} {v : Option Value} {g : Ident}
+    (h : callFun p m f args = .ok (m', v)) (hg : Env.get? m.glb g = none) :
+    Env.get? m'.glb g = none := by
+  simp only [callFun] at h
+  obtain ⟨fd, _, h⟩ := bindOk h
+  obtain ⟨frame, _, h⟩ := bindOk h
+  obtain ⟨r, hr, h⟩ := bindOk h
+  obtain ⟨σ, o⟩ := r
+  have k := execStmt_glb_none _ _ _ _ _ hr hg
+  cases o with
+  | normal => cases h; exact k
+  | ret w => cases h; exact k
+
 
 /-! ## Soundness of the signed-word helper functions (`cs_*`)
 

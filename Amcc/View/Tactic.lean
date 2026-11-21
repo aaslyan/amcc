@@ -190,6 +190,66 @@ theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA
       exact hne (V.live_apart hAF.nodup hb' hb)
   exact pool_delete_callAt hN hZ ⟨F, hAF⟩ hflat hn hz hb hout hown0 hlkU hlkD hxs hvs d
 
+/-- `<Pool>_Delete(row)` for a leaf pool `t` whose only index is `k0`, when `b` is still
+indexed in `s.ix k0 o` (via a single-entry `VXref` list `[e]`): runs `Unxref` (removing `b`
+from `k0` and clearing its `via` pointer, if any) and returns `b` to pool `t`. -/
+theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {elem : Ident} {t : Fin V.np} {k0 : Fin V.ni} {e : VXref V t}
+    (hek : e.k = k0) (heb : e.b = true)
+    (hleaf : V.singleIxLeafB t k0 = true) (hflat : V.flatB t = true)
+    (hn : Tpool.NextIn (V.pool t) V.structs) (hz : Tpool.ZOk (V.pool t) V.structs p)
+    {b D : Nat} (hb : b ∈ s.live t)
+    (ho : V.Owner s k0 e.o) (hmem : b ∈ s.ix k0 e.o) (hdep : (V.ix k0).kRem ≤ D)
+    (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem [e.x]))
+    (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) (some s!"{elem}_Unxref")))
+    (hvia : e.x.ix.ctx.glob = none →
+      ∃ v, e.x.via = some v ∧ v ∈ V.rowVals t ∧ s.val (.row b) v = RbtreeC.encPtr (e.pv.map Obj.path))
+    (hpv : e.x.ix.ctx.glob = none → e.pv = some e.o)
+    (hviaF : ∀ v, e.x.via = some v → v ∈ V.rowVals t ∧ V.FieldFree v) :
+    let s1 := (s.setIx k0 e.o ((s.ix k0 e.o).erase b)).clearVias b ((Xref.viasOf [e.x]).map Prod.fst)
+    ∃ m', callAt p (D + 2) m ((V.pool t).fn "Delete") [.ptr (rowP b)] = .ok (m', none) ∧
+      V.Abs m' (V.dealloc s1 t b) := by
+  obtain ⟨F, hAF⟩ := hA
+  have hall : ∀ k : Fin V.ni,
+      (V.elem k ≠ t ∨ k = k0) ∧
+      (match V.own k with | .root => True | .rows t' => t' ≠ t | .inl t' _ _ => t' ≠ t) := by
+    intro k
+    have hk := (List.all_eq_true.mp hleaf) k (List.mem_finRange k)
+    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hk
+    refine ⟨hk.1, ?_⟩
+    have hk2 := hk.2; revert hk2; cases V.own k <;> simp [bne_iff_ne]
+  have hout_other : ∀ k : Fin V.ni, (∀ e' ∈ [e], e'.k ≠ k) → ∀ o', b ∉ s.ix k o' := by
+    intro k hne o' hm
+    have hneq : k ≠ k0 := fun eq => hne e (by simp) (hek.trans eq.symm)
+    rcases (hall k).1 with hne_t | rfl
+    · exact hne_t (V.live_apart hAF.nodup (hAF.live k o' b hm) hb)
+    · exact hneq rfl
+  have hown0 : ∀ k o, OfRow b o → s.ix k o = [] := by
+    intro k o hof
+    refine hAF.empty k o (fun hown => ?_)
+    have hno := (hall k).2
+    unfold VSch.Owner at hown; revert hown hno
+    cases V.own k with
+    | root => rintro rfl -; simp [OfRow] at hof
+    | rows t' =>
+      rintro ⟨b', hb', rfl⟩ hne
+      simp only [OfRow] at hof; subst hof
+      exact hne (V.live_apart hAF.nodup hb' hb)
+    | inl t' f n =>
+      rintro ⟨b', hb', i, _, rfl⟩ hne
+      simp only [OfRow] at hof; subst hof
+      exact hne (V.live_apart hAF.nodup hb' hb)
+  have hres := pool_delete_indexed_callAt hN hZ ⟨F, hAF⟩ (elem := elem) (es := [e]) (D := D)
+    hflat hn hz hb hlkU hlkD (by simp)
+    (fun e' he' => by simp at he'; subst he'; exact hvia)
+    (fun e' he' => by simp at he'; subst he'; exact hviaF)
+    (fun e' he' _ => by
+      simp at he'; subst he'
+      exact ⟨hek ▸ ho, hek ▸ hmem, hpv, hek ▸ hdep⟩)
+    (fun e' he' hf => by simp at he'; subst he'; rw [heb] at hf; cases hf)
+    hout_other hown0
+  simpa [VSch.unxrefRem, heb, hek] using hres
+
 /-- Package a trap-free `V.VEx` proof into a `callAt` specification. -/
 theorem vcall_ok {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env} {ss : List Stmt}
     {s' : State V.np V.ni} {r : Option Value}
@@ -200,6 +260,30 @@ theorem vcall_ok {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : E
   rcases vcall (R := fun s1 r1 => s1 = s' ∧ r1 = r) (T := fun _ => False) hlk hfr hb h hA with
     ⟨m', _, hcall, htr, hhost, _, hA', rfl, rfl⟩ | ⟨_, hF, _⟩
   · exact ⟨m', hcall, htr, hhost, hA'⟩
+  · exact False.elim hF
+
+/-- Package a trap-free `V.VEx` proof with an arbitrary `fd.body` (`.seq` or `.block`) into a `callAt` specification. -/
+theorem vcall_ok_stmt {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {s' : State V.np V.ni} {r : Option Value}
+    (hlk : lookupFun q f = .ok fd) (hfr : ∀ m : Mem, buildFrame m fd args = .ok fr)
+    (h : V.VEx q (cl q d) [fd.body] s fr (fun s1 _ o => s1 = s' ∧ outV o = r) (fun _ => False))
+    {m : Mem} (hA : V.Abs m s) :
+    ∃ m', callAt q d m f args = .ok (m', r) ∧ m'.tr = m.tr ∧ m'.host = m.host ∧ V.Abs m' s' := by
+  rcases vcall_stmt (R := fun s1 r1 => s1 = s' ∧ r1 = r) (T := fun _ => False) hlk hfr h hA with
+    ⟨m', _, hcall, htr, hhost, _, hA', rfl, rfl⟩ | ⟨_, hF, _⟩
+  · exact ⟨m', hcall, htr, hhost, hA'⟩
+  · exact False.elim hF
+
+/-- Package a trap-free relational `V.VEx` proof with an arbitrary `fd.body` into a `callAt` specification. -/
+theorem vcall_stmt_notrap {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {R : State V.np V.ni → Option Value → Prop}
+    (hlk : lookupFun q f = .ok fd) (hfr : ∀ m : Mem, buildFrame m fd args = .ok fr)
+    (h : V.VEx q (cl q d) [fd.body] s fr (fun s1 _ o => R s1 (outV o)) (fun _ => False))
+    {m : Mem} (hA : V.Abs m s) :
+    ∃ m' r, callAt q d m f args = .ok (m', r) ∧ m'.tr = m.tr ∧ m'.host = m.host ∧
+      ∃ s', V.Abs m' s' ∧ R s' r := by
+  rcases vcall_stmt (R := R) (T := fun _ => False) hlk hfr h hA with hok | ⟨_, hF, _⟩
+  · exact hok
   · exact False.elim hF
 
 /-- **Standard cursor loop rule (`cs.all P`)**:
@@ -474,6 +558,8 @@ macro_rules
       | apply vexr_skip
       | (apply vex_blk; simp only [List.cons_append, List.nil_append])
       | (apply vexr_blk; simp only [List.cons_append, List.nil_append])
+      | apply vex_seq
+      | apply vexr_seq
       | (apply vex_svar
          · exact rfl
          · veval_tac)
@@ -483,13 +569,13 @@ macro_rules
       | (apply vex_set_row
          · exact rfl
          · exact ⟨_, by vlive_tac, by decide⟩
-         · exact VSch.namesOk_of _ (by decide)
+         · first | assumption | exact VSch.namesOk_of _ (by decide)
          · exact VSch.fieldFree_of _ (by decide)
          · veval_tac)
       | (apply vex_set_u64
          · exact rfl
          · exact ⟨_, by vlive_tac, by decide⟩
-         · exact VSch.namesOk_of _ (by decide)
+         · first | assumption | exact VSch.namesOk_of _ (by decide)
          · veval_tac
          · exact VSch.writeOk_u64 _ (by decide) (fun _ _ => rfl) (fun k _ o => by simp [*]) _)
       | (apply vex_cond (β := false)
@@ -510,14 +596,137 @@ macro_rules
       | (apply vexr_ret
          · veval_tac
          · first | exact rfl | exact ⟨rfl, rfl⟩ | simp [outV, *])
-      | exact vex_nil (by simp [*])
-      | exact vexr_nil (by first | exact ⟨rfl, _, rfl⟩ | simp [*]))
+      | exact vex_nil (by simp [*]; done)
+      | exact vexr_nil (by first | exact ⟨rfl, _, rfl⟩ | (simp [*]; done)))
 
 /-- Step as many straight-line statements as possible in `V.VEx` or `V.VExR`. -/
 syntax "vsteps" : tactic
 
 macro_rules
   | `(tactic| vsteps) => `(tactic| repeat' vstep)
+
+/-- Scoped expression evaluator: never rewrites against unrelated user hypotheses (`simp [*]`). -/
+syntax "veval_tac_scoped" : tactic
+
+macro_rules
+  | `(tactic| veval_tac_scoped) =>
+    `(tactic|
+      first
+      | exact veval_var rfl
+      | exact veval_of (fun _ => rfl)
+      | (apply veval_fld_u64
+         · exact rfl
+         · exact ⟨_, by vlive_tac, by decide⟩
+         · assumption)
+      | exact veval_fld (y := .row _) rfl ⟨_, by vlive_tac, by decide⟩
+      | (apply veval_bin
+         · decide
+         · decide
+         · veval_tac_scoped
+         · veval_tac_scoped
+         · first | exact rfl | (simp only [evalBin, evalDivMod, evalShr]; rfl))
+      | (apply veval_un
+         · veval_tac_scoped
+         · first | exact rfl | (simp only [evalUn]; rfl))
+      | (apply veval_cast
+         · veval_tac_scoped
+         · first | exact rfl | (simp only [evalCast]; rfl))
+      | (apply veval_spanLen
+         · veval_tac_scoped)
+      | (apply veval_spanSub
+         · veval_tac_scoped
+         · veval_tac_scoped
+         · veval_tac_scoped
+         · first | assumption | omega)
+      | (apply veval_spanAt
+         · veval_tac_scoped
+         · veval_tac_scoped
+         · assumption
+         · first | assumption | omega
+         · first | assumption | omega)
+      | (apply veval_spanOf_glob
+         · assumption
+         · veval_tac_scoped
+         · veval_tac_scoped
+         · first | assumption | omega)
+      | (apply veval_spanOf_deref
+         · exact rfl
+         · assumption
+         · veval_tac_scoped
+         · veval_tac_scoped
+         · first | assumption | omega)
+      | (apply veval_spanOf_fld
+         · exact rfl
+         · assumption
+         · veval_tac_scoped
+         · veval_tac_scoped
+         · first | assumption | omega))
+
+/-- Scoped argument-list evaluator using `veval_tac_scoped`. -/
+syntax "vargs_tac_scoped" : tactic
+
+macro_rules
+  | `(tactic| vargs_tac_scoped) =>
+    `(tactic| repeat' (first | exact vargs_nil | (apply vargs_cons
+                                                  · veval_tac_scoped)))
+
+/-- Scoped single-statement stepper using `veval_tac_scoped` (never runs `simp [*]` on expressions). -/
+syntax "vstep_scoped" : tactic
+
+macro_rules
+  | `(tactic| vstep_scoped) =>
+    `(tactic|
+      first
+      | apply vex_skip
+      | apply vexr_skip
+      | (apply vex_blk; simp only [List.cons_append, List.nil_append])
+      | (apply vexr_blk; simp only [List.cons_append, List.nil_append])
+      | apply vex_seq
+      | apply vexr_seq
+      | (apply vex_svar
+         · exact rfl
+         · veval_tac_scoped)
+      | (apply vexr_svar
+         · exact rfl
+         · veval_tac_scoped)
+      | (apply vex_set_row
+         · exact rfl
+         · exact ⟨_, by vlive_tac, by decide⟩
+         · first | assumption | exact VSch.namesOk_of _ (by decide)
+         · exact VSch.fieldFree_of _ (by decide)
+         · veval_tac_scoped)
+      | (apply vex_set_u64
+         · exact rfl
+         · exact ⟨_, by vlive_tac, by decide⟩
+         · first | assumption | exact VSch.namesOk_of _ (by decide)
+         · veval_tac_scoped
+         · exact VSch.writeOk_u64 _ (by decide) (fun _ _ => rfl) (fun k _ o => by simp [*]) _)
+      | (apply vex_cond (β := false)
+         · veval_tac_scoped
+         simp only [Bool.false_eq_true, if_false])
+      | (apply vex_cond (β := true)
+         · veval_tac_scoped
+         simp only [if_true])
+      | (apply vexr_cond (β := false)
+         · veval_tac_scoped
+         simp only [Bool.false_eq_true, if_false])
+      | (apply vexr_cond (β := true)
+         · veval_tac_scoped
+         simp only [if_true])
+      | (apply vex_ret
+         · veval_tac_scoped
+         · first | exact rfl | exact ⟨rfl, rfl⟩ | (simp only [outV]; assumption))
+      | (apply vexr_ret
+         · veval_tac_scoped
+         · first | exact rfl | exact ⟨rfl, rfl⟩ | (simp only [outV]; assumption))
+      | exact vex_nil (by first | exact ⟨rfl, rfl⟩ | (simp [*]; done))
+      | exact vexr_nil (by first | exact ⟨rfl, _, rfl⟩ | (simp [*]; done)))
+
+/-- Step as many straight-line statements as possible using `vstep_scoped`. -/
+syntax "vsteps_scoped" : tactic
+
+macro_rules
+  | `(tactic| vsteps_scoped) => `(tactic| repeat' vstep_scoped)
 
 /-- Step a read-only generated call in `V.VEx` or `V.VExR`. -/
 syntax "vcall_read" ppSpace term:max ppSpace term:max : tactic

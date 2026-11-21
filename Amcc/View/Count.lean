@@ -103,6 +103,15 @@ macro_rules
       | (apply veval_land_false; veval_tac)
       | (apply veval_land_true <;> veval_tac))
 
+/-- `veval_tac_scoped` with `||` and `&&`. -/
+macro_rules
+  | `(tactic| veval_tac_scoped) =>
+    `(tactic| first
+      | (apply veval_lor_true; veval_tac_scoped)
+      | (apply veval_lor_false <;> veval_tac_scoped)
+      | (apply veval_land_false; veval_tac_scoped)
+      | (apply veval_land_true <;> veval_tac_scoped))
+
 /-! ## The walk -/
 
 /-- **A walk over a list, read-only.** The loop

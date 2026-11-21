@@ -74,14 +74,16 @@ section ops
 
 variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
 
-/-- **Insert into an index, on the database.** A live row of the element pool
-that is in no instance of index `k` goes in at the live owner `o`, which has
-room for it; the call returns. -/
-theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} {b : Nat}
+/-- **Insert into an index, on the database, with the index kind's exact length bound.**
+A live row of the element pool that is in no instance of index `k` goes in at the live
+owner `o`, which either has room or belongs to a non-growing index (`Llist`, `Rbtree`);
+the call returns. -/
+theorem ix_insert_exact (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} {b : Nat}
     (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
-    (hlen : (s.ix k o).length + 3 < 2 ^ 29)
-    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
+    (hlen : (V.ix k).okBound (s.ix k o).length)
+    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ (V.ix k).noGrow = true ∨
+      ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
     (d : Nat) :
     ∃ m', callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
         (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]) = .ok (m', (V.spec s k).insRet) ∧
@@ -90,7 +92,7 @@ theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
   have hrdy := hA.ready k b hb hout
   have hv : ∀ r ∈ s.ix k o, r ∈ s.live (V.elem k) := fun r hr => hA.live k o r hr
   have hok : (V.spec s k).Ok o.path (V.viewOf s k o) (rowP b) := by
-    refine (V.ix k).okOf _ _ _ _ ?_ (by simpa using hlen)
+    refine (V.ix k).okOfExact _ _ _ _ ?_ (by simpa using hlen)
     have hS : ∀ x, (x = o.path ∨ x = rowP b ∨ x ∈ (s.ix k o).map rowP) →
         x = o.path ∨ ∃ a ∈ s.live (V.elem k), x = rowP a := by
       rintro x (rfl | rfl | hx)
@@ -104,11 +106,15 @@ theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
     · exact (V.owner_sep hN hA ho ha).symm
     · exact sep_rowP a c
   have hown := V.ownerAt hN ho
-  obtain ⟨m1, r1, hc1, hr1⟩ := (V.ix k).insRoom (V.key s k) m o.path _ (rowP b) d hA.fresh hown hRep hrdy hok
-    (by
-      rcases hroom with h | ⟨c, hc, h⟩
-      · rw [hA.room k o ho]; simpa using h
-      · rw [(V.ix k).room_const c hc]; simpa using h)
+  obtain ⟨m1, r1, hc1, hr1⟩ : ∃ m' r, callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
+      (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]) = .ok (m', r) ∧
+      (V.ix k).room m' o.path = (V.ix k).room m o.path := by
+    rcases hroom with h | hng | ⟨c, hc, h⟩
+    · exact (V.ix k).insRoom (V.key s k) m o.path _ (rowP b) d hA.fresh hown hRep hrdy hok
+        (by rw [hA.room k o ho]; simpa using h)
+    · exact (V.ix k).insNoGrow hng (V.key s k) m o.path _ (rowP b) d hA.fresh hown hRep hrdy hok
+    · exact (V.ix k).insRoom (V.key s k) m o.path _ (rowP b) d hA.fresh hown hRep hrdy hok
+        (by rw [(V.ix k).room_const c hc]; simpa using h)
   rw [← (V.ix k).kIns_eq (V.key s k)] at hc1 ⊢
   rcases (V.spec s k).insert d hA.fresh hown hRep (((V.ix k).ready_tv _ _ _ _ _).mpr hrdy) hfit hok with
     ⟨m', hc, hrep', -, hpw, haux⟩ | ⟨e, hc⟩
@@ -143,6 +149,20 @@ theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
       rw [← (V.ix k).aux_eq (V.key s k)] at hw ⊢
       exact haux w hw
   · rw [hc] at hc1; cases hc1
+
+/-- **Insert into an index, on the database.** A live row of the element pool
+that is in no instance of index `k` goes in at the live owner `o`, which has
+room for it; the call returns. -/
+theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} {b : Nat}
+    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
+    (hlen : (s.ix k o).length + 3 < 2 ^ 29)
+    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
+    (d : Nat) :
+    ∃ m', callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
+        (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]) = .ok (m', (V.spec s k).insRet) ∧
+      V.AbsF m' (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) F :=
+  ix_insert_exact hN hA ho hb hout hfit ((V.ix k).okBound_of_lt29 _ hlen) (hroom.imp_right Or.inr) d
 
 /-- **Remove from an index, on the database.** A member of index `k` at `o`
 leaves it; the call returns. -/

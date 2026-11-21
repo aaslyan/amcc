@@ -86,6 +86,10 @@ theorem rbtree_first (hlk : lookupFun p (t.c.fn "First") = .ok (firstDef t.c)) :
     V.VRead d s (t.c.fn "First") (argsV t.c o.path) (· = encPtr ((s.ix k o).map rowP).head?) :=
   fun m ⟨_, hA⟩ => ⟨_, rep_first hlk (hc ▸ V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)).1 d, rfl⟩
 
+theorem rbtree_last (hlk : lookupFun p (t.c.fn "Last") = .ok (lastDef t.c)) :
+    V.VRead d s (t.c.fn "Last") (argsV t.c o.path) (· = encPtr ((s.ix k o).map rowP).getLast?) :=
+  fun m ⟨_, hA⟩ => ⟨_, rep_last hlk (hc ▸ V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)).1 d, rfl⟩
+
 theorem rbtree_next (hlk : lookupFun p (t.c.fn "Next") = .ok (nextDef t.c)) {b : Nat} (hb : b ∈ s.ix k o) :
     V.VRead d s (t.c.fn "Next") [.ptr (rowP b)] (· = encPtr (nextAfter ((s.ix k o).map rowP) (rowP b))) :=
   fun m ⟨_, hA⟩ => ⟨_, rep_next hlk (hR _ _ _ _ (hA.rep k o ho)).1 (List.mem_map_of_mem hb) d, rfl⟩

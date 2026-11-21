@@ -129,6 +129,22 @@ theorem vex_svar {x : Ident} {e : Expr} {v : Value} (hx : (loc.get? x).isSome) (
   obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
   exact vex_step (x_set_var hv0 (he m hA)) ⟨rfl, rfl⟩ hA hk
 
+/-- **Calling an index's insert, with the index kind's exact length bound.** -/
+theorem vex_insert_exact (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
+    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
+    (hlen : (V.ix k).okBound (s.ix k o).length)
+    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ (V.ix k).noGrow = true ∨
+      ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
+    {f : Ident} (hf : f = (V.ixc k).fn (V.spec s k).insOp)
+    {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
+    (hk : V.VEx q (cl q (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) loc Q T) :
+    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call none f args :: as) s loc Q T := by
+  intro m ⟨F, hA⟩
+  subst hf
+  obtain ⟨m', hc, hA'⟩ := ix_insert_exact hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen hroom d
+  exact vex_step (x_call_none (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) ⟨F, hA'⟩ hk
+
 /-- **Calling an index's insert.** -/
 theorem vex_insert (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
     (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
@@ -138,11 +154,8 @@ theorem vex_insert (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o
     {f : Ident} (hf : f = (V.ixc k).fn (V.spec s k).insOp)
     {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
     (hk : V.VEx q (cl q (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) loc Q T) :
-    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call none f args :: as) s loc Q T := by
-  intro m ⟨F, hA⟩
-  subst hf
-  obtain ⟨m', hc, hA'⟩ := ix_insert hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen hroom d
-  exact vex_step (x_call_none (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) ⟨F, hA'⟩ hk
+    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call none f args :: as) s loc Q T :=
+  vex_insert_exact hN hE ho hb hout hfit ((V.ix k).okBound_of_lt29 _ hlen) (hroom.imp_right Or.inr) hf hargs hk
 
 /-- **Calling an index's remove.** -/
 theorem vex_remove (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
@@ -180,11 +193,35 @@ theorem vex_cond {e : Expr} {a b : Stmt} {β : Bool} (he : V.VEval s loc e (.boo
 theorem vex_blk {ss : List Stmt} (hk : V.VEx q c (ss ++ as) s loc Q T) : V.VEx q c (Stmt.block ss :: as) s loc Q T :=
   fun m hA => exk_blk (hk m hA)
 
+/-- Unpack a leading `.seq a b` in a block, stepping like `.block`. -/
+theorem vex_seq {a b : Stmt} (hk : V.VEx q c (a :: b :: as) s loc Q T) : V.VEx q c (.seq a b :: as) s loc Q T :=
+  fun m hA => exk_seq (hk m hA)
+
 theorem vex_skip (hk : V.VEx q c as s loc Q T) : V.VEx q c (.skip :: as) s loc Q T :=
   fun m hA => exk_cons rfl (hk m hA)
 
 theorem vex_trap {k : Nat} (hT : T k) : V.VEx q c (.trap k :: as) s loc Q T :=
   fun _ _ => exk_head hT (execAt_trap' k _)
+
+/-- **Calling an index's insert that returns a value, with the index kind's exact length bound.** -/
+theorem vex_insertR_exact (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
+    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
+    (hlen : (V.ix k).okBound (s.ix k o).length)
+    (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ (V.ix k).noGrow = true ∨
+      ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
+    {x : Ident} (hx : (loc.get? x).isSome) {w : Value} (hret : (V.spec s k).insRet = some w)
+    {f : Ident} (hf : f = (V.ixc k).fn (V.spec s k).insOp)
+    {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
+    (hk : V.VEx q (cl q (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b))
+      (loc.set x w) Q T) :
+    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call (some x) f args :: as) s loc Q T := by
+  intro m ⟨F, hA⟩
+  subst hf
+  obtain ⟨m', hc, hA'⟩ := ix_insert_exact hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen hroom d
+  rw [hret] at hc
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact vex_step (x_call_some hv0 (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) ⟨F, hA'⟩ hk
 
 /-- **Calling an index's insert that returns a value** (the hashes' `InsertMaybe`):
 the local `x` holds what it returns. -/
@@ -198,13 +235,32 @@ theorem vex_insertR (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {
     {args : List Expr} (hargs : V.VArgs s loc args (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]))
     (hk : V.VEx q (cl q (d + (V.ix k).kIns + 1)) as (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b))
       (loc.set x w) Q T) :
-    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call (some x) f args :: as) s loc Q T := by
-  intro m ⟨F, hA⟩
-  subst hf
-  obtain ⟨m', hc, hA'⟩ := ix_insert hN hA ho hb hout (hfit m ⟨F, hA⟩) hlen hroom d
-  rw [hret] at hc
-  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
-  exact vex_step (x_call_some hv0 (hargs m ⟨F, hA⟩) (callAt_extOf hE hc)) (callAt_io V.hf hc) ⟨F, hA'⟩ hk
+    V.VEx q (cl q (d + (V.ix k).kIns + 1)) (.call (some x) f args :: as) s loc Q T :=
+  vex_insertR_exact hN hE ho hb hout hfit ((V.ix k).okBound_of_lt29 _ hlen) (hroom.imp_right Or.inr)
+    hx hret hf hargs hk
+
+/-- **A `forN` loop with arbitrary body `Stmt` and possible early `return`, on the database.** -/
+theorem vex_forN_early {x : Ident} {bd : Index} {body : Stmt} {n : Nat}
+    (hb : ∀ m, V.Abs m s → evalIndex (m.toStore loc) bd = .ok n)
+    (I : Nat → State V.np V.ni → Env → Prop) (h0 : I 0 s loc)
+    (hstep : ∀ i s' loc', i < n → I i s' loc' →
+      V.VEx q c [body] s' (loc'.set x (.u32 (UInt32.ofNat i)))
+        (fun s'' loc'' o =>
+          match o with
+          | .normal => I (i + 1) s'' loc''
+          | .ret v  => Q s'' loc'' (.ret v)) T)
+    (hk : ∀ s' loc', I n s' loc' → V.VEx q c as s' (loc'.set x (.u32 (UInt32.ofNat n))) Q T) :
+    V.VEx q c (.forN x bd body :: as) s loc Q T := by
+  intro m hA
+  refine exk_forN_early (hb m hA)
+    (fun i σ => σ.tr = m.tr ∧ σ.host = m.host ∧ ∃ s', V.Abs σ.toMem s' ∧ I i s' σ.loc)
+    (fun i σ hi ⟨h1, h2, s', hA', hI⟩ => exk_mono (hstep i s' σ.loc hi hI σ.toMem hA')
+      (fun σ₁ o ⟨e1, e2, s'', hA'', ho⟩ => by
+        cases o with
+        | normal => exact ⟨e1.trans h1, e2.trans h2, s'', hA'', ho⟩
+        | ret v  => exact ⟨e1.trans h1, e2.trans h2, s'', hA'', ho⟩))
+    ⟨rfl, rfl, s, by rwa [Mem.toStore_toMem], h0⟩
+    (fun σ' ⟨h1, h2, s', hA', hI⟩ => exk_mono (hk s' σ'.loc hI σ'.toMem hA') (fun _ _ h => post_mono ⟨h1, h2⟩ h))
 
 /-- **A `forN` loop, on the database**, by an invariant on the database and the locals. -/
 theorem vex_forN {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat}
@@ -213,14 +269,14 @@ theorem vex_forN {x : Ident} {bd : Index} {ss : List Stmt} {n : Nat}
     (hstep : ∀ i s' loc', i < n → I i s' loc' →
       V.VEx q c ss s' (loc'.set x (.u32 (UInt32.ofNat i))) (fun s'' loc'' o => o = .normal ∧ I (i + 1) s'' loc'') T)
     (hk : ∀ s' loc', I n s' loc' → V.VEx q c as s' (loc'.set x (.u32 (UInt32.ofNat n))) Q T) :
-    V.VEx q c (.forN x bd (Stmt.block ss) :: as) s loc Q T := by
-  intro m hA
-  refine exk_forN_inv (hb m hA)
-    (fun i σ => σ.tr = m.tr ∧ σ.host = m.host ∧ ∃ s', V.Abs σ.toMem s' ∧ I i s' σ.loc)
-    (fun i σ hi ⟨h1, h2, s', hA', hI⟩ => exk_mono (hstep i s' σ.loc hi hI σ.toMem hA')
-      (fun σ₁ o ⟨e1, e2, s'', hA'', ho, hI'⟩ => ⟨ho, e1.trans h1, e2.trans h2, s'', hA'', hI'⟩))
-    ⟨rfl, rfl, s, by rwa [Mem.toStore_toMem], h0⟩
-    (fun σ' ⟨h1, h2, s', hA', hI⟩ => exk_mono (hk s' σ'.loc hI σ'.toMem hA') (fun _ _ h => post_mono ⟨h1, h2⟩ h))
+    V.VEx q c (.forN x bd (Stmt.block ss) :: as) s loc Q T :=
+  vex_forN_early hb I h0
+    (fun i s' loc' hi hI => vex_blk (by
+      rw [List.append_nil]
+      intro m hA
+      exact exk_mono (hstep i s' loc' hi hI m hA)
+        (fun _ o ⟨h1, h2, s'', hA'', ho, hI'⟩ => by subst ho; exact ⟨h1, h2, s'', hA'', hI'⟩)))
+    hk
 
 /-- **A client function, on the database**: from a memory holding `s`, the call
 returns into a memory holding some `s'` with `R s' r` (`r` the value it
@@ -232,6 +288,126 @@ theorem vcall {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
     (∃ m' r, callAt q d m f args = .ok (m', r) ∧ m'.tr = m.tr ∧ m'.host = m.host ∧ ∃ s', V.Abs m' s' ∧ R s' r) ∨
       ∃ k, T k ∧ callAt q d m f args = .error (.trap k) :=
   callAt_exk (R := fun m' r => m'.tr = m.tr ∧ m'.host = m.host ∧ ∃ s', V.Abs m' s' ∧ R s' r) hlk (hfr m) hb
-    (exk_mono (h m hA) (fun σ o ⟨h1, h2, s', h3, h4⟩ => ⟨h1, h2, s', h3, h4⟩))
+    (exk_mono (h m hA) (fun _ _ ⟨h1, h2, s', h3, h4⟩ => ⟨h1, h2, s', h3, h4⟩))
+
+/-- **A client function with arbitrary `fd.body` (`.seq` or `.block`), on the database.** -/
+theorem vcall_stmt {d : Nat} {f : Ident} {args : List Value} {fd : FunDef} {fr : Env}
+    {R : State V.np V.ni → Option Value → Prop}
+    (hlk : lookupFun q f = .ok fd) (hfr : ∀ m : Mem, buildFrame m fd args = .ok fr)
+    (h : V.VEx q (cl q d) [fd.body] s fr (fun s' _ o => R s' (outV o)) T) {m : Mem} (hA : V.Abs m s) :
+    (∃ m' r, callAt q d m f args = .ok (m', r) ∧ m'.tr = m.tr ∧ m'.host = m.host ∧ ∃ s', V.Abs m' s' ∧ R s' r) ∨
+      ∃ k, T k ∧ callAt q d m f args = .error (.trap k) :=
+  callAt_exk_stmt (R := fun m' r => m'.tr = m.tr ∧ m'.host = m.host ∧ ∃ s', V.Abs m' s' ∧ R s' r) hlk (hfr m)
+    (exk_mono (h m hA) (fun _ _ ⟨h1, h2, s', h3, h4⟩ => ⟨h1, h2, s', h3, h4⟩))
+
+/-! ## Read-only constants frame (`Program.consts` / `Store.ro`)
+
+`VSch.Abs` and `VSch.Post` are unchanged; these lemmas frame read-only scalar
+constants (such as `dmmeta.fconst` definitions placed in `Mem.ro`) across
+statements and `VEx` blocks using `execStmt_ro` and `execStmt_glb_none`. -/
+
+section consts_frame
+
+/-- A single read-only global `g` is bound to `v` in `m.ro` and not shadowed in `m.glb`. -/
+def ConstOk (m : Mem) (g : Ident) (v : Value) : Prop :=
+  Env.get? m.glb g = none ∧ Env.get? m.ro g = some v
+
+/-- Every constant in `cs` (e.g. `p.consts`) is bound in `m.ro` and not shadowed in `m.glb`. -/
+def ConstsOk (m : Mem) (cs : List ConstDef) : Prop :=
+  ∀ c ∈ cs, ConstOk m c.name (Xref.litValue c.val)
+
+theorem ConstsOk.of_mem {m : Mem} {cs : List ConstDef} (h : ConstsOk m cs) {c : ConstDef} (hc : c ∈ cs) :
+    ConstOk m c.name (Xref.litValue c.val) := h c hc
+
+theorem execAt_cl_constOk {p' : Program} {d : Nat} {st : Stmt} {σ σ' : CSubset.Store}
+    {o : Outcome} {g : Ident} {v : Value}
+    (hx : execAt p' (cl p' d) st σ = .ok (σ', o)) (hc : ConstOk σ.toMem g v) :
+    ConstOk σ'.toMem g v := by
+  rw [← execStmt_cl] at hx
+  exact ⟨execStmt_glb_none d st σ σ' o hx hc.1, by
+    show Env.get? σ'.ro g = some v
+    rw [execStmt_ro d st σ σ' o hx]
+    exact hc.2⟩
+
+theorem execAt_cl_constsOk {p' : Program} {d : Nat} {st : Stmt} {σ σ' : CSubset.Store}
+    {o : Outcome} {cs : List ConstDef}
+    (hx : execAt p' (cl p' d) st σ = .ok (σ', o)) (hc : ConstsOk σ.toMem cs) :
+    ConstsOk σ'.toMem cs :=
+  fun c hmem => execAt_cl_constOk hx (hc c hmem)
+
+theorem callAt_constOk {p' : Program} {d : Nat} {m m' : Mem} {f : Ident} {args : List Value}
+    {r : Option Value} {g : Ident} {v : Value}
+    (hcall : callAt p' d m f args = .ok (m', r)) (hc : ConstOk m g v) :
+    ConstOk m' g v := by
+  simp only [callAt] at hcall
+  obtain ⟨fd, _, hcall⟩ := bindOk hcall
+  obtain ⟨fr, _, hcall⟩ := bindOk hcall
+  obtain ⟨⟨σ', o⟩, hx, hcall⟩ := bindOk hcall
+  have hc' : ConstOk σ'.toMem g v :=
+    execAt_cl_constOk (by rw [← execStmt_cl]; exact hx) (by simpa [Mem.toStore_toMem] using hc)
+  cases o <;> cases hcall <;> exact hc'
+
+theorem callAt_constsOk {p' : Program} {d : Nat} {m m' : Mem} {f : Ident} {args : List Value}
+    {r : Option Value} {cs : List ConstDef}
+    (hcall : callAt p' d m f args = .ok (m', r)) (hc : ConstsOk m cs) :
+    ConstsOk m' cs :=
+  fun c hmem => callAt_constOk hcall (hc c hmem)
+
+/-- Evaluate a read-only global `.rd (.glob g)` when `ConstOk m g v`. -/
+theorem evalExpr_ro_const {m : Mem} {loc : Env} {g : Ident} {v : Value}
+    (hc : ConstOk m g v) :
+    evalExpr (m.toStore loc) (.rd (.glob g)) = .ok v := by
+  simp only [evalExpr, resolve, readLoc, Store.readPath, Store.rootVal, Mem.toStore,
+    hc.1, hc.2, Value.getPath, bind, Except.bind]
+
+/-- Evaluate a read-only constant from `ConstsOk m cs`. -/
+theorem evalExpr_constsOk {m : Mem} {loc : Env} {cs : List ConstDef}
+    (hc : ConstsOk m cs) {c : ConstDef} (hmem : c ∈ cs) :
+    evalExpr (m.toStore loc) (.rd (.glob c.name)) = .ok (Xref.litValue c.val) :=
+  evalExpr_ro_const (hc c hmem)
+
+/-- Compose a `V.VEx` prefix with a suffix that also needs `ConstOk m' g v`. -/
+theorem exk_join_const {d : Nat} {ss1 ss2 : List Stmt} {m : Mem}
+    {P : State V.np V.ni → Env → Prop} {g : Ident} {v : Value}
+    (hA : V.Abs m s) (hc : ConstOk m g v)
+    (h1 : V.VEx q (cl q d) ss1 s loc (fun s' loc' o => o = .normal ∧ P s' loc') T)
+    (h2 : ∀ m' s' loc', V.Abs m' s' → ConstOk m' g v → P s' loc' →
+      ExK q (cl q d) ss2 (m'.toStore loc') (V.Post m' Q) T) :
+    ExK q (cl q d) (ss1 ++ ss2) (m.toStore loc) (V.Post m Q) T := by
+  rcases h1 m hA with ⟨σ₁, o₁, hx1, htr1, hhost1, s₁, hA₁, rfl, hP₁⟩ | ⟨k, hTk, hx1⟩
+  · have hc₁ : ConstOk σ₁.toMem g v := execAt_cl_constOk hx1 hc
+    rcases h2 σ₁.toMem s₁ σ₁.loc hA₁ hc₁ hP₁ with ⟨σ₂, o₂, hx2, hpost2⟩ | ⟨k, hTk, hx2⟩
+    · refine Or.inl ⟨σ₂, o₂, ?_, post_mono ⟨htr1, hhost1⟩ hpost2⟩
+      have hx2' : execAt q (cl q d) (Stmt.block ss2) σ₁ = .ok (σ₂, o₂) := by simpa using hx2
+      rw [← x_block_flatten, x_block_cons hx1, hx2']
+    · refine Or.inr ⟨k, hTk, ?_⟩
+      have hx2' : execAt q (cl q d) (Stmt.block ss2) σ₁ = .error (.trap k) := by simpa using hx2
+      rw [← x_block_flatten, x_block_cons hx1, hx2']
+  · refine Or.inr ⟨k, hTk, ?_⟩
+    rw [← x_block_flatten, execAt_block_cons', execAt_seq']
+    simp only [hx1, bind, Except.bind]
+
+/-- Compose a `V.VEx` prefix with a suffix that also needs `ConstsOk m' cs`. -/
+theorem exk_join_consts {d : Nat} {ss1 ss2 : List Stmt} {m : Mem}
+    {P : State V.np V.ni → Env → Prop} {cs : List ConstDef}
+    (hA : V.Abs m s) (hc : ConstsOk m cs)
+    (h1 : V.VEx q (cl q d) ss1 s loc (fun s' loc' o => o = .normal ∧ P s' loc') T)
+    (h2 : ∀ m' s' loc', V.Abs m' s' → ConstsOk m' cs → P s' loc' →
+      ExK q (cl q d) ss2 (m'.toStore loc') (V.Post m' Q) T) :
+    ExK q (cl q d) (ss1 ++ ss2) (m.toStore loc) (V.Post m Q) T := by
+  rcases h1 m hA with ⟨σ₁, o₁, hx1, htr1, hhost1, s₁, hA₁, rfl, hP₁⟩ | ⟨k, hTk, hx1⟩
+  · have hc₁ : ConstsOk σ₁.toMem cs := execAt_cl_constsOk hx1 hc
+    rcases h2 σ₁.toMem s₁ σ₁.loc hA₁ hc₁ hP₁ with ⟨σ₂, o₂, hx2, hpost2⟩ | ⟨k, hTk, hx2⟩
+    · refine Or.inl ⟨σ₂, o₂, ?_, post_mono ⟨htr1, hhost1⟩ hpost2⟩
+      have hx2' : execAt q (cl q d) (Stmt.block ss2) σ₁ = .ok (σ₂, o₂) := by simpa using hx2
+      rw [← x_block_flatten, x_block_cons hx1, hx2']
+    · refine Or.inr ⟨k, hTk, ?_⟩
+      have hx2' : execAt q (cl q d) (Stmt.block ss2) σ₁ = .error (.trap k) := by simpa using hx2
+      rw [← x_block_flatten, x_block_cons hx1, hx2']
+  · refine Or.inr ⟨k, hTk, ?_⟩
+    rw [← x_block_flatten, execAt_block_cons', execAt_seq']
+    simp only [hx1, bind, Except.bind]
+
+end consts_frame
 
 end Amcc.View
