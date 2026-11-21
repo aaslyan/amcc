@@ -1,4 +1,4 @@
-import Amcc.View.Delete
+import Amcc.View.Ary
 import Amcc.View.ReadOnly
 
 /-!
@@ -131,6 +131,16 @@ theorem nextAfter_map_rowP : ∀ (xs : List Nat) (b : Nat),
     · have hP : rowP a ≠ rowP b := fun e => h (rowP_inj e)
       simp [nextAfter, h, hP, nextAfter_map_rowP xs b]
 
+theorem prevB_map_rowP : ∀ (prev : Option Nat) (xs : List Nat) (b : Nat),
+    prevB (prev.map rowP) (xs.map rowP) (rowP b) = (prevB prev xs b).map rowP
+  | _, [], _ => rfl
+  | prev, a :: xs, b => by
+    by_cases h : a = b
+    · subst h
+      simp [prevB]
+    · have hP : rowP a ≠ rowP b := fun e => h (rowP_inj e)
+      simpa [prevB, h, hP] using prevB_map_rowP (some a) xs b
+
 theorem find?_map_rowP (P : Path → Bool) : ∀ (xs : List Nat),
     (xs.map rowP).find? P = (xs.find? (fun b => P (rowP b))).map rowP
   | [] => rfl
@@ -139,6 +149,15 @@ theorem find?_map_rowP (P : Path → Bool) : ∀ (xs : List Nat),
     cases P (rowP a)
     · exact find?_map_rowP P xs
     · rfl
+
+theorem filter_map_rowP (P : Path → Bool) : ∀ (xs : List Nat),
+    (xs.map rowP).filter P = (xs.filter (fun b => P (rowP b))).map rowP
+  | [] => rfl
+  | a :: xs => by
+    simp only [List.map_cons, List.filter_cons]
+    cases P (rowP a)
+    · exact filter_map_rowP P xs
+    · exact congrArg (rowP a :: ·) (filter_map_rowP P xs)
 
 /-! ## 2. State lens and frame laws (`setVal`, `setIx`, `alloc`, `dealloc`) -/
 
@@ -584,6 +603,28 @@ theorem rbtree_next_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Own
   have hr := vread_callAt (rbtree_next hN ho d hc hR hlk hb) hA
   simpa [nextAfter_map_rowP, encPtr_map_rowP] using hr
 
+/-- `Rbtree` `<Owner>_<fld>_Prev` as a direct `callAt` equation returning `encR (prevB none (s.ix k o) b)`. -/
+theorem rbtree_prev_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : RbtreeC.Tr} (hc : V.ixc k = t.c)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+    (hlk : lookupFun p (t.c.fn "Prev") = .ok (Rbtree.prevDef t.c))
+    {b : Nat} (hb : b ∈ s.ix k o) {m : Mem} (hA : V.Abs m s) :
+    callAt p d m (t.c.fn "Prev") [.ptr (rowP b)] =
+      .ok (m, some (encR (prevB none (s.ix k o) b))) := by
+  have hr := vread_callAt (rbtree_prev hN ho d hc hR hlk hb) hA
+  simpa [show prevB none ((s.ix k o).map rowP) (rowP b) = (prevB none (s.ix k o) b).map rowP from
+    prevB_map_rowP none (s.ix k o) b, encPtr_map_rowP] using hr
+
+/-- `Rbtree` `<Owner>_<fld>_N` as a direct `callAt` equation returning `.u32 (UInt32.ofNat (s.ix k o).length)`. -/
+theorem rbtree_n_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : RbtreeC.Tr} (hc : V.ixc k = t.c)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+    (hlk : lookupFun p (t.c.fn "N") = .ok (Rbtree.nDef t.c))
+    {m : Mem} (hA : V.Abs m s) :
+    callAt p d m (t.c.fn "N") (argsV t.c o.path) =
+      .ok (m, some (.u32 (UInt32.ofNat (s.ix k o).length))) :=
+  vread_callAt (rbtree_n hN ho d hc hR hlk) hA
+
 /-- `Rbtree` `<Owner>_<fld>_Find(key)` as a direct `callAt` equation returning `encR (findByKey ...)`. -/
 theorem rbtree_find_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
     {t : RbtreeC.Tr} (hc : V.ixc k = t.c)
@@ -596,6 +637,34 @@ theorem rbtree_find_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Own
       .ok (m, some (encR (findByKey (fun b => V.key s k (rowP b)) (s.ix k o) kk))) := by
   have hr := vread_callAt (rbtree_find hN ho d hc hR hv hok hlk hk) hA
   simpa [find?_map_rowP, encPtr_map_rowP, findByKey] using hr
+
+/-- `Rbtree` `<Owner>_<fld>_FirstGe(key)` as a direct `callAt` equation returning the first row
+whose key is at least `kk` (`NULL` if none). -/
+theorem rbtree_firstGe_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : RbtreeC.Tr} (hc : V.ixc k = t.c)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+    (hv : t.Valid) (hok : RbtreeC.TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "FirstGe") = .ok (Rbtree.firstGeDef t.c t.kt))
+    {kv : Value} {kk : Nat} (hk : RbtreeC.decKey t.kt (some kv) = some kk)
+    {m : Mem} (hA : V.Abs m s) :
+    callAt p (d + 1) m (t.c.fn "FirstGe") (argsV t.c o.path ++ [kv]) =
+      .ok (m, some (encR ((s.ix k o).find? (fun b => decide (kk ≤ V.key s k (rowP b)))))) := by
+  have hr := vread_callAt (rbtree_firstGe hN ho d hc hR hv hok hlk hk) hA
+  simpa [find?_map_rowP, encPtr_map_rowP] using hr
+
+/-- `Rbtree` `<Owner>_<fld>_LastLt(key)` as a direct `callAt` equation returning the last row
+whose key is below `kk` (`NULL` if none). -/
+theorem rbtree_lastLt_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : RbtreeC.Tr} (hc : V.ixc k = t.c)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+    (hv : t.Valid) (hok : RbtreeC.TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "LastLt") = .ok (Rbtree.lastLtDef t.c t.kt))
+    {kv : Value} {kk : Nat} (hk : RbtreeC.decKey t.kt (some kv) = some kk)
+    {m : Mem} (hA : V.Abs m s) :
+    callAt p (d + 1) m (t.c.fn "LastLt") (argsV t.c o.path ++ [kv]) =
+      .ok (m, some (encR (((s.ix k o).filter (fun b => decide (V.key s k (rowP b) < kk))).getLast?))) := by
+  have hr := vread_callAt (rbtree_lastLt hN ho d hc hR hv hok hlk hk) hA
+  simpa [filter_map_rowP, getLast?_map_rowP, encPtr_map_rowP] using hr
 
 /-- `Ohash` `<Owner>_<fld>_Find(key)` as a direct `callAt` equation. -/
 theorem ohash_find_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
@@ -838,6 +907,42 @@ theorem rbtree_find_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V
   refine find?_congr (fun b _ => ?_)
   dsimp only
   rw [hkey b, ← u64_beq_toNat]
+
+/-- `Rbtree` `FirstGe` typed directly over `UInt64` keys and `decU64`. -/
+theorem rbtree_firstGe_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : RbtreeC.Tr} (hc : V.ixc k = t.c) (hkt : t.kt = .u64)
+    (hkey : ∀ b, V.key s k (rowP b) = (decU64 (s.val (.row b) t.key)).toNat)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+    (hv : t.Valid) (hok : RbtreeC.TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "FirstGe") = .ok (Rbtree.firstGeDef t.c t.kt))
+    (k0 : UInt64) {m : Mem} (hA : V.Abs m s) :
+    callAt p (d + 1) m (t.c.fn "FirstGe") (argsV t.c o.path ++ [.u64 k0]) =
+      .ok (m, some (encR ((s.ix k o).find? (fun b => decide (k0 ≤ decU64 (s.val (.row b) t.key)))))) := by
+  have hk : RbtreeC.decKey t.kt (some (.u64 k0)) = some k0.toNat := by simp [hkt, RbtreeC.decKey]
+  have hr := rbtree_firstGe_callAt hN ho d hc hR hv hok hlk hk hA
+  rw [hr]; congr 2; apply congrArg (fun x => some (encR x))
+  refine find?_congr (fun b _ => ?_)
+  dsimp only
+  rw [hkey b]
+  exact decide_eq_decide.mpr UInt64.le_iff_toNat_le.symm
+
+/-- `Rbtree` `LastLt` typed directly over `UInt64` keys and `decU64`. -/
+theorem rbtree_lastLt_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
+    {t : RbtreeC.Tr} (hc : V.ixc k = t.c) (hkt : t.kt = .u64)
+    (hkey : ∀ b, V.key s k (rowP b) = (decU64 (s.val (.row b) t.key)).toNat)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Xref.RRep t key m o v)
+    (hv : t.Valid) (hok : RbtreeC.TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "LastLt") = .ok (Rbtree.lastLtDef t.c t.kt))
+    (k0 : UInt64) {m : Mem} (hA : V.Abs m s) :
+    callAt p (d + 1) m (t.c.fn "LastLt") (argsV t.c o.path ++ [.u64 k0]) =
+      .ok (m, some (encR (((s.ix k o).filter (fun b => decide (decU64 (s.val (.row b) t.key) < k0))).getLast?))) := by
+  have hk : RbtreeC.decKey t.kt (some (.u64 k0)) = some k0.toNat := by simp [hkt, RbtreeC.decKey]
+  have hr := rbtree_lastLt_callAt hN ho d hc hR hv hok hlk hk hA
+  rw [hr]; congr 2; apply congrArg (fun x : List Nat => some (encR x.getLast?))
+  refine filter_congr (fun b _ => ?_)
+  dsimp only
+  rw [hkey b]
+  exact decide_eq_decide.mpr UInt64.lt_iff_toNat_lt.symm
 
 /-- `Ohash` `Find` typed directly over `UInt64` keys and `decU64`. -/
 theorem ohash_find_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (d : Nat)
@@ -2235,6 +2340,24 @@ theorem RowPtrField.setVal_encR {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
   by_cases hbb : b = b0
   · subst hbb; simp [State.setVal_self]
   · rw [State.setVal_row_ne s hbb]; exact h b hb
+
+theorem Typed.tupd {s : State V.np V.ni} (hT : V.Typed s) (c : FieldCtx) (o : Obj)
+    (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    V.Typed (V.tupd s c o es B mx) :=
+  ⟨hT.row, hT.root, hT.inl⟩
+
+theorem Typed.tset {s : State V.np V.ni} (hT : V.Typed s) (c : FieldCtx) (o : Obj)
+    (i : Nat) (f : Ident) (v : Value) :
+    V.Typed (V.tset s c o i f v) :=
+  ⟨hT.row, hT.root, hT.inl⟩
+
+theorem RowPtrField.tupd {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
+    (h : V.RowPtrField t f s) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    V.RowPtrField t f (V.tupd s c o es B mx) := h
+
+theorem RowPtrField.tset {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
+    (h : V.RowPtrField t f s) (c : FieldCtx) (o : Obj) (i : Nat) (g : Ident) (v : Value) :
+    V.RowPtrField t f (V.tset s c o i g v) := h
 
 end VSch
 

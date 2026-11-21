@@ -1,4 +1,5 @@
 import Amcc.View.Delete
+import Amcc.Gen.TaryRest
 
 /-!
 # Arrays (`Tary`), on the database
@@ -55,6 +56,27 @@ variable (V : VSch p)
 def tset (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) : State V.np V.ni :=
   { s with ary := fun c' o' => if c' = c ∧ o' = o then
       (s.ary c o).set i (Tary.setLeaf c V.structs (s.ary c o)[i]! f v) else s.ary c' o' }
+
+@[simp] theorem tset_live (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).live = s.live := rfl
+@[simp] theorem tset_free (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).free = s.free := rfl
+@[simp] theorem tset_val (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).val = s.val := rfl
+@[simp] theorem tset_ix (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).ix = s.ix := rfl
+@[simp] theorem tset_cap (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).cap = s.cap := rfl
+@[simp] theorem tset_ablk (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).ablk = s.ablk := rfl
+@[simp] theorem tset_amax (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).amax = s.amax := rfl
+@[simp] theorem tset_ary_self (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (i : Nat) (f : Ident) (v : Value) :
+    (V.tset s c o i f v).ary c o = (s.ary c o).set i (Tary.setLeaf c V.structs (s.ary c o)[i]! f v) := by
+  simp [tset]
+theorem tset_ary_other (s : State V.np V.ni) {c c' : FieldCtx} {o o' : Obj} (h : ¬ (c' = c ∧ o' = o))
+    (i : Nat) (f : Ident) (v : Value) : (V.tset s c o i f v).ary c' o' = s.ary c' o' := by
+  simp [tset, h]
 
 end VSch
 
@@ -199,6 +221,32 @@ def tupd (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B 
   { s with ary := fun c' o' => if c' = c ∧ o' = o then es else s.ary c' o',
            ablk := fun c' o' => if c' = c ∧ o' = o then B else s.ablk c' o',
            amax := fun c' o' => if c' = c ∧ o' = o then mx else s.amax c' o' }
+
+@[simp] theorem tupd_live (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).live = s.live := rfl
+@[simp] theorem tupd_free (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).free = s.free := rfl
+@[simp] theorem tupd_val (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).val = s.val := rfl
+@[simp] theorem tupd_ix (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).ix = s.ix := rfl
+@[simp] theorem tupd_cap (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).cap = s.cap := rfl
+@[simp] theorem tupd_ary_self (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).ary c o = es := by simp [tupd]
+theorem tupd_ary_other (s : State V.np V.ni) {c c' : FieldCtx} {o o' : Obj} (h : ¬ (c' = c ∧ o' = o))
+    (es : List Tary.Row) (B : Option Nat) (mx : Nat) : (V.tupd s c o es B mx).ary c' o' = s.ary c' o' := by
+  simp [tupd, h]
+@[simp] theorem tupd_ablk_self (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).ablk c o = B := by simp [tupd]
+theorem tupd_ablk_other (s : State V.np V.ni) {c c' : FieldCtx} {o o' : Obj} (h : ¬ (c' = c ∧ o' = o))
+    (es : List Tary.Row) (B : Option Nat) (mx : Nat) : (V.tupd s c o es B mx).ablk c' o' = s.ablk c' o' := by
+  simp [tupd, h]
+@[simp] theorem tupd_amax_self (s : State V.np V.ni) (c : FieldCtx) (o : Obj) (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    (V.tupd s c o es B mx).amax c o = mx := by simp [tupd]
+theorem tupd_amax_other (s : State V.np V.ni) {c c' : FieldCtx} {o o' : Obj} (h : ¬ (c' = c ∧ o' = o))
+    (es : List Tary.Row) (B : Option Nat) (mx : Nat) : (V.tupd s c o es B mx).amax c' o' = s.amax c' o' := by
+  simp [tupd, h]
 
 end VSch
 
@@ -527,6 +575,62 @@ theorem ary_alloc (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V
   refine Or.inr ⟨m', B', mx', hc, ary_op hN hA hcw ho hT' hpw hf' hB' (fun b' _ => ?_)⟩
   have := hT'.le; simp at this; omega
 
+/-- **Appending a row into reserved room (`(s.ary c o).length < s.amax c o`), on the database**:
+never traps, does not allocate, keeps `s.ablk c o` and `s.amax c o` unchanged, appends `Tary.zrow`,
+and returns a pointer to the new element at index `(s.ary c o).length`. -/
+theorem ary_alloc_room (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "Alloc") = .ok (Tary.allocDef c V.structs))
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Tary.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Tary.absReserveDef c V.structs)) (hz : Tpool.ZOk c V.structs p)
+    (hlen : (s.ary c o).length < 2 ^ 29) (hroom : (s.ary c o).length < s.amax c o) (d : Nat) :
+    ∃ m', callAt p (d + 2) m (c.fn "Alloc") (argsV c o.path) =
+        .ok (m', some (Tary.atV (s.ablk c o) (s.ary c o).length)) ∧
+      V.AbsF m' (V.tupd s c o (s.ary c o ++ [Tary.zrow c V.structs]) (s.ablk c o) (s.amax c o)) F := by
+  obtain ⟨m', hc, hT', hpw, hf'⟩ :=
+    Tary.alloc_room hlk hlkR hlkA hz hown (hA.ary c w hcw o ho) hA.fresh hlen hroom d
+  exact ⟨m', hc, ary_op hN hA hcw ho hT' hpw hf' (Or.inl rfl) (fun b' hb' => hA.apos c w hcw o b' ho hb')⟩
+
+/-- **Dropping the last row of an owned array (`RemoveLast`), on the database**: the array's list
+becomes `(s.ary c o).dropLast`, while `s.ablk c o` and `s.amax c o` stay unchanged. -/
+theorem ary_removeLast (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "RemoveLast") = .ok (Tary.removeLastDef c)) (d : Nat) :
+    ∃ m', callAt p d m (c.fn "RemoveLast") (argsV c o.path) = .ok (m', none) ∧
+      V.AbsF m' (V.tupd s c o (s.ary c o).dropLast (s.ablk c o) (s.amax c o)) F := by
+  obtain ⟨m', hc, hT', hpw⟩ := Tary.removeLast_spec hlk hown (hA.ary c w hcw o ho) d
+  have hpw' : PWrites (Tary.opW c m o.path) m m' :=
+    ⟨hpw.1, fun r hr hs => hpw.2 r (fun w0 hw0 => hr w0 (by subst hw0; exact Or.inr (Or.inl rfl))) hs⟩
+  have hf' : m'.Fresh := (callAt_fresh hc).2 hA.fresh
+  exact ⟨m', hc, ary_op hN hA hcw ho hT' hpw' hf' (Or.inl rfl) (fun b' hb' => hA.apos c w hcw o b' ho hb')⟩
+
+/-- **Emptying an owned array (`RemoveAll`), on the database**: the array's list becomes `[]`, while
+`s.ablk c o` and `s.amax c o` stay unchanged so a later append into reserved room does not reallocate. -/
+theorem ary_removeAll (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "RemoveAll") = .ok (Tary.removeAllDef c)) (d : Nat) :
+    ∃ m', callAt p d m (c.fn "RemoveAll") (argsV c o.path) = .ok (m', none) ∧
+      V.AbsF m' (V.tupd s c o [] (s.ablk c o) (s.amax c o)) F := by
+  obtain ⟨hc, hT', hpw⟩ := Tary.removeAll_spec hlk hown (hA.ary c w hcw o ho) d
+  have hpw' : PWrites (Tary.opW c m o.path) m _ :=
+    ⟨hpw.1, fun r hr hs => hpw.2 r (fun w0 hw0 => hr w0 (by subst hw0; exact Or.inr (Or.inl rfl))) hs⟩
+  have hf' : (wrP m o.path (Tary.nF c) (.u32 (UInt32.ofNat 0))).Fresh := (callAt_fresh hc).2 hA.fresh
+  exact ⟨_, hc, ary_op hN hA hcw ho hT' hpw' hf' (Or.inl rfl) (fun b' hb' => hA.apos c w hcw o b' ho hb')⟩
+
+/-- Every non-empty array in a `V.Abs` database has a backing block (`s.ablk c o = some b`). -/
+theorem ary_some_of_lt {m : Mem} (hA : V.Abs m s) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) {i : Nat} (hi : i < (s.ary c o).length) :
+    ∃ b, s.ablk c o = some b := by
+  obtain ⟨_, hAF⟩ := hA
+  exact (hAF.ary c w hcw o ho).some_of_lt hi
+
+/-- In a `V.Abs` database, `(s.ary c o).length ≤ s.amax c o ≤ 2 ^ 30`. -/
+theorem ary_le_amax {m : Mem} (hA : V.Abs m s) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) :
+    (s.ary c o).length ≤ s.amax c o ∧ s.amax c o ≤ 2 ^ 30 := by
+  obtain ⟨_, hAF⟩ := hA
+  exact ⟨(hAF.ary c w hcw o ho).le, (hAF.ary c w hcw o ho).bound⟩
+
 namespace VSch
 
 variable (V : VSch p)
@@ -618,6 +722,104 @@ theorem tary_qfind {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys) {o :
     (hi : i.toNat < (s.ary c o).length) (d : Nat) :
     V.VRead d s (c.fn "qFind") (argsV c o.path ++ [.u32 i]) (· = Tary.atV (s.ablk c o) i.toNat) :=
   fun m ⟨_, hA⟩ => ⟨_, Tary.qFind_spec hlk hown (hA.ary c w hcw o ho) i hi d, rfl⟩
+
+/-- **`qFind(i)` as a direct `callAt` equation on `V.Abs`.** -/
+theorem tary_qfind_callAt {m : Mem} (hA : V.Abs m s) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "qFind") = .ok (Tary.qFindDef c)) (i : UInt32)
+    (hi : i.toNat < (s.ary c o).length) (d : Nat) :
+    callAt p d m (c.fn "qFind") (argsV c o.path ++ [.u32 i]) =
+      .ok (m, some (Tary.atV (s.ablk c o) i.toNat)) :=
+  let ⟨_, hAF⟩ := hA
+  Tary.qFind_spec hlk hown (hAF.ary c w hcw o ho) i hi d
+
+/-- **Reading an array's count via `<Owner>_<fld>_N()`.** -/
+theorem tary_n {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o)
+    (hown : OwnerAt c o.path) (hlk : lookupFun p (c.fn "N") = .ok (Tary.nDef c)) (d : Nat) :
+    V.VRead d s (c.fn "N") (argsV c o.path) (· = .u32 (UInt32.ofNat (s.ary c o).length)) :=
+  fun m ⟨_, hA⟩ => ⟨_, Tary.n_spec hlk hown (hA.ary c w hcw o ho) d, rfl⟩
+
+/-- **`N()` as a direct `callAt` equation on `V.Abs`.** -/
+theorem tary_n_callAt {m : Mem} (hA : V.Abs m s) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "N") = .ok (Tary.nDef c)) (d : Nat) :
+    callAt p d m (c.fn "N") (argsV c o.path) = .ok (m, some (.u32 (UInt32.ofNat (s.ary c o).length))) :=
+  let ⟨_, hAF⟩ := hA
+  Tary.n_spec hlk hown (hAF.ary c w hcw o ho) d
+
+/-- **`RemoveLast()` lifted to `V.Abs`.** -/
+theorem ary_removeLast_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "RemoveLast") = .ok (Tary.removeLastDef c)) (d : Nat) :
+    ∃ m', callAt p d m (c.fn "RemoveLast") (argsV c o.path) = .ok (m', none) ∧
+      V.Abs m' (V.tupd s c o (s.ary c o).dropLast (s.ablk c o) (s.amax c o)) := by
+  obtain ⟨F, hAF⟩ := hA
+  obtain ⟨m', hc, hAF'⟩ := ary_removeLast hN hAF hcw ho hown hlk d
+  exact ⟨m', hc, F, hAF'⟩
+
+/-- **`RemoveAll()` lifted to `V.Abs`.** -/
+theorem ary_removeAll_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "RemoveAll") = .ok (Tary.removeAllDef c)) (d : Nat) :
+    ∃ m', callAt p d m (c.fn "RemoveAll") (argsV c o.path) = .ok (m', none) ∧
+      V.Abs m' (V.tupd s c o [] (s.ablk c o) (s.amax c o)) := by
+  obtain ⟨F, hAF⟩ := hA
+  obtain ⟨m', hc, hAF'⟩ := ary_removeAll hN hAF hcw ho hown hlk d
+  exact ⟨m', hc, F, hAF'⟩
+
+/-- **`Alloc()` into reserved room (`(s.ary c o).length < s.amax c o`), lifted to `V.Abs`.** -/
+theorem ary_alloc_room_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "Alloc") = .ok (Tary.allocDef c V.structs))
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Tary.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Tary.absReserveDef c V.structs)) (hz : Tpool.ZOk c V.structs p)
+    (hlen : (s.ary c o).length < 2 ^ 29) (hroom : (s.ary c o).length < s.amax c o) (d : Nat) :
+    ∃ m', callAt p (d + 2) m (c.fn "Alloc") (argsV c o.path) =
+        .ok (m', some (Tary.atV (s.ablk c o) (s.ary c o).length)) ∧
+      V.Abs m' (V.tupd s c o (s.ary c o ++ [Tary.zrow c V.structs]) (s.ablk c o) (s.amax c o)) := by
+  obtain ⟨F, hAF⟩ := hA
+  obtain ⟨m', hc, hAF'⟩ := ary_alloc_room hN hAF hcw ho hown hlk hlkR hlkA hz hlen hroom d
+  exact ⟨m', hc, F, hAF'⟩
+
+/-- **Stepping `<Owner>_<fld>_RemoveLast` inside `V.VEx`.** -/
+theorem vex_ary_removeLast (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "RemoveLast") = .ok (Tary.removeLastDef c)) {args : List Expr}
+    (hargs : V.VArgs s loc args (argsV c o.path))
+    (hk : V.VEx q (cl q (d + 1)) as (V.tupd s c o (s.ary c o).dropLast (s.ablk c o) (s.amax c o)) loc Q T) :
+    V.VEx q (cl q (d + 1)) (.call none (c.fn "RemoveLast") args :: as) s loc Q T := by
+  intro m hA
+  obtain ⟨m', hc, hA'⟩ := ary_removeLast_callAt hN hA hcw ho hown hlk d
+  exact vex_step (x_call_none (hargs m hA) (callAt_extOf hE hc)) (callAt_io V.hf hc) hA' hk
+
+/-- **Stepping `<Owner>_<fld>_RemoveAll` inside `V.VEx`.** -/
+theorem vex_ary_removeAll (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "RemoveAll") = .ok (Tary.removeAllDef c)) {args : List Expr}
+    (hargs : V.VArgs s loc args (argsV c o.path))
+    (hk : V.VEx q (cl q (d + 1)) as (V.tupd s c o [] (s.ablk c o) (s.amax c o)) loc Q T) :
+    V.VEx q (cl q (d + 1)) (.call none (c.fn "RemoveAll") args :: as) s loc Q T := by
+  intro m hA
+  obtain ⟨m', hc, hA'⟩ := ary_removeAll_callAt hN hA hcw ho hown hlk d
+  exact vex_step (x_call_none (hargs m hA) (callAt_extOf hE hc)) (callAt_io V.hf hc) hA' hk
+
+/-- **Stepping `<Owner>_<fld>_Alloc` into reserved room inside `V.VEx` (trap-free).** -/
+theorem vex_ary_alloc_room (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {c : FieldCtx} {w : Own V.np}
+    (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o) (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "Alloc") = .ok (Tary.allocDef c V.structs))
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Tary.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Tary.absReserveDef c V.structs)) (hz : Tpool.ZOk c V.structs p)
+    (hlen : (s.ary c o).length < 2 ^ 29) (hroom : (s.ary c o).length < s.amax c o)
+    {x : Ident} (hx : (loc.get? x).isSome) {args : List Expr}
+    (hargs : V.VArgs s loc args (argsV c o.path))
+    (hk : V.VEx q (cl q (d + 3)) as
+      (V.tupd s c o (s.ary c o ++ [Tary.zrow c V.structs]) (s.ablk c o) (s.amax c o))
+      (loc.set x (Tary.atV (s.ablk c o) (s.ary c o).length)) Q T) :
+    V.VEx q (cl q (d + 3)) (.call (some x) (c.fn "Alloc") args :: as) s loc Q T := by
+  intro m hA
+  obtain ⟨m', hc, hA'⟩ := ary_alloc_room_callAt hN hA hcw ho hown hlk hlkR hlkA hz hlen hroom d
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp hx
+  exact vex_step (x_call_some hv0 (hargs m hA) (callAt_extOf hE hc)) (callAt_io V.hf hc) hA' hk
 
 /-- **Reading a field of an array element.** -/
 theorem veval_tfld {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o)

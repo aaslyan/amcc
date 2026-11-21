@@ -1,4 +1,5 @@
 import Amcc.View.Triple
+import Amcc.Gen.RbtreeRest
 
 /-!
 # Reads, on the database
@@ -34,6 +35,15 @@ theorem find?_congr {α : Type} {P Q : α → Bool} : ∀ {l : List α}, (∀ x 
     split
     · rfl
     · exact find?_congr (fun x hx => h x (by simp [hx]))
+
+/-- `filter` reads its predicate on the list's elements only. -/
+theorem filter_congr {α : Type} {P Q : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, P x = Q x) → l.filter P = l.filter Q
+  | [], _ => rfl
+  | a :: l, h => by
+    simp only [List.filter_cons, h a (by simp)]
+    split
+    · exact congrArg (a :: ·) (filter_congr (fun x hx => h x (by simp [hx])))
+    · exact filter_congr (fun x hx => h x (by simp [hx]))
 
 variable {q : Program} {T : Nat → Prop}
 variable {V : VSch p} {s : State V.np V.ni} {loc : Env} {Q : State V.np V.ni → Env → Outcome → Prop}
@@ -94,6 +104,17 @@ theorem rbtree_next (hlk : lookupFun p (t.c.fn "Next") = .ok (nextDef t.c)) {b :
     V.VRead d s (t.c.fn "Next") [.ptr (rowP b)] (· = encPtr (nextAfter ((s.ix k o).map rowP) (rowP b))) :=
   fun m ⟨_, hA⟩ => ⟨_, rep_next hlk (hR _ _ _ _ (hA.rep k o ho)).1 (List.mem_map_of_mem hb) d, rfl⟩
 
+theorem rbtree_prev (hlk : lookupFun p (t.c.fn "Prev") = .ok (prevDef t.c)) {b : Nat} (hb : b ∈ s.ix k o) :
+    V.VRead d s (t.c.fn "Prev") [.ptr (rowP b)] (· = encPtr (prevB none ((s.ix k o).map rowP) (rowP b))) :=
+  fun m ⟨_, hA⟩ => ⟨_, rep_prev hlk (hR _ _ _ _ (hA.rep k o ho)).1 (List.mem_map_of_mem hb) d, rfl⟩
+
+/-- `N`: the number of rows in the tree. -/
+theorem rbtree_n (hlk : lookupFun p (t.c.fn "N") = .ok (nDef t.c)) :
+    V.VRead d s (t.c.fn "N") (argsV t.c o.path) (· = .u32 (UInt32.ofNat (s.ix k o).length)) :=
+  fun m ⟨_, hA⟩ => ⟨_, by
+    have hr := rep_n hlk (hc ▸ V.ownerAt hN ho) (hR _ _ _ _ (hA.rep k o ho)).1 d
+    simpa [List.length_map] using hr, rfl⟩
+
 /-- `Find(key)`: the first row (in key order) whose key, as the view has it, is `kk`. -/
 theorem rbtree_find (hv : t.Valid) (hok : TreeNamesOk p t)
     (hlk : lookupFun p (t.c.fn "Find") = .ok (findDef t.c t.key t.kt))
@@ -105,6 +126,30 @@ theorem rbtree_find (hv : t.Valid) (hok : TreeNamesOk p t)
   refine ⟨_, rep_find hv hok hlk (hc ▸ V.ownerAt hN ho) hr hlen hk d, ?_⟩
   congr 1
   exact find?_congr (fun b hb => by rw [hkeys b hb])
+
+/-- `FirstGe(key)`: the first row (in key order) whose key, as the view has it, is at least `kk`. -/
+theorem rbtree_firstGe (hv : t.Valid) (hok : TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "FirstGe") = .ok (firstGeDef t.c t.kt))
+    {kv : Value} {kk : Nat} (hk : decKey t.kt (some kv) = some kk) :
+    V.VRead (d + 1) s (t.c.fn "FirstGe") (argsV t.c o.path ++ [kv])
+      (· = encPtr (((s.ix k o).map rowP).find? (fun b => decide (kk ≤ V.key s k b)))) := by
+  intro m ⟨_, hA⟩
+  obtain ⟨hr, hkeys, hlen⟩ := hR _ _ _ _ (hA.rep k o ho)
+  refine ⟨_, rep_firstGe hv hok hlk (hc ▸ V.ownerAt hN ho) hr hlen hk d, ?_⟩
+  congr 1
+  exact find?_congr (fun b hb => by rw [hkeys b hb])
+
+/-- `LastLt(key)`: the last row (in key order) whose key, as the view has it, is below `kk`. -/
+theorem rbtree_lastLt (hv : t.Valid) (hok : TreeNamesOk p t)
+    (hlk : lookupFun p (t.c.fn "LastLt") = .ok (lastLtDef t.c t.kt))
+    {kv : Value} {kk : Nat} (hk : decKey t.kt (some kv) = some kk) :
+    V.VRead (d + 1) s (t.c.fn "LastLt") (argsV t.c o.path ++ [kv])
+      (· = encPtr ((((s.ix k o).map rowP).filter (fun b => decide (V.key s k b < kk))).getLast?)) := by
+  intro m ⟨_, hA⟩
+  obtain ⟨hr, hkeys, hlen⟩ := hR _ _ _ _ (hA.rep k o ho)
+  refine ⟨_, rep_lastLt hv hok hlk (hc ▸ V.ownerAt hN ho) hr hlen hk d, ?_⟩
+  congr 2
+  exact filter_congr (fun b hb => by rw [hkeys b hb])
 
 end rbtree
 
