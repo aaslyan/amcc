@@ -67,7 +67,7 @@ inductive Sfx where
 inductive Punct where
   | lp | rp | lb | rb | ls | rs | semi | comma | assign | eq | ne | lt | le
   | land | lor | bang | tilde | amp | bar | caret | plus | minus | star | slash
-  | pct | shr | arrow | dot | incr | qmark | colon
+  | pct | shr | shl | arrow | dot | incr | qmark | colon
   deriving DecidableEq, Repr
 
 inductive Tok where
@@ -123,7 +123,7 @@ def dropBlock : List Char → Option (List Char)
 
 def punct2 : Char → Char → Option Punct
   | '-', '>' => some .arrow | '=', '=' => some .eq | '!', '=' => some .ne
-  | '<', '=' => some .le | '>', '>' => some .shr | '&', '&' => some .land | '|', '|' => some .lor
+  | '<', '=' => some .le | '<', '<' => some .shl | '>', '>' => some .shr | '&', '&' => some .land | '|', '|' => some .lor
   | '+', '+' => some .incr
   | _, _ => none
 
@@ -444,7 +444,7 @@ def binOpOf : Punct → Option BinOp
   | .plus => some .add | .minus => some .sub | .star => some .mul
   | .amp => some .band | .bar => some .bor | .caret => some .bxor
   | .eq => some .eq | .ne => some .ne | .lt => some .lt | .le => some .le
-  | .land => some .land | .lor => some .lor | .slash => some .div | .pct => some .mod | .shr => some .shr
+  | .land => some .land | .lor => some .lor | .slash => some .div | .pct => some .mod | .shr => some .shr | .shl => some .shl
   | _ => none
 
 def kwTrue : List Char := ['t','r','u','e']

@@ -135,6 +135,14 @@ def cBin : BinOp → CVal → CVal → Option CVal
     let y ← conv (promote b.ty) b.v
     if y < 0 ∨ (t.bits : Int) ≤ y ∨ x < 0 then none
     else result t ((x.toNat / 2 ^ y.toNat : Nat) : Int)
+  -- 6.5.7p4: `E1 << E2` of a non-negative `E1` is `E1 * 2^E2` (modulo 2^bits
+  -- if unsigned; representable in `int` if signed, which `result .int` checks).
+  | .shl, a, b => do
+    let t := promote a.ty
+    let x ← conv t a.v
+    let y ← conv (promote b.ty) b.v
+    if y < 0 ∨ (t.bits : Int) ≤ y ∨ x < 0 then none
+    else result t ((x.toNat * 2 ^ y.toNat : Nat) : Int)
   -- 6.5.8p6, 6.5.9p3: an `int`, 1 or 0, after the usual conversions.
   | .eq, a, b => do let (_, x, y) ← usual a b; pure (cmp (x == y))
   | .ne, a, b => do let (_, x, y) ← usual a b; pure (cmp (x != y))
@@ -266,7 +274,7 @@ theorem bin_u8 (o : BinOp) (x y : UInt8) (r : Value) (ca cb : CVal)
     Nat.mul_lt_mul'' (by omega : x.toNat < 256) (by omega : y.toNat < 256)
   have hmulI : ((x.toNat : Int) * y.toNat) = ((x.toNat * y.toNat : Nat) : Int) := by
     rw [Int.natCast_mul]
-  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalSignedBin, reduceCtorEq] at h
+  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalShl, evalSignedBin, reduceCtorEq] at h
   case add =>
     cases h
     simp only [printedBin, Print.arithOp, if_true, cBin, hu, Option.bind_eq_bind, Option.bind_some]
@@ -361,6 +369,29 @@ theorem bin_u8 (o : BinOp) (x y : UInt8) (r : Value) (ca cb : CVal)
         generalize x.toNat / 2 ^ y.toNat = q at *; omega
       all_goals (generalize x.toNat / 2 ^ y.toNat = q at *; omega)
     · cases h
+  case shl =>
+    split at h
+    · cases h
+      rename_i hlt
+      have hy8 : y.toNat < 8 := UInt8.lt_iff_toNat_lt.mp hlt
+      obtain ⟨hpa, hca⟩ := promote_u8 ha
+      obtain ⟨_, hcb⟩ := promote_u8 hb
+      have hpow : 2 ^ y.toNat ≤ 128 := by
+        have : 2 ^ y.toNat ≤ 2 ^ 7 := Nat.pow_le_pow_right (by decide) (by omega)
+        omega
+      have hmulB : x.toNat * 2 ^ y.toNat < 2 ^ 15 := by
+        have := Nat.mul_le_mul (Nat.le_of_lt_succ hx) hpow
+        omega
+      have hbits : (promote ca.ty).bits = 32 := by rcases hpa with h | h <;> rw [h] <;> rfl
+      simp only [printedBin, Print.arithOp, if_true, cBin, hca, hcb, Option.bind_eq_bind,
+        Option.bind_some, hbits,
+        Int.toNat_natCast]
+      rw [if_neg (by omega), wrap_result hpa]
+      · refine ⟨_, rfl, .inl rfl, ?_⟩
+        simp only [UInt8.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hy8]
+        generalize x.toNat * 2 ^ y.toNat = q at *; omega
+      all_goals (generalize x.toNat * 2 ^ y.toNat = q at *; omega)
+    · cases h
   all_goals (cases h; simp only [printedBin, Print.arithOp, Bool.false_eq_true, if_false, cBin, hu,
     Option.bind_eq_bind, Option.bind_some, Option.pure_def])
   · exact ⟨_, rfl, by
@@ -385,7 +416,7 @@ theorem bin_u32 (o : BinOp) (x y : UInt32) (r : Value) (ca cb : CVal)
   have hmulI : ((x.toNat : Int) * y.toNat) = ((x.toNat * y.toNat : Nat) : Int) := by
     rw [Int.natCast_mul]
   have hres : ∀ X : Int, result .uint X = some ⟨.uint, X % 2 ^ 32⟩ := fun _ => rfl
-  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalSignedBin, reduceCtorEq] at h
+  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalShl, evalSignedBin, reduceCtorEq] at h
   case add =>
     cases h
     simp only [cBin, hu, Option.bind_eq_bind, Option.bind_some, hres]
@@ -466,6 +497,22 @@ theorem bin_u32 (o : BinOp) (x y : UInt32) (r : Value) (ca cb : CVal)
       simp only [UInt32.toNat_shiftRight, Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt hyw]
       generalize x.toNat / 2 ^ y.toNat = q at *; omega
     · cases h
+  case shl =>
+    split at h
+    · cases h
+      rename_i hlt
+      have hyw : y.toNat < 32 := UInt32.lt_iff_toNat_lt.mp hlt
+      obtain ⟨hta, hva⟩ := ha
+      obtain ⟨htb, hvb⟩ := hb
+      simp only [cBin, hta, htb, hva, hvb, promote, conv, Option.bind_eq_bind,
+        Option.bind_some, CTy.bits]
+      have e1 : ((x.toNat : Int) % 2 ^ 32) = x.toNat := by omega
+      have e2 : ((y.toNat : Int) % 2 ^ 32) = y.toNat := by omega
+      rw [e1, e2, Int.toNat_natCast, Int.toNat_natCast, if_neg (by omega), hres]
+      refine ⟨_, rfl, rfl, ?_⟩
+      simp only [UInt32.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hyw]
+      generalize x.toNat * 2 ^ y.toNat = q at *; omega
+    · cases h
   all_goals (cases h; simp only [cBin, hu, Option.bind_eq_bind, Option.bind_some, Option.pure_def])
   · exact ⟨_, rfl, by
       rw [show ((x.toNat : Int) == y.toNat) = (x == y) from
@@ -490,7 +537,7 @@ theorem bin_u64 (o : BinOp) (x y : UInt64) (r : Value) (ca cb : CVal)
   have hmulI : ((x.toNat : Int) * y.toNat) = ((x.toNat * y.toNat : Nat) : Int) := by
     rw [Int.natCast_mul]
   have hres : ∀ X : Int, result .ull X = some ⟨.ull, X % 2 ^ 64⟩ := fun _ => rfl
-  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalSignedBin, reduceCtorEq] at h
+  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalShl, evalSignedBin, reduceCtorEq] at h
   all_goals (try (exact absurd ho (by decide)))
   case add =>
     cases h
@@ -572,6 +619,22 @@ theorem bin_u64 (o : BinOp) (x y : UInt64) (r : Value) (ca cb : CVal)
       simp only [UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt hyw]
       generalize x.toNat / 2 ^ y.toNat = q at *; omega
     · cases h
+  case shl =>
+    split at h
+    · cases h
+      rename_i hlt
+      have hyw : y.toNat < 64 := UInt64.lt_iff_toNat_lt.mp hlt
+      obtain ⟨hta, hva⟩ := ha
+      obtain ⟨htb, hvb⟩ := hb
+      simp only [cBin, hta, htb, hva, hvb, promote, conv, Option.bind_eq_bind,
+        Option.bind_some, CTy.bits]
+      have e1 : ((x.toNat : Int) % 2 ^ 64) = x.toNat := by omega
+      have e2 : ((y.toNat : Int) % 2 ^ 64) = y.toNat := by omega
+      rw [e1, e2, Int.toNat_natCast, Int.toNat_natCast, if_neg (by omega), hres]
+      refine ⟨_, rfl, rfl, ?_⟩
+      simp only [UInt64.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hyw]
+      generalize x.toNat * 2 ^ y.toNat = q at *; omega
+    · cases h
   all_goals (cases h; simp only [cBin, hu, Option.bind_eq_bind, Option.bind_some, Option.pure_def])
   · exact ⟨_, rfl, by
       rw [show ((x.toNat : Int) == y.toNat) = (x == y) from
@@ -595,7 +658,7 @@ theorem bin_bool (o : BinOp) (x y : Bool) (r : Value) (ca cb : CVal)
     rcases hta with h1 | h1 <;> rcases htb with h2 | h2 <;>
       simp only [usual, h1, h2, promote, common, conv, Option.pure_def, Option.bind_eq_bind] <;>
       cases x <;> cases y <;> simp_all
-  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalSignedBin, reduceCtorEq] at h <;>
+  cases o <;> simp only [evalBin, evalDivMod, evalShr, evalShl, evalSignedBin, reduceCtorEq] at h <;>
     cases h <;> simp only [cBin, hu, Option.bind_eq_bind, Option.bind_some, Option.pure_def] <;>
     refine ⟨_, rfl, ?_⟩ <;> rw [hva, hvb] <;> cases x <;> cases y <;> exact rep_cmp _
 
@@ -615,7 +678,7 @@ theorem bin_agrees (o : BinOp) (a b r : Value) (ca cb : CVal)
     simpa [isU8, printedBin] using bin_u64 o x y r ca cb h ha hb ho
   case bool.bool x y =>
     simpa [isU8, printedBin] using bin_bool o x y r ca cb h ha hb
-  all_goals (exfalso; cases o <;> simp [evalBin, evalDivMod, evalShr, evalSignedBin] at h hl)
+  all_goals (exfalso; cases o <;> simp [evalBin, evalDivMod, evalShr, evalShl, evalSignedBin] at h hl)
 
 /-- `~` and `!`: the cast on `~` over `u8`, as the printer writes it. -/
 theorem un_agrees (o : UnOp) (a r : Value) (ca : CVal) (ho : o ≠ .isNeg)
@@ -709,6 +772,15 @@ theorem old_add_shr :
     ((printedBin true .add ⟨.uchar, 200⟩ ⟨.uchar, 100⟩).bind fun d =>
         printedBin true .shr d ⟨.uint, 1⟩) = some ⟨.uchar, 22⟩ ∧
     ((evalBin .add (.u8 200) (.u8 100)).bind fun d => evalBin .shr d (.u8 1)) = .ok (.u8 22) :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- `(a << 1) >> 1` with `a = 128`: without the cast, C kept bit 8 in `int` and said 128; the subset wraps to 0. -/
+theorem old_shl_shr :
+    ((printedBin false .shl ⟨.uchar, 128⟩ ⟨.uint, 1⟩).bind fun d =>
+        printedBin false .shr d ⟨.uint, 1⟩) = some ⟨.int, 128⟩ ∧
+    ((printedBin true .shl ⟨.uchar, 128⟩ ⟨.uint, 1⟩).bind fun d =>
+        printedBin true .shr d ⟨.uint, 1⟩) = some ⟨.uchar, 0⟩ ∧
+    ((evalBin .shl (.u8 128) (.u8 1)).bind fun d => evalBin .shr d (.u8 1)) = .ok (.u8 0) :=
   ⟨rfl, rfl, rfl⟩
 
 end IntC

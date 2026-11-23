@@ -118,6 +118,9 @@ import Amcc.Gen.Fuzz
 import Amcc.Gen.SpanFuzz
 import Amcc.Gen.SpanLib
 import Amcc.Gen.SpanLibFuzz
+import Amcc.Gen.BitLib
+import Amcc.Gen.BitLibProof
+import Amcc.Gen.BitLibFuzz
 import Amcc.Gen.SsimFuzz
 import Amcc.Gen.SsimProof
 import Amcc.Gen.SsimPrint

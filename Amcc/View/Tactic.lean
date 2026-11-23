@@ -499,7 +499,7 @@ macro_rules
          · decide
          · veval_tac
          · veval_tac
-         · simp [evalBin, evalDivMod, evalShr, *]; try rfl; done)
+         · simp [evalBin, evalDivMod, evalShr, evalShl, *]; try rfl; done)
       | (apply veval_un
          · veval_tac
          · simp [evalUn, *]; try rfl; done)
@@ -624,7 +624,7 @@ macro_rules
          · decide
          · veval_tac_scoped
          · veval_tac_scoped
-         · first | exact rfl | (simp only [evalBin, evalDivMod, evalShr]; rfl))
+         · first | exact rfl | (simp only [evalBin, evalDivMod, evalShr, evalShl]; rfl))
       | (apply veval_un
          · veval_tac_scoped
          · first | exact rfl | (simp only [evalUn]; rfl))

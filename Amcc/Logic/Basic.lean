@@ -924,6 +924,22 @@ end alloc
     evalBin .shr (.u32 a) (.u32 b) = .ok (.u32 (a >>> b)) := by
   simp [evalBin, evalShr, h]
 
+@[simp] theorem bin_shr_u64 (a b : UInt64) (h : b < 64) :
+    evalBin .shr (.u64 a) (.u64 b) = .ok (.u64 (a >>> b)) := by
+  simp [evalBin, evalShr, h]
+
+@[simp] theorem bin_shl_u8 (a b : UInt8) (h : b < 8) :
+    evalBin .shl (.u8 a) (.u8 b) = .ok (.u8 (a <<< b)) := by
+  simp [evalBin, evalShl, h]
+
+@[simp] theorem bin_shl_u32 (a b : UInt32) (h : b < 32) :
+    evalBin .shl (.u32 a) (.u32 b) = .ok (.u32 (a <<< b)) := by
+  simp [evalBin, evalShl, h]
+
+@[simp] theorem bin_shl_u64 (a b : UInt64) (h : b < 64) :
+    evalBin .shl (.u64 a) (.u64 b) = .ok (.u64 (a <<< b)) := by
+  simp [evalBin, evalShl, h]
+
 /-! ## Arrays in heap blocks: `(*t)[i]`
 
 The order index's table is a heap block holding an array; a pointer local `t`

@@ -250,7 +250,7 @@ def unTy : UnOp → Ty → Option Ty
 /-- Obligation 9, one line per operator group. -/
 def binTy : BinOp → Ty → Ty → Option Ty
   | .add, a, b | .sub, a, b | .mul, a, b
-  | .band, a, b | .bor, a, b | .bxor, a, b | .div, a, b | .mod, a, b | .shr, a, b =>
+  | .band, a, b | .bor, a, b | .bxor, a, b | .div, a, b | .mod, a, b | .shr, a, b | .shl, a, b =>
     if isWord a && a == b then some a else none
   | .lt, a, b | .le, a, b =>
     if isWord a && a == b then some (.scalar .bool) else none

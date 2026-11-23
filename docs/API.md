@@ -1477,3 +1477,20 @@ round is `0`), `cmpK_trans` (`0` is transitive on keys of the fields' kinds,
 | `CcmpS.eq_spec` | `C_Eq(a, b)` | `cmpK … = 1` | unchanged |
 | `CcmpS.lt_spec` | `C_Lt(a, b)` (`order:Y`) | `cmpK … = 0` | unchanged |
 | `CcmpS.min_spec`, `max_spec` | `C_Min`, `C_Max` (`minmax:Y`) | `a` if `cmpK … = 0` else `b`; `a` if `cmpK … = 2` else `b` | unchanged |
+
+## Bit library (`Amcc.Gen.BitLib`, `Amcc/Gen/BitLib.lean`, `BitLibProof.lean`; card `csubset-shl`)
+
+Fixed loop-free CSubset helpers emitted once into any program that calls them
+(`BitLib.withLib`). No memory accesses, no allocations, no traps.
+
+Models: `ctzN x` (index of lowest set bit of `x % 2^64`, `64` when zero),
+`Bitset.supN x 64` (one past highest set bit, `0` when zero), `maskHiN n = 2^64 - 2^(64 - n)`.
+Laws: `ctzN_zero`, `ctzN_lt`, `testBit_ctzN`, `ctzN_least`, `Bitset.supN_above`,
+`Bitset.supN_top`, `testBit_maskHiN`.
+
+| Theorem | Call | Precondition | Result | New state |
+| --- | --- | --- | --- | --- |
+| `BitLib.ctz64_spec` | `amcc_ctz64(x)` | — | `ctzN x.toNat` (`u32`) | unchanged |
+| `BitLib.fls64_spec` | `amcc_fls64(x)` | — | `Bitset.supN x.toNat 64` (`u32`) | unchanged |
+| `BitLib.pow2_spec` | `amcc_pow2_64(k)` | `k.toNat < 64` | `2 ^ k.toNat` (`u64`) | unchanged |
+| `BitLib.maskHi_spec` | `amcc_mask_hi64(n)` | `n.toNat ≤ 64` | `maskHiN n.toNat` (`u64`) | unchanged |

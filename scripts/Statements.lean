@@ -294,7 +294,17 @@ def t6bSpecs : List Name :=
    ``Amcc.Gen.CcmpS.cmp_spec, ``Amcc.Gen.CcmpS.eq_spec, ``Amcc.Gen.CcmpS.lt_spec,
    ``Amcc.Gen.CcmpS.min_spec, ``Amcc.Gen.CcmpS.max_spec]
 
+/-- card `csubset-shl`: `<<` value laws and the 64-bit bit-scan / mask library. -/
+def bitLibSpecs : List Name :=
+  [``CSubset.evalShl_toNat_u8, ``CSubset.evalShl_toNat_u32, ``CSubset.evalShl_toNat_u64,
+   ``Codegen.IntC.old_shl_shr,
+   ``Amcc.Gen.BitLib.ctzN_zero, ``Amcc.Gen.BitLib.ctzN_lt, ``Amcc.Gen.BitLib.testBit_ctzN,
+   ``Amcc.Gen.BitLib.ctzN_least, ``Amcc.Gen.BitLib.testBit_maskHiN,
+   ``Amcc.Gen.BitLib.ctz64_spec, ``Amcc.Gen.BitLib.fls64_spec,
+   ``Amcc.Gen.BitLib.pow2_spec, ``Amcc.Gen.BitLib.maskHi_spec]
+
 def isSpec (n : Name) : Bool :=
+  bitLibSpecs.contains n ||   -- card `csubset-shl`
   t6aSpecs.contains n ||   -- card `t6a`
   t6cSpecs.contains n ||   -- card `t6c`
   t6bSpecs.contains n ||   -- card `t6b`
@@ -332,7 +342,7 @@ def isSpec (n : Name) : Bool :=
 
 def checked (n : Name) : Bool :=
   (`Amcc.Gen).isPrefixOf n || (`Amcc.Logic).isPrefixOf n || (`Generated).isPrefixOf n
-    || spanSpecs.contains n || spanLibSpecs.contains n
+    || spanSpecs.contains n || spanLibSpecs.contains n || bitLibSpecs.contains n
 
 def stdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 

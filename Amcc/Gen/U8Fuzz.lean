@@ -47,7 +47,7 @@ def leaf (st : UInt64) : UInt64 × Expr :=
   | 4 => let (st, v) := draw st 4; (st, lit8 [0, 1, 128, 255][v]!)
   | _ => let (st, v) := draw st 256; (st, lit8 v)
 
-def arith : List BinOp := [.add, .sub, .mul, .div, .mod, .band, .bor, .bxor, .shr]
+def arith : List BinOp := [.add, .sub, .mul, .div, .mod, .band, .bor, .bxor, .shr, .shl]
 
 /-- A `u8` expression of depth at most `d`. -/
 def gen : Nat → UInt64 → UInt64 × Expr
@@ -63,7 +63,7 @@ def gen : Nat → UInt64 → UInt64 × Expr
       let (st, b) := gen d st
       let b := match o with
         | .div | .mod => .bin .bor b (lit8 1)
-        | .shr => .bin .band b (lit8 7)
+        | .shr | .shl => .bin .band b (lit8 7)
         | _ => b
       (st, .bin o a b)
 

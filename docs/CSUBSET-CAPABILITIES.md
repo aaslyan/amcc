@@ -18,7 +18,7 @@ list with a `file:line:col` message.
 | **read-only data** | `Program.ro` (read-only globals, `Root.ro`, `Store.ro` / `Mem.ro`, printed without `const` under a `// ro` marker so the host kernel can populate them at start) and `const T *` (`ValTy.cptr`) parameters, locals and return values; `T *` converts to `const T *` in initialisers, assignments, calls and returns, and the reverse is refused; `&` of a read-only global or through a `const` pointer has type `const T *`; writing to a read-only root is refused both statically (`Wf`) and dynamically (`Err.roWrite`), and every statement and call preserves `ro` (`execStmt_ro`, `callAt_ro`) |
 | **byte spans** | `amcc_span`, a read-only window onto a `uint8_t` array (global, field or heap): `amcc_span_of(a, off, len)`, `amcc_span_sub(s, off, len)`, `(s).p[i]`, `(s).n`; as parameters, locals and return values, never stored; out of bounds is a proof obligation (checked under `-DAMCC_SPAN_CHECK`); bytes are written through the array, never through a span (card `csubset-bytespan`; the exchange's `c2cs` does not read them yet) |
 | **heap** | allocation and free (`malloc`/`free` shape) through the verified allocator; refusal handled (`NULL`) |
-| **operators** | `+ - * / %`, `& | ^ ~`, `>>`, `== != < <=` (and `> >=` via `c2cs`), `&& || !`, casts between the integer types, `c ? a : b` |
+| **operators** | `+ - * / %`, `& | ^ ~`, `>> <<`, `== != < <=` (and `> >=` via `c2cs`), `&& || !`, casts between the integer types, `c ? a : b` |
 | **statements** | assignment, `if`/`else`, blocks, `return`, function calls (as statements: `x = f(…);` or `f(…);`) |
 | **loops** | `for (i = 0; i < n; ++i)` with `n` fixed at entry; the same with an extra guard (`&& cond`), which covers "walk until NULL"; a cursor walk bounded by the index's count field, provable on the database (`Amcc/View/Count.lean`: `veval_cnt`, `vexr_walk`) |
 | **functions** | parameters and locals of scalar or pointer type; one return value; no recursion (callees are defined first) |
@@ -40,7 +40,6 @@ list with a `file:line:col` message.
 | **`switch`** | planned; until then nested `if`s |
 | **native signed integers** (`int64_t` arithmetic) | planned (prices that can be negative, O-5); until then the helpers above |
 | **writable spans, spans of other element types, a span stored in memory** | writes stay on the array, so aliasing stays a prefix test; a stored span would need a lifetime rule (`docs/port/cards/csubset-bytespan.md` §5). String copy and parsing are library code over read-only spans (cards `smallstr-strptr`, `span-lib`) |
-| **`<<`** | not yet needed; trivial to add |
 | **threads, atomics, I/O** | stay outside, in host C/C++ (the kernel), modeled in TLA+ |
 
 ## How it grows
@@ -77,4 +76,17 @@ into a caller's line `uint8_t (*out)[1024]` through the pointer (the bytes
 are written through the array, as everywhere). Their call specifications,
 and `span-lib`'s, are proved on memory as well (`Gen/SpanLibMem.lean`,
 `Gen/SsimLibProof.lean`, `Gen/SsimPrint.lean`).
+
+## Bit-scan and mask library
+
+Fixed functions over 64-bit unsigned words, printed into a program that calls
+them (`BitLib.withLib`, `Amcc/Gen/BitLib.lean`), with call specifications
+proved once (`Amcc/Gen/BitLibProof.lean`, card `csubset-shl`; `docs/API.md`):
+
+| function | returns |
+|---|---|
+| `uint32_t amcc_ctz64(uint64_t x)` | index of the lowest set bit (`64` when `x = 0`) |
+| `uint32_t amcc_fls64(uint64_t x)` | one past the highest set bit (`0` when `x = 0`) |
+| `uint64_t amcc_pow2_64(uint32_t k)` | `2^k` (precondition `k < 64`) |
+| `uint64_t amcc_mask_hi64(uint32_t n)` | top `n` bits set, `2^64 - 2^(64 - n)` (precondition `n ≤ 64`) |
 

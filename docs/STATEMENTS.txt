@@ -709,6 +709,47 @@ Amcc.Gen.BheapC.Bh.upheap_spec :
                                             Amcc.Logic.PWrites (t.walkW R b) m m' ∧
                                               (m.Fresh → m'.Fresh)
 
+Amcc.Gen.BitLib.ctz64_spec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {x : UInt64},
+    CSubset.lookupFun q "amcc_ctz64" = Except.ok Amcc.Gen.BitLib.ctz64Def →
+      Amcc.Logic.callAt q d m "amcc_ctz64" [CSubset.Value.u64 x] =
+        Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat (Amcc.Gen.BitLib.ctzN x.toNat))))
+
+Amcc.Gen.BitLib.ctzN_least :
+  ∀ {x j : Nat}, j < Amcc.Gen.BitLib.ctzN x → x.testBit j = false
+
+Amcc.Gen.BitLib.ctzN_lt :
+  ∀ {x : Nat}, x ≠ 0 → x < 2 ^ 64 → Amcc.Gen.BitLib.ctzN x < 64
+
+Amcc.Gen.BitLib.ctzN_zero :
+  Amcc.Gen.BitLib.ctzN 0 = 64
+
+Amcc.Gen.BitLib.fls64_spec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {x : UInt64},
+    CSubset.lookupFun q "amcc_fls64" = Except.ok Amcc.Gen.BitLib.fls64Def →
+      Amcc.Logic.callAt q d m "amcc_fls64" [CSubset.Value.u64 x] =
+        Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat (Amcc.Gen.Bitset.supN x.toNat 64))))
+
+Amcc.Gen.BitLib.maskHi_spec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {n : UInt32},
+    CSubset.lookupFun q "amcc_mask_hi64" = Except.ok Amcc.Gen.BitLib.maskHiDef →
+      n.toNat ≤ 64 →
+        Amcc.Logic.callAt q d m "amcc_mask_hi64" [CSubset.Value.u32 n] =
+          Except.ok (m, some (CSubset.Value.u64 (UInt64.ofNat (Amcc.Gen.BitLib.maskHiN n.toNat))))
+
+Amcc.Gen.BitLib.pow2_spec :
+  ∀ {q : CSubset.Program} {d : Nat} {m : CSubset.Mem} {k : UInt32},
+    CSubset.lookupFun q "amcc_pow2_64" = Except.ok Amcc.Gen.BitLib.pow2Def →
+      k.toNat < 64 →
+        Amcc.Logic.callAt q d m "amcc_pow2_64" [CSubset.Value.u32 k] =
+          Except.ok (m, some (CSubset.Value.u64 (UInt64.ofNat (2 ^ k.toNat))))
+
+Amcc.Gen.BitLib.testBit_ctzN :
+  ∀ {x : Nat}, x ≠ 0 → x < 2 ^ 64 → x.testBit (Amcc.Gen.BitLib.ctzN x) = true
+
+Amcc.Gen.BitLib.testBit_maskHiN :
+  ∀ {n j : Nat}, n ≤ 64 → j < 64 → (Amcc.Gen.BitLib.maskHiN n).testBit j = decide (64 - n ≤ j)
+
 Amcc.Gen.Bitcurs.access_spec :
   ∀ (b : Amcc.Gen.Bitset.Bs) {p : CSubset.Program},
     CSubset.lookupFun p (Amcc.Gen.Curs.fnN b.c Amcc.Gen.Bitcurs.k "Access") =
@@ -8785,6 +8826,24 @@ CSubset.assign_local_toMem :
     CSubset.execAt p callee (CSubset.Stmt.assign (CSubset.LVal.var x) e) σ = Except.ok (σ', out) →
       σ'.toMem = σ.toMem
 
+CSubset.evalShl_toNat_u32 :
+  ∀ {a b : UInt32},
+    b < 32 →
+      CSubset.evalShl (CSubset.Value.u32 a) (CSubset.Value.u32 b) =
+        Except.ok (CSubset.Value.u32 (UInt32.ofNat (a.toNat * 2 ^ b.toNat % 2 ^ 32)))
+
+CSubset.evalShl_toNat_u64 :
+  ∀ {a b : UInt64},
+    b < 64 →
+      CSubset.evalShl (CSubset.Value.u64 a) (CSubset.Value.u64 b) =
+        Except.ok (CSubset.Value.u64 (UInt64.ofNat (a.toNat * 2 ^ b.toNat % 2 ^ 64)))
+
+CSubset.evalShl_toNat_u8 :
+  ∀ {a b : UInt8},
+    b < 8 →
+      CSubset.evalShl (CSubset.Value.u8 a) (CSubset.Value.u8 b) =
+        Except.ok (CSubset.Value.u8 (UInt8.ofNat (a.toNat * 2 ^ b.toNat % 2 ^ 8)))
+
 CSubset.spanAtV_frame :
   ∀ {σ σ' : CSubset.Store} {P : CSubset.Path} {o n : Nat} {x w : CSubset.Value},
     σ'.readPath P = σ.readPath P →
@@ -8898,6 +8957,22 @@ Codegen.IntC.old_add_shr :
       ((CSubset.evalBin CSubset.BinOp.add (CSubset.Value.u8 200) (CSubset.Value.u8 100)).bind
           fun d => CSubset.evalBin CSubset.BinOp.shr d (CSubset.Value.u8 1)) =
         Except.ok (CSubset.Value.u8 22)
+
+Codegen.IntC.old_shl_shr :
+  ((Codegen.IntC.printedBin false CSubset.BinOp.shl { ty := Codegen.IntC.CTy.uchar, v := 128 }
+            { ty := Codegen.IntC.CTy.uint, v := 1 }).bind
+        fun d =>
+        Codegen.IntC.printedBin false CSubset.BinOp.shr d { ty := Codegen.IntC.CTy.uint, v := 1 }) =
+      some { ty := Codegen.IntC.CTy.int, v := 128 } ∧
+    ((Codegen.IntC.printedBin true CSubset.BinOp.shl { ty := Codegen.IntC.CTy.uchar, v := 128 }
+              { ty := Codegen.IntC.CTy.uint, v := 1 }).bind
+          fun d =>
+          Codegen.IntC.printedBin true CSubset.BinOp.shr d
+            { ty := Codegen.IntC.CTy.uint, v := 1 }) =
+        some { ty := Codegen.IntC.CTy.uchar, v := 0 } ∧
+      ((CSubset.evalBin CSubset.BinOp.shl (CSubset.Value.u8 128) (CSubset.Value.u8 1)).bind fun d =>
+          CSubset.evalBin CSubset.BinOp.shr d (CSubset.Value.u8 1)) =
+        Except.ok (CSubset.Value.u8 0)
 
 Codegen.IntC.old_sub_lt :
   ((Codegen.IntC.printedBin false CSubset.BinOp.sub { ty := Codegen.IntC.CTy.uchar, v := 3 }

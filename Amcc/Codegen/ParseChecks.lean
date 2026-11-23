@@ -205,5 +205,25 @@ example : CSubset.Wf.check cptrProg = [] := rfl
 #guard ((Print.header "cptr" (Codegen.header cptrProg)).splitOn "// ro\nextern struct Params g_params;\n").length == 2
 #guard ((Print.impl "cptr" cptrProg.structs (Codegen.impl cptrProg)).splitOn "// ro\nstruct Params g_params;\n").length == 2
 
+/-! ### Left shift (`BinOp.shl`, card `csubset-shl`) round-trip -/
+
+def shlRoundTripProg : Program :=
+  { structs := [], globals := [],
+    funs := [
+      { name := "shl8", params := [("a", .scalar .u8), ("b", .scalar .u8)],
+        ret := some (.scalar .u8), locals := [],
+        body := .ret (some (.bin .shl (.rd (.var "a")) (.rd (.var "b")))) },
+      { name := "shl32", params := [("a", .scalar .u32), ("b", .scalar .u32)],
+        ret := some (.scalar .u32), locals := [],
+        body := .ret (some (.bin .shl (.rd (.var "a")) (.rd (.var "b")))) },
+      { name := "shl64", params := [("a", .scalar .u64), ("b", .scalar .u64)],
+        ret := some (.scalar .u64), locals := [],
+        body := .ret (some (.bin .shl (.rd (.var "a")) (.rd (.var "b")))) }
+    ] }
+
+#guard roundTrips shlRoundTripProg
+#guard (staticFuns { structs := [], globals := [], funs := [] }
+    "static uint8_t f(uint8_t a, uint8_t b);\nstatic uint8_t f(uint8_t a, uint8_t b) {\n  return (a << b);\n}\n").isNone
+
 end ParseChecks
 end Codegen

@@ -144,7 +144,7 @@ macro_rules
          · decide
          · meval_tac
          · meval_tac
-         · simp [evalBin, evalDivMod, evalShr, *]; try rfl; done)
+         · simp [evalBin, evalDivMod, evalShr, evalShl, *]; try rfl; done)
       | (apply me_cast
          · meval_tac
          · simp [evalCast, *]; try rfl; done)

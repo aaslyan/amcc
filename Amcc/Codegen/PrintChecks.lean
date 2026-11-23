@@ -223,5 +223,29 @@ example : Wf.check roProg = [] := rfl
     (.glb ⟨.ro "g_params", [.fld "tick"]⟩) (.u64 99) with
   | .error .roWrite => true | _ => false)
 
+/-! ## Left shift (`BinOp.shl`, card `csubset-shl`) -/
+
+def shlProg : Program :=
+  { structs := [], globals := [],
+    funs := [
+      { name := "shl8", params := [("a", .scalar .u8), ("b", .scalar .u8)],
+        ret := some (.scalar .u8), locals := [],
+        body := .ret (some (.bin .shl (.rd (.var "a")) (.rd (.var "b")))) },
+      { name := "shl32", params := [("a", .scalar .u32), ("b", .scalar .u32)],
+        ret := some (.scalar .u32), locals := [],
+        body := .ret (some (.bin .shl (.rd (.var "a")) (.rd (.var "b")))) },
+      { name := "shl64", params := [("a", .scalar .u64), ("b", .scalar .u64)],
+        ret := some (.scalar .u64), locals := [],
+        body := .ret (some (.bin .shl (.rd (.var "a")) (.rd (.var "b")))) }
+    ] }
+
+example : Wf.check shlProg = [] := rfl
+
+#guard Print.program shlProg ==
+  "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n" ++
+  "uint8_t shl8(uint8_t a, uint8_t b) {\n  return ((uint8_t)(a << b));\n}\n\n" ++
+  "uint32_t shl32(uint32_t a, uint32_t b) {\n  return (a << b);\n}\n\n" ++
+  "uint64_t shl64(uint64_t a, uint64_t b) {\n  return (a << b);\n}\n"
+
 end PrintChecks
 end Codegen

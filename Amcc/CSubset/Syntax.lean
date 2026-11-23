@@ -294,6 +294,10 @@ inductive BinOp where
   a shift count at or above the operand's bit width is undefined in C and
   `Err.typeErr` in the evaluator (`evalShr`). Local change. -/
   | shr
+  /-- `<<`, on matching unsigned widths: C's logical left shift. **Partial**:
+  a shift count at or above the operand's bit width is undefined in C and
+  `Err.typeErr` in the evaluator (`evalShl`). -/
+  | shl
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- An array subscript.

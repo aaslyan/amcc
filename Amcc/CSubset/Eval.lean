@@ -215,6 +215,44 @@ def evalShr : Value → Value → Except Err Value
   | .u64 a, .u64 b => if b < 64 then .ok (.u64 (a >>> b)) else .error .typeErr
   | _, _ => .error .typeErr
 
+/-- C's unsigned `<<` on matching widths. A shift count at or above the operand
+width is undefined in C and `Err.typeErr` here. Kept out of `evalBin`'s own
+match so proofs unfolding `evalBin` on existing operators are unchanged. -/
+def evalShl : Value → Value → Except Err Value
+  | .u8 a,  .u8 b  => if b < 8  then .ok (.u8  (a <<< b)) else .error .typeErr
+  | .u32 a, .u32 b => if b < 32 then .ok (.u32 (a <<< b)) else .error .typeErr
+  | .u64 a, .u64 b => if b < 64 then .ok (.u64 (a <<< b)) else .error .typeErr
+  | _, _ => .error .typeErr
+
+theorem evalShl_toNat_u8 {a b : UInt8} (h : b < 8) :
+    evalShl (.u8 a) (.u8 b) = .ok (.u8 (UInt8.ofNat ((a.toNat * 2 ^ b.toNat) % 2 ^ 8))) := by
+  have hb : b.toNat < 8 := UInt8.lt_iff_toNat_lt.mp h
+  simp only [evalShl, h, if_true, Except.ok.injEq, Value.u8.injEq]
+  apply UInt8.toNat_inj.mp
+  simp only [UInt8.toNat_shiftLeft, UInt8.toNat_ofNat', Nat.mod_eq_of_lt hb, Nat.shiftLeft_eq]
+  exact (Nat.mod_mod _ _).symm
+
+theorem evalShl_toNat_u32 {a b : UInt32} (h : b < 32) :
+    evalShl (.u32 a) (.u32 b) = .ok (.u32 (UInt32.ofNat ((a.toNat * 2 ^ b.toNat) % 2 ^ 32))) := by
+  have hb : b.toNat < 32 := UInt32.lt_iff_toNat_lt.mp h
+  simp only [evalShl, h, if_true, Except.ok.injEq, Value.u32.injEq]
+  apply UInt32.toNat_inj.mp
+  simp only [UInt32.toNat_shiftLeft, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hb, Nat.shiftLeft_eq]
+  exact (Nat.mod_mod _ _).symm
+
+theorem evalShl_toNat_u64 {a b : UInt64} (h : b < 64) :
+    evalShl (.u64 a) (.u64 b) = .ok (.u64 (UInt64.ofNat ((a.toNat * 2 ^ b.toNat) % 2 ^ 64))) := by
+  have hb : b.toNat < 64 := UInt64.lt_iff_toNat_lt.mp h
+  simp only [evalShl, h, if_true, Except.ok.injEq, Value.u64.injEq]
+  apply UInt64.toNat_inj.mp
+  simp only [UInt64.toNat_shiftLeft, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hb, Nat.shiftLeft_eq]
+  exact (Nat.mod_mod _ _).symm
+
+/-- Negative checks: shifting by the operand's width is `Err.typeErr`. -/
+example : evalShl (.u8 1) (.u8 8) = .error .typeErr := rfl
+example : evalShl (.u32 1) (.u32 32) = .error .typeErr := rfl
+example : evalShl (.u64 1) (.u64 64) = .error .typeErr := rfl
+
 /-- Two's-complement signed comparisons and overflow checks on `u64` words.
 Kept out of `evalBin`'s own match on `Value` so proofs unfolding `evalBin` on
 existing operators are unchanged. -/
@@ -282,6 +320,7 @@ def evalBin : BinOp → Value → Value → Except Err Value
   | .div,    a, b => evalDivMod true a b
   | .mod,    a, b => evalDivMod false a b
   | .shr,    a, b => evalShr a b
+  | .shl,    a, b => evalShl a b
   | op,      a, b => evalSignedBin op a b
 
 /-- Explicit conversions. Every case is total: widening is exact, narrowing

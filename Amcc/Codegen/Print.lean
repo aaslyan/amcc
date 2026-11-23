@@ -98,7 +98,7 @@ def binOp : BinOp → String
   | .band => "&" | .bor => "|"  | .bxor => "^"
   | .eq => "=="  | .ne => "!="  | .lt => "<"  | .le => "<="
   | .land => "&&" | .lor => "||"
-  | .div => "/"  | .mod => "%"  | .shr => ">>"
+  | .div => "/"  | .mod => "%"  | .shr => ">>" | .shl => "<<"
   | .slt => "cs_slt" | .sle => "cs_sle"
   | .addOvf => "cs_add_ovf" | .subOvf => "cs_sub_ovf" | .mulOvf => "cs_mul_ovf"
 
@@ -175,7 +175,7 @@ def Env.lval (env : Env) : LVal → Option Ty
 /-- The arithmetic and bitwise operators: the ones whose result has the
 operands' type. -/
 def arithOp : BinOp → Bool
-  | .add | .sub | .mul | .div | .mod | .band | .bor | .bxor | .shr => true
+  | .add | .sub | .mul | .div | .mod | .band | .bor | .bxor | .shr | .shl => true
   | _ => false
 
 /-- An expression's scalar type, as `Wf.inferExpr` gives it on a well-typed
