@@ -122,6 +122,8 @@ inductive Reftype where
   | Varlen
   /-- Zero-sized multi-threaded list. -/
   | ZSListMT
+  /-- Union-find (disjoint-set forest over rows; not an xref index). -/
+  | Ufind
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not `LawfulBEq`, and without it
@@ -201,7 +203,7 @@ struct field has type `uint64_t *`.
 `Pkey` is deliberately **absent**: a key *is* a machine scalar in the common
 case, and `fieldTy` lowers it to the scalar rather than to a pointer. -/
 def needsRecordArg : Reftype → Bool
-  | Upptr | Ptr | Thash | Llist | Bheap | Atree | Rbtree | Ptrary => true
+  | Upptr | Ptr | Thash | Llist | Bheap | Atree | Rbtree | Ptrary | Ufind => true
   | _ => false
 
 /-- The reftype's name, for error messages. A plain function rather than
@@ -218,18 +220,18 @@ def name : Reftype → String
   | Cppstack => "Cppstack" | Ctype => "Ctype" | Exec => "Exec"
   | Fbuf => "Fbuf" | Global => "Global" | Hook => "Hook" | Opt => "Opt"
   | Regx => "Regx" | RegxSql => "RegxSql" | Smallstr => "Smallstr"
-  | Varlen => "Varlen" | ZSListMT => "ZSListMT"
+  | Varlen => "Varlen" | ZSListMT => "ZSListMT" | Ufind => "Ufind"
 
-/-- The whole vocabulary, in `dmmeta/reftype.ssim`'s order. Written out rather
+/-- The whole vocabulary, in `dmmeta/reftype.ssim`'s order plus AMCC extensions (`Ufind`). Written out rather
 than derived because a front end has to turn a *name* back into a reftype, and
 the two directions must not drift: `Checks` below pins that `all` has **all
-thirty-six** entries and that `name` is injective on it, so a new constructor
+thirty-seven** entries and that `name` is injective on it, so a new constructor
 that is not added here fails the count. -/
 def all : List Reftype :=
   [ Val, Pkey, Base, Upptr, Ptr, Lary, Tary, Inlary, Tpool, Lpool, Blkpool
   , Malloc, Sbrk, Delptr, Thash, Llist, Bheap, Atree, Rbtree, Ptrary, Count
   , Alias, Bitfld, Charset, Cppstack, Ctype, Exec, Fbuf, Global, Hook, Opt
-  , Regx, RegxSql, Smallstr, Varlen, ZSListMT ]
+  , Regx, RegxSql, Smallstr, Varlen, ZSListMT, Ufind ]
 
 /-- The reftype with this name, if there is one. -/
 def ofName? (s : String) : Option Reftype := all.find? (fun r => r.name == s)
@@ -328,6 +330,14 @@ inductive AttrTag where
   | falias
   /-- `dmmeta.fcmp` — a string field's comparison: case, version order (card `t6b`). -/
   | fcmp
+  /-- `amcc.lru` — LRU recency/aging discipline over a doubly-linked `Llist` (card `lru`). -/
+  | lru
+  /-- `amcc.winmm` — sliding-window min/max monotonic queue over two `Llist`s (card `winmm`). -/
+  | winmm
+  /-- `amcc.wheel` — O(1) Stage-A timing wheel over a fixed `Inlary` of `Llist` slots (card `wheel`). -/
+  | wheel
+  /-- `amcc.rangemap` — disjoint half-open `[lo, hi)` interval map over an `Rbtree` (card `rangemap`). -/
+  | rangemap
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- The `deriving` handler registers `BEq` but not the lawfulness, and the
@@ -358,6 +368,10 @@ def AttrTag.name : AttrTag → String
   | substr   => "substr"
   | falias   => "falias"   -- card `t6a`
   | fcmp     => "fcmp"   -- card `t6b`
+  | lru      => "lru"   -- card `lru`
+  | winmm    => "winmm"   -- card `winmm`
+  | wheel    => "wheel"   -- card `wheel`
+  | rangemap => "rangemap"   -- card `rangemap`
 
 /-- `dmmeta.strtype` — how a `Smallstr` field's bytes encode its length.
 
@@ -429,6 +443,14 @@ inductive AttrData where
   | falias   (ctype field : Ident)
   /-- `versionsort:` and `casesens:` (card `t6b`). -/
   | fcmp     (versionsort casesens : Bool)
+  /-- `agefld:` (optional `<elem>.<field>`) and `max:` (optional `<owner>.<field>`) (card `lru`). -/
+  | lru      (agefld maxfld : Option (Ident × Ident))
+  /-- `monofld:` (`<owner>.<field>`), `valfld:` (`<elem>.<field>`), `op:` (`max`/`min`) (card `winmm`). -/
+  | winmm    (monofld valfld : Ident × Ident) (isMax : Bool)
+  /-- `listfld:` (`<slot>.<field>`), `duefld:` (`<timer>.<field>`), `nowfld:` and `cntfld:` (`<owner>.<field>`) (card `wheel`). -/
+  | wheel    (listfld duefld nowfld cntfld : Ident × Ident)
+  /-- `lofld:` and `hifld:` (`<elem>.<field>`) of a disjoint range map over an `Rbtree` (card `rangemap`). -/
+  | rangemap (lofld hifld : Ident × Ident)
   deriving DecidableEq, Repr, Inhabited
 
 def AttrData.tag : AttrData → AttrTag
@@ -452,6 +474,10 @@ def AttrData.tag : AttrData → AttrTag
   | .substr ..   => .substr
   | .falias ..   => .falias   -- card `t6a`
   | .fcmp ..     => .fcmp   -- card `t6b`
+  | .lru ..      => .lru   -- card `lru`
+  | .winmm ..    => .winmm   -- card `winmm`
+  | .wheel ..    => .wheel   -- card `wheel`
+  | .rangemap .. => .rangemap   -- card `rangemap`
 
 /-- One attribute record: which field it is about, and its payload. -/
 structure Attr where
@@ -996,6 +1022,8 @@ def checkAttrData (owner fname : Ident) : AttrData → List String
   -- card `t6b`: byte order, with or without case; version order is not generated
   | .fcmp vs _ =>
       if vs then [s!"{owner}.{fname}: fcmp versionsort:Y (digits compared as numbers) is not generated"] else []
+  -- cards `lru`, `winmm`, `wheel`, `rangemap`: checked against the schema by `checkRecords`
+  | .lru .. | .winmm .. | .wheel .. | .rangemap .. => []
 
 /-- **A field that claims a reftype whose attribute record is missing is a
 named error** — for every table at once, from `Reftype.needsAttr`.
@@ -1309,6 +1337,11 @@ def AttrTag.fits : AttrTag → Reftype → Bool
   | .falias, r => r == .Alias
   -- card `t6b`: a string field
   | .fcmp, r => r == .Smallstr
+  -- cards `lru`, `winmm`, `wheel`, `rangemap`
+  | .lru, r => r == .Llist
+  | .winmm, r => r == .Llist
+  | .wheel, r => r == .Inlary
+  | .rangemap, r => r == .Rbtree
 
 /-- The width of an unsigned scalar, `0` for `bool` (card `tier3-small`). -/
 def bitfldBits : CSubset.ScalarTy → Nat
@@ -1522,6 +1555,107 @@ def checkRecord (d : Db) (a : Attr) : List String :=
         match d.smallstr? a.ctype a.field with
         | some (_, .rpascal, _, _) => []
         | _ => [s!"{loc}: only an rpascal Smallstr is compared this round"]
+      -- card `lru`: doubly-linked list with tail & count; `agefld` u64 on elem; `max` u32 on owner;
+      -- `MakeRoom`/`Expire` need a root `Tpool` and a reachable `dmmeta.xref` on the list
+      | .lru ageOpt maxOpt =>
+        (match d.attr? .llist a.ctype a.field with
+         | some (.llist false _) | some (.llist _ false) =>
+           [s!"{loc}: needs a doubly linked list with a tail"]
+         | _ => [])
+        ++ (match ageOpt with
+            | none => []
+            | some (ac, af) =>
+              (if ac == f.arg then [] else [s!"{loc}: agefld {ac}.{af} is not a field of {f.arg}"])
+              ++ (match d.field? ac af with
+                  | some g =>
+                    if (g.reftype == .Val || g.reftype == .Pkey) && g.arg == "u64" then []
+                    else [s!"{loc}: agefld {ac}.{af} must be a u64 Val or Pkey field"]
+                  | none => [s!"{loc}: agefld {ac}.{af}: no such field"]))
+        ++ (match maxOpt with
+            | none => []
+            | some (mc, mf) =>
+              (if mc == a.ctype then [] else [s!"{loc}: max {mc}.{mf} is not a field of {a.ctype}"])
+              ++ (match d.field? mc mf with
+                  | some g =>
+                    if (g.reftype == .Val || g.reftype == .Pkey) && g.arg == "u32" then []
+                    else [s!"{loc}: max {mc}.{mf} must be a u32 Val or Pkey field"]
+                  | none => [s!"{loc}: max {mc}.{mf}: no such field"]))
+        ++ (if ageOpt.isSome || maxOpt.isSome then
+              (if (d.cascdelPool? f.arg).isSome then []
+               else [s!"{loc}: the element {f.arg} has no Tpool under the root"])
+              ++ (if d.xrefReaches a.ctype a.field then []
+                  else [s!"{loc}: {a.ctype}.{a.field} has no dmmeta.xref that Unxref reaches, so Delete would not take the row out"])
+            else [])
+      -- card `winmm`: two distinct `Llist`s of one owner over one element, unsigned integer `valfld`,
+      -- and no `dmmeta.xref` removing from the middle of either list
+      | .winmm (mc, mf) (vc, vf) _ =>
+        (if mc == a.ctype then [] else [s!"{loc}: monofld {mc}.{mf} is not a field of {a.ctype}"])
+        ++ (if mf != a.field then [] else [s!"{loc}: monofld {mc}.{mf} must be distinct from {a.ctype}.{a.field}"])
+        ++ (match d.field? mc mf with
+            | some g =>
+              (if g.reftype == .Llist then [] else [s!"{loc}: monofld {mc}.{mf} is not an Llist field"])
+              ++ (if g.arg == f.arg then [] else [s!"{loc}: monofld {mc}.{mf} does not index {f.arg}"])
+            | none => [s!"{loc}: monofld {mc}.{mf}: no such field"])
+        ++ (if vc == f.arg then [] else [s!"{loc}: valfld {vc}.{vf} is not a field of {f.arg}"])
+        ++ (match d.field? vc vf with
+            | some g =>
+              if (g.reftype == .Val || g.reftype == .Pkey) && (g.arg == "u8" || g.arg == "u32" || g.arg == "u64") then []
+              else [s!"{loc}: valfld {vc}.{vf} must be a u8, u32 or u64 Val or Pkey field"]
+            | none => [s!"{loc}: valfld {vc}.{vf}: no such field"])
+        ++ (if d.xrefReaches a.ctype a.field || d.xrefReaches mc mf then
+              [s!"{loc}: winmm lists cannot have a reachable dmmeta.xref (middle removal breaks the monotonic invariant)"]
+            else [])
+      -- card `wheel` (Stage A): fixed-size `Inlary` (`min = max > 0`) of slot structs, each owning
+      -- an `Llist` of timers (`listfld`), `u64` `duefld` on timer, `u64` `nowfld` and `u32` `cntfld` on owner
+      | .wheel (lc, lf) (dc, df) (nc, nf) (cc, cf) =>
+        (match d.attr? .inlary a.ctype a.field with
+         | some (.inlary mn mx) =>
+           if mn == mx && 0 < mx && mx < CSubset.Wf.u32Bound then []
+           else [s!"{loc}: {a.ctype}.{a.field} must be a fixed-size Inlary (min = max > 0)"]
+         | _ => [s!"{loc}: {a.ctype}.{a.field} needs a dmmeta.inlary record"])
+        ++ (if lc == f.arg then [] else [s!"{loc}: listfld {lc}.{lf} is not a field of slot ctype {f.arg}"])
+        ++ (match d.field? lc lf with
+            | some g =>
+              (if g.reftype == .Llist then [] else [s!"{loc}: listfld {lc}.{lf} is not an Llist field"])
+              ++ (if dc == g.arg then [] else [s!"{loc}: duefld {dc}.{df} is not a field of timer ctype {g.arg}"])
+              ++ (match d.field? dc df with
+                  | some dfd =>
+                    if (dfd.reftype == .Val || dfd.reftype == .Pkey) && dfd.arg == "u64" then []
+                    else [s!"{loc}: duefld {dc}.{df} must be a u64 Val or Pkey field"]
+                  | none => [s!"{loc}: duefld {dc}.{df}: no such field"])
+            | none => [s!"{loc}: listfld {lc}.{lf}: no such field"])
+        ++ (if nc == a.ctype then [] else [s!"{loc}: nowfld {nc}.{nf} is not a field of {a.ctype}"])
+        ++ (match d.field? nc nf with
+            | some nfd =>
+              if (nfd.reftype == .Val || nfd.reftype == .Pkey) && nfd.arg == "u64" then []
+              else [s!"{loc}: nowfld {nc}.{nf} must be a u64 Val or Pkey field"]
+            | none => [s!"{loc}: nowfld {nc}.{nf}: no such field"])
+        ++ (if cc == a.ctype then [] else [s!"{loc}: cntfld {cc}.{cf} is not a field of {a.ctype}"])
+        ++ (match d.field? cc cf with
+            | some cfd =>
+              if (cfd.reftype == .Val || cfd.reftype == .Pkey) && cfd.arg == "u32" then []
+              else [s!"{loc}: cntfld {cc}.{cf} must be a u32 Val or Pkey field"]
+            | none => [s!"{loc}: cntfld {cc}.{cf}: no such field"])
+        ++ (if nf != cf && nf != a.field && cf != a.field then []
+            else [s!"{loc}: nowfld, cntfld and slot field must be distinct fields of {a.ctype}"])
+      -- card `rangemap`: disjoint `[lo, hi)` intervals over an `Rbtree` sorted by `lofld`
+      | .rangemap (lc, lf) (hc, hf) =>
+        (match d.attr? .sortfld a.ctype a.field with
+         | some (.sortfld sc sf) =>
+           if sc == lc && sf == lf then []
+           else [s!"{loc}: the sort field must be lofld ({lc}.{lf})"]
+         | _ => [s!"{loc}: the sort field must be lofld ({lc}.{lf})"])
+        ++ (if lc == f.arg then [] else [s!"{loc}: lofld {lc}.{lf} is not a field of {f.arg}"])
+        ++ (if hc == f.arg then [] else [s!"{loc}: hifld {hc}.{hf} is not a field of {f.arg}"])
+        ++ (if lf != hf then [] else [s!"{loc}: lofld and hifld must be distinct fields of {f.arg}"])
+        ++ (match d.field? lc lf, d.field? hc hf with
+            | some lfd, some hfd =>
+              let okT (g : Field) := (g.reftype == .Val || g.reftype == .Pkey) && (g.arg == "u8" || g.arg == "u32" || g.arg == "u64")
+              (if okT lfd then [] else [s!"{loc}: lofld {lc}.{lf} must be a u8, u32 or u64 Val or Pkey field"])
+              ++ (if okT hfd then [] else [s!"{loc}: hifld {hc}.{hf} must be a u8, u32 or u64 Val or Pkey field"])
+              ++ (if lfd.arg == hfd.arg then [] else [s!"{loc}: lofld {lc}.{lf} ({lfd.arg}) and hifld {hc}.{hf} ({hfd.arg}) must have the same type"])
+            | none, _ => [s!"{loc}: lofld {lc}.{lf}: no such field"]
+            | _, none => [s!"{loc}: hifld {hc}.{hf}: no such field"])
 
 /-- Every record against the schema, and no field described twice by one
 table. -/
@@ -1963,18 +2097,18 @@ example : Reftype.up .Upptr = true := rfl
 example : Reftype.layoutDep .Val = true := rfl
 example : Reftype.layoutDep .Llist = false := rfl
 
-/-- `dmmeta/reftype.ssim` has thirty-six rows, and `Reftype.all` has
-thirty-six entries. A constructor added without a line in `all` fails here.
+/-- `dmmeta/reftype.ssim` has thirty-six rows plus AMCC's `Ufind`, so `Reftype.all` has
+thirty-seven entries. A constructor added without a line in `all` fails here.
 
 checked by: `lake build` -/
-example : Reftype.all.length = 36 := rfl
+example : Reftype.all.length = 37 := rfl
 
 /-- `name` is injective on the vocabulary, so `ofName?` inverts it — which is
 what the ssim front end needs and what makes a mistyped name a diagnostic
 rather than a wrong reftype.
 
 checked by: `lake build` -/
-example : (Reftype.all.map Reftype.name).eraseDups.length = 36 := rfl
+example : (Reftype.all.map Reftype.name).eraseDups.length = 37 := rfl
 
 /-- checked by: `lake build` -/
 example : Reftype.all.all (fun r => Reftype.ofName? r.name == some r) = true := rfl

@@ -303,7 +303,45 @@ def bitLibSpecs : List Name :=
    ``Amcc.Gen.BitLib.ctz64_spec, ``Amcc.Gen.BitLib.fls64_spec,
    ``Amcc.Gen.BitLib.pow2_spec, ``Amcc.Gen.BitLib.maskHi_spec]
 
+/-- cards `lru`, `winmm`, `wheel`: call specifications, frame laws, and algebraic laws. -/
+def extContainerSpecs : List Name :=
+  [``Amcc.Gen.Lru.touch_aged, ``Amcc.Gen.Lru.expire_exact, ``Amcc.Gen.Lru.makeRoom_len,
+   ``Amcc.Gen.Lru.runOps_aged, ``Amcc.Gen.Lru.first_oldest,
+   ``Amcc.Gen.Lru.touch_spec, ``Amcc.Gen.Lru.touch_age_spec, ``Amcc.Gen.Lru.touch_age_aged,
+   ``Amcc.Gen.Lru.makeRoom_after, ``Amcc.Gen.Lru.expire_after,
+   ``Amcc.Gen.Winmm.mono_append, ``Amcc.Gen.Winmm.mono_tail,
+   ``Amcc.Gen.Winmm.best_none_iff, ``Amcc.Gen.Winmm.best_max, ``Amcc.Gen.Winmm.best_min,
+   ``Amcc.Gen.Winmm.wrep_reads, ``Amcc.Gen.Winmm.best_spec, ``Amcc.Gen.Winmm.pop_spec,
+   ``Amcc.Gen.Winmm.push_spec,
+   ``Amcc.Gen.Wheel.minDue_le, ``Amcc.Gen.Wheel.minDue_mem, ``Amcc.Gen.Wheel.mod_eq_window,
+   ``Amcc.Gen.Wheel.stepWheel_winInv, ``Amcc.Gen.Wheel.none_early,
+   ``Amcc.Gen.Wheel.fires_in_order, ``Amcc.Gen.Wheel.fires_at_due,
+   ``Amcc.Gen.Wheel.wrep_reads, ``Amcc.Gen.Wheel.n_spec,
+   ``Amcc.Gen.Wheel.add_ok, ``Amcc.Gen.Wheel.add_refused, ``Amcc.Gen.Wheel.cancel_spec,
+   ``Amcc.Gen.Wheel.popDue_some, ``Amcc.Gen.Wheel.popDue_none,
+   ``Amcc.Gen.Wheel.tick_ok, ``Amcc.Gen.Wheel.tick_refused, ``Amcc.Gen.Wheel.nextDue_spec,
+   ``Amcc.Gen.Rangemap.cover_unique, ``Amcc.Gen.Rangemap.cover_insert, ``Amcc.Gen.Rangemap.disj_insert,
+   ``Amcc.Gen.Rangemap.cover_merge, ``Amcc.Gen.Rangemap.disj_merge, ``Amcc.Gen.Rangemap.maximal_merge,
+   ``Amcc.Gen.Rangemap.findCover_spec, ``Amcc.Gen.Rangemap.firstOverlap_spec,
+   ``Amcc.Gen.Rangemap.insertMaybe_ok, ``Amcc.Gen.Rangemap.insertMaybe_refused,
+   ``Amcc.Gen.Rangemap.insertMerge_after,
+   ``Amcc.Gen.Ufind.sum_sizes_eq_members, ``Amcc.Gen.Ufind.partOk_class_unique,
+   ``Amcc.Gen.Ufind.same_refl, ``Amcc.Gen.Ufind.same_symm, ``Amcc.Gen.Ufind.same_trans,
+   ``Amcc.Gen.Ufind.same_equiv, ``Amcc.Gen.Ufind.partOk_insert, ``Amcc.Gen.Ufind.partOk_merge,
+   ``Amcc.Gen.Ufind.same_union, ``Amcc.Gen.Ufind.nclass_union, ``Amcc.Gen.Ufind.n_union,
+   ``Amcc.Gen.Ufind.root_iff, ``Amcc.Gen.Ufind.rep_reads,
+   ``Amcc.Gen.Ufind.n_spec, ``Amcc.Gen.Ufind.nclass_spec, ``Amcc.Gen.Ufind.insert_spec,
+   ``Amcc.Gen.Ufind.root_spec, ``Amcc.Gen.Ufind.find_spec,
+   ``Amcc.Gen.Ufind.union_same, ``Amcc.Gen.Ufind.union_merged,
+   ``Amcc.Gen.Ufind.sameQ_spec, ``Amcc.Gen.Ufind.classN_spec,
+   ``Amcc.View.winmm_best, ``Amcc.View.wheel_nextDue, ``Amcc.View.wheel_pendingN,
+   ``Amcc.View.range_findCover, ``Amcc.View.range_firstOverlap,
+   ``Amcc.View.ufind_root, ``Amcc.View.ufind_n, ``Amcc.View.ufind_nclass,
+   ``Amcc.Gen.Manifest.manifest_unique, ``Amcc.Gen.Manifest.manifest_complete,
+   ``Amcc.Gen.Manifest.manifest_specs_exist]
+
 def isSpec (n : Name) : Bool :=
+  extContainerSpecs.contains n ||   -- cards `lru`, `winmm`, `wheel`
   bitLibSpecs.contains n ||   -- card `csubset-shl`
   t6aSpecs.contains n ||   -- card `t6a`
   t6cSpecs.contains n ||   -- card `t6c`
@@ -343,6 +381,7 @@ def isSpec (n : Name) : Bool :=
 def checked (n : Name) : Bool :=
   (`Amcc.Gen).isPrefixOf n || (`Amcc.Logic).isPrefixOf n || (`Generated).isPrefixOf n
     || spanSpecs.contains n || spanLibSpecs.contains n || bitLibSpecs.contains n
+    || extContainerSpecs.contains n
 
 def stdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 

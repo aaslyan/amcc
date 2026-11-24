@@ -1,5 +1,9 @@
 import Amcc.View.Triple
 import Amcc.Gen.RbtreeRest
+import Amcc.Gen.WinmmProof
+import Amcc.Gen.WheelProof
+import Amcc.Gen.RangemapProof
+import Amcc.Gen.UfindProof
 
 /-!
 # Reads, on the database
@@ -252,5 +256,115 @@ theorem bheap_first (hlk : lookupFun p (t.c.fn "First") = .ok (Bheap.firstDef t.
       rw [← hkf b hb, ← hkf r hr]; exact hmin _ (List.mem_map_of_mem hr)⟩
 
 end bheap
+
+section winmm
+open Amcc.Gen.Winmm
+
+/-- `Best`: on a `VSch` state holding `Winmm.WRep cfg m o.path val qs`, returns
+`(mono cfg.isMax val qs).head?` with memory unchanged (card `winmm`). -/
+theorem winmm_best {cfg : Winmm.Cfg} (hv : cfg.Valid)
+    (hlk : lookupFun p (cfg.c.fn "Best") = .ok (bestDef cfg))
+    (hlkF : lookupFun p (cfg.mc.fn "First") = .ok (Llist.firstDef cfg.mc))
+    {o : Path} (hown : OwnerAt cfg.c o) {val : Path → Nat} {qs : List Path}
+    (hW : ∀ m, V.Abs m s → WRep cfg m o val qs) :
+    V.VRead (d + 1) s (cfg.c.fn "Best") (argsV cfg.c o)
+      (· = Llist.encP (mono cfg.isMax val qs).head?) := fun m hA =>
+  ⟨_, best_spec hv hlk hlkF hown (hW m hA) d, rfl⟩
+
+end winmm
+
+section wheel
+open Amcc.Gen.Wheel
+
+/-- `NextDue`: on a `VSch` state holding `Wheel.WRep cfg m o due now v`, returns
+`minDue due v` (`2^64 - 1` when `v = []`) with memory unchanged (card `wheel`). -/
+theorem wheel_nextDue {cfg : Wheel.Cfg} (hv : cfg.Valid)
+    (hlk : lookupFun p (cfg.c.fn "NextDue") = .ok (nextDueDef cfg))
+    (hlkQ : lookupFun p (cfg.c.fn "qFind") = .ok (Inlary.qFindDef cfg.c))
+    (hlkF : lookupFun p (cfg.lc.fn "First") = .ok (Llist.firstDef cfg.lc))
+    {o : Path} (hown : OwnerAt cfg.c o) {due : Path → Nat} {now : Nat} {v : List Path}
+    (hW : ∀ m, V.Abs m s → WRep cfg m o due now v) :
+    V.VRead (d + 1) s (cfg.c.fn "NextDue") (argsV cfg.c o)
+      (· = .u64 (UInt64.ofNat (minDue due v))) := fun m hA =>
+  ⟨_, nextDue_spec hv hlk hlkQ hlkF hown (hW m hA) d, rfl⟩
+
+/-- `PendingN`: on a `VSch` state holding `Wheel.WRep cfg m o due now v`, returns
+`v.length` with memory unchanged (card `wheel`). -/
+theorem wheel_pendingN {cfg : Wheel.Cfg}
+    (hlk : lookupFun p (cfg.c.fn "PendingN") = .ok (nDef cfg))
+    {o : Path} (hown : OwnerAt cfg.c o) {due : Path → Nat} {now : Nat} {v : List Path}
+    (hW : ∀ m, V.Abs m s → WRep cfg m o due now v) :
+    V.VRead d s (cfg.c.fn "PendingN") (argsV cfg.c o)
+      (· = .u32 (UInt32.ofNat v.length)) := fun m hA =>
+  ⟨_, n_spec hlk hown (hW m hA) d, rfl⟩
+
+end wheel
+
+section rangemap
+open Amcc.Gen.Rangemap Amcc.Gen.RbtreeC
+
+/-- `FindCover`: on a `VSch` state holding `Rangemap.RRep cfg m o lo hi zs`, returns
+`zs.find? (covers lo hi x)` with memory unchanged (card `rangemap`). -/
+theorem range_findCover {cfg : Rangemap.Cfg} (hv : cfg.Valid) (hok : TreeNamesOk p cfg.toTr)
+    (hlk : lookupFun p (cfg.c.fn "FindCover") = .ok (findCoverDef cfg))
+    (hlkFG : lookupFun p (cfg.c.fn "FirstGe") = .ok (Rbtree.firstGeDef cfg.c cfg.vt))
+    (hlkP : lookupFun p (cfg.c.fn "Prev") = .ok (Rbtree.prevDef cfg.c))
+    (hlkL : lookupFun p (cfg.c.fn "Last") = .ok (Rbtree.lastDef cfg.c))
+    {o : Path} (hown : OwnerAt cfg.c o) {lo hi : Path → Nat} {zs : List Path}
+    (hR : ∀ m, V.Abs m s → RRep cfg m o lo hi zs) (hc : zs.length + 1 < 2 ^ 32)
+    {xv : Value} {x : Nat} (hx : decKey cfg.vt (some xv) = some x) :
+    V.VRead (d + 2) s (cfg.c.fn "FindCover") (argsV cfg.c o ++ [xv])
+      (· = encPtr (zs.find? (covers lo hi x))) := fun m hA =>
+  ⟨_, findCover_spec hv hok hlk hlkFG hlkP hlkL hown (hR m hA) hc hx d, rfl⟩
+
+/-- `FirstOverlap`: on a `VSch` state holding `Rangemap.RRep cfg m o lo hi zs`, returns
+`zs.find? (meets lo hi a b)` with memory unchanged (card `rangemap`). -/
+theorem range_firstOverlap {cfg : Rangemap.Cfg} (hv : cfg.Valid) (hok : TreeNamesOk p cfg.toTr)
+    (hlk : lookupFun p (cfg.c.fn "FirstOverlap") = .ok (firstOverlapDef cfg))
+    (hlkFG : lookupFun p (cfg.c.fn "FirstGe") = .ok (Rbtree.firstGeDef cfg.c cfg.vt))
+    (hlkP : lookupFun p (cfg.c.fn "Prev") = .ok (Rbtree.prevDef cfg.c))
+    (hlkL : lookupFun p (cfg.c.fn "Last") = .ok (Rbtree.lastDef cfg.c))
+    {o : Path} (hown : OwnerAt cfg.c o) {lo hi : Path → Nat} {zs : List Path}
+    (hR : ∀ m, V.Abs m s → RRep cfg m o lo hi zs) (hc : zs.length + 1 < 2 ^ 32)
+    {av bv : Value} {a b : Nat}
+    (ha : decKey cfg.vt (some av) = some a) (hb : decKey cfg.vt (some bv) = some b) :
+    V.VRead (d + 2) s (cfg.c.fn "FirstOverlap") (argsV cfg.c o ++ [av, bv])
+      (· = encPtr (zs.find? (meets lo hi a b))) := fun m hA =>
+  ⟨_, firstOverlap_spec hv hok hlk hlkFG hlkP hlkL hown (hR m hA) hc ha hb d, rfl⟩
+
+end rangemap
+
+section ufind
+open Amcc.Gen.Ufind
+
+/-- `Root`: on a `VSch` state holding `Ufind.Rep c m o v`, returns the unique class
+representative `rootOf c m q` with memory unchanged (card `ufind`). -/
+theorem ufind_root {c : FieldCtx}
+    (hlk : lookupFun p (c.fn "Root") = .ok (rootDef c))
+    {o q : Path} (hown : OwnerAt c o) {v : List (List Path)}
+    (hU : ∀ m, V.Abs m s → Rep c m o v) (hq : q ∈ members v)
+    {r : Path} (hr : ∀ m, V.Abs m s → rootOf c m q = r) :
+    V.VRead d s (c.fn "Root") (argsV c o ++ [.ptr q]) (· = .ptr r) := fun m hA =>
+  ⟨_, by rw [← hr m hA]; exact root_spec c p hlk hown (hU m hA) hq d, rfl⟩
+
+/-- `N`: on a `VSch` state holding `Ufind.Rep c m o v`, returns `(members v).length`
+with memory unchanged (card `ufind`). -/
+theorem ufind_n {c : FieldCtx}
+    (hlk : lookupFun p (c.fn "N") = .ok (nDef c))
+    {o : Path} (hown : OwnerAt c o) {v : List (List Path)}
+    (hU : ∀ m, V.Abs m s → Rep c m o v) :
+    V.VRead d s (c.fn "N") (argsV c o) (· = .u32 (UInt32.ofNat (members v).length)) := fun m hA =>
+  ⟨_, n_spec c p hlk hown (hU m hA) d, rfl⟩
+
+/-- `NClass`: on a `VSch` state holding `Ufind.Rep c m o v`, returns `v.length`
+with memory unchanged (card `ufind`). -/
+theorem ufind_nclass {c : FieldCtx}
+    (hlk : lookupFun p (c.fn "NClass") = .ok (nclassDef c))
+    {o : Path} (hown : OwnerAt c o) {v : List (List Path)}
+    (hU : ∀ m, V.Abs m s → Rep c m o v) :
+    V.VRead d s (c.fn "NClass") (argsV c o) (· = .u32 (UInt32.ofNat v.length)) := fun m hA =>
+  ⟨_, nclass_spec c p hlk hown (hU m hA) d, rfl⟩
+
+end ufind
 
 end Amcc.View

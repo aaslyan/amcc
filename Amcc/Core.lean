@@ -121,6 +121,16 @@ import Amcc.Gen.SpanLibFuzz
 import Amcc.Gen.BitLib
 import Amcc.Gen.BitLibProof
 import Amcc.Gen.BitLibFuzz
+import Amcc.Gen.Lru
+import Amcc.Gen.LruProof
+import Amcc.Gen.Winmm
+import Amcc.Gen.WinmmProof
+import Amcc.Gen.Wheel
+import Amcc.Gen.WheelProof
+import Amcc.Gen.Rangemap
+import Amcc.Gen.RangemapProof
+import Amcc.Gen.Ufind
+import Amcc.Gen.UfindProof
 import Amcc.Gen.SsimFuzz
 import Amcc.Gen.SsimProof
 import Amcc.Gen.SsimPrint
@@ -153,6 +163,7 @@ import Amcc.Gen.FbufProof
 import Amcc.Gen.RbtreeRest
 import Amcc.Gen.CharsetProof
 import Amcc.Gen.Statements
+import Amcc.Gen.Manifest
 
 /-!
 # Everything but the schemas' generated Lean files

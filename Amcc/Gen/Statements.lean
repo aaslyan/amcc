@@ -464,6 +464,12 @@ def aliasOps (d : Dmmeta.Db) (ix : Indexed) : List (String × String × Bool) :=
   [("Get", s!"Alias.getDef al_{t}", false), ("Set", s!"Alias.setDef al_{t}", false)]
   ++ (if aliasReads d ix then [("ReadStrptrMaybe", s!"Alias.readDef al_{t}", false)] else [])
 
+/-- `Ufind`'s operations (card `ufind`). -/
+def ufindOps : List (String × String) :=
+  [("Insert", "insertDef"), ("Root", "rootDef"), ("Find", "findDef"),
+   ("Union", "unionDef"), ("SameQ", "sameQDef"), ("ClassN", "classNDef"),
+   ("N", "nDef"), ("NClass", "nclassDef")]
+
 /-- A proved field: its reftype and, per generated function, the operation,
 the term the program holds, and whether it is internal. -/
 structure Proved where
@@ -476,6 +482,7 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     let t := tag ix
     match ix.field.reftype with
     | .Llist => some ⟨ix, .Llist, llistOps.map (fun (op, dn) => (op, s!"Llist.{dn} ctx_{t}", false))⟩
+    | .Ufind => some ⟨ix, .Ufind, ufindOps.map (fun (op, dn) => (op, s!"Ufind.{dn} ctx_{t}", false))⟩
     | .Rbtree => some ⟨ix, .Rbtree, rbtreeOps.map (fun (op, tm, i) => (op, tm.replace "T." s!"tr_{t}.", i))⟩
     | .Thash =>
       if ix.openHash then some ⟨ix, .Thash, ohashOps.map (fun (op, tm) => (op, tm.replace "T." s!"oh_{t}.", false))⟩
@@ -750,6 +757,7 @@ def emptyRep (d : Dmmeta.Db) (j : Indexed) (P : String) : Option (String × Stri
   let t := tag j
   match j.field.reftype with
   | .Llist => some (s!"Llist.Rep ctx_{t} m ({P}) []", s!"Empty.Llist.rep_zero (c := ctx_{t})")
+  | .Ufind => some (s!"Ufind.Rep ctx_{t} m ({P}) []", s!"Empty.Ufind.rep_zero (c := ctx_{t})")
   | .Rbtree => some (s!"tr_{t}.Rep m ({P}) []", s!"Empty.Tr.rep_zero (t := tr_{t})")
   | .Thash =>
     if j.openHash then some (s!"oh_{t}.Rep m ({P}) []", s!"Empty.Oh.rep_zero (t := oh_{t})")
@@ -768,7 +776,7 @@ def emptyRep (d : Dmmeta.Db) (j : Indexed) (P : String) : Option (String × Stri
 def emptyZs (d : Dmmeta.Db) (j : Indexed) : String :=
   let t := tag j
   match j.field.reftype with
-  | .Llist => s!"Empty.llistZ ctx_{t}" | .Rbtree => s!"Empty.rbtreeZ tr_{t}"
+  | .Llist => s!"Empty.llistZ ctx_{t}" | .Ufind => s!"Empty.ufindZ ctx_{t}" | .Rbtree => s!"Empty.rbtreeZ tr_{t}"
   | .Thash => if j.openHash then s!"Empty.ohashZ oh_{t}" else if isGHash d j then s!"Empty.thashGZ th_{t}"
       else s!"Empty.thashZ th_{t}"
   | .Bheap => s!"Empty.bheapZ bh_{t}"
@@ -1769,9 +1777,33 @@ theorem {t}_{nm} : type_of% ({term}) :=
 "
   return out
 
+/-- A `Ufind` field's section: `Valid` by `decide`, lookups, all 9 call specs and `rep_reads` (card `ufind`). -/
+def ufindSection (pf : Proved) : String := Id.run do
+  let t := tag pf.ix
+  let mut out := s!"/-! ## `{pf.ix.ownerName}.{pf.ix.field.name}` (`Ufind`) -/\n\n"
+  out := out ++ s!"theorem {t}_valid : Ufind.Valid ctx_{t} := by decide\n\n"
+  for (op, tm, _) in pf.ops do
+    out := out ++ s!"theorem {t}_lk_{op} : lookupFun program (ctx_{t}.fn {op.quote}) = .ok ({tm}) := by rfl\n"
+  out := out ++ "\n"
+  let specs : List (String × String × String) :=
+    [ ("N", "n_spec", s!"@Ufind.n_spec ctx_{t} program {t}_lk_N")
+    , ("NClass", "nclass_spec", s!"@Ufind.nclass_spec ctx_{t} program {t}_lk_NClass")
+    , ("Insert", "insert_spec", s!"@Ufind.insert_spec ctx_{t} program {t}_valid {t}_lk_Insert")
+    , ("Root", "root_spec", s!"@Ufind.root_spec ctx_{t} program {t}_lk_Root")
+    , ("Find", "find_spec", s!"@Ufind.find_spec ctx_{t} program {t}_valid {t}_lk_Find")
+    , ("UnionSame", "union_same", s!"@Ufind.union_same ctx_{t} program {t}_valid {t}_lk_Union {t}_lk_Find")
+    , ("UnionMerged", "union_merged", s!"@Ufind.union_merged ctx_{t} program {t}_valid {t}_lk_Union {t}_lk_Find")
+    , ("SameQ", "sameQ_spec", s!"@Ufind.sameQ_spec ctx_{t} program {t}_valid {t}_lk_SameQ {t}_lk_Find")
+    , ("ClassN", "classN_spec", s!"@Ufind.classN_spec ctx_{t} program {t}_valid {t}_lk_ClassN {t}_lk_Find")
+    , ("reads", "rep_reads", s!"@Ufind.rep_reads ctx_{t}") ]
+  for (nm, thm, term) in specs do
+    out := out ++ s!"/-- `{pf.ix.ctx.fn nm}`: `Ufind.{thm}` for this field. -/\ntheorem {t}_{nm} : type_of% ({term}) :=\n  {term}\n\n"
+  return out
+
 /-- A proved field's section, by its reftype. -/
 def sectionOf (d : Dmmeta.Db) (ixs : List Indexed) (pf : Proved) : String :=
   (match pf.rt with
+  | .Ufind => ufindSection pf
   | .Rbtree => rbtreeSection pf
   | .Tpool => tpoolSection d ixs pf
   | .Thash => thashSection d pf
@@ -1800,6 +1832,7 @@ def emitTerm (d : Dmmeta.Db) (unxrefOf : CSubset.Ident → Option CSubset.Ident)
   let t := tag ix
   match ix.field.reftype with
   | .Llist => some s!"(Llist.emit ctx_{t}).funs"
+  | .Ufind => some s!"(Ufind.emit ctx_{t}).funs"
   | .Rbtree => some s!"(Rbtree.emit tr_{t}.c tr_{t}.key tr_{t}.kt).funs"
   | .Bheap => some s!"(Bheap.emitAll bh_{t}.c bh_{t}.key bh_{t}.kt bh_{t}.cond).funs"   -- card `bheap-rest`
   | .Thash =>
@@ -2202,13 +2235,14 @@ theorem {pt}_Alloc_spec \{m : Mem} \{s : Db} (hA : view.Abs m s)
     let elem := ix.ctx.elem
     let elemId := s!"{elem}Id"
     if let some (ownParams, ownArgs, ownObj, ownHyps, ownProof, ownCallArgs, ownKind) := ownerMeta ix then
-      let (rbKeyFld, _) := sortKey d ix
+      let (rbKeyFld, rbKeyTy) := sortKey d ix
       let insRhs :=
         if ix.field.reftype == .Llist then s!"ix_{t} s{ownArgs} ++ [b]"
-        else if ix.field.reftype == .Rbtree then s!"Rbtree.Side.insertBy (fun r => ((get{elem} s r).{rbKeyFld}).toNat) true b (ix_{t} s{ownArgs})"
+        else if ix.field.reftype == .Rbtree && rbKeyTy == .u64 then s!"Rbtree.Side.insertBy (fun r => ((get{elem} s r).{rbKeyFld}).toNat) true b (ix_{t} s{ownArgs})"
+        else if ix.field.reftype == .Rbtree then s!"Rbtree.Side.insertBy (view.key s i_{t} ∘ rowP) true b (ix_{t} s{ownArgs})"
         else s!"b :: ix_{t} s{ownArgs}"
       let insSelfTac :=
-        if ix.field.reftype == .Rbtree then
+        if ix.field.reftype == .Rbtree && rbKeyTy == .u64 then
           s!"have hk : (view.key s i_{t} ∘ rowP) = (fun r => ((get{elem} s r).{rbKeyFld}).toNat) := by\n    funext r; exact (toNat_decU64 (s.val (.row r) {rbKeyFld.quote})).symm\n  simp [ix_{t}, ins_{t}]; rw [← hk]; rfl"
         else s!"simp [ix_{t}, ins_{t}]; rfl"
       let callArgsWith (arg : String) : String :=
@@ -2316,7 +2350,7 @@ theorem {t}_Remove_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
   ix_remove_callAt view_names hA (k := i_{t}) {ownProof} hb d
 
 "
-      else if ix.field.reftype == .Rbtree then
+      else if ix.field.reftype == .Rbtree && rbKeyTy == .u64 then
         let kf := rbKeyFld
         out := out ++ s!"@[simp] theorem key_{t}_eq (s : Db) (b : {elemId}) :
     view.key s i_{t} (rowP b) = ((get{elem} s b).{kf}).toNat :=
@@ -2382,6 +2416,36 @@ theorem {t}_Find_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
       .ok (m, some (encR (find_{t} s{ownArgs} k))) :=
   rbtree_find_u64_callAt view_names (k := i_{t}) {ownProof} d (t := tr_{t}) rfl rfl
     (key_{t}_eq s) (fun _ _ _ _ h => h) {t}_valid {t}_names {t}_lk_Find k hA
+
+/-- `{t}_Insert`: ordered insert of row `b` into `{ix.ownerName}.{ix.field.name}`. -/
+theorem {t}_Insert_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
+    \{b : {elemId}} (hb : b ∈ s.live p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
+    (hlen : (ix_{t} s{ownArgs}).length + 3 < 2 ^ 29) (d : Nat) :
+    ∃ m', callAt program (d + 3) m \"{t}_Insert\" {callArgsWith ".ptr (rowP b)"} = .ok (m', none) ∧
+      view.Abs m' (ins_{t} s{ownArgs} b) :=
+  ix_insert_const_callAt view_names hA (k := i_{t}) {ownProof} hb hout trivial rfl hlen d
+
+/-- `{t}_Remove`: remove row `b` from `{ix.ownerName}.{ix.field.name}`. -/
+theorem {t}_Remove_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
+    \{b : {elemId}} (hb : b ∈ ix_{t} s{ownArgs}) (d : Nat) :
+    ∃ m', callAt program (d + 4) m \"{t}_Remove\" {callArgsWith ".ptr (rowP b)"} = .ok (m', none) ∧
+      view.Abs m' (rem_{t} s{ownArgs} b) :=
+  ix_remove_callAt view_names hA (k := i_{t}) {ownProof} hb d
+
+"
+      else if ix.field.reftype == .Rbtree then
+        out := out ++ s!"/-- `{t}_First`: return the minimum-key row of `{ix.ownerName}.{ix.field.name}`, leaving memory unchanged. -/
+theorem {t}_First_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps} (d : Nat) :
+    callAt program d m \"{t}_First\" {ownCallArgs} =
+      .ok (m, some (encR (ix_{t} s{ownArgs}).head?)) :=
+  rbtree_first_callAt view_names (k := i_{t}) {ownProof} d (t := tr_{t}) rfl (fun _ _ _ _ h => h) {t}_lk_First hA
+
+/-- `{t}_Next`: return the next row after `b` in `{ix.ownerName}.{ix.field.name}`, leaving memory unchanged. -/
+theorem {t}_Next_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
+    \{b : {elemId}} (hb : b ∈ ix_{t} s{ownArgs}) (d : Nat) :
+    callAt program d m \"{t}_Next\" [.ptr (rowP b)] =
+      .ok (m, some (encR (nextAfter (ix_{t} s{ownArgs}) b))) :=
+  rbtree_next_callAt view_names (k := i_{t}) {ownProof} d (t := tr_{t}) rfl (fun _ _ _ _ h => h) {t}_lk_Next hb hA
 
 /-- `{t}_Insert`: ordered insert of row `b` into `{ix.ownerName}.{ix.field.name}`. -/
 theorem {t}_Insert_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
@@ -2702,6 +2766,205 @@ theorem {t}_{nm} : type_of% ({term}) :=
 "
   return out
 
+/-! ### cards `lru`, `winmm`, `wheel` -/
+
+/-- One `amcc.lru` record's generated spec section. -/
+def lruSection (ix : Indexed) (cfg : Lru.Cfg) : String := Id.run do
+  let t := tag ix
+  let ageArg := match cfg.agefld with | some af => s!"(some {af.quote})" | none => "none"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Llist`): `amcc.lru` (card `lru`) -/
+
+theorem {t}_lk_Touch : lookupFun program (ctx_{t}.fn \"Touch\") = .ok (Lru.touchDef ctx_{t} {ageArg}) := by rfl
+
+"
+  match cfg.agefld with
+  | none =>
+    let term := s!"@Lru.touch_spec ctx_{t} program (Llist.valid ctx_{t}) {t}_lk_Touch {t}_lk_Remove {t}_lk_Insert"
+    out := out ++ s!"/-- `{ix.ctx.fn "Touch"}`: `Lru.touch_spec` for this list. -/
+theorem {t}_Touch : type_of% ({term}) :=
+  {term}
+
+"
+  | some af =>
+    let term1 := s!"@Lru.touch_age_spec ctx_{t} program {af.quote} (Llist.valid ctx_{t}) (by decide) (by decide) {t}_lk_Touch {t}_lk_Remove {t}_lk_Insert"
+    let term2 := s!"@Lru.touch_age_aged ctx_{t} program {af.quote} (Llist.valid ctx_{t}) (by decide) (by decide) {t}_lk_Touch {t}_lk_Remove {t}_lk_Insert"
+    out := out ++ s!"/-- `{ix.ctx.fn "Touch"}`: `Lru.touch_age_spec` for this list. -/
+theorem {t}_Touch : type_of% ({term1}) :=
+  {term1}
+
+/-- `{ix.ctx.fn "Touch"}`: `Lru.touch_age_aged` for this list. -/
+theorem {t}_TouchAged : type_of% ({term2}) :=
+  {term2}
+
+"
+  match cfg.maxfld, cfg.del with
+  | some mf, some del =>
+    let term := s!"@Lru.makeRoom_after ctx_{t} {mf.quote} {del.quote} program {t}_lk_MakeRoom {t}_lk_First"
+    out := out ++ s!"theorem {t}_lk_MakeRoom : lookupFun program (ctx_{t}.fn \"MakeRoom\") = .ok (Lru.makeRoomDef ctx_{t} {mf.quote} {del.quote}) := by rfl
+
+/-- `{ix.ctx.fn "MakeRoom"}`: `Lru.makeRoom_after` for this list. -/
+theorem {t}_MakeRoom : type_of% ({term}) :=
+  {term}
+
+"
+  | _, _ => pure ()
+  match cfg.agefld, cfg.del with
+  | some af, some del =>
+    let term := s!"@Lru.expire_after ctx_{t} {af.quote} {del.quote} program {t}_lk_Expire {t}_lk_First"
+    out := out ++ s!"theorem {t}_lk_Expire : lookupFun program (ctx_{t}.fn \"Expire\") = .ok (Lru.expireDef ctx_{t} {af.quote} {del.quote}) := by rfl
+
+/-- `{ix.ctx.fn "Expire"}`: `Lru.expire_after` for this list. -/
+theorem {t}_Expire : type_of% ({term}) :=
+  {term}
+
+"
+  | _, _ => pure ()
+  return out
+
+/-- One `amcc.winmm` record's generated spec section. -/
+def winmmSection (ix mix : Indexed) : String :=
+  let t := tag ix
+  let tm := tag mix
+  let tBest := s!"@Winmm.best_spec wm_{t} program {t}_wmValid {t}_lk_Best {tm}_lk_First"
+  let tPop := s!"@Winmm.pop_spec wm_{t} program {t}_wmValid {t}_lk_Pop {t}_lk_First {tm}_lk_First {t}_lk_Remove {t}_lk_RemoveFirst {tm}_lk_Remove {tm}_lk_RemoveFirst"
+  let tPush := s!"@Winmm.push_spec wm_{t} program {t}_wmValid {t}_lk_Push {t}_lk_Insert {tm}_lk_Last {tm}_lk_Remove {tm}_lk_Insert"
+  s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Llist`): `amcc.winmm` (card `winmm`) -/
+
+theorem {t}_wmValid : wm_{t}.Valid := by decide
+
+theorem {t}_lk_Best : lookupFun program (ctx_{t}.fn \"Best\") = .ok (Winmm.bestDef wm_{t}) := by rfl
+theorem {t}_lk_Pop : lookupFun program (ctx_{t}.fn \"Pop\") = .ok (Winmm.popDef wm_{t}) := by rfl
+theorem {t}_lk_Push : lookupFun program (ctx_{t}.fn \"Push\") = .ok (Winmm.pushDef wm_{t}) := by rfl
+
+/-- `{ix.ctx.fn "Best"}`: `Winmm.best_spec` for this window. -/
+theorem {t}_Best : type_of% ({tBest}) :=
+  {tBest}
+
+/-- `{ix.ctx.fn "Pop"}`: `Winmm.pop_spec` for this window. -/
+theorem {t}_Pop : type_of% ({tPop}) :=
+  {tPop}
+
+/-- `{ix.ctx.fn "Push"}`: `Winmm.push_spec` for this window. -/
+theorem {t}_Push : type_of% ({tPush}) :=
+  {tPush}
+
+/-- Frame law `Winmm.wrep_reads` for this window. -/
+theorem {t}_WRepReads : type_of% (Winmm.wrep_reads wm_{t}) :=
+  Winmm.wrep_reads wm_{t}
+
+"
+
+/-- One Stage-A `amcc.wheel` record's generated spec section. -/
+def wheelSection (ix lix : Indexed) : String :=
+  let t := tag ix
+  let tl := tag lix
+  let tAddOk := s!"@Wheel.add_ok wh_{t} program {t}_whValid {t}_lk_Add {t}_lk_qFind {tl}_lk_Insert"
+  let tAddRef := s!"@Wheel.add_refused wh_{t} program {t}_whValid {t}_lk_Add"
+  let tCancel := s!"@Wheel.cancel_spec wh_{t} program {t}_whValid {t}_lk_Cancel {t}_lk_qFind {tl}_lk_Remove"
+  let tPopSome := s!"@Wheel.popDue_some wh_{t} program {t}_whValid {t}_lk_PopDue {t}_lk_qFind {tl}_lk_Remove {tl}_lk_RemoveFirst"
+  let tPopNone := s!"@Wheel.popDue_none wh_{t} program {t}_whValid {t}_lk_PopDue {t}_lk_qFind {tl}_lk_RemoveFirst"
+  let tTickOk := s!"@Wheel.tick_ok wh_{t} program {t}_whValid {t}_lk_Tick {t}_lk_qFind {tl}_lk_EmptyQ"
+  let tTickRef := s!"@Wheel.tick_refused wh_{t} program {t}_whValid {t}_lk_Tick {t}_lk_qFind {tl}_lk_EmptyQ"
+  let tNextDue := s!"@Wheel.nextDue_spec wh_{t} program {t}_whValid {t}_lk_NextDue {t}_lk_qFind {tl}_lk_First"
+  let tPendN := s!"@Wheel.n_spec wh_{t} program {t}_lk_PendingN"
+  s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Inlary`): `amcc.wheel` (card `wheel`) -/
+
+theorem {t}_whValid : wh_{t}.Valid := by decide
+
+theorem {t}_lk_Add : lookupFun program (ctx_{t}.fn \"Add\") = .ok (Wheel.addDef wh_{t}) := by rfl
+theorem {t}_lk_Cancel : lookupFun program (ctx_{t}.fn \"Cancel\") = .ok (Wheel.cancelDef wh_{t}) := by rfl
+theorem {t}_lk_PopDue : lookupFun program (ctx_{t}.fn \"PopDue\") = .ok (Wheel.popDueDef wh_{t}) := by rfl
+theorem {t}_lk_Tick : lookupFun program (ctx_{t}.fn \"Tick\") = .ok (Wheel.tickDef wh_{t}) := by rfl
+theorem {t}_lk_NextDue : lookupFun program (ctx_{t}.fn \"NextDue\") = .ok (Wheel.nextDueDef wh_{t}) := by rfl
+theorem {t}_lk_PendingN : lookupFun program (ctx_{t}.fn \"PendingN\") = .ok (Wheel.nDef wh_{t}) := by rfl
+
+/-- `{ix.ctx.fn "Add"}`: `Wheel.add_ok` for this wheel. -/
+theorem {t}_AddOk : type_of% ({tAddOk}) :=
+  {tAddOk}
+
+/-- `{ix.ctx.fn "Add"}`: `Wheel.add_refused` for this wheel. -/
+theorem {t}_AddRefused : type_of% ({tAddRef}) :=
+  {tAddRef}
+
+/-- `{ix.ctx.fn "Cancel"}`: `Wheel.cancel_spec` for this wheel. -/
+theorem {t}_Cancel : type_of% ({tCancel}) :=
+  {tCancel}
+
+/-- `{ix.ctx.fn "PopDue"}`: `Wheel.popDue_some` for this wheel. -/
+theorem {t}_PopDueSome : type_of% ({tPopSome}) :=
+  {tPopSome}
+
+/-- `{ix.ctx.fn "PopDue"}`: `Wheel.popDue_none` for this wheel. -/
+theorem {t}_PopDueNone : type_of% ({tPopNone}) :=
+  {tPopNone}
+
+/-- `{ix.ctx.fn "Tick"}`: `Wheel.tick_ok` for this wheel. -/
+theorem {t}_TickOk : type_of% ({tTickOk}) :=
+  {tTickOk}
+
+/-- `{ix.ctx.fn "Tick"}`: `Wheel.tick_refused` for this wheel. -/
+theorem {t}_TickRefused : type_of% ({tTickRef}) :=
+  {tTickRef}
+
+/-- `{ix.ctx.fn "NextDue"}`: `Wheel.nextDue_spec` for this wheel. -/
+theorem {t}_NextDue : type_of% ({tNextDue}) :=
+  {tNextDue}
+
+/-- `{ix.ctx.fn "PendingN"}`: `Wheel.n_spec` for this wheel. -/
+theorem {t}_PendingN : type_of% ({tPendN}) :=
+  {tPendN}
+
+/-- Frame law `Wheel.wrep_reads` for this wheel. -/
+theorem {t}_WRepReads : type_of% (Wheel.wrep_reads wh_{t}) :=
+  Wheel.wrep_reads wh_{t}
+
+"
+
+/-- One `amcc.rangemap` record's generated spec section. -/
+def rangemapSection (ix : Indexed) (cfg : Rangemap.Cfg) : String := Id.run do
+  let t := tag ix
+  let tFC := s!"@Rangemap.findCover_spec rm_{t} program {t}_rmValid {t}_names {t}_lk_FindCover {t}_lk_FirstGe {t}_lk_Prev {t}_lk_Last"
+  let tFO := s!"@Rangemap.firstOverlap_spec rm_{t} program {t}_rmValid {t}_names {t}_lk_FirstOverlap {t}_lk_FirstGe {t}_lk_Prev {t}_lk_Last"
+  let tIOk := s!"@Rangemap.insertMaybe_ok rm_{t} program {t}_rmValid {t}_names {t}_lk_InsertMaybe {t}_lk_FirstOverlap {t}_lk_FirstGe {t}_lk_Prev {t}_lk_Last {t}_lk_InsertImpl {t}_lk_Insert"
+  let tIRef := s!"@Rangemap.insertMaybe_refused rm_{t} program {t}_rmValid {t}_names {t}_lk_InsertMaybe {t}_lk_FirstOverlap {t}_lk_FirstGe {t}_lk_Prev {t}_lk_Last"
+  let mut out := s!"/-! ## `{ix.ownerName}.{ix.field.name}` (`Rbtree`): `amcc.rangemap` (card `rangemap`) -/
+
+theorem {t}_rmValid : rm_{t}.Valid := by decide
+
+theorem {t}_lk_FindCover : lookupFun program (ctx_{t}.fn \"FindCover\") = .ok (Rangemap.findCoverDef rm_{t}) := by rfl
+theorem {t}_lk_FirstOverlap : lookupFun program (ctx_{t}.fn \"FirstOverlap\") = .ok (Rangemap.firstOverlapDef rm_{t}) := by rfl
+theorem {t}_lk_InsertMaybe : lookupFun program (ctx_{t}.fn \"InsertMaybe\") = .ok (Rangemap.insertMaybeDef rm_{t}) := by rfl
+
+/-- `{ix.ctx.fn "FindCover"}`: `Rangemap.findCover_spec` for this range map. -/
+theorem {t}_FindCover : type_of% ({tFC}) :=
+  {tFC}
+
+/-- `{ix.ctx.fn "FirstOverlap"}`: `Rangemap.firstOverlap_spec` for this range map. -/
+theorem {t}_FirstOverlap : type_of% ({tFO}) :=
+  {tFO}
+
+/-- `{ix.ctx.fn "InsertMaybe"}`: `Rangemap.insertMaybe_ok` for this range map. -/
+theorem {t}_InsertMaybeOk : type_of% ({tIOk}) :=
+  {tIOk}
+
+/-- `{ix.ctx.fn "InsertMaybe"}`: `Rangemap.insertMaybe_refused` for this range map. -/
+theorem {t}_InsertMaybeRefused : type_of% ({tIRef}) :=
+  {tIRef}
+
+"
+  match cfg.del with
+  | some del =>
+    let tIM := s!"@Rangemap.insertMerge_after rm_{t} {del.quote} program {t}_rmValid {t}_names {t}_lk_InsertMerge {t}_lk_FirstGe {t}_lk_Prev {t}_lk_Last {t}_lk_Next {t}_lk_InsertImpl {t}_lk_Insert"
+    out := out ++ s!"theorem {t}_lk_InsertMerge : lookupFun program (ctx_{t}.fn \"InsertMerge\") = .ok (Rangemap.insertMergeDef rm_{t} {del.quote}) := by rfl
+
+/-- `{ix.ctx.fn "InsertMerge"}`: `Rangemap.insertMerge_after` for this range map. -/
+theorem {t}_InsertMerge : type_of% ({tIM}) :=
+  {tIM}
+
+"
+  | none => pure ()
+  return out
+
 /-! ### card `t5a`: `Fconst` -/
 
 /-- A field with constants: its prefix in the file. -/
@@ -2992,6 +3255,10 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let lds := loadLds d ixs   -- card `t6b`
   let fks := fcmpFields d   -- card `t6b`
   let kss := (ccmpSs d).toOption.getD []   -- card `t6b`
+  let lrus := lrusOf d ixs   -- card `lru`
+  let winmms := winmmsOf d ixs   -- card `winmm`
+  let wheels := wheelsOf d ixs   -- card `wheel`
+  let rangemaps := rangemapsOf d ixs   -- card `rangemap`
   let libNames := (p.funs.map (·.name)).filter isLibFun
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
     ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
@@ -3000,6 +3267,10 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
         if cs.isEmpty then [] else [s!"[{", ".intercalate (cs.map (fun (ix, del) => cascdelTerm ix del))}]"])
     ++ (let gs := getOrCreateIxs d ixs
         if gs.isEmpty then [] else [s!"[{", ".intercalate (gs.map (fun (ix, a) => getOrCreateTerm ix a))}]"])
+    ++ lrus.map (fun (ix, _) => s!"Lru.funs lru_{tag ix}")   -- card `lru`
+    ++ winmms.map (fun (ix, _, _) => s!"Winmm.funs wm_{tag ix}")   -- card `winmm`
+    ++ wheels.map (fun (ix, _, _) => s!"Wheel.funs wh_{tag ix}")   -- card `wheel`
+    ++ rangemaps.map (fun (ix, _) => s!"Rangemap.funs rm_{tag ix}")   -- card `rangemap`
     ++ ixs.filterMap (cursTerm d)   -- card `cursors`
     ++ kcs.map (fun cc => s!"Ccmp.funs cc_{cc.name}")   -- card `t5c`
     ++ ssimCs.map (fun (c, _, _) => s!"Templates.Ssim.defsFor \"{c}\" tag_{c} fmt_{c}")
@@ -3093,6 +3364,15 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     s!"/-- `{f.owner}.{f.fld}`'s `dmmeta.fcmp`. -/\ndef fk_{f.owner}_{f.fld} : Fcmp.Fc := {pr f}\n\n")) ++
     String.join (kss.map (fun cs =>
     s!"/-- `{cs.name}`'s `ccmp`, with string fields. -/\ndef cs_{cs.name} : CcmpS.Cs := {pr cs}\n\n"))
+  let extDecls :=
+    String.join (lrus.map (fun (ix, cfg) =>
+      s!"/-- `{ix.ownerName}.{ix.field.name}`'s `amcc.lru`. -/\ndef lru_{tag ix} : Lru.Cfg := \{ c := ctx_{tag ix}, agefld := {pr cfg.agefld}, maxfld := {pr cfg.maxfld}, del := {pr cfg.del} }\n\n")) ++
+    String.join (winmms.map (fun (ix, mix, cfg) =>
+      s!"/-- `{ix.ownerName}.{ix.field.name}`'s `amcc.winmm`. -/\ndef wm_{tag ix} : Winmm.Cfg := \{ c := ctx_{tag ix}, mc := ctx_{tag mix}, valfld := {cfg.valfld.quote}, vt := {pr cfg.vt}, isMax := {cfg.isMax} }\n\n")) ++
+    String.join (wheels.map (fun (ix, lix, cfg) =>
+      s!"/-- `{ix.ownerName}.{ix.field.name}`'s `amcc.wheel`. -/\ndef wh_{tag ix} : Wheel.Cfg := \{ c := ctx_{tag ix}, lc := ctx_{tag lix}, slots := {cfg.slots}, duefld := {cfg.duefld.quote}, nowfld := {cfg.nowfld.quote}, cntfld := {cfg.cntfld.quote} }\n\n")) ++
+    String.join (rangemaps.map (fun (ix, cfg) =>
+      s!"/-- `{ix.ownerName}.{ix.field.name}`'s `amcc.rangemap`. -/\ndef rm_{tag ix} : Rangemap.Cfg := \{ c := ctx_{tag ix}, lofld := {cfg.lofld.quote}, hifld := {cfg.hifld.quote}, vt := {pr cfg.vt}, del := {pr cfg.del} }\n\n"))
   let numbered := (List.range ps.length).zip ps
   let fieldSpec (x : XrefIx) : Option Nat :=
     numbered.findSome? (fun (k, pf) => if tag pf.ix == tag x.ix then some (k + 1) else none)
@@ -3124,6 +3404,11 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
     [ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length + icov.length + mcov.length + kfcov.length + 1]
   let fkcov : List Nat := if fks.isEmpty && kss.isEmpty then [] else
     [ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length + icov.length + mcov.length + kfcov.length + lcov.length + 1]
+  let baseExt := ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length + icov.length + mcov.length + kfcov.length + lcov.length + fkcov.length
+  let lrucov := lrus.zipIdx.map (fun ((ix, cfg), i) => (ix, cfg, baseExt + i + 1))
+  let wmcov := winmms.zipIdx.map (fun ((ix, mix, cfg), i) => (ix, mix, cfg, baseExt + lrucov.length + i + 1))
+  let whcov := wheels.zipIdx.map (fun ((ix, lix, cfg), i) => (ix, lix, cfg, baseExt + lrucov.length + wmcov.length + i + 1))
+  let rmcov := rangemaps.zipIdx.map (fun ((ix, cfg), i) => (ix, cfg, baseExt + lrucov.length + wmcov.length + whcov.length + i + 1))
   let specOf (f : Ident) : Option Nat :=
     ((numbered.findSome? (fun (k, pf) => if pf.ops.any (fun (op, _, _) => f == pf.ix.ctx.fn op) then some (k + 1) else none)).orElse
       (fun _ => xcov.findSome? (fun (e, _, k) => if f == s!"{e}_XrefMaybe" || f == s!"{e}_Unxref" then some k else none))).orElse
@@ -3142,6 +3427,10 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       |>.orElse (fun _ => kfcov.findSome? (fun (kc, k) => if (kafkaFns kc).contains f then some k else none))
       |>.orElse (fun _ => lcov.findSome? (fun k => if (loadFns lroot lds).contains f then some k else none))   -- card `t6b`
       |>.orElse (fun _ => fkcov.findSome? (fun k => if ((fcmpFuns fks (!kss.isEmpty) ++ kss.flatMap CcmpS.funs).map (·.name)).contains f then some k else none))
+      |>.orElse (fun _ => lrucov.findSome? (fun (_, cfg, k) => if ((Lru.funs cfg).map (·.name)).contains f then some k else none))
+      |>.orElse (fun _ => wmcov.findSome? (fun (_, _, cfg, k) => if ((Winmm.funs cfg).map (·.name)).contains f then some k else none))
+      |>.orElse (fun _ => whcov.findSome? (fun (_, _, cfg, k) => if ((Wheel.funs cfg).map (·.name)).contains f then some k else none))
+      |>.orElse (fun _ => rmcov.findSome? (fun (_, cfg, k) => if ((Rangemap.funs cfg).map (·.name)).contains f then some k else none))
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -3188,7 +3477,7 @@ def spec : String := {specText.quote}
 /-- The schema the spec reads to. -/
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
-" ++ decls ++ xdecls ++ sdecls ++ kdecls ++ fdecls ++ String.join ((t5bItems d).map (·.decl)) ++ mdecls ++ ldecls ++
+" ++ decls ++ xdecls ++ sdecls ++ kdecls ++ fdecls ++ String.join ((t5bItems d).map (·.decl)) ++ mdecls ++ ldecls ++ extDecls ++
 s!"/-- The structs, with the fields every emitter adds. -/
 def structs : List StructDef := {pr p.structs}
 
@@ -3246,6 +3535,7 @@ end Generated.{stem}
     else if pf.rt == .Alias then "import Amcc.Gen.AliasProof\n"   -- card `t6a`
     else if pf.rt == .Delptr then "import Amcc.Gen.DelptrProof\n"   -- card `t6a`
     else if pf.rt == .Ptr && ptrIndexed d pf.ix then "import Amcc.Gen.PtrIx\n"   -- card `tier3-small`
+    else if pf.rt == .Ufind then "import Amcc.Gen.UfindProof\n"   -- card `ufind`
     else ""
   let specs := numbered.map (fun (k, pf) =>
     (s!"{M}Spec{k + 1}.lean", s!"import {pre}.{M}
@@ -3475,11 +3765,85 @@ open CSubset Amcc.Gen Amcc.Logic
 
 " ++ fcmpSection fks kss ++ s!"end Generated.{stem}
 "))
-  let index := String.join ((List.range (ps.length + xcov.length + scov.length + ccov.length + kcov.length + fcov.length + tcov.length + icov.length + mcov.length + kfcov.length + lcov.length + fkcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
+  let lruspecs := lrucov.map (fun (ix, cfg, k) =>
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ String.join ((fieldSpec' ix).toList.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
+      s!"import Amcc.Gen.LruProof
+
+/-!
+# `{stem}`: `{ix.ownerName}.{ix.field.name}`'s `amcc.lru`, stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ lruSection ix cfg ++ s!"end Generated.{stem}
+"))
+  let wmspecs := wmcov.map (fun (ix, mix, _, k) =>
+    let deps := ((fieldSpec' ix).toList ++ (fieldSpec' mix).toList).eraseDups
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ String.join (deps.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
+      s!"import Amcc.Gen.WinmmProof
+
+/-!
+# `{stem}`: `{ix.ownerName}.{ix.field.name}`'s `amcc.winmm`, stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ winmmSection ix mix ++ s!"end Generated.{stem}
+"))
+  let whspecs := whcov.map (fun (ix, lix, _, k) =>
+    let deps := ((fieldSpec' ix).toList ++ (fieldSpec' lix).toList).eraseDups
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ String.join (deps.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
+      s!"import Amcc.Gen.WheelProof
+
+/-!
+# `{stem}`: `{ix.ownerName}.{ix.field.name}`'s `amcc.wheel`, stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ wheelSection ix lix ++ s!"end Generated.{stem}
+"))
+  let rmspecs := rmcov.map (fun (ix, cfg, k) =>
+    (s!"{M}Spec{k}.lean", s!"import {pre}.{M}\n" ++ String.join ((fieldSpec' ix).toList.map (fun j => s!"import {pre}.{M}Spec{j}\n")) ++
+      s!"import Amcc.Gen.RangemapProof
+
+/-!
+# `{stem}`: `{ix.ownerName}.{ix.field.name}`'s `amcc.rangemap`, stated
+
+Generated by AMCC. Do not edit.
+-/
+
+set_option maxRecDepth 100000
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic
+
+" ++ rangemapSection ix cfg ++ s!"end Generated.{stem}
+"))
+  let index := String.join ((List.range (baseExt + lrucov.length + wmcov.length + whcov.length + rmcov.length)).map (fun k => s!"import {pre}.{M}Spec{k + 1}\n")) ++
     s!"
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
-  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ tspecs ++ ispecs ++ mspecs ++ kfspecs ++ lspecs ++ fkspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
+  [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ tspecs ++ ispecs ++ mspecs ++ kfspecs ++ lspecs ++ fkspecs ++ lruspecs ++ wmspecs ++ whspecs ++ rmspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
     (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements

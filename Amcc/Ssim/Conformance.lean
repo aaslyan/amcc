@@ -93,6 +93,7 @@ def verdictOfReftype (r : Reftype) : Verdict :=
   | .Regx     => .generated "Regx"
   | .Delptr   => .generated "Delptr"
   | .ZSListMT => .generated "ZSListMT"
+  | .Ufind    => .generated "Ufind"
   | .Count    => .lowered
   | .Ctype    => .lowered
   | .Base     => .lowered

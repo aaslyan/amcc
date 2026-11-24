@@ -1494,3 +1494,86 @@ Laws: `ctzN_zero`, `ctzN_lt`, `testBit_ctzN`, `ctzN_least`, `Bitset.supN_above`,
 | `BitLib.fls64_spec` | `amcc_fls64(x)` | — | `Bitset.supN x.toNat 64` (`u32`) | unchanged |
 | `BitLib.pow2_spec` | `amcc_pow2_64(k)` | `k.toNat < 64` | `2 ^ k.toNat` (`u64`) | unchanged |
 | `BitLib.maskHi_spec` | `amcc_mask_hi64(n)` | `n.toNat ≤ 64` | `maskHiN n.toNat` (`u64`) | unchanged |
+
+## LRU recency and age discipline (`amcc.lru`; `Amcc.Gen.Lru`, `LruProof.lean`; card `lru`)
+
+Record: `amcc.lru  field:<O>.<f>  [agefld:<E>.<af>]  [max:<O>.<mf>]` on a doubly-linked `Llist`.
+Models: `touchL qs q = qs.erase q ++ [q]`, `makeRoomL qs max`, `expireL age cutoff qs`, `Aged age qs`.
+Laws: `touch_aged`, `expire_exact`, `makeRoom_len`, `runOps_aged`, `first_oldest`.
+
+| Theorem | Call | Precondition | Result | New state |
+| --- | --- | --- | --- | --- |
+| `Lru.touch_spec` | `O_f_Touch(o?, q)` (no `agefld`) | `Llist.Rep c m o qs`, `q ∈ qs` | `—` | `Llist.Rep c m' o (touchL qs q)` |
+| `Lru.touch_age_spec` | `O_f_Touch(o?, q, now)` (with `agefld`) | `Llist.Rep c m o qs`, `q ∈ qs` | `—` | `Llist.Rep c m' o (touchL qs q)`, `q.af = now` |
+| `Lru.touch_age_aged` | same | `Aged age qs`, `∀ x ≠ q, age x ≤ now` | `—` | `Aged` preserved in memory |
+| `Lru.makeRoom_after` | `O_f_MakeRoom(o?)` (with `max`) | `I m qs`, `Delete` steps `I m (q::qs) → I m' qs` | `makeRoomCount qs.length max` (`u32`) | `I m' (makeRoomL qs max)` |
+| `Lru.expire_after` | `O_f_Expire(o?, cutoff)` (with `agefld`) | `I m qs`, `hAge`, `Delete` steps `I` | `expireCount age cutoff qs` (`u32`) | `I m' (expireL age cutoff qs)` |
+
+## Sliding-window min/max queue (`amcc.winmm`; `Amcc.Gen.Winmm`, `WinmmProof.lean`; card `winmm`)
+
+Record: `amcc.winmm  field:<O>.<f>  monofld:<O>.<mf>  valfld:<E>.<vf>  op:<max|min>` over two `Llist`s of one owner.
+Models: `mono isMax val qs` (elements strictly beating every later element), `WRep cfg m o val qs`.
+Laws: `mono_append`, `mono_tail`, `best_none_iff`, `best_max`, `best_min`, frame law `wrep_reads`, View rule `View.winmm_best`.
+
+| Theorem | Call | Precondition | Result | New state |
+| --- | --- | --- | --- | --- |
+| `Winmm.best_spec` | `O_f_Best(o?)` | `WRep cfg m o val qs` | `(mono cfg.isMax val qs).head?` | unchanged |
+| `Winmm.pop_spec` | `O_f_Pop(o?)` | `WRep cfg m o val qs` | `qs.head?` | `WRep cfg m' o val qs.tail` |
+| `Winmm.push_spec` | `O_f_Push(o?, q)` | `WRep cfg m o val qs`, `q ∉ qs`, ready in both lists | `—` | `WRep cfg m' o val (qs ++ [q])` |
+
+## Stage-A timing wheel (`amcc.wheel`; `Amcc.Gen.Wheel`, `WheelProof.lean`; card `wheel`)
+
+Record: `amcc.wheel  field:<O>.<f>  listfld:<S>.<lf>  duefld:<T>.<df>  nowfld:<O>.<nf>  cntfld:<O>.<cf>` over a fixed `Inlary` of `S` slot structs, each owning an `Llist` of timers.
+Models: `WRep cfg m o due now v` (window `now ≤ due q < now + S`, slot `j` holds `v.filter (due · % S = j)`), `minDue due v`, `stepWheel`, `runWheel`.
+Laws: `minDue_le`, `minDue_mem`, `mod_eq_window`, `stepWheel_winInv`, `none_early`, `fires_in_order`, `fires_at_due`, frame law `wrep_reads`, View rules `View.wheel_nextDue`, `View.wheel_pendingN`.
+
+| Theorem | Call | Precondition | Result | New state |
+| --- | --- | --- | --- | --- |
+| `Wheel.add_ok` | `O_f_Add(o?, q)` | `WRep`, `q ∉ v`, ready, `now ≤ due q < now + S` | `true` | `WRep` on `v ++ [q]` |
+| `Wheel.add_refused` | `O_f_Add(o?, q)` | `WRep`, `due q < now ∨ now + S ≤ due q` | `false` | unchanged |
+| `Wheel.cancel_spec` | `O_f_Cancel(o?, q)` | `WRep`, `q ∈ v` | `—` | `WRep` on `v.erase q` |
+| `Wheel.popDue_some` | `O_f_PopDue(o?)` | `WRep`, `v.filter (due · = now) = q :: rest` | `q` | `WRep` on `v.erase q` |
+| `Wheel.popDue_none` | `O_f_PopDue(o?)` | `WRep`, `v.filter (due · = now) = []` | `NULL` | unchanged |
+| `Wheel.tick_ok` | `O_f_Tick(o?)` | `WRep`, no timer at `now`, `now + 1 < 2^64` | `true` | `WRep` at `now + 1` |
+| `Wheel.tick_refused` | `O_f_Tick(o?)` | `WRep`, some timer at `now` | `false` | unchanged |
+| `Wheel.nextDue_spec` | `O_f_NextDue(o?)` | `WRep` | `minDue due v` (`u64`) | unchanged |
+| `Wheel.n_spec` | `O_f_PendingN(o?)` | `WRep` | `v.length` (`u32`) | unchanged |
+
+## Disjoint interval map (`amcc.rangemap`; `Amcc.Gen.Rangemap`, `RangemapProof.lean`; card `rangemap`)
+
+Record: `amcc.rangemap  field:<O>.<f>  lofld:<E>.<lo>  hifld:<E>.<hi>` over an `Rbtree` sorted by `lofld` (`u8`, `u32`, or `u64`). Works with `dmmeta.xref` via the backing `Rbtree` (`Xref.rbtreeIx`); `InsertMerge` deletes absorbed intervals through the element's `Tpool` `Delete`.
+Models: half-open intervals `[lo r, hi r)`, `covers lo hi x r`, `meets lo hi a b r`, `Disj lo hi zs`, `Maximal lo hi zs`, `RRep cfg m o lo hi zs`.
+Laws: `cover_unique`, `cover_insert`, `disj_insert`, `cover_merge`, `disj_merge`, `maximal_merge`, View rules `View.range_findCover`, `View.range_firstOverlap`.
+
+| Theorem | Call | Precondition | Result | New state |
+| --- | --- | --- | --- | --- |
+| `Rangemap.findCover_spec` | `O_f_FindCover(o?, x)` | `RRep cfg m o lo hi zs` | `zs.find? (covers lo hi x)` | unchanged |
+| `Rangemap.firstOverlap_spec` | `O_f_FirstOverlap(o?, a, b)` | `RRep cfg m o lo hi zs` | `zs.find? (meets lo hi a b)` | unchanged |
+| `Rangemap.insertMaybe_ok` | `O_f_InsertMaybe(o?, q)` | `RRep`, `q` ready, `lo q < hi q`, no overlap | `true` | `RRep` on `insertByLo lo q zs` |
+| `Rangemap.insertMaybe_refused` | `O_f_InsertMaybe(o?, q)` | `RRep`, `hi q ≤ lo q` or overlaps some row | `false` | unchanged |
+| `Rangemap.insertMerge_after` | `O_f_InsertMerge(o?, q)` | `RRep` + `Maximal`, `lo q < hi q`, `Delete` steps absorbed rows | `—` | `RRep` + `Maximal` on merged intervals |
+
+## Union-find over rows (`reftype:Ufind`; `Amcc.Gen.Ufind`, `UfindProof.lean`; card `ufind`)
+
+> **Member-lifetime obligation (not an xref index):** `Ufind` is **monotone** — classes only merge, and rows cannot be removed or split out of a class. `dmmeta.xref` on a `Ufind` field is rejected by `Dmmeta.check`, and `Unxref`/`Delete` do not know about `Ufind` fields. Deleting a member row while a partition is live breaks `Rep` by the frame law; keeping member rows alive for the partition's lifetime is the client's proof obligation.
+
+Record: `dmmeta.field  field:<O>.<f>  arg:<E>  reftype:Ufind` (union by rank with single-pass path halving). Multiple `Ufind` fields may partition the same rows independently, and a `Tpool` row owning a `Ufind` starts empty (`Empty.Ufind.rep_zero`).
+Models: `v : List (List Path)` (non-empty pairwise-disjoint classes, `PartOk v`), `members v = v.flatten`, `InSameClass v a b`, `mergePart v A B`, `rootOf c m q`, `Rep c m o v`.
+Laws: `sum_sizes_eq_members`, `partOk_class_unique`, `same_refl`, `same_symm`, `same_trans`, `same_equiv`, `partOk_insert`, `partOk_merge`, `same_union`, `nclass_union`, `n_union`, `root_iff`, frame law `rep_reads`, View rules `View.ufind_root`, `View.ufind_n`, `View.ufind_nclass`.
+
+| Theorem | Call | Precondition | Result | New state |
+| --- | --- | --- | --- | --- |
+| `Ufind.insert_spec` | `O_f_Insert(o?, q)` | `Rep c m o v`, `q ∉ members v`, ready, separated | `—` | `Rep c m' o ([q] :: v)` |
+| `Ufind.root_spec` | `O_f_Root(o?, q)` | `Rep c m o v`, `q ∈ members v` | `rootOf c m q` | unchanged |
+| `Ufind.find_spec` | `O_f_Find(o?, q)` | `Rep c m o v`, `q ∈ members v` | `rootOf c m q` | `Rep c m' o v`, all `rootOf` preserved; writes only `up` on `q`'s class |
+| `Ufind.union_merged` | `O_f_Union(o?, a, b)` | `Rep`, `a ∈ A`, `b ∈ B`, `A ≠ B` | `true` | `Rep` on `mergePart v A B` (or `B A`) |
+| `Ufind.union_same` | `O_f_Union(o?, a, b)` | `Rep`, `InSameClass v a b` | `false` | `Rep c m' o v`, all `rootOf` preserved |
+| `Ufind.sameQ_spec` | `O_f_SameQ(o?, a, b)` | `Rep`, `a, b ∈ members v` | `decide (InSameClass v a b)` | `Rep c m' o v`, all `rootOf` preserved |
+| `Ufind.classN_spec` | `O_f_ClassN(o?, q)` | `Rep`, `q ∈ C ∈ v` | `C.length` (`u32`) | `Rep c m' o v`, all `rootOf` preserved |
+| `Ufind.n_spec` | `O_f_N(o?)` | `Rep c m o v` | `(members v).length` (`u32`) | unchanged |
+| `Ufind.nclass_spec` | `O_f_NClass(o?)` | `Rep c m o v` | `v.length` (`u32`) | unchanged |
+
+## Capability & theorem manifest (`Amcc.Gen.Manifest`, `docs/CAPABILITIES.tsv`; card `manifest`)
+
+Machine-readable catalog (`Amcc.Gen.Manifest.manifest : List Entry`, exported via `amcc --manifest` to `docs/CAPABILITIES.tsv` and drift-checked by `scripts/statements.sh`) listing every public operation across AMCC's core reftypes and extensions with its `ModelKind`, `Kind`, declared `Cost` (declared, not proved), schema requirement, trap condition, `xref : Bool`, `callSpec`, and `viewRule`.
+Checked invariants: `Manifest.manifest_unique` (no duplicate `(construct, op)`), `Manifest.manifest_complete` (every public op in `Statements.lean`'s op tables is covered, by `decide`), and `#check_manifest_theorems` / `Manifest.manifest_specs_exist` (every `callSpec` and `viewRule` exists in the Lean environment specifically as a proved `.thmInfo`).

@@ -30,6 +30,11 @@ import Amcc.Gen.Kafka
 import Amcc.Gen.SsimLoad
 import Amcc.Gen.Fcmp
 import Amcc.Gen.CcmpS
+import Amcc.Gen.Lru
+import Amcc.Gen.Winmm
+import Amcc.Gen.Wheel
+import Amcc.Gen.Rangemap
+import Amcc.Gen.Ufind
 
 /-!
 # A whole schema into one translation unit
@@ -203,6 +208,7 @@ def generated : Reftype → Bool
   | .Alias => true   -- card `t6a`
   | .Delptr => true   -- card `t6a`
   | .Opt => true   -- card `t6c`
+  | .Ufind => true   -- card `ufind`
   | _ => false
 
 /-- Every indexed or pooled field, resolved. -/
@@ -352,6 +358,7 @@ def emitField (d : Db) (structs : List StructDef) (unxrefOf : CSubset.Ident → 
     | _ => .error s!"{ix.ownerName}.{ix.field.name}: missing dmmeta.{tag.name}"
   match ix.field.reftype with
   | .Llist => .ok (Llist.emit c)
+  | .Ufind => .ok (Ufind.emit c)
   -- card `tier4`: an `Atree` is generated as an `Rbtree` (`atreeAsRbtree` does it first)
   | .Atree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
   | .Rbtree => do let (k, t) ← keyOf .sortfld; .ok (Rbtree.emit c k t)
@@ -524,6 +531,62 @@ def getOrCreates (d : Db) (ixs : List Indexed) : List FunDef :=
   ixs.filterMap fun ix => (getOrCreateOf d ixs ix).map fun (del, al, xm, k, kt) =>
     Cascdel.getOrCreateDef ix.ctx del al xm k kt
 
+/-! ### cards `lru`, `winmm`, `wheel` -/
+
+/-- Resolved `amcc.lru` records, paired with their target `Llist` index. -/
+def lrusOf (d : Db) (ixs : List Indexed) : List (Indexed × Lru.Cfg) :=
+  d.attrs.filterMap fun a =>
+    match a.data with
+    | .lru ageOpt maxOpt =>
+      (ixs.find? (fun ix => ix.ownerName == a.ctype && ix.field.name == a.field && ix.field.reftype == .Llist)).map fun ix =>
+        let del := (d.cascdelPool? ix.field.arg).bind fun pf =>
+          (ixs.find? (fun j => j.field.reftype == .Tpool && j.ctx.glob.isSome && j.field.name == pf)).map
+            fun j => j.ctx.fn "Delete"
+        (ix, { c := ix.ctx
+             , agefld := ageOpt.map (fun (_, f) => mangle f)
+             , maxfld := maxOpt.map (fun (_, f) => mangle f)
+             , del })
+    | _ => none
+
+/-- Resolved `amcc.winmm` records, paired with their window `Llist` and monotonic `Llist` indexes. -/
+def winmmsOf (d : Db) (ixs : List Indexed) : List (Indexed × Indexed × Winmm.Cfg) :=
+  d.attrs.filterMap fun a =>
+    match a.data with
+    | .winmm (mc, mf) (vc, vf) isMax => do
+      let ix ← ixs.find? (fun i => i.ownerName == a.ctype && i.field.name == a.field && i.field.reftype == .Llist)
+      let mix ← ixs.find? (fun i => i.ownerName == mc && i.field.name == mf && i.field.reftype == .Llist)
+      let vt ← scalarField d vc vf
+      pure (ix, mix, { c := ix.ctx, mc := mix.ctx, valfld := mangle vf, vt, isMax })
+    | _ => none
+
+/-- Resolved Stage-A `amcc.wheel` records, paired with their `Inlary` and slot-`Llist` indexes. -/
+def wheelsOf (d : Db) (ixs : List Indexed) : List (Indexed × Indexed × Wheel.Cfg) :=
+  d.attrs.filterMap fun a =>
+    match a.data with
+    | .wheel (lc, lf) (_, df) (_, nf) (_, cf) => do
+      let ix ← ixs.find? (fun i => i.ownerName == a.ctype && i.field.name == a.field && i.field.reftype == .Inlary)
+      let lix ← ixs.find? (fun i => i.ownerName == lc && i.field.name == lf && i.field.reftype == .Llist)
+      let slots ← d.inlaryMax? a.ctype a.field
+      pure (ix, lix, { c := ix.ctx, lc := lix.ctx, slots
+                     , duefld := mangle df, nowfld := mangle nf, cntfld := mangle cf })
+    | _ => none
+
+/-- Resolved `amcc.rangemap` records, paired with their `Rbtree` index. -/
+def rangemapsOf (d : Db) (ixs : List Indexed) : List (Indexed × Rangemap.Cfg) :=
+  d.attrs.filterMap fun a =>
+    match a.data with
+    | .rangemap (lc, lf) (_, hf) => do
+      let ix ← ixs.find? (fun i => i.ownerName == a.ctype && i.field.name == a.field && i.field.reftype == .Rbtree)
+      let vt ← scalarField d lc lf
+      let del :=
+        if d.xrefReaches a.ctype a.field then
+          (d.cascdelPool? ix.field.arg).bind fun pf =>
+            (ixs.find? (fun j => j.field.reftype == .Tpool && j.ctx.glob.isSome && j.field.name == pf)).map
+              fun j => j.ctx.fn "Delete"
+        else none
+      pure (ix, { c := ix.ctx, lofld := mangle lf, hifld := mangle hf, vt, del })
+    | _ => none
+
 /-! ### card `cursors` -/
 
 /-- A field's cursors (card `cursors`), by its reftype: every list, chained
@@ -689,6 +752,10 @@ def genSchema (d0 : Db) : Except String Program := do
     , funs := rest.flatMap (·.2.funs) ++ xfuns ++ pools.flatMap (·.2.funs)
         ++ (cascdels full ixs).filterMap (fun (ix, del) => cascdelDef ix del)   -- card `cascdel`
         ++ getOrCreates full ixs
+        ++ (lrusOf full ixs).flatMap (fun (_, cfg) => Lru.funs cfg)   -- card `lru`
+        ++ (winmmsOf full ixs).flatMap (fun (_, _, cfg) => Winmm.funs cfg)   -- card `winmm`
+        ++ (wheelsOf full ixs).flatMap (fun (_, _, cfg) => Wheel.funs cfg)   -- card `wheel`
+        ++ (rangemapsOf full ixs).flatMap (fun (_, cfg) => Rangemap.funs cfg)   -- card `rangemap`
         ++ curs.flatMap (·.funs)   -- card `cursors`
         ++ ccs.flatMap Ccmp.funs   -- card `t5c`
         ++ ssim

@@ -242,7 +242,7 @@ in practice as well as by construction.
 
 checked by: `lake build` -/
 example : ([AttrTag.inlary, AttrTag.smallstr, AttrTag.sortfld, AttrTag.thash, AttrTag.llist,
-    AttrTag.tary, AttrTag.xref, AttrTag.ptrary]).all
+    AttrTag.tary, AttrTag.xref, AttrTag.ptrary, AttrTag.lru, AttrTag.winmm, AttrTag.wheel, AttrTag.rangemap]).all
     (fun t => (attrHeads.find? (fun h => h.tag == t)).isSome) = true := rfl
 
 /-! ## Rejections, with the exact message
@@ -336,6 +336,71 @@ example : readDb "amcc.root  ctype:Nope  comment:\"\"\n"
     "dmmeta.field  field:R.a  arg:u64  reftype:Tary  comment:\"\"\n" ++
     "dmmeta.fbitset  field:R.a  comment:\"\"\n")).map Dmmeta.check)
   == .ok ["fbitset R.a: not a record for a Tary field"]
+
+/-! ### cards `lru`, `winmm`, `wheel`: checker rejections & round trips -/
+
+-- `amcc.lru` requires a root `Tpool` and reachable `xref` when `max` or `agefld` is set.
+#guard ((readDb ("dmmeta.ctype  ctype:Ent  comment:\"\"\n" ++
+    "dmmeta.ctype  ctype:Cache  comment:\"\"\n" ++
+    "dmmeta.field  field:Ent.last  arg:u64  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:Cache.max_ent  arg:u32  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:Cache.zd_ent  arg:Ent  reftype:Llist  comment:\"\"\n" ++
+    "amcc.lru  field:Cache.zd_ent  agefld:Ent.last  max:Cache.max_ent  comment:\"\"\n" ++
+    "amcc.root  ctype:Cache  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["lru Cache.zd_ent: the element Ent has no Tpool under the root",
+          "lru Cache.zd_ent: Cache.zd_ent has no dmmeta.xref that Unxref reaches, so Delete would not take the row out"]
+
+-- `amcc.winmm` rejects a reachable `xref` on its window list.
+#guard ((readDb ("dmmeta.ctype  ctype:Tick  comment:\"\"\n" ++
+    "dmmeta.ctype  ctype:Win  comment:\"\"\n" ++
+    "dmmeta.field  field:Tick.px  arg:u64  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:Win.zd_all  arg:Tick  reftype:Llist  comment:\"\"\n" ++
+    "dmmeta.field  field:Win.zd_hi  arg:Tick  reftype:Llist  comment:\"\"\n" ++
+    "dmmeta.xref  field:Win.zd_all  inscond:true  via:\"\"  comment:\"\"\n" ++
+    "amcc.winmm  field:Win.zd_all  monofld:Win.zd_hi  valfld:Tick.px  op:max  comment:\"\"\n" ++
+    "amcc.root  ctype:Win  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["winmm Win.zd_all: winmm lists cannot have a reachable dmmeta.xref (middle removal breaks the monotonic invariant)"]
+
+-- `amcc.wheel` rejects a variable-length (non-fixed) `Inlary`.
+#guard ((readDb ("dmmeta.ctype  ctype:Timer  comment:\"\"\n" ++
+    "dmmeta.ctype  ctype:Slot  comment:\"\"\n" ++
+    "dmmeta.ctype  ctype:Tw  comment:\"\"\n" ++
+    "dmmeta.field  field:Timer.due  arg:u64  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:Slot.zd_timer  arg:Timer  reftype:Llist  comment:\"\"\n" ++
+    "dmmeta.field  field:Tw.now  arg:u64  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:Tw.n_timer  arg:u32  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:Tw.slot  arg:Slot  reftype:Inlary  comment:\"\"\n" ++
+    "dmmeta.inlary  field:Tw.slot  min:0  max:8  comment:\"\"\n" ++
+    "amcc.wheel  field:Tw.slot  listfld:Slot.zd_timer  duefld:Timer.due  nowfld:Tw.now  cntfld:Tw.n_timer  comment:\"\"\n" ++
+    "amcc.root  ctype:Tw  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["wheel Tw.slot: Tw.slot must be a fixed-size Inlary (min = max > 0)"]
+
+-- `amcc.rangemap` rejects a tree whose sort field is not `lofld`.
+#guard ((readDb ("dmmeta.ctype  ctype:Rng  comment:\"\"\n" ++
+    "dmmeta.ctype  ctype:Map  comment:\"\"\n" ++
+    "dmmeta.field  field:Rng.lo  arg:u64  reftype:Pkey  comment:\"\"\n" ++
+    "dmmeta.field  field:Rng.hi  arg:u64  reftype:Val  comment:\"\"\n" ++
+    "dmmeta.field  field:Map.rb_rng  arg:Rng  reftype:Rbtree  comment:\"\"\n" ++
+    "dmmeta.sortfld  field:Map.rb_rng  sortfld:Rng.hi  comment:\"\"\n" ++
+    "amcc.rangemap  field:Map.rb_rng  lofld:Rng.lo  hifld:Rng.hi  comment:\"\"\n" ++
+    "amcc.root  ctype:Map  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["rangemap Map.rb_rng: the sort field must be lofld (Rng.lo)"]
+
+-- `reftype:Ufind` round-trips cleanly and rejects `dmmeta.xref` (not an xref index).
+#guard ((readDb ("dmmeta.ctype  ctype:Node  comment:\"\"\n" ++
+    "dmmeta.ctype  ctype:Db  comment:\"\"\n" ++
+    "dmmeta.field  field:Node.id  arg:u64  reftype:Pkey  comment:\"\"\n" ++
+    "dmmeta.field  field:Db.uf_node  arg:Node  reftype:Ufind  comment:\"\"\n" ++
+    "amcc.root  ctype:Db  comment:\"\"\n")).map Dmmeta.check)
+  == .ok []
+
+#guard ((readDb ("dmmeta.ctype  ctype:Node  comment:\"\"\n" ++
+    "dmmeta.ctype  ctype:Db  comment:\"\"\n" ++
+    "dmmeta.field  field:Node.id  arg:u64  reftype:Pkey  comment:\"\"\n" ++
+    "dmmeta.field  field:Db.uf_node  arg:Node  reftype:Ufind  comment:\"\"\n" ++
+    "dmmeta.xref  field:Db.uf_node  inscond:true  via:\"\"  comment:\"\"\n" ++
+    "amcc.root  ctype:Db  comment:\"\"\n")).map Dmmeta.check)
+  == .ok ["xref Db.uf_node: not a record for a Ufind field"]
 
 end Checks
 end Ssim

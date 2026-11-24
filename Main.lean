@@ -266,11 +266,13 @@ def usage : String :=
   "usage: amcc [orders|tag|pool|upptr|lary|smallstr|all] [--out <dir>]\n"
     ++ "       amcc --ssim <file> [--out <dir> [--module-prefix P]]\n"
     ++ "       amcc --ssim-of [pool|upptr|smallstr]\n"
-    ++ "       amcc --conformance <ssim-corpus>"
+    ++ "       amcc --conformance <ssim-corpus>\n"
+    ++ "       amcc --manifest"
 
 def main (args : List String) : IO UInt32 :=
   match args with
   | []                     => run .stdout "orders"
+  | ["--manifest"]         => do IO.print Amcc.Gen.Manifest.renderTsv; return 0
   | ["--ssim", f]          => runSsim f
   | ["--ssim", f, "--out", d] => runGen f d
   | ["--ssim", f, "--out", d, "--module-prefix", pre] => runGen f d (pre.dropRightWhile (· == '.'))

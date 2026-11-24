@@ -327,6 +327,55 @@ def attrHeads : List AttrHead :=
     , write := fun a => match a with
         | .fcmp vs cs => [⟨"versionsort", if vs then "Y" else "N"⟩, ⟨"casesens", if cs then "Y" else "N"⟩,
                           ⟨"extrn", "N"⟩]
+        | _ => [] }
+  -- card `lru`: `amcc.lru field:<O>.<f> [agefld:<E>.<af>] [max:<O>.<mf>]`
+  , { head := "amcc.lru", tag := .lru
+    , read := fun t => do
+        let optQual (k : String) : Except String (Option (Dmmeta.Ident × Dmmeta.Ident)) :=
+          match t.get? k with
+          | none | some "" => .ok none
+          | some v => (splitQual v).map some
+        .ok (.lru (← optQual "agefld") (← optQual "max"))
+    , write := fun a => match a with
+        | .lru ageOpt maxOpt =>
+            (match ageOpt with | some (c, f) => [⟨"agefld", qual c f⟩] | none => []) ++
+            (match maxOpt with | some (c, f) => [⟨"max", qual c f⟩] | none => [])
+        | _ => [] }
+  -- card `winmm`: `amcc.winmm field:<O>.<f> monofld:<O>.<mf> valfld:<E>.<vf> op:<max|min>`
+  , { head := "amcc.winmm", tag := .winmm
+    , read := fun t => do
+        let mf ← splitQual (← need t "monofld")
+        let vf ← splitQual (← need t "valfld")
+        let isMax ← match (← need t "op") with
+          | "max" => .ok true
+          | "min" => .ok false
+          | o => .error s!"amcc.winmm: op:{o} must be max or min"
+        .ok (.winmm mf vf isMax)
+    , write := fun a => match a with
+        | .winmm (mc, mf) (vc, vf) isMax =>
+            [⟨"monofld", qual mc mf⟩, ⟨"valfld", qual vc vf⟩, ⟨"op", if isMax then "max" else "min"⟩]
+        | _ => [] }
+  -- card `wheel`: `amcc.wheel field:<O>.<f> listfld:<S>.<lf> duefld:<T>.<df> nowfld:<O>.<nf> cntfld:<O>.<cf>`
+  , { head := "amcc.wheel", tag := .wheel
+    , read := fun t => do
+        let lf ← splitQual (← need t "listfld")
+        let df ← splitQual (← need t "duefld")
+        let nf ← splitQual (← need t "nowfld")
+        let cf ← splitQual (← need t "cntfld")
+        .ok (.wheel lf df nf cf)
+    , write := fun a => match a with
+        | .wheel (lc, lf) (dc, df) (nc, nf) (cc, cf) =>
+            [⟨"listfld", qual lc lf⟩, ⟨"duefld", qual dc df⟩, ⟨"nowfld", qual nc nf⟩, ⟨"cntfld", qual cc cf⟩]
+        | _ => [] }
+  -- card `rangemap`: `amcc.rangemap field:<O>.<f> lofld:<E>.<lf> hifld:<E>.<hf>`
+  , { head := "amcc.rangemap", tag := .rangemap
+    , read := fun t => do
+        let lf ← splitQual (← need t "lofld")
+        let hf ← splitQual (← need t "hifld")
+        .ok (.rangemap lf hf)
+    , write := fun a => match a with
+        | .rangemap (lc, lf) (hc, hf) =>
+            [⟨"lofld", qual lc lf⟩, ⟨"hifld", qual hc hf⟩]
         | _ => [] } ]
 
 /-- The writer for the table a payload belongs to. Total by construction: the

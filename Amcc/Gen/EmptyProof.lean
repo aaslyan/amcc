@@ -5,6 +5,7 @@ import Amcc.Gen.BheapC
 import Amcc.Gen.TaryC
 import Amcc.Gen.InlaryProof
 import Amcc.Gen.OhashC
+import Amcc.Gen.UfindProof
 
 /-!
 # Zero is empty, for every index reftype
@@ -142,6 +143,22 @@ theorem Tary.rep_zero {c : FieldCtx} {structs : List StructDef} {m : Mem} {o : P
     Tary.RepB c structs m o none 0 [] :=
   ⟨h.rd (z := .zero) (by simp [taryZ]), h.rd (z := .zero) (by simp [taryZ]), h.rd (z := .null) (by simp [taryZ]),
     Nat.le_refl _, (by decide), (fun _ => rfl), (fun b hb => by cases hb), (fun b hb => by cases hb)⟩
+
+/-- `Ufind`'s owner fields and their zeros (card `ufind`). -/
+def ufindZ (c : FieldCtx) : List (Ident × Z) := [(c.pfN "n", .zero), (c.pfN "nclass", .zero)]
+
+/-- **`Ufind`: zero is the empty partition.** -/
+theorem Ufind.rep_zero {c : FieldCtx} {m : Mem} {o : Path} (h : ZeroOn m o (ufindZ c)) :
+    Ufind.Rep c m o [] :=
+  ⟨⟨fun _ => none, fun _ => 0, fun _ => 0⟩,
+   ⟨⟨fun _ hC => (by cases hC), List.nodup_nil⟩, (by decide),
+    fun _ hx => (by simp [Ufind.members] at hx),
+    fun _ hx _ _ => (by simp [Ufind.members] at hx),
+    fun _ hC => (by cases hC),
+    fun _ hx => (by simp [Ufind.members] at hx)⟩,
+   ⟨h.rd (z := .zero) (by simp [ufindZ]), h.rd (z := .zero) (by simp [ufindZ]),
+    fun _ hx => (by simp [Ufind.members] at hx)⟩,
+   fun x y hx hy => sep_nil x y (by simpa [Ufind.members] using hx) (by simpa [Ufind.members] using hy)⟩
 
 /-! ## A cleared row -/
 

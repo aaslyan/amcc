@@ -442,7 +442,7 @@ theorem fieldTy_shape {full : Db} {owner : String} {f : Field} {t : Ty}
   | Lary | Tary | Tpool | Lpool | Blkpool | Malloc | Sbrk | Delptr | Thash
   | Llist | Bheap | Atree | Rbtree | Ptrary | Count
   | Alias | Bitfld | Charset | Cppstack | Ctype | Exec | Fbuf | Global | Hook
-  | Opt | Regx | RegxSql | Varlen | ZSListMT =>
+  | Opt | Regx | RegxSql | Varlen | ZSListMT | Ufind =>
     all_goals (rw [hr] at ht; simp at ht)
   -- the inline string: a `u8` array, so it mentions no struct and depends on
   -- no layout, and its only obligation is that the size is legal — which,

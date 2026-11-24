@@ -1427,3 +1427,26 @@ three unverified links in a chain whose middle is machine-checked.
   `Hash` (`chash`) are not generated for such a ctype; `chash` is rejected.
 - The `Fconst` field in a `cfmt` ctype (card `t5a`'s rejection) stays
   rejected; see `docs/port/reports/t6b.md`.
+
+### 4.34 AMCC container extensions (`amcc.lru`, `amcc.winmm`, `amcc.wheel`, `amcc.rangemap`, `reftype:Ufind`)
+
+These are AMCC-specific extensions beyond `amc`'s `dmmeta` vocabulary, all
+prefixed `amcc.*` (except the new `reftype:Ufind`) so existing `amc` schemas
+remain byte-for-byte unaffected:
+
+- `amcc.lru` (card `lru`), `amcc.winmm` (card `winmm`), `amcc.wheel` (card
+  `wheel`), and `amcc.rangemap` (card `rangemap`) are attribute records layered
+  over existing `Llist`, `Inlary`, and `Rbtree` fields rather than new
+  reftypes. `amcc.lru` and `amcc.rangemap` inherit full `dmmeta.xref` and
+  `Tpool.Delete` support from their backing `Llist`/`Rbtree`.
+- `reftype:Ufind` (card `ufind`) adds a 37th entry to `Dmmeta.Reftype`
+  (`Ufind`, not present in `dmmeta/reftype.ssim`): an intrusive union-by-rank,
+  path-halving disjoint-set forest with per-row `<f>_up`, `<f>_rank` (`u8`),
+  `<f>_sz` (`u32`), `<f>_in` (`bool`) and per-owner `<f>_n`, `<f>_nclass`.
+  Because union-find is monotone (no element removal or class split), `Ufind`
+  is explicitly **not** an `xref` index (`Reftype.isxref .Ufind = false`;
+  `dmmeta.xref` on a `Ufind` field is rejected by `Dmmeta.check`).
+- `Amcc.Gen.Manifest` (`amcc --manifest`, `docs/CAPABILITIES.tsv`, card
+  `manifest`) exports the machine-readable catalog of every construct's
+  operations, shared abstract `ModelKind`, `xref` flag, declared cost class,
+  and Lean-checked `callSpec`/`viewRule` theorem names.

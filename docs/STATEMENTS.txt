@@ -2464,6 +2464,10 @@ Amcc.Gen.Empty.Tr.rep_zero :
   ∀ {t : Amcc.Gen.RbtreeC.Tr} {m : CSubset.Mem} {o : CSubset.Path},
     Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.rbtreeZ t) → t.Rep m o []
 
+Amcc.Gen.Empty.Ufind.rep_zero :
+  ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path},
+    Amcc.Gen.Empty.ZeroOn m o (Amcc.Gen.Empty.ufindZ c) → Amcc.Gen.Ufind.Rep c m o []
+
 Amcc.Gen.Empty.cleared_zeroOn :
   ∀ {c : Amcc.Gen.FieldCtx} {structs : List CSubset.StructDef} {m : CSubset.Mem} {b : Nat},
     Amcc.Gen.Tpool.Cleared c structs m b →
@@ -3944,6 +3948,235 @@ Amcc.Gen.Llist.rep_removeFirst :
 Amcc.Gen.Llist.valid :
   ∀ (c : Amcc.Gen.FieldCtx), Amcc.Gen.Llist.Valid c
 
+Amcc.Gen.Lru.expire_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {agefld del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "Expire") = Except.ok (Amcc.Gen.Lru.expireDef c agefld del) →
+      CSubset.lookupFun p (c.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef c) →
+        ∀ {o : CSubset.Path},
+          Amcc.Gen.OwnerAt c o →
+            ∀ {d : Nat} (age : CSubset.Path → UInt64) (I : CSubset.Mem → List CSubset.Path → Prop),
+              (∀ (m : CSubset.Mem) (qs : List CSubset.Path), I m qs → Amcc.Gen.Llist.Rep c m o qs) →
+                (∀ (m : CSubset.Mem) (qs : List CSubset.Path),
+                    I m qs →
+                      ∀ (q : CSubset.Path),
+                        q ∈ qs → Amcc.Logic.rdP m q agefld = some (CSubset.Value.u64 (age q))) →
+                  (∀ (m : CSubset.Mem) (q : CSubset.Path) (qs : List CSubset.Path),
+                      I m (q :: qs) →
+                        ∃ m',
+                          Amcc.Logic.callAt p d m del [CSubset.Value.ptr q] = Except.ok (m', none) ∧
+                            I m' qs) →
+                    ∀ {m : CSubset.Mem} {qs : List CSubset.Path} (cutoff : UInt64),
+                      I m qs →
+                        qs.length < 2 ^ 32 →
+                          ∃ m',
+                            Amcc.Logic.callAt p (d + 1) m (c.fn "Expire")
+                                  (Amcc.Gen.argsV c o ++ [CSubset.Value.u64 cutoff]) =
+                                Except.ok
+                                  (m',
+                                    some
+                                      (CSubset.Value.u32
+                                        (UInt32.ofNat
+                                          (Amcc.Gen.Lru.expireCount (fun q => (age q).toNat)
+                                            cutoff.toNat qs)))) ∧
+                              I m' (Amcc.Gen.Lru.expireL (fun q => (age q).toNat) cutoff.toNat qs)
+
+Amcc.Gen.Lru.expire_exact :
+  ∀ {α : Type} {age : α → Nat} {c : Nat} {qs : List α},
+    Amcc.Gen.Lru.Aged age qs →
+      Amcc.Gen.Lru.expireL age c qs = List.filter (fun x => decide (c ≤ age x)) qs
+
+Amcc.Gen.Lru.first_oldest :
+  ∀ {α : Type} [inst : DecidableEq α] (ops : List (Amcc.Gen.Lru.LruOp α)),
+    Amcc.Gen.Lru.ValidTrace [] ops →
+      ∀ {h : α},
+        (Amcc.Gen.Lru.runOps ops).head? = some h →
+          ∀ (x : α),
+            x ∈ Amcc.Gen.Lru.runOps ops → Amcc.Gen.Lru.lastUse ops h ≤ Amcc.Gen.Lru.lastUse ops x
+
+Amcc.Gen.Lru.makeRoom_after :
+  ∀ {c : Amcc.Gen.FieldCtx} {maxfld del : CSubset.Ident} {p : CSubset.Program},
+    CSubset.lookupFun p (c.fn "MakeRoom") = Except.ok (Amcc.Gen.Lru.makeRoomDef c maxfld del) →
+      CSubset.lookupFun p (c.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef c) →
+        ∀ {o : CSubset.Path},
+          Amcc.Gen.OwnerAt c o →
+            ∀ {d : Nat} (I : CSubset.Mem → List CSubset.Path → Prop),
+              (∀ (m : CSubset.Mem) (qs : List CSubset.Path), I m qs → Amcc.Gen.Llist.Rep c m o qs) →
+                (∀ (m : CSubset.Mem) (q : CSubset.Path) (qs : List CSubset.Path),
+                    I m (q :: qs) →
+                      ∃ m',
+                        Amcc.Logic.callAt p d m del [CSubset.Value.ptr q] = Except.ok (m', none) ∧
+                          I m' qs) →
+                  ∀ {m : CSubset.Mem} {qs : List CSubset.Path} {maxV : UInt32},
+                    I m qs →
+                      qs.length < 2 ^ 32 →
+                        Amcc.Logic.rdP m o maxfld = some (CSubset.Value.u32 maxV) →
+                          ∃ m',
+                            Amcc.Logic.callAt p (d + 1) m (c.fn "MakeRoom") (Amcc.Gen.argsV c o) =
+                                Except.ok
+                                  (m',
+                                    some
+                                      (CSubset.Value.u32
+                                        (UInt32.ofNat
+                                          (Amcc.Gen.Lru.makeRoomCount qs.length maxV.toNat)))) ∧
+                              I m' (Amcc.Gen.Lru.makeRoomL qs maxV.toNat)
+
+Amcc.Gen.Lru.makeRoom_len :
+  ∀ {α : Type} (qs : List α) {max : Nat}, 0 < max → (Amcc.Gen.Lru.makeRoomL qs max).length < max
+
+Amcc.Gen.Lru.runOps_aged :
+  ∀ {α : Type} [inst : DecidableEq α] (ops : List (Amcc.Gen.Lru.LruOp α)),
+    Amcc.Gen.Lru.ValidTrace [] ops →
+      Amcc.Gen.Lru.Aged (Amcc.Gen.Lru.lastUse ops) (Amcc.Gen.Lru.runOps ops)
+
+Amcc.Gen.Lru.touch_age_aged :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program) (af : CSubset.Ident),
+    Amcc.Gen.Llist.Valid c →
+      ¬af ∈ Amcc.Gen.Llist.ownerNames c →
+        ¬af ∈ Amcc.Gen.Llist.rowNames c →
+          CSubset.lookupFun p (c.fn "Touch") = Except.ok (Amcc.Gen.Lru.touchDef c (some af)) →
+            CSubset.lookupFun p (c.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef c) →
+              CSubset.lookupFun p (c.fn "Insert") = Except.ok (Amcc.Gen.Llist.insertDef c) →
+                ∀ {o q : CSubset.Path} {m : CSubset.Mem} {qs : List CSubset.Path},
+                  Amcc.Gen.OwnerAt c o →
+                    Amcc.Gen.Llist.Rep c m o qs →
+                      q ∈ qs →
+                        ∀ {age : CSubset.Path → Nat},
+                          (∀ (x : CSubset.Path),
+                              x ∈ qs →
+                                Amcc.Logic.rdP m x af =
+                                    some (CSubset.Value.u64 (UInt64.ofNat (age x))) ∧
+                                  age x < 2 ^ 64) →
+                            Amcc.Gen.Lru.Aged age qs →
+                              ∀ {now : UInt64},
+                                (∀ (x : CSubset.Path), x ∈ qs → x ≠ q → age x ≤ now.toNat) →
+                                  ∀ (d : Nat),
+                                    ∃ m',
+                                      Amcc.Logic.callAt p (d + 1) m (c.fn "Touch")
+                                            (Amcc.Gen.argsV c o ++
+                                              [CSubset.Value.ptr q, CSubset.Value.u64 now]) =
+                                          Except.ok (m', none) ∧
+                                        Amcc.Gen.Llist.Rep c m' o (Amcc.Gen.Lru.touchL qs q) ∧
+                                          Amcc.Gen.Lru.Aged
+                                              (fun x => if x = q then now.toNat else age x)
+                                              (Amcc.Gen.Lru.touchL qs q) ∧
+                                            ∀ (x : CSubset.Path),
+                                              x ∈ Amcc.Gen.Lru.touchL qs q →
+                                                Amcc.Logic.rdP m' x af =
+                                                  some
+                                                    (CSubset.Value.u64
+                                                      (if x = q then now else UInt64.ofNat (age x)))
+
+Amcc.Gen.Lru.touch_age_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program) (af : CSubset.Ident),
+    Amcc.Gen.Llist.Valid c →
+      ¬af ∈ Amcc.Gen.Llist.ownerNames c →
+        ¬af ∈ Amcc.Gen.Llist.rowNames c →
+          CSubset.lookupFun p (c.fn "Touch") = Except.ok (Amcc.Gen.Lru.touchDef c (some af)) →
+            CSubset.lookupFun p (c.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef c) →
+              CSubset.lookupFun p (c.fn "Insert") = Except.ok (Amcc.Gen.Llist.insertDef c) →
+                ∀ {o q : CSubset.Path} {m : CSubset.Mem} {qs : List CSubset.Path},
+                  Amcc.Gen.OwnerAt c o →
+                    Amcc.Gen.Llist.Rep c m o qs →
+                      q ∈ qs →
+                        (Amcc.Logic.rdP m q af).isSome = true →
+                          ∀ (now : UInt64) (d : Nat),
+                            ∃ m',
+                              Amcc.Logic.callAt p (d + 1) m (c.fn "Touch")
+                                    (Amcc.Gen.argsV c o ++
+                                      [CSubset.Value.ptr q, CSubset.Value.u64 now]) =
+                                  Except.ok (m', none) ∧
+                                Amcc.Gen.Llist.Rep c m' o (Amcc.Gen.Lru.touchL qs q) ∧
+                                  Amcc.Logic.rdP m' q af = some (CSubset.Value.u64 now) ∧
+                                    Amcc.Logic.PWrites
+                                      (fun w =>
+                                        w = CSubset.fldPath q af ∨
+                                          Amcc.Gen.Llist.fp c o (fun x => x ∈ qs) w)
+                                      m m'
+
+Amcc.Gen.Lru.touch_aged :
+  ∀ {α : Type} [inst : BEq α] [LawfulBEq α] [inst_2 : DecidableEq α] {age : α → Nat} {qs : List α}
+    {q : α} {now : Nat},
+    Amcc.Gen.Lru.Aged age qs →
+      qs.Nodup →
+        (∀ (x : α), x ∈ qs → x ≠ q → age x ≤ now) →
+          Amcc.Gen.Lru.Aged (fun x => if x = q then now else age x) (Amcc.Gen.Lru.touchL qs q)
+
+Amcc.Gen.Lru.touch_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    Amcc.Gen.Llist.Valid c →
+      CSubset.lookupFun p (c.fn "Touch") = Except.ok (Amcc.Gen.Lru.touchDef c none) →
+        CSubset.lookupFun p (c.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef c) →
+          CSubset.lookupFun p (c.fn "Insert") = Except.ok (Amcc.Gen.Llist.insertDef c) →
+            ∀ {o q : CSubset.Path} {m : CSubset.Mem} {qs : List CSubset.Path},
+              Amcc.Gen.OwnerAt c o →
+                Amcc.Gen.Llist.Rep c m o qs →
+                  q ∈ qs →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (c.fn "Touch")
+                              (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                            Except.ok (m', none) ∧
+                          Amcc.Gen.Llist.Rep c m' o (Amcc.Gen.Lru.touchL qs q) ∧
+                            Amcc.Logic.PWrites (Amcc.Gen.Llist.fp c o fun x => x ∈ qs) m m'
+
+Amcc.Gen.Manifest.manifest_complete :
+  Amcc.Gen.Manifest.hasAllOps "Llist" (List.map Prod.fst Amcc.Gen.Statements.llistOps) = true ∧
+    Amcc.Gen.Manifest.hasAllOps "Rbtree"
+          (List.map Prod.fst (List.filter (fun x => !x.snd.snd) Amcc.Gen.Statements.rbtreeOps)) =
+        true ∧
+      Amcc.Gen.Manifest.hasAllOps "Bheap"
+            (List.map Prod.fst (List.filter (fun x => !x.snd.snd) Amcc.Gen.Statements.bheapOps)) =
+          true ∧
+        Amcc.Gen.Manifest.hasAllOps "Thash" (List.map Prod.fst Amcc.Gen.Statements.thashOps) =
+            true ∧
+          Amcc.Gen.Manifest.hasAllOps "Thash(open)"
+                (List.map Prod.fst Amcc.Gen.Statements.ohashOps) =
+              true ∧
+            Amcc.Gen.Manifest.hasAllOps "Ptrary"
+                  (List.map Prod.fst (Amcc.Gen.Statements.ptraryOps true)) =
+                true ∧
+              Amcc.Gen.Manifest.hasAllOps "Ptrary"
+                    (List.map Prod.fst (Amcc.Gen.Statements.ptraryOps false)) =
+                  true ∧
+                Amcc.Gen.Manifest.hasAllOps "Ptrary(heap)"
+                      (List.map Prod.fst Amcc.Gen.Statements.ptraryHOps) =
+                    true ∧
+                  Amcc.Gen.Manifest.hasAllOps "Lary"
+                        (List.map Prod.fst (Amcc.Gen.Statements.laryOps "t" none)) =
+                      true ∧
+                    Amcc.Gen.Manifest.hasAllOps "Tary"
+                          (["AbsReserve", "Reserve", "Alloc", "N", "qFind", "Find", "RemoveAll"] ++
+                              List.map Prod.fst (Amcc.Gen.Statements.taryRestOps "t" true) ++
+                            List.map Prod.fst (Amcc.Gen.Statements.tarySpanOps "t" true)) =
+                        true ∧
+                      Amcc.Gen.Manifest.hasAllOps "Inlary(counted)"
+                            (List.map Prod.fst (Amcc.Gen.Statements.inlaryVarOps "t" 4 none)) =
+                          true ∧
+                        Amcc.Gen.Manifest.hasAllOps "Smallstr"
+                              (List.map Prod.fst (Amcc.Gen.Statements.smallstrOps "t" 8)) =
+                            true ∧
+                          Amcc.Gen.Manifest.hasAllOps "Varlen"
+                                (List.map Prod.fst (Amcc.Gen.Statements.varlenOps "t" 8)) =
+                              true ∧
+                            Amcc.Gen.Manifest.hasAllOps "Fbuf"
+                                  (List.map Prod.fst
+                                    (Amcc.Gen.Statements.fbufOps "t" Templates.Fbuf.Kind.linebuf 8
+                                      true)) =
+                                true ∧
+                              Amcc.Gen.Manifest.hasAllOps "Bitset"
+                                    (List.map Prod.fst (Amcc.Gen.Statements.bitsetOps "t" true) ++
+                                      List.map Prod.fst (Amcc.Gen.Statements.bitcursOps "t")) =
+                                  true ∧
+                                Amcc.Gen.Manifest.hasAllOps "Ufind"
+                                    (List.map Prod.fst Amcc.Gen.Statements.ufindOps) =
+                                  true
+
+Amcc.Gen.Manifest.manifest_specs_exist :
+  (Amcc.Gen.Manifest.manifest.all fun e => e.callSpec != Name.anonymous) = true
+
+Amcc.Gen.Manifest.manifest_unique :
+  (List.map (fun e => (e.construct, e.op)) Amcc.Gen.Manifest.manifest).Nodup
+
 Amcc.Gen.Msgs.ev_present :
   ∀ {g : Amcc.Gen.Msgs.Mg},
     g.Valid →
@@ -5232,6 +5465,300 @@ Amcc.Gen.PtraryC.Ph.reserve_spec :
                                           Amcc.Logic.rdP m o t.pa.mX =
                                               some (CSubset.Value.u32 mx0) →
                                             A.length + r ≤ mx0.toNat → m' = m
+
+Amcc.Gen.Rangemap.cover_insert :
+  ∀ {α : Type} (lo hi : α → Nat) {zs : List α} {q : α} {x : Nat},
+    Amcc.Gen.Rangemap.Cover lo hi (Amcc.Gen.Rangemap.insertByLo lo q zs) x ↔
+      Amcc.Gen.Rangemap.Cover lo hi zs x ∨ lo q ≤ x ∧ x < hi q
+
+Amcc.Gen.Rangemap.cover_merge :
+  ∀ {α : Type} (lo hi : α → Nat) {zs : List α} {a b : Nat} {q : α} {lo' hi' : α → Nat},
+    Amcc.Gen.Rangemap.Disj lo hi zs →
+      a < b →
+        lo' q = Amcc.Gen.Rangemap.mergeLo lo hi a b zs →
+          hi' q = Amcc.Gen.Rangemap.mergeHi lo hi a b zs →
+            (∀ (r : α), r ∈ zs → r ≠ q → lo' r = lo r ∧ hi' r = hi r) →
+              ¬q ∈ zs →
+                ∀ {x : Nat},
+                  Amcc.Gen.Rangemap.Cover lo' hi' (Amcc.Gen.Rangemap.mergeList lo hi a b zs q) x ↔
+                    Amcc.Gen.Rangemap.Cover lo hi zs x ∨ a ≤ x ∧ x < b
+
+Amcc.Gen.Rangemap.cover_unique :
+  ∀ {α : Type} (lo hi : α → Nat) {zs : List α},
+    Amcc.Gen.Rangemap.Disj lo hi zs →
+      ∀ {x : Nat} {a b : α}, a ∈ zs → b ∈ zs → lo a ≤ x ∧ x < hi a → lo b ≤ x ∧ x < hi b → a = b
+
+Amcc.Gen.Rangemap.disj_insert :
+  ∀ {α : Type} (lo hi : α → Nat) {zs : List α} {q : α},
+    Amcc.Gen.Rangemap.Disj lo hi zs →
+      lo q < hi q →
+        (∀ (r : α), r ∈ zs → Amcc.Gen.Rangemap.meets lo hi (lo q) (hi q) r = false) →
+          Amcc.Gen.Rangemap.Disj lo hi (Amcc.Gen.Rangemap.insertByLo lo q zs)
+
+Amcc.Gen.Rangemap.disj_merge :
+  ∀ {α : Type} (lo hi : α → Nat) {zs : List α} {a b : Nat} {q : α} {lo' hi' : α → Nat},
+    Amcc.Gen.Rangemap.Disj lo hi zs →
+      a < b →
+        lo' q = Amcc.Gen.Rangemap.mergeLo lo hi a b zs →
+          hi' q = Amcc.Gen.Rangemap.mergeHi lo hi a b zs →
+            (∀ (r : α), r ∈ zs → r ≠ q → lo' r = lo r ∧ hi' r = hi r) →
+              ¬q ∈ zs → Amcc.Gen.Rangemap.Disj lo' hi' (Amcc.Gen.Rangemap.mergeList lo hi a b zs q)
+
+Amcc.Gen.Rangemap.findCover_spec :
+  ∀ {cfg : Amcc.Gen.Rangemap.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p cfg.toTr →
+        CSubset.lookupFun p (cfg.c.fn "FindCover") =
+            Except.ok (Amcc.Gen.Rangemap.findCoverDef cfg) →
+          CSubset.lookupFun p (cfg.c.fn "FirstGe") =
+              Except.ok (Amcc.Gen.Rbtree.firstGeDef cfg.c cfg.vt) →
+            CSubset.lookupFun p (cfg.c.fn "Prev") = Except.ok (Amcc.Gen.Rbtree.prevDef cfg.c) →
+              CSubset.lookupFun p (cfg.c.fn "Last") = Except.ok (Amcc.Gen.Rbtree.lastDef cfg.c) →
+                ∀ {m : CSubset.Mem} {o : CSubset.Path} {lo hi : CSubset.Path → Nat}
+                  {zs : List CSubset.Path},
+                  Amcc.Gen.OwnerAt cfg.c o →
+                    Amcc.Gen.Rangemap.RRep cfg m o lo hi zs →
+                      zs.length + 1 < 2 ^ 32 →
+                        ∀ {xv : CSubset.Value} {x : Nat},
+                          Amcc.Gen.RbtreeC.decKey cfg.vt (some xv) = some x →
+                            ∀ (d : Nat),
+                              Amcc.Logic.callAt p (d + 2) m (cfg.c.fn "FindCover")
+                                  (Amcc.Gen.argsV cfg.c o ++ [xv]) =
+                                Except.ok
+                                  (m,
+                                    some
+                                      (Amcc.Gen.RbtreeC.encPtr
+                                        (List.find? (Amcc.Gen.Rangemap.covers lo hi x) zs)))
+
+Amcc.Gen.Rangemap.firstOverlap_spec :
+  ∀ {cfg : Amcc.Gen.Rangemap.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p cfg.toTr →
+        CSubset.lookupFun p (cfg.c.fn "FirstOverlap") =
+            Except.ok (Amcc.Gen.Rangemap.firstOverlapDef cfg) →
+          CSubset.lookupFun p (cfg.c.fn "FirstGe") =
+              Except.ok (Amcc.Gen.Rbtree.firstGeDef cfg.c cfg.vt) →
+            CSubset.lookupFun p (cfg.c.fn "Prev") = Except.ok (Amcc.Gen.Rbtree.prevDef cfg.c) →
+              CSubset.lookupFun p (cfg.c.fn "Last") = Except.ok (Amcc.Gen.Rbtree.lastDef cfg.c) →
+                ∀ {m : CSubset.Mem} {o : CSubset.Path} {lo hi : CSubset.Path → Nat}
+                  {zs : List CSubset.Path},
+                  Amcc.Gen.OwnerAt cfg.c o →
+                    Amcc.Gen.Rangemap.RRep cfg m o lo hi zs →
+                      zs.length + 1 < 2 ^ 32 →
+                        ∀ {av bv : CSubset.Value} {a b : Nat},
+                          Amcc.Gen.RbtreeC.decKey cfg.vt (some av) = some a →
+                            Amcc.Gen.RbtreeC.decKey cfg.vt (some bv) = some b →
+                              ∀ (d : Nat),
+                                Amcc.Logic.callAt p (d + 2) m (cfg.c.fn "FirstOverlap")
+                                    (Amcc.Gen.argsV cfg.c o ++ [av, bv]) =
+                                  Except.ok
+                                    (m,
+                                      some
+                                        (Amcc.Gen.RbtreeC.encPtr
+                                          (List.find? (Amcc.Gen.Rangemap.meets lo hi a b) zs)))
+
+Amcc.Gen.Rangemap.insertMaybe_ok :
+  ∀ {cfg : Amcc.Gen.Rangemap.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p cfg.toTr →
+        CSubset.lookupFun p (cfg.c.fn "InsertMaybe") =
+            Except.ok (Amcc.Gen.Rangemap.insertMaybeDef cfg) →
+          CSubset.lookupFun p (cfg.c.fn "FirstOverlap") =
+              Except.ok (Amcc.Gen.Rangemap.firstOverlapDef cfg) →
+            CSubset.lookupFun p (cfg.c.fn "FirstGe") =
+                Except.ok (Amcc.Gen.Rbtree.firstGeDef cfg.c cfg.vt) →
+              CSubset.lookupFun p (cfg.c.fn "Prev") = Except.ok (Amcc.Gen.Rbtree.prevDef cfg.c) →
+                CSubset.lookupFun p (cfg.c.fn "Last") = Except.ok (Amcc.Gen.Rbtree.lastDef cfg.c) →
+                  CSubset.lookupFun p (cfg.c.fn "InsertImpl") =
+                      Except.ok (Amcc.Gen.Rbtree.insertImplDef cfg.c) →
+                    CSubset.lookupFun p (cfg.c.fn "Insert") =
+                        Except.ok (Amcc.Gen.Rbtree.insertDef cfg.c) →
+                      ∀ {m : CSubset.Mem} {o q : CSubset.Path} {lo hi : CSubset.Path → Nat}
+                        {zs : List CSubset.Path},
+                        Amcc.Gen.OwnerAt cfg.c o →
+                          Amcc.Gen.Rangemap.RRep cfg m o lo hi zs →
+                            ¬q ∈ zs →
+                              Amcc.Gen.Rbtree.SepOn o (q :: zs) →
+                                ∀ {nq : Amcc.Gen.Rbtree.Tree.Node CSubset.Path},
+                                  Amcc.Gen.RbtreeC.node cfg.toTr m q = some nq →
+                                    Amcc.Gen.Rbtree.IsP (Amcc.Logic.rdP m q cfg.toTr.next) →
+                                      Amcc.Gen.Rbtree.IsP (Amcc.Logic.rdP m q cfg.toTr.prev) →
+                                        Amcc.Logic.rdP m q cfg.toTr.inl =
+                                            some (CSubset.Value.bool false) →
+                                          Amcc.Gen.Rangemap.HasLo cfg m q (lo q) →
+                                            Amcc.Gen.Rangemap.HasHi cfg m q (hi q) →
+                                              lo q < hi q →
+                                                (∀ (r : CSubset.Path),
+                                                    r ∈ zs →
+                                                      Amcc.Gen.Rangemap.meets lo hi (lo q) (hi q)
+                                                          r =
+                                                        false) →
+                                                  zs.length + 2 < 2 ^ 32 →
+                                                    ∀ (d : Nat),
+                                                      ∃ m',
+                                                        Amcc.Logic.callAt p (d + 4) m
+                                                              (cfg.c.fn "InsertMaybe")
+                                                              (Amcc.Gen.argsV cfg.c o ++
+                                                                [CSubset.Value.ptr q]) =
+                                                            Except.ok
+                                                              (m', some (CSubset.Value.bool true)) ∧
+                                                          Amcc.Gen.Rangemap.RRep cfg m' o lo hi
+                                                              (Amcc.Gen.Rangemap.insertByLo lo q
+                                                                zs) ∧
+                                                            Amcc.Logic.PWrites
+                                                              (cfg.toTr.sideFp o (q :: zs)) m m'
+
+Amcc.Gen.Rangemap.insertMaybe_refused :
+  ∀ {cfg : Amcc.Gen.Rangemap.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p cfg.toTr →
+        CSubset.lookupFun p (cfg.c.fn "InsertMaybe") =
+            Except.ok (Amcc.Gen.Rangemap.insertMaybeDef cfg) →
+          CSubset.lookupFun p (cfg.c.fn "FirstOverlap") =
+              Except.ok (Amcc.Gen.Rangemap.firstOverlapDef cfg) →
+            CSubset.lookupFun p (cfg.c.fn "FirstGe") =
+                Except.ok (Amcc.Gen.Rbtree.firstGeDef cfg.c cfg.vt) →
+              CSubset.lookupFun p (cfg.c.fn "Prev") = Except.ok (Amcc.Gen.Rbtree.prevDef cfg.c) →
+                CSubset.lookupFun p (cfg.c.fn "Last") = Except.ok (Amcc.Gen.Rbtree.lastDef cfg.c) →
+                  ∀ {m : CSubset.Mem} {o q : CSubset.Path} {lo hi : CSubset.Path → Nat}
+                    {zs : List CSubset.Path} {a b : Nat},
+                    Amcc.Gen.OwnerAt cfg.c o →
+                      Amcc.Gen.Rangemap.RRep cfg m o lo hi zs →
+                        Amcc.Gen.Rangemap.HasLo cfg m q a →
+                          Amcc.Gen.Rangemap.HasHi cfg m q b →
+                            (b ≤ a ∨ ∃ r, r ∈ zs ∧ Amcc.Gen.Rangemap.meets lo hi a b r = true) →
+                              zs.length + 1 < 2 ^ 32 →
+                                ∀ (d : Nat),
+                                  Amcc.Logic.callAt p (d + 3) m (cfg.c.fn "InsertMaybe")
+                                      (Amcc.Gen.argsV cfg.c o ++ [CSubset.Value.ptr q]) =
+                                    Except.ok (m, some (CSubset.Value.bool false))
+
+Amcc.Gen.Rangemap.insertMerge_after :
+  ∀ {cfg : Amcc.Gen.Rangemap.Cfg} {del : CSubset.Ident} {p : CSubset.Program},
+    cfg.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p cfg.toTr →
+        CSubset.lookupFun p (cfg.c.fn "InsertMerge") =
+            Except.ok (Amcc.Gen.Rangemap.insertMergeDef cfg del) →
+          CSubset.lookupFun p (cfg.c.fn "FirstGe") =
+              Except.ok (Amcc.Gen.Rbtree.firstGeDef cfg.c cfg.vt) →
+            CSubset.lookupFun p (cfg.c.fn "Prev") = Except.ok (Amcc.Gen.Rbtree.prevDef cfg.c) →
+              CSubset.lookupFun p (cfg.c.fn "Last") = Except.ok (Amcc.Gen.Rbtree.lastDef cfg.c) →
+                CSubset.lookupFun p (cfg.c.fn "Next") = Except.ok (Amcc.Gen.Rbtree.nextDef cfg.c) →
+                  CSubset.lookupFun p (cfg.c.fn "InsertImpl") =
+                      Except.ok (Amcc.Gen.Rbtree.insertImplDef cfg.c) →
+                    CSubset.lookupFun p (cfg.c.fn "Insert") =
+                        Except.ok (Amcc.Gen.Rbtree.insertDef cfg.c) →
+                      ∀ {o q : CSubset.Path},
+                        Amcc.Gen.OwnerAt cfg.c o →
+                          ∀ {d : Nat} (lo hi : CSubset.Path → Nat)
+                            (I : CSubset.Mem → List CSubset.Path → Prop),
+                            (∀ (m : CSubset.Mem) (zs : List CSubset.Path),
+                                I m zs → Amcc.Gen.Rangemap.RRep cfg m o lo hi zs) →
+                              (∀ (m : CSubset.Mem) (zs : List CSubset.Path) (v : CSubset.Value),
+                                  I m zs → I (Amcc.Logic.wrP m q cfg.lofld v) zs) →
+                                (∀ (m : CSubset.Mem) (zs : List CSubset.Path) (v : CSubset.Value),
+                                    I m zs → I (Amcc.Logic.wrP m q cfg.hifld v) zs) →
+                                  (∀ (m : CSubset.Mem) (pre : List CSubset.Path)
+                                      (cur : CSubset.Path) (suf : List CSubset.Path),
+                                      I m (pre ++ cur :: suf) →
+                                        ∃ m',
+                                          Amcc.Logic.callAt p (d + 3) m del
+                                                [CSubset.Value.ptr cur] =
+                                              Except.ok (m', none) ∧
+                                            I m' (pre ++ suf) ∧
+                                              Amcc.Logic.rdP m' q cfg.lofld =
+                                                  Amcc.Logic.rdP m q cfg.lofld ∧
+                                                Amcc.Logic.rdP m' q cfg.hifld =
+                                                    Amcc.Logic.rdP m q cfg.hifld ∧
+                                                  (∀ (nq : Amcc.Gen.Rbtree.Tree.Node CSubset.Path),
+                                                      Amcc.Gen.RbtreeC.node cfg.toTr m q = some nq →
+                                                        Amcc.Gen.RbtreeC.node cfg.toTr m' q =
+                                                          some nq) ∧
+                                                    Amcc.Logic.rdP m' q cfg.toTr.next =
+                                                        Amcc.Logic.rdP m q cfg.toTr.next ∧
+                                                      Amcc.Logic.rdP m' q cfg.toTr.prev =
+                                                          Amcc.Logic.rdP m q cfg.toTr.prev ∧
+                                                        Amcc.Logic.rdP m' q cfg.toTr.inl =
+                                                          Amcc.Logic.rdP m q cfg.toTr.inl) →
+                                    ∀ {m : CSubset.Mem} {zs : List CSubset.Path} {a b : Nat},
+                                      I m zs →
+                                        Amcc.Gen.Rangemap.Maximal lo hi zs →
+                                          ¬q ∈ zs →
+                                            Amcc.Gen.Rbtree.SepOn o (q :: zs) →
+                                              ∀ {nq : Amcc.Gen.Rbtree.Tree.Node CSubset.Path},
+                                                Amcc.Gen.RbtreeC.node cfg.toTr m q = some nq →
+                                                  Amcc.Gen.Rbtree.IsP
+                                                      (Amcc.Logic.rdP m q cfg.toTr.next) →
+                                                    Amcc.Gen.Rbtree.IsP
+                                                        (Amcc.Logic.rdP m q cfg.toTr.prev) →
+                                                      Amcc.Logic.rdP m q cfg.toTr.inl =
+                                                          some (CSubset.Value.bool false) →
+                                                        Amcc.Gen.Rangemap.HasLo cfg m q a →
+                                                          Amcc.Gen.Rangemap.HasHi cfg m q b →
+                                                            a < b →
+                                                              zs.length + 2 < 2 ^ 32 →
+                                                                ∃ m' mIns,
+                                                                  Amcc.Logic.callAt p (d + 4) m
+                                                                        (cfg.c.fn "InsertMerge")
+                                                                        (Amcc.Gen.argsV cfg.c o ++
+                                                                          [CSubset.Value.ptr q]) =
+                                                                      Except.ok (m', none) ∧
+                                                                    I mIns
+                                                                        (List.filter
+                                                                            (fun r =>
+                                                                              decide (hi r < a))
+                                                                            zs ++
+                                                                          List.filter
+                                                                            (fun r =>
+                                                                              decide (b < lo r))
+                                                                            zs) ∧
+                                                                      Amcc.Gen.Rangemap.HasLo cfg
+                                                                          mIns q
+                                                                          (Amcc.Gen.Rangemap.mergeLo
+                                                                            lo hi a b zs) ∧
+                                                                        Amcc.Gen.Rangemap.HasHi cfg
+                                                                            mIns q
+                                                                            (Amcc.Gen.Rangemap.mergeHi
+                                                                              lo hi a b zs) ∧
+                                                                          cfg.toTr.Rep m' o
+                                                                              (Amcc.Gen.Rangemap.mergeList
+                                                                                lo hi a b zs q) ∧
+                                                                            Amcc.Gen.Rangemap.HasLo
+                                                                                cfg m' q
+                                                                                (Amcc.Gen.Rangemap.mergeLo
+                                                                                  lo hi a b zs) ∧
+                                                                              Amcc.Gen.Rangemap.HasHi
+                                                                                  cfg m' q
+                                                                                  (Amcc.Gen.Rangemap.mergeHi
+                                                                                    lo hi a b zs) ∧
+                                                                                Amcc.Logic.PWrites
+                                                                                  (cfg.toTr.sideFp o
+                                                                                    (q ::
+                                                                                      (List.filter
+                                                                                          (fun r =>
+                                                                                            decide
+                                                                                              (hi
+                                                                                                  r <
+                                                                                                a))
+                                                                                          zs ++
+                                                                                        List.filter
+                                                                                          (fun r =>
+                                                                                            decide
+                                                                                              (b <
+                                                                                                lo
+                                                                                                  r))
+                                                                                          zs)))
+                                                                                  mIns m'
+
+Amcc.Gen.Rangemap.maximal_merge :
+  ∀ {α : Type} (lo hi : α → Nat) {zs : List α} {a b : Nat} {q : α} {lo' hi' : α → Nat},
+    Amcc.Gen.Rangemap.Maximal lo hi zs →
+      a < b →
+        lo' q = Amcc.Gen.Rangemap.mergeLo lo hi a b zs →
+          hi' q = Amcc.Gen.Rangemap.mergeHi lo hi a b zs →
+            (∀ (r : α), r ∈ zs → r ≠ q → lo' r = lo r ∧ hi' r = hi r) →
+              ¬q ∈ zs →
+                Amcc.Gen.Rangemap.Maximal lo' hi' (Amcc.Gen.Rangemap.mergeList lo hi a b zs q)
 
 Amcc.Gen.Rbtree.rNext_spec :
   ∀ {t : Amcc.Gen.RbtreeC.Tr} {k : String} {p : CSubset.Program},
@@ -8254,6 +8781,264 @@ Amcc.Gen.Tpool.reserve_spec :
                           (k < n.toNat → ∃ r rest, m'.ah = CSubset.AllocEv.refuse r :: rest) ∧
                             Amcc.Logic.PWrites (Amcc.Gen.Tpool.ReserveW c o m) m m'
 
+Amcc.Gen.Ufind.classN_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    Amcc.Gen.Ufind.Valid c →
+      CSubset.lookupFun p (c.fn "ClassN") = Except.ok (Amcc.Gen.Ufind.classNDef c) →
+        CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Ufind.findDef c) →
+          ∀ {m : CSubset.Mem} {o q : CSubset.Path} {v : List (List CSubset.Path)}
+            {C : List CSubset.Path},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Ufind.Rep c m o v →
+                C ∈ v →
+                  q ∈ C →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (c.fn "ClassN")
+                              (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                            Except.ok (m', some (CSubset.Value.u32 (UInt32.ofNat C.length))) ∧
+                          Amcc.Gen.Ufind.Rep c m' o v ∧
+                            ∀ (x : CSubset.Path),
+                              x ∈ Amcc.Gen.Ufind.members v →
+                                Amcc.Gen.Ufind.rootOf c m' x = Amcc.Gen.Ufind.rootOf c m x
+
+Amcc.Gen.Ufind.find_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    Amcc.Gen.Ufind.Valid c →
+      CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Ufind.findDef c) →
+        ∀ {m : CSubset.Mem} {o q : CSubset.Path} {v : List (List CSubset.Path)},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Ufind.Rep c m o v →
+              q ∈ Amcc.Gen.Ufind.members v →
+                ∀ (d : Nat),
+                  ∃ m',
+                    Amcc.Logic.callAt p d m (c.fn "Find")
+                          (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                        Except.ok (m', some (CSubset.Value.ptr (Amcc.Gen.Ufind.rootOf c m q))) ∧
+                      Amcc.Gen.Ufind.Rep c m' o v ∧
+                        (∀ (x : CSubset.Path),
+                            x ∈ Amcc.Gen.Ufind.members v →
+                              Amcc.Gen.Ufind.rootOf c m' x = Amcc.Gen.Ufind.rootOf c m x) ∧
+                          Amcc.Logic.PWrites
+                            (fun w =>
+                              ∃ y,
+                                Amcc.Gen.Ufind.InSameClass v q y ∧
+                                  w = CSubset.fldPath y (Amcc.Gen.Ufind.upF c))
+                            m m'
+
+Amcc.Gen.Ufind.insert_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    Amcc.Gen.Ufind.Valid c →
+      CSubset.lookupFun p (c.fn "Insert") = Except.ok (Amcc.Gen.Ufind.insertDef c) →
+        ∀ {m : CSubset.Mem} {o q : CSubset.Path} {v : List (List CSubset.Path)},
+          Amcc.Gen.OwnerAt c o →
+            Amcc.Gen.Ufind.Rep c m o v →
+              ¬q ∈ Amcc.Gen.Ufind.members v →
+                (Amcc.Gen.Ufind.SepOn o fun x => x = q ∨ x ∈ Amcc.Gen.Ufind.members v) →
+                  (Amcc.Logic.rdP m q (Amcc.Gen.Ufind.upF c)).isSome = true →
+                    (Amcc.Logic.rdP m q (Amcc.Gen.Ufind.rankF c)).isSome = true →
+                      (Amcc.Logic.rdP m q (Amcc.Gen.Ufind.szF c)).isSome = true →
+                        Amcc.Logic.rdP m q (Amcc.Gen.Ufind.inF c) =
+                            some (CSubset.Value.bool false) →
+                          (Amcc.Gen.Ufind.members v).length + 1 < 2 ^ 32 →
+                            ∀ (d : Nat),
+                              ∃ m',
+                                Amcc.Logic.callAt p d m (c.fn "Insert")
+                                      (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                                    Except.ok (m', none) ∧
+                                  Amcc.Gen.Ufind.Rep c m' o ([q] :: v) ∧
+                                    Amcc.Logic.PWrites (Amcc.Gen.Ufind.fp c o fun x => x = q) m m'
+
+Amcc.Gen.Ufind.n_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Ufind.nDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : List (List CSubset.Path)},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Ufind.Rep c m o v →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "N") (Amcc.Gen.argsV c o) =
+                Except.ok
+                  (m, some (CSubset.Value.u32 (UInt32.ofNat (Amcc.Gen.Ufind.members v).length)))
+
+Amcc.Gen.Ufind.n_union :
+  ∀ {α : Type} [inst : DecidableEq α] {v : List (List α)},
+    Amcc.Gen.Ufind.PartOk v →
+      ∀ {A B : List α},
+        A ∈ v →
+          B ∈ v →
+            A ≠ B →
+              (Amcc.Gen.Ufind.members (Amcc.Gen.Ufind.mergePart v A B)).length =
+                (Amcc.Gen.Ufind.members v).length
+
+Amcc.Gen.Ufind.nclass_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    CSubset.lookupFun p (c.fn "NClass") = Except.ok (Amcc.Gen.Ufind.nclassDef c) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {v : List (List CSubset.Path)},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Ufind.Rep c m o v →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (c.fn "NClass") (Amcc.Gen.argsV c o) =
+                Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat v.length)))
+
+Amcc.Gen.Ufind.nclass_union :
+  ∀ {α : Type} [inst : DecidableEq α] {v : List (List α)},
+    Amcc.Gen.Ufind.PartOk v →
+      ∀ {A B : List α},
+        A ∈ v → B ∈ v → A ≠ B → (Amcc.Gen.Ufind.mergePart v A B).length + 1 = v.length
+
+Amcc.Gen.Ufind.partOk_class_unique :
+  ∀ {α : Type} [DecidableEq α] {v : List (List α)},
+    Amcc.Gen.Ufind.PartOk v →
+      ∀ {C₁ C₂ : List α} {a : α}, C₁ ∈ v → C₂ ∈ v → a ∈ C₁ → a ∈ C₂ → C₁ = C₂
+
+Amcc.Gen.Ufind.partOk_insert :
+  ∀ {α : Type} [DecidableEq α] {v : List (List α)} {q : α},
+    Amcc.Gen.Ufind.PartOk v → ¬q ∈ Amcc.Gen.Ufind.members v → Amcc.Gen.Ufind.PartOk ([q] :: v)
+
+Amcc.Gen.Ufind.partOk_merge :
+  ∀ {α : Type} [inst : DecidableEq α] {v : List (List α)},
+    Amcc.Gen.Ufind.PartOk v →
+      ∀ {A B : List α},
+        A ∈ v → B ∈ v → A ≠ B → Amcc.Gen.Ufind.PartOk (Amcc.Gen.Ufind.mergePart v A B)
+
+Amcc.Gen.Ufind.rep_reads :
+  ∀ (c : Amcc.Gen.FieldCtx) (o : CSubset.Path) (v : List (List CSubset.Path)),
+    Amcc.Logic.PReads (Amcc.Gen.Ufind.fp c o fun x => x ∈ Amcc.Gen.Ufind.members v) fun m =>
+      Amcc.Gen.Ufind.Rep c m o v
+
+Amcc.Gen.Ufind.root_iff :
+  ∀ {c : Amcc.Gen.FieldCtx} {m : CSubset.Mem} {o : CSubset.Path} {v : List (List CSubset.Path)},
+    Amcc.Gen.Ufind.Rep c m o v →
+      ∀ {a b : CSubset.Path},
+        a ∈ Amcc.Gen.Ufind.members v →
+          b ∈ Amcc.Gen.Ufind.members v →
+            (Amcc.Gen.Ufind.rootOf c m a = Amcc.Gen.Ufind.rootOf c m b ↔
+              Amcc.Gen.Ufind.InSameClass v a b)
+
+Amcc.Gen.Ufind.root_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    CSubset.lookupFun p (c.fn "Root") = Except.ok (Amcc.Gen.Ufind.rootDef c) →
+      ∀ {m : CSubset.Mem} {o q : CSubset.Path} {v : List (List CSubset.Path)},
+        Amcc.Gen.OwnerAt c o →
+          Amcc.Gen.Ufind.Rep c m o v →
+            q ∈ Amcc.Gen.Ufind.members v →
+              ∀ (d : Nat),
+                Amcc.Logic.callAt p d m (c.fn "Root")
+                    (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) =
+                  Except.ok (m, some (CSubset.Value.ptr (Amcc.Gen.Ufind.rootOf c m q)))
+
+Amcc.Gen.Ufind.sameQ_spec :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    Amcc.Gen.Ufind.Valid c →
+      CSubset.lookupFun p (c.fn "SameQ") = Except.ok (Amcc.Gen.Ufind.sameQDef c) →
+        CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Ufind.findDef c) →
+          ∀ {m : CSubset.Mem} {o a b : CSubset.Path} {v : List (List CSubset.Path)},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Ufind.Rep c m o v →
+                a ∈ Amcc.Gen.Ufind.members v →
+                  b ∈ Amcc.Gen.Ufind.members v →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (c.fn "SameQ")
+                              (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr a, CSubset.Value.ptr b]) =
+                            Except.ok
+                              (m',
+                                some
+                                  (CSubset.Value.bool
+                                    (decide (Amcc.Gen.Ufind.InSameClass v a b)))) ∧
+                          Amcc.Gen.Ufind.Rep c m' o v ∧
+                            ∀ (x : CSubset.Path),
+                              x ∈ Amcc.Gen.Ufind.members v →
+                                Amcc.Gen.Ufind.rootOf c m' x = Amcc.Gen.Ufind.rootOf c m x
+
+Amcc.Gen.Ufind.same_equiv :
+  ∀ {α : Type} [DecidableEq α] {v : List (List α)},
+    Amcc.Gen.Ufind.PartOk v →
+      (∀ (a : α), a ∈ Amcc.Gen.Ufind.members v → Amcc.Gen.Ufind.InSameClass v a a) ∧
+        (∀ (a b : α), Amcc.Gen.Ufind.InSameClass v a b → Amcc.Gen.Ufind.InSameClass v b a) ∧
+          ∀ (a b c : α),
+            Amcc.Gen.Ufind.InSameClass v a b →
+              Amcc.Gen.Ufind.InSameClass v b c → Amcc.Gen.Ufind.InSameClass v a c
+
+Amcc.Gen.Ufind.same_refl :
+  ∀ {α : Type} [DecidableEq α] {v : List (List α)} {a : α},
+    a ∈ Amcc.Gen.Ufind.members v → Amcc.Gen.Ufind.InSameClass v a a
+
+Amcc.Gen.Ufind.same_symm :
+  ∀ {α : Type} [DecidableEq α] {v : List (List α)} {a b : α},
+    Amcc.Gen.Ufind.InSameClass v a b → Amcc.Gen.Ufind.InSameClass v b a
+
+Amcc.Gen.Ufind.same_trans :
+  ∀ {α : Type} [DecidableEq α] {v : List (List α)},
+    Amcc.Gen.Ufind.PartOk v →
+      ∀ {a b c : α},
+        Amcc.Gen.Ufind.InSameClass v a b →
+          Amcc.Gen.Ufind.InSameClass v b c → Amcc.Gen.Ufind.InSameClass v a c
+
+Amcc.Gen.Ufind.same_union :
+  ∀ {α : Type} [inst : DecidableEq α] {v : List (List α)},
+    Amcc.Gen.Ufind.PartOk v →
+      ∀ {A B : List α} {a b : α},
+        A ∈ v →
+          B ∈ v →
+            A ≠ B →
+              a ∈ A →
+                b ∈ B →
+                  ∀ {x y : α},
+                    Amcc.Gen.Ufind.InSameClass (Amcc.Gen.Ufind.mergePart v A B) x y ↔
+                      Amcc.Gen.Ufind.InSameClass v x y ∨
+                        Amcc.Gen.Ufind.InSameClass v x a ∧ Amcc.Gen.Ufind.InSameClass v y b ∨
+                          Amcc.Gen.Ufind.InSameClass v x b ∧ Amcc.Gen.Ufind.InSameClass v y a
+
+Amcc.Gen.Ufind.sum_sizes_eq_members :
+  ∀ {α : Type} [DecidableEq α] (v : List (List α)),
+    (List.map List.length v).sum = (Amcc.Gen.Ufind.members v).length
+
+Amcc.Gen.Ufind.union_merged :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    Amcc.Gen.Ufind.Valid c →
+      CSubset.lookupFun p (c.fn "Union") = Except.ok (Amcc.Gen.Ufind.unionDef c) →
+        CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Ufind.findDef c) →
+          ∀ {m : CSubset.Mem} {o a b : CSubset.Path} {v : List (List CSubset.Path)}
+            {A B : List CSubset.Path},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Ufind.Rep c m o v →
+                A ∈ v →
+                  B ∈ v →
+                    A ≠ B →
+                      a ∈ A →
+                        b ∈ B →
+                          ∀ (d : Nat),
+                            ∃ m' v',
+                              Amcc.Logic.callAt p (d + 1) m (c.fn "Union")
+                                    (Amcc.Gen.argsV c o ++
+                                      [CSubset.Value.ptr a, CSubset.Value.ptr b]) =
+                                  Except.ok (m', some (CSubset.Value.bool true)) ∧
+                                Amcc.Gen.Ufind.Rep c m' o v' ∧
+                                  (v' = Amcc.Gen.Ufind.mergePart v A B ∨
+                                    v' = Amcc.Gen.Ufind.mergePart v B A)
+
+Amcc.Gen.Ufind.union_same :
+  ∀ (c : Amcc.Gen.FieldCtx) (p : CSubset.Program),
+    Amcc.Gen.Ufind.Valid c →
+      CSubset.lookupFun p (c.fn "Union") = Except.ok (Amcc.Gen.Ufind.unionDef c) →
+        CSubset.lookupFun p (c.fn "Find") = Except.ok (Amcc.Gen.Ufind.findDef c) →
+          ∀ {m : CSubset.Mem} {o a b : CSubset.Path} {v : List (List CSubset.Path)},
+            Amcc.Gen.OwnerAt c o →
+              Amcc.Gen.Ufind.Rep c m o v →
+                a ∈ Amcc.Gen.Ufind.members v →
+                  b ∈ Amcc.Gen.Ufind.members v →
+                    Amcc.Gen.Ufind.InSameClass v a b →
+                      ∀ (d : Nat),
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 1) m (c.fn "Union")
+                                (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr a, CSubset.Value.ptr b]) =
+                              Except.ok (m', some (CSubset.Value.bool false)) ∧
+                            Amcc.Gen.Ufind.Rep c m' o v ∧
+                              ∀ (x : CSubset.Path),
+                                x ∈ Amcc.Gen.Ufind.members v →
+                                  Amcc.Gen.Ufind.rootOf c m' x = Amcc.Gen.Ufind.rootOf c m x
+
 Amcc.Gen.Varlen.addr_spec :
   ∀ {owner fld : CSubset.Ident} {K : Nat} {p : CSubset.Program},
     CSubset.lookupFun p (Templates.Varlen.names owner fld).addr =
@@ -8455,6 +9240,319 @@ Amcc.Gen.Varlen.rep_spanRep :
       ∀ {a b : Nat},
         a + b ≤ List.length v →
           Amcc.Gen.Smallstr.SpanRep m (CSubset.fldPath o fld) a b (List.take b (List.drop a v))
+
+Amcc.Gen.Wheel.add_ok :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Add") = Except.ok (Amcc.Gen.Wheel.addDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "Insert") = Except.ok (Amcc.Gen.Llist.insertDef cfg.lc) →
+            ∀ {m : CSubset.Mem} {o q : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+              {v : List CSubset.Path} {k : Amcc.Gen.Llist.Link CSubset.Path},
+              Amcc.Gen.OwnerAt cfg.c o →
+                Amcc.Gen.Wheel.WRep cfg m o due now v →
+                  ¬q ∈ v →
+                    Amcc.Gen.Llist.EncE cfg.lc m q k →
+                      k.inl = false →
+                        Amcc.Logic.rdP m q cfg.duefld =
+                            some (CSubset.Value.u64 (UInt64.ofNat (due q))) →
+                          now ≤ due q ∧ due q < now + cfg.slots ∧ due q < 2 ^ 64 →
+                            (Amcc.Gen.Wheel.SepW o fun x => x ∈ q :: v) →
+                              ∀ (d : Nat),
+                                ∃ m',
+                                  Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "Add")
+                                        (Amcc.Gen.argsV cfg.c o ++ [CSubset.Value.ptr q]) =
+                                      Except.ok (m', some (CSubset.Value.bool true)) ∧
+                                    Amcc.Gen.Wheel.WRep cfg m' o due now (v ++ [q]) ∧
+                                      Amcc.Logic.PWrites
+                                        (Amcc.Gen.Wheel.wfp cfg o fun x => x ∈ q :: v) m m'
+
+Amcc.Gen.Wheel.add_refused :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Add") = Except.ok (Amcc.Gen.Wheel.addDef cfg) →
+        ∀ {m : CSubset.Mem} {o q : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+          {v : List CSubset.Path} {uDue : UInt64},
+          Amcc.Gen.OwnerAt cfg.c o →
+            Amcc.Gen.Wheel.WRep cfg m o due now v →
+              Amcc.Logic.rdP m q cfg.duefld = some (CSubset.Value.u64 uDue) →
+                uDue.toNat < now ∨ now + cfg.slots ≤ uDue.toNat →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "Add")
+                        (Amcc.Gen.argsV cfg.c o ++ [CSubset.Value.ptr q]) =
+                      Except.ok (m, some (CSubset.Value.bool false))
+
+Amcc.Gen.Wheel.cancel_spec :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Cancel") = Except.ok (Amcc.Gen.Wheel.cancelDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef cfg.lc) →
+            ∀ {m : CSubset.Mem} {o q : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+              {v : List CSubset.Path},
+              Amcc.Gen.OwnerAt cfg.c o →
+                Amcc.Gen.Wheel.WRep cfg m o due now v →
+                  q ∈ v →
+                    ∀ (d : Nat),
+                      ∃ m',
+                        Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "Cancel")
+                              (Amcc.Gen.argsV cfg.c o ++ [CSubset.Value.ptr q]) =
+                            Except.ok (m', none) ∧
+                          Amcc.Gen.Wheel.WRep cfg m' o due now (v.erase q) ∧
+                            Amcc.Gen.Llist.EncE cfg.lc m' q
+                                { next := none, prev := none, inl := false } ∧
+                              Amcc.Logic.PWrites (Amcc.Gen.Wheel.wfp cfg o fun x => x ∈ v) m m'
+
+Amcc.Gen.Wheel.fires_at_due :
+  ∀ {α : Type} [inst : BEq α] [LawfulBEq α] (due : α → Nat) (S : Nat) (st : Amcc.Gen.Wheel.WState α)
+    (ops : List (Amcc.Gen.Wheel.WheelOp α)) (q : α),
+    Amcc.Gen.Wheel.WinInv due S st →
+      q ∈ st.v →
+        (∀ (op : Amcc.Gen.Wheel.WheelOp α), op ∈ ops → op ≠ Amcc.Gen.Wheel.WheelOp.cancel q) →
+          due q < (Amcc.Gen.Wheel.runWheel due S st ops).fst.now →
+            (due q, q) ∈ (Amcc.Gen.Wheel.runWheel due S st ops).snd
+
+Amcc.Gen.Wheel.fires_in_order :
+  ∀ {α : Type} [inst : BEq α] (due : α → Nat) (S : Nat) (st : Amcc.Gen.Wheel.WState α) {q1 q2 : α}
+    {pre mid suf : List α},
+    st.v = pre ++ q1 :: mid ++ q2 :: suf →
+      due q1 = st.now →
+        due q2 = st.now →
+          (∀ (x : α), x ∈ pre → due x ≠ st.now) →
+            (Amcc.Gen.Wheel.stepWheel due S st Amcc.Gen.Wheel.WheelOp.popDue).snd =
+              some (st.now, q1)
+
+Amcc.Gen.Wheel.minDue_le :
+  ∀ {α : Type} {due : α → Nat} {v : List α} {x : α}, x ∈ v → Amcc.Gen.Wheel.minDue due v ≤ due x
+
+Amcc.Gen.Wheel.minDue_mem :
+  ∀ {α : Type} {due : α → Nat} {v : List α}, v ≠ [] → ∃ x, x ∈ v ∧ due x = Amcc.Gen.Wheel.minDue due v
+
+Amcc.Gen.Wheel.mod_eq_window :
+  ∀ {now d S i : Nat}, 0 < S → now ≤ d → d < now + S → i < S → d % S = (now + i) % S → d = now + i
+
+Amcc.Gen.Wheel.n_spec :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    CSubset.lookupFun p (cfg.c.fn "PendingN") = Except.ok (Amcc.Gen.Wheel.nDef cfg) →
+      ∀ {m : CSubset.Mem} {o : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+        {v : List CSubset.Path},
+        Amcc.Gen.OwnerAt cfg.c o →
+          Amcc.Gen.Wheel.WRep cfg m o due now v →
+            ∀ (d : Nat),
+              Amcc.Logic.callAt p d m (cfg.c.fn "PendingN") (Amcc.Gen.argsV cfg.c o) =
+                Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat v.length)))
+
+Amcc.Gen.Wheel.nextDue_spec :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "NextDue") = Except.ok (Amcc.Gen.Wheel.nextDueDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef cfg.lc) →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+              {v : List CSubset.Path},
+              Amcc.Gen.OwnerAt cfg.c o →
+                Amcc.Gen.Wheel.WRep cfg m o due now v →
+                  ∀ (d : Nat),
+                    Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "NextDue") (Amcc.Gen.argsV cfg.c o) =
+                      Except.ok
+                        (m, some (CSubset.Value.u64 (UInt64.ofNat (Amcc.Gen.Wheel.minDue due v))))
+
+Amcc.Gen.Wheel.none_early :
+  ∀ {α : Type} [inst : BEq α] (due : α → Nat) (S : Nat) (st : Amcc.Gen.Wheel.WState α)
+    (ops : List (Amcc.Gen.Wheel.WheelOp α)) (t : Nat) (q : α),
+    (t, q) ∈ (Amcc.Gen.Wheel.runWheel due S st ops).snd → t = due q
+
+Amcc.Gen.Wheel.popDue_none :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "PopDue") = Except.ok (Amcc.Gen.Wheel.popDueDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "RemoveFirst") =
+              Except.ok (Amcc.Gen.Llist.removeFirstDef cfg.lc) →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+              {v : List CSubset.Path},
+              Amcc.Gen.OwnerAt cfg.c o →
+                Amcc.Gen.Wheel.WRep cfg m o due now v →
+                  List.filter (fun r => decide (due r = now)) v = [] →
+                    ∀ (d : Nat),
+                      Amcc.Logic.callAt p (d + 2) m (cfg.c.fn "PopDue") (Amcc.Gen.argsV cfg.c o) =
+                        Except.ok (m, some CSubset.Value.null)
+
+Amcc.Gen.Wheel.popDue_some :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "PopDue") = Except.ok (Amcc.Gen.Wheel.popDueDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef cfg.lc) →
+            CSubset.lookupFun p (cfg.lc.fn "RemoveFirst") =
+                Except.ok (Amcc.Gen.Llist.removeFirstDef cfg.lc) →
+              ∀ {m : CSubset.Mem} {o q : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+                {v rest : List CSubset.Path},
+                Amcc.Gen.OwnerAt cfg.c o →
+                  Amcc.Gen.Wheel.WRep cfg m o due now v →
+                    List.filter (fun r => decide (due r = now)) v = q :: rest →
+                      ∀ (d : Nat),
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 2) m (cfg.c.fn "PopDue")
+                                (Amcc.Gen.argsV cfg.c o) =
+                              Except.ok (m', some (CSubset.Value.ptr q)) ∧
+                            Amcc.Gen.Wheel.WRep cfg m' o due now (v.erase q) ∧
+                              Amcc.Gen.Llist.EncE cfg.lc m' q
+                                  { next := none, prev := none, inl := false } ∧
+                                Amcc.Logic.PWrites (Amcc.Gen.Wheel.wfp cfg o fun x => x ∈ v) m m'
+
+Amcc.Gen.Wheel.stepWheel_winInv :
+  ∀ {α : Type} [inst : BEq α] [LawfulBEq α] {due : α → Nat} {S : Nat} {st : Amcc.Gen.Wheel.WState α},
+    Amcc.Gen.Wheel.WinInv due S st →
+      ∀ (op : Amcc.Gen.Wheel.WheelOp α),
+        Amcc.Gen.Wheel.WinInv due S (Amcc.Gen.Wheel.stepWheel due S st op).fst
+
+Amcc.Gen.Wheel.tick_ok :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Tick") = Except.ok (Amcc.Gen.Wheel.tickDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "EmptyQ") = Except.ok (Amcc.Gen.Llist.emptyQDef cfg.lc) →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+              {v : List CSubset.Path},
+              Amcc.Gen.OwnerAt cfg.c o →
+                Amcc.Gen.Wheel.WRep cfg m o due now v →
+                  List.filter (fun r => decide (due r = now)) v = [] →
+                    now + 1 < 2 ^ 64 →
+                      ∀ (d : Nat),
+                        ∃ m',
+                          Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "Tick") (Amcc.Gen.argsV cfg.c o) =
+                              Except.ok (m', some (CSubset.Value.bool true)) ∧
+                            Amcc.Gen.Wheel.WRep cfg m' o due (now + 1) v ∧
+                              Amcc.Logic.PWrites (fun w => w = CSubset.fldPath o cfg.nowfld) m m'
+
+Amcc.Gen.Wheel.tick_refused :
+  ∀ {cfg : Amcc.Gen.Wheel.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Tick") = Except.ok (Amcc.Gen.Wheel.tickDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "EmptyQ") = Except.ok (Amcc.Gen.Llist.emptyQDef cfg.lc) →
+            ∀ {m : CSubset.Mem} {o : CSubset.Path} {due : CSubset.Path → Nat} {now : Nat}
+              {v : List CSubset.Path},
+              Amcc.Gen.OwnerAt cfg.c o →
+                Amcc.Gen.Wheel.WRep cfg m o due now v →
+                  List.filter (fun r => decide (due r = now)) v ≠ [] →
+                    ∀ (d : Nat),
+                      Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "Tick") (Amcc.Gen.argsV cfg.c o) =
+                        Except.ok (m, some (CSubset.Value.bool false))
+
+Amcc.Gen.Wheel.wrep_reads :
+  ∀ (cfg : Amcc.Gen.Wheel.Cfg) (o : CSubset.Path) (due : CSubset.Path → Nat) (now : Nat)
+    (v : List CSubset.Path),
+    Amcc.Logic.PReads (Amcc.Gen.Wheel.wfpRead cfg o fun x => x ∈ v) fun m =>
+      Amcc.Gen.Wheel.WRep cfg m o due now v
+
+Amcc.Gen.Winmm.best_max :
+  ∀ {α : Type u_1} (val : α → Nat) {qs : List α} {r : α},
+    (Amcc.Gen.Winmm.mono true val qs).head? = some r →
+      r ∈ qs ∧
+        (∀ (s : α), s ∈ qs → val s ≤ val r) ∧
+          ∃ pre suf, qs = pre ++ r :: suf ∧ ∀ (s : α), s ∈ suf → val s < val r
+
+Amcc.Gen.Winmm.best_min :
+  ∀ {α : Type u_1} (val : α → Nat) {qs : List α} {r : α},
+    (Amcc.Gen.Winmm.mono false val qs).head? = some r →
+      r ∈ qs ∧
+        (∀ (s : α), s ∈ qs → val r ≤ val s) ∧
+          ∃ pre suf, qs = pre ++ r :: suf ∧ ∀ (s : α), s ∈ suf → val r < val s
+
+Amcc.Gen.Winmm.best_none_iff :
+  ∀ {α : Type u_1} (isMax : Bool) (val : α → Nat) (qs : List α),
+    (Amcc.Gen.Winmm.mono isMax val qs).head? = none ↔ qs = []
+
+Amcc.Gen.Winmm.best_spec :
+  ∀ {cfg : Amcc.Gen.Winmm.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Best") = Except.ok (Amcc.Gen.Winmm.bestDef cfg) →
+        CSubset.lookupFun p (cfg.mc.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef cfg.mc) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path} {val : CSubset.Path → Nat}
+            {qs : List CSubset.Path},
+            Amcc.Gen.OwnerAt cfg.c o →
+              Amcc.Gen.Winmm.WRep cfg m o val qs →
+                ∀ (d : Nat),
+                  Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "Best") (Amcc.Gen.argsV cfg.c o) =
+                    Except.ok
+                      (m, some (Amcc.Gen.Llist.encP (Amcc.Gen.Winmm.mono cfg.isMax val qs).head?))
+
+Amcc.Gen.Winmm.mono_append :
+  ∀ {α : Type u_1} (isMax : Bool) (val : α → Nat) (qs : List α) (q : α),
+    Amcc.Gen.Winmm.mono isMax val (qs ++ [q]) =
+      List.filter (fun r => Amcc.Gen.Winmm.beats isMax val r q)
+          (Amcc.Gen.Winmm.mono isMax val qs) ++
+        [q]
+
+Amcc.Gen.Winmm.mono_tail :
+  ∀ {α : Type u_1} [inst : DecidableEq α] (isMax : Bool) (val : α → Nat) {qs : List α},
+    qs.Nodup →
+      Amcc.Gen.Winmm.mono isMax val qs.tail =
+        if (Amcc.Gen.Winmm.mono isMax val qs).head? = qs.head? then
+          (Amcc.Gen.Winmm.mono isMax val qs).tail
+        else Amcc.Gen.Winmm.mono isMax val qs
+
+Amcc.Gen.Winmm.pop_spec :
+  ∀ {cfg : Amcc.Gen.Winmm.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Pop") = Except.ok (Amcc.Gen.Winmm.popDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef cfg.c) →
+          CSubset.lookupFun p (cfg.mc.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef cfg.mc) →
+            CSubset.lookupFun p (cfg.c.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef cfg.c) →
+              CSubset.lookupFun p (cfg.c.fn "RemoveFirst") =
+                  Except.ok (Amcc.Gen.Llist.removeFirstDef cfg.c) →
+                CSubset.lookupFun p (cfg.mc.fn "Remove") =
+                    Except.ok (Amcc.Gen.Llist.removeDef cfg.mc) →
+                  CSubset.lookupFun p (cfg.mc.fn "RemoveFirst") =
+                      Except.ok (Amcc.Gen.Llist.removeFirstDef cfg.mc) →
+                    ∀ {m : CSubset.Mem} {o : CSubset.Path} {val : CSubset.Path → Nat}
+                      {qs : List CSubset.Path},
+                      Amcc.Gen.OwnerAt cfg.c o →
+                        Amcc.Gen.Winmm.WRep cfg m o val qs →
+                          ∀ (d : Nat),
+                            ∃ m',
+                              Amcc.Logic.callAt p (d + 2) m (cfg.c.fn "Pop")
+                                    (Amcc.Gen.argsV cfg.c o) =
+                                  Except.ok (m', some (Amcc.Gen.Llist.encP qs.head?)) ∧
+                                Amcc.Gen.Winmm.WRep cfg m' o val qs.tail ∧
+                                  Amcc.Logic.PWrites (Amcc.Gen.Winmm.wfp cfg o fun x => x ∈ qs) m m'
+
+Amcc.Gen.Winmm.push_spec :
+  ∀ {cfg : Amcc.Gen.Winmm.Cfg} {p : CSubset.Program},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Push") = Except.ok (Amcc.Gen.Winmm.pushDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "Insert") = Except.ok (Amcc.Gen.Llist.insertDef cfg.c) →
+          CSubset.lookupFun p (cfg.mc.fn "Last") = Except.ok (Amcc.Gen.Llist.lastDef cfg.mc) →
+            CSubset.lookupFun p (cfg.mc.fn "Remove") = Except.ok (Amcc.Gen.Llist.removeDef cfg.mc) →
+              CSubset.lookupFun p (cfg.mc.fn "Insert") =
+                  Except.ok (Amcc.Gen.Llist.insertDef cfg.mc) →
+                ∀ {m : CSubset.Mem} {o q : CSubset.Path} {val : CSubset.Path → Nat}
+                  {qs : List CSubset.Path} {kc km : Amcc.Gen.Llist.Link CSubset.Path},
+                  Amcc.Gen.OwnerAt cfg.c o →
+                    Amcc.Gen.Winmm.WRep cfg m o val qs →
+                      ¬q ∈ qs →
+                        Amcc.Gen.Llist.EncE cfg.c m q kc →
+                          kc.inl = false →
+                            Amcc.Gen.Llist.EncE cfg.mc m q km →
+                              km.inl = false →
+                                Amcc.Gen.Winmm.HasVal cfg m q (val q) →
+                                  (Amcc.Gen.Llist.SepOn o fun x => x ∈ q :: qs) →
+                                    (Amcc.Gen.Winmm.mono cfg.isMax val qs).length < 2 ^ 32 →
+                                      ∀ (d : Nat),
+                                        ∃ m',
+                                          Amcc.Logic.callAt p (d + 1) m (cfg.c.fn "Push")
+                                                (Amcc.Gen.argsV cfg.c o ++ [CSubset.Value.ptr q]) =
+                                              Except.ok (m', none) ∧
+                                            Amcc.Gen.Winmm.WRep cfg m' o val (qs ++ [q]) ∧
+                                              Amcc.Logic.PWrites
+                                                (Amcc.Gen.Winmm.wfp cfg o fun x => x ∈ q :: qs) m m'
+
+Amcc.Gen.Winmm.wrep_reads :
+  ∀ (cfg : Amcc.Gen.Winmm.Cfg) (o : CSubset.Path) (val : CSubset.Path → Nat) (qs : List CSubset.Path),
+    Amcc.Logic.PReads (Amcc.Gen.Winmm.wfpRead cfg o fun x => x ∈ qs) fun m =>
+      Amcc.Gen.Winmm.WRep cfg m o val qs
 
 Amcc.Gen.Xref.unxref_spec :
   ∀ {p : CSubset.Program} {elem : CSubset.Ident} {is : List (Amcc.Gen.Xref.Ix p)} {q : CSubset.Path}
@@ -8741,6 +9839,55 @@ Amcc.View.SpanLib.signDigits_body :
             V.VExR q cl (Amcc.Gen.SpanLib.signPrefix ++ Amcc.Gen.SpanLib.digitsLoop ++ as) s
               (Amcc.View.SpanLib.pFrame0 (CSubset.Value.span P o n) 9223372036854775807) Q
 
+Amcc.View.range_findCover :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {cfg : Amcc.Gen.Rangemap.Cfg},
+    cfg.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p cfg.toTr →
+        CSubset.lookupFun p (cfg.c.fn "FindCover") =
+            Except.ok (Amcc.Gen.Rangemap.findCoverDef cfg) →
+          CSubset.lookupFun p (cfg.c.fn "FirstGe") =
+              Except.ok (Amcc.Gen.Rbtree.firstGeDef cfg.c cfg.vt) →
+            CSubset.lookupFun p (cfg.c.fn "Prev") = Except.ok (Amcc.Gen.Rbtree.prevDef cfg.c) →
+              CSubset.lookupFun p (cfg.c.fn "Last") = Except.ok (Amcc.Gen.Rbtree.lastDef cfg.c) →
+                ∀ {o : CSubset.Path},
+                  Amcc.Gen.OwnerAt cfg.c o →
+                    ∀ {lo hi : CSubset.Path → Nat} {zs : List CSubset.Path},
+                      (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Rangemap.RRep cfg m o lo hi zs) →
+                        zs.length + 1 < 2 ^ 32 →
+                          ∀ {xv : CSubset.Value} {x : Nat},
+                            Amcc.Gen.RbtreeC.decKey cfg.vt (some xv) = some x →
+                              V.VRead (d + 2) s (cfg.c.fn "FindCover")
+                                (Amcc.Gen.argsV cfg.c o ++ [xv]) fun x_1 =>
+                                x_1 =
+                                  Amcc.Gen.RbtreeC.encPtr
+                                    (List.find? (Amcc.Gen.Rangemap.covers lo hi x) zs)
+
+Amcc.View.range_firstOverlap :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {cfg : Amcc.Gen.Rangemap.Cfg},
+    cfg.Valid →
+      Amcc.Gen.RbtreeC.TreeNamesOk p cfg.toTr →
+        CSubset.lookupFun p (cfg.c.fn "FirstOverlap") =
+            Except.ok (Amcc.Gen.Rangemap.firstOverlapDef cfg) →
+          CSubset.lookupFun p (cfg.c.fn "FirstGe") =
+              Except.ok (Amcc.Gen.Rbtree.firstGeDef cfg.c cfg.vt) →
+            CSubset.lookupFun p (cfg.c.fn "Prev") = Except.ok (Amcc.Gen.Rbtree.prevDef cfg.c) →
+              CSubset.lookupFun p (cfg.c.fn "Last") = Except.ok (Amcc.Gen.Rbtree.lastDef cfg.c) →
+                ∀ {o : CSubset.Path},
+                  Amcc.Gen.OwnerAt cfg.c o →
+                    ∀ {lo hi : CSubset.Path → Nat} {zs : List CSubset.Path},
+                      (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Rangemap.RRep cfg m o lo hi zs) →
+                        zs.length + 1 < 2 ^ 32 →
+                          ∀ {av bv : CSubset.Value} {a b : Nat},
+                            Amcc.Gen.RbtreeC.decKey cfg.vt (some av) = some a →
+                              Amcc.Gen.RbtreeC.decKey cfg.vt (some bv) = some b →
+                                V.VRead (d + 2) s (cfg.c.fn "FirstOverlap")
+                                  (Amcc.Gen.argsV cfg.c o ++ [av, bv]) fun x =>
+                                  x =
+                                    Amcc.Gen.RbtreeC.encPtr
+                                      (List.find? (Amcc.Gen.Rangemap.meets lo hi a b) zs)
+
 Amcc.View.rep_spanAt :
   ∀ {fld : CSubset.Ident} {N : Nat} {m : CSubset.Mem} {o : CSubset.Path} {v : Templates.Smallstr.Str},
     Amcc.Gen.Smallstr.Rep fld N m o v →
@@ -8749,6 +9896,42 @@ Amcc.View.rep_spanAt :
           CSubset.spanAtV (m.toStore loc)
               (CSubset.Value.span (CSubset.fldPath o fld) 0 (List.length v)) (CSubset.Value.u32 i) =
             Except.ok (CSubset.Value.u8 (List.getD v i.toNat 0))
+
+Amcc.View.ufind_n :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {c : Amcc.Gen.FieldCtx},
+    CSubset.lookupFun p (c.fn "N") = Except.ok (Amcc.Gen.Ufind.nDef c) →
+      ∀ {o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          ∀ {v : List (List CSubset.Path)},
+            (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Ufind.Rep c m o v) →
+              V.VRead d s (c.fn "N") (Amcc.Gen.argsV c o) fun x =>
+                x = CSubset.Value.u32 (UInt32.ofNat (Amcc.Gen.Ufind.members v).length)
+
+Amcc.View.ufind_nclass :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {c : Amcc.Gen.FieldCtx},
+    CSubset.lookupFun p (c.fn "NClass") = Except.ok (Amcc.Gen.Ufind.nclassDef c) →
+      ∀ {o : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          ∀ {v : List (List CSubset.Path)},
+            (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Ufind.Rep c m o v) →
+              V.VRead d s (c.fn "NClass") (Amcc.Gen.argsV c o) fun x =>
+                x = CSubset.Value.u32 (UInt32.ofNat v.length)
+
+Amcc.View.ufind_root :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {c : Amcc.Gen.FieldCtx},
+    CSubset.lookupFun p (c.fn "Root") = Except.ok (Amcc.Gen.Ufind.rootDef c) →
+      ∀ {o q : CSubset.Path},
+        Amcc.Gen.OwnerAt c o →
+          ∀ {v : List (List CSubset.Path)},
+            (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Ufind.Rep c m o v) →
+              q ∈ Amcc.Gen.Ufind.members v →
+                ∀ {r : CSubset.Path},
+                  (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Ufind.rootOf c m q = r) →
+                    V.VRead d s (c.fn "Root") (Amcc.Gen.argsV c o ++ [CSubset.Value.ptr q]) fun x =>
+                      x = CSubset.Value.ptr r
 
 Amcc.View.veval_spanAt :
   ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {loc : CSubset.Env}
@@ -8818,6 +10001,44 @@ Amcc.View.veval_spanSub :
         V.VEval s loc en (CSubset.Value.u32 b) →
           a.toNat + b.toNat ≤ n →
             V.VEval s loc (e.spanSub eo en) (CSubset.Value.span P (o + a.toNat) b.toNat)
+
+Amcc.View.wheel_nextDue :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {cfg : Amcc.Gen.Wheel.Cfg},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "NextDue") = Except.ok (Amcc.Gen.Wheel.nextDueDef cfg) →
+        CSubset.lookupFun p (cfg.c.fn "qFind") = Except.ok (Amcc.Gen.Inlary.qFindDef cfg.c) →
+          CSubset.lookupFun p (cfg.lc.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef cfg.lc) →
+            ∀ {o : CSubset.Path},
+              Amcc.Gen.OwnerAt cfg.c o →
+                ∀ {due : CSubset.Path → Nat} {now : Nat} {v : List CSubset.Path},
+                  (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Wheel.WRep cfg m o due now v) →
+                    V.VRead (d + 1) s (cfg.c.fn "NextDue") (Amcc.Gen.argsV cfg.c o) fun x =>
+                      x = CSubset.Value.u64 (UInt64.ofNat (Amcc.Gen.Wheel.minDue due v))
+
+Amcc.View.wheel_pendingN :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {cfg : Amcc.Gen.Wheel.Cfg},
+    CSubset.lookupFun p (cfg.c.fn "PendingN") = Except.ok (Amcc.Gen.Wheel.nDef cfg) →
+      ∀ {o : CSubset.Path},
+        Amcc.Gen.OwnerAt cfg.c o →
+          ∀ {due : CSubset.Path → Nat} {now : Nat} {v : List CSubset.Path},
+            (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Wheel.WRep cfg m o due now v) →
+              V.VRead d s (cfg.c.fn "PendingN") (Amcc.Gen.argsV cfg.c o) fun x =>
+                x = CSubset.Value.u32 (UInt32.ofNat v.length)
+
+Amcc.View.winmm_best :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
+    {cfg : Amcc.Gen.Winmm.Cfg},
+    cfg.Valid →
+      CSubset.lookupFun p (cfg.c.fn "Best") = Except.ok (Amcc.Gen.Winmm.bestDef cfg) →
+        CSubset.lookupFun p (cfg.mc.fn "First") = Except.ok (Amcc.Gen.Llist.firstDef cfg.mc) →
+          ∀ {o : CSubset.Path},
+            Amcc.Gen.OwnerAt cfg.c o →
+              ∀ {val : CSubset.Path → Nat} {qs : List CSubset.Path},
+                (∀ (m : CSubset.Mem), V.Abs m s → Amcc.Gen.Winmm.WRep cfg m o val qs) →
+                  V.VRead (d + 1) s (cfg.c.fn "Best") (Amcc.Gen.argsV cfg.c o) fun x =>
+                    x = Amcc.Gen.Llist.encP (Amcc.Gen.Winmm.mono cfg.isMax val qs).head?
 
 CSubset.assign_local_toMem :
   ∀ {p : CSubset.Program}
