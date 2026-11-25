@@ -441,6 +441,7 @@ def program : Program :=
 * `Exch_bh_order_Dealloc` — Bheap `Exch.bh_order`, operation `Dealloc` — call specification in `WideSpec16`
 * `Exch_tick_AbsReserve` — Tary `Exch.tick`, operation `AbsReserve` — call specification in `WideSpec17`
 * `Exch_tick_Reserve` — Tary `Exch.tick`, operation `Reserve` — call specification in `WideSpec17`
+* `Exch_tick_AbsReserveMaybe` — Tary `Exch.tick`, operation `AbsReserveMaybe` — call specification in `WideSpec17`
 * `Exch_tick_Alloc` — Tary `Exch.tick`, operation `Alloc` — call specification in `WideSpec17`
 * `Exch_tick_N` — Tary `Exch.tick`, operation `N` — call specification in `WideSpec17`
 * `Exch_tick_qFind` — Tary `Exch.tick`, operation `qFind` — call specification in `WideSpec17`

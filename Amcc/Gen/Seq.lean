@@ -69,6 +69,31 @@ def absReserveDef : FunDef :=
 def reserveDef : FunDef :=
   c.fnP "Reserve" [("n", .scalar .u32)] none [] [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]
 
+/-- `AbsReserveMaybe(n)`: `AbsReserve(n)` that answers instead of stopping.
+With `n ≤ max` it answers true and changes nothing; else it asks the
+allocator for `max(2·max, n, 4)` elements, and if it is refused it answers
+false having changed nothing; else it does what `AbsReserve` does and answers
+true.  (`AbsReserve` traps when refused: a caller that must not stop for
+want of memory -- one that refuses its input instead -- has no other way to
+make room for an array.) -/
+def absReserveMaybeDef : FunDef :=
+  c.fnP "AbsReserveMaybe" [("n", .scalar .u32)] (some (.scalar .bool))
+    [u32L "_old", u32L "_nm", u32L "_i", u32L "_cnt", arrL c "_ob", arrL c "_nb"]
+    [ set (lv "_old") (c.rpf "max")
+    , when (lt (rv "_old") (rv "n"))
+      [ set (lv "_nm") (add (rv "_old") (rv "_old"))
+      , when (lt (rv "_nm") (rv "n")) [set (lv "_nm") (rv "n")]
+      , when (lt (rv "_nm") (u32l 4)) [set (lv "_nm") (u32l 4)]
+      , .alloc "_nb" (arrTy c) (some (.var "_nm"))
+      , when (eq (rv "_nb") (.null (arrTy c))) [ret (bl false)]
+      , set (lv "_ob") (c.rpf "elems")
+      , set (lv "_cnt") (c.rpf "n")
+      , .forN "_i" (.var "_cnt") (blk (copyAt structs (at_ "_nb" "_i") (at_ "_ob" "_i") (.strct c.elem)))
+      , when (lt (u32l 0) (rv "_old")) [.free "_ob" (arrTy c)]
+      , set (c.pf "elems") (rv "_nb")
+      , set (c.pf "max") (rv "_nm") ]
+    , ret (bl true) ]
+
 def allocDef : FunDef :=
   c.fnP "Alloc" [] (some c.eT) [u32L "_i", arrL c "_a"]
     ([ call (c.fn "Reserve") (c.args ++ [u32l 1])
@@ -265,8 +290,8 @@ def spanFuns : List FunDef :=
 
 def emit : Emit where
   ownerFields := [(c.pfN "elems", .ptr (arrTy c)), (c.pfN "n", .scalar .u32), (c.pfN "max", .scalar .u32)]
-  funs := [absReserveDef c structs, reserveDef c, allocDef c structs, nDef c, qFindDef c, findDef c,
-           removeAllDef c] ++ restFuns c structs
+  funs := [absReserveDef c structs, reserveDef c, absReserveMaybeDef c structs, allocDef c structs, nDef c,
+           qFindDef c, findDef c, removeAllDef c] ++ restFuns c structs
            ++ spanFuns c structs   -- card `tier3-last`
 
 end Tary

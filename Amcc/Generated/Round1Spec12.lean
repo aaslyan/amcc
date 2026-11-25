@@ -22,6 +22,7 @@ theorem Root_record_zok : Tpool.ZOk ctx_Root_record structs program := by decide
 
 theorem Root_record_lk_AbsReserve : lookupFun program (ctx_Root_record.fn "AbsReserve") = .ok (Tary.absReserveDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_Reserve : lookupFun program (ctx_Root_record.fn "Reserve") = .ok (Tary.reserveDef ctx_Root_record) := by rfl
+theorem Root_record_lk_AbsReserveMaybe : lookupFun program (ctx_Root_record.fn "AbsReserveMaybe") = .ok (Tary.absReserveMaybeDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_Alloc : lookupFun program (ctx_Root_record.fn "Alloc") = .ok (Tary.allocDef ctx_Root_record structs) := by rfl
 theorem Root_record_lk_N : lookupFun program (ctx_Root_record.fn "N") = .ok (Tary.nDef ctx_Root_record) := by rfl
 theorem Root_record_lk_qFind : lookupFun program (ctx_Root_record.fn "qFind") = .ok (Tary.qFindDef ctx_Root_record) := by rfl
@@ -68,6 +69,10 @@ theorem Root_record_AbsReserve : type_of% (@Tary.absReserve_spec ctx_Root_record
 /-- `Root_record_Reserve`: `Tary.reserve_spec` for this field. -/
 theorem Root_record_Reserve : type_of% (@Tary.reserve_spec ctx_Root_record structs program Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_zok) :=
   @Tary.reserve_spec ctx_Root_record structs program Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_zok
+
+/-- `Root_record_AbsReserveMaybe`: `Tary.absReserveMaybe_spec` for this field. -/
+theorem Root_record_AbsReserveMaybe : type_of% (@Tary.absReserveMaybe_spec ctx_Root_record structs program Root_record_lk_AbsReserveMaybe Root_record_zok) :=
+  @Tary.absReserveMaybe_spec ctx_Root_record structs program Root_record_lk_AbsReserveMaybe Root_record_zok
 
 /-- `Root_record_Alloc`: `Tary.alloc_spec` for this field. -/
 theorem Root_record_Alloc : type_of% (@Tary.alloc_spec ctx_Root_record structs program Root_record_lk_Alloc Root_record_lk_Reserve Root_record_lk_AbsReserve Root_record_zok) :=

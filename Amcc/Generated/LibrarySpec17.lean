@@ -22,6 +22,7 @@ theorem Lib_event_zok : Tpool.ZOk ctx_Lib_event structs program := by decide
 
 theorem Lib_event_lk_AbsReserve : lookupFun program (ctx_Lib_event.fn "AbsReserve") = .ok (Tary.absReserveDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_Reserve : lookupFun program (ctx_Lib_event.fn "Reserve") = .ok (Tary.reserveDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_AbsReserveMaybe : lookupFun program (ctx_Lib_event.fn "AbsReserveMaybe") = .ok (Tary.absReserveMaybeDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_Alloc : lookupFun program (ctx_Lib_event.fn "Alloc") = .ok (Tary.allocDef ctx_Lib_event structs) := by rfl
 theorem Lib_event_lk_N : lookupFun program (ctx_Lib_event.fn "N") = .ok (Tary.nDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_qFind : lookupFun program (ctx_Lib_event.fn "qFind") = .ok (Tary.qFindDef ctx_Lib_event) := by rfl
@@ -68,6 +69,10 @@ theorem Lib_event_AbsReserve : type_of% (@Tary.absReserve_spec ctx_Lib_event str
 /-- `Lib_event_Reserve`: `Tary.reserve_spec` for this field. -/
 theorem Lib_event_Reserve : type_of% (@Tary.reserve_spec ctx_Lib_event structs program Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_zok) :=
   @Tary.reserve_spec ctx_Lib_event structs program Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_zok
+
+/-- `Lib_event_AbsReserveMaybe`: `Tary.absReserveMaybe_spec` for this field. -/
+theorem Lib_event_AbsReserveMaybe : type_of% (@Tary.absReserveMaybe_spec ctx_Lib_event structs program Lib_event_lk_AbsReserveMaybe Lib_event_zok) :=
+  @Tary.absReserveMaybe_spec ctx_Lib_event structs program Lib_event_lk_AbsReserveMaybe Lib_event_zok
 
 /-- `Lib_event_Alloc`: `Tary.alloc_spec` for this field. -/
 theorem Lib_event_Alloc : type_of% (@Tary.alloc_spec ctx_Lib_event structs program Lib_event_lk_Alloc Lib_event_lk_Reserve Lib_event_lk_AbsReserve Lib_event_zok) :=

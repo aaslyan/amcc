@@ -335,6 +335,7 @@ def program : Program :=
 * `Root_rb_item_RemoveAll` — Rbtree `Root.rb_item`, operation `RemoveAll` — call specification in `Round1Spec11`
 * `Root_record_AbsReserve` — Tary `Root.record`, operation `AbsReserve` — call specification in `Round1Spec12`
 * `Root_record_Reserve` — Tary `Root.record`, operation `Reserve` — call specification in `Round1Spec12`
+* `Root_record_AbsReserveMaybe` — Tary `Root.record`, operation `AbsReserveMaybe` — call specification in `Round1Spec12`
 * `Root_record_Alloc` — Tary `Root.record`, operation `Alloc` — call specification in `Round1Spec12`
 * `Root_record_N` — Tary `Root.record`, operation `N` — call specification in `Round1Spec12`
 * `Root_record_qFind` — Tary `Root.record`, operation `qFind` — call specification in `Round1Spec12`

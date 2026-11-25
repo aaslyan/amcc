@@ -307,6 +307,66 @@ theorem grow_final {p : Program} {cc : Cl} {m Mf : Mem} {o : Path} {B : Option N
   · rw [← hm2, ← hm1, wrP_eq_wrAt, wrP_eq_wrAt]
     exact wrAt_fresh (wrAt_fresh hFf _ _) _ _
 
+/-- `grow_final`, followed by `as`: what `as` does from the grown owner. -/
+theorem grow_final_then {p : Program} {cc : Cl} {m Mf : Mem} {o : Path} {B : Option Nat} {mx nm : Nat} {es : List Row}
+    (hr : RepB c structs m o B mx es) (hfresh : m.Fresh) (hle : es.length ≤ nm) (hnm : nm ≤ 2 ^ 30)
+    (hFf : Mf.Fresh)
+    (hkeep : ∀ r, (readMem m r).isSome → r.root ≠ .blk m.next → (∀ b, B = some b → r.root ≠ .blk b) →
+      readMem Mf r = readMem m r)
+    (harr : Arr c structs Mf m.next nm) (hrows : ∀ i (h : i < es.length), leaves c structs Mf (elemP m.next i) = es[i])
+    (hpw : PWrites (opW c m o) m Mf)
+    {loc : Env} (hpar : loc.get? "parent" = some (.ptr o)) (hnb : loc.get? "_nb" = some (.ptr ⟨.blk m.next, []⟩))
+    (hnmv : loc.get? "_nm" = some (.u32 (UInt32.ofNat nm)))
+    {as : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    (hk : ∀ M, RepB c structs M o (some m.next) nm es ∧ PWrites (opW c m o) m M ∧ M.Fresh →
+      Ex p cc as (M.toStore loc) Q) :
+    Ex p cc (set (c.pf "elems") (rv "_nb") :: set (c.pf "max") (rv "_nm") :: as) (Mf.toStore loc) Q := by
+  have hoN : o.root ≠ .blk m.next := by
+    have := Tpool.root_ne_next hfresh (P := fldPath o (nF c)) (by rw [show readMem m (fldPath o (nF c)) = rdP m o (nF c) from rfl, hr.n]; rfl)
+    simpa [fldPath] using this
+  have hoB : ∀ b, B = some b → o.root ≠ .blk b := fun b hb => (hr.arr b hb).2
+  have hfk : ∀ f, (rdP m o f).isSome → rdP Mf o f = rdP m o f := fun f hf =>
+    hkeep _ hf (by simpa [fldPath] using hoN) (fun b hb => by simpa [fldPath] using hoB b hb)
+  have hE : rdP Mf o (eF c) = some (blkV B) := by rw [hfk _ (rdP_isSome hr.elems), hr.elems]
+  have hM : rdP Mf o (mF c) = some (.u32 (UInt32.ofNat mx)) := by rw [hfk _ (rdP_isSome hr.max), hr.max]
+  have hN : rdP Mf o (nF c) = some (.u32 (UInt32.ofNat es.length)) := by rw [hfk _ (rdP_isSome hr.n), hr.n]
+  generalize hm1 : wrP Mf o (eF c) (.ptr ⟨.blk m.next, []⟩) = m1
+  have hx1 := x_set_pq (p := p) (c := cc) hpar hE (ev_var hnb)
+  rw [hm1] at hx1
+  have hM1 : rdP m1 o (mF c) = some (.u32 (UInt32.ofNat mx)) := by
+    rw [← hm1, rdP_wrP_fld _ _ (mF_ne_eF c)]; exact hM
+  generalize hm2 : wrP m1 o (mF c) (.u32 (UInt32.ofNat nm)) = m2
+  have hx2 := x_set_pq (p := p) (c := cc) hpar hM1 (ev_var hnmv)
+  rw [hm2] at hx2
+  refine ex_cons hx1 (ex_cons hx2 (hk m2 ?_))
+  -- reading the final memory
+  have hbo : ∀ s, (⟨.blk m.next, s⟩ : Path).overlaps (fldPath o (eF c)) = false ∧
+      (⟨.blk m.next, s⟩ : Path).overlaps (fldPath o (mF c)) = false := fun s =>
+    ⟨overlaps_of_root_ne (by simpa [fldPath] using Ne.symm hoN), overlaps_of_root_ne (by simpa [fldPath] using Ne.symm hoN)⟩
+  have hblk : ∀ s, readMem m2 ⟨.blk m.next, s⟩ = readMem Mf ⟨.blk m.next, s⟩ := fun s => by
+    rw [← hm2, readMem_wrP_of (by rw [overlaps_symm]; exact (hbo s).2), ← hm1,
+      readMem_wrP_of (by rw [overlaps_symm]; exact (hbo s).1)]
+  refine ⟨⟨?_, ?_, ?_, hle, hnm, (fun h => nomatch h), fun b hb => ?_, fun b hb i hi => ?_⟩, ?_, ?_⟩
+  · rw [← hm2, rdP_wrP_fld _ _ (nF_ne_mF c), ← hm1, rdP_wrP_fld _ _ (nF_ne_eF c)]; exact hN
+  · rw [← hm2]; exact rdP_wrP_self (by rw [hM1]; rfl) _
+  · rw [← hm2, rdP_wrP_fld _ _ (Ne.symm (mF_ne_eF c)), ← hm1]; exact rdP_wrP_self (by rw [hE]; rfl) _
+  · cases hb
+    refine ⟨fun i hi => ⟨?_, fun w hw => ?_⟩, hoN⟩
+    · have : elemP m.next i = ⟨.blk m.next, [.idx i]⟩ := rfl
+      rw [this, hblk]; exact (harr i hi).1
+    · have : pathApp (elemP m.next i) w.1 = ⟨.blk m.next, [.idx i] ++ w.1⟩ := rfl
+      rw [this, hblk, ← this]; exact (harr i hi).2 w hw
+  · cases hb
+    rw [← hrows i hi]
+    simp only [leaves]
+    refine List.map_congr_left (fun w _ => ?_)
+    have : pathApp (elemP m.next i) w.1 = ⟨.blk m.next, [.idx i] ++ w.1⟩ := rfl
+    rw [this, hblk]
+  · rw [← hm2, ← hm1]
+    exact (hpw.wrP (Or.inl rfl) _).wrP (Or.inr (Or.inr (Or.inl rfl))) _
+  · rw [← hm2, ← hm1, wrP_eq_wrAt, wrP_eq_wrAt]
+    exact wrAt_fresh (wrAt_fresh hFf _ _) _ _
+
 /-! ## `AbsReserve` -/
 
 theorem arr_ne_next {m : Mem} {o : Path} {B : Option Nat} {mx : Nat} {es : List Row}
@@ -564,6 +624,287 @@ theorem absReserve_spec {p : Program} (hlk : lookupFun p (c.fn "AbsReserve") = .
           refine grow_final hr hfresh hlenle hnmB hIc.fresh (fun r hrr hr1 _ => hIc.keep r hrr hr1) hIc.arr
             (fun i hi => hIc.rows i hi hi) ⟨by have := hIc.next; omega, fun r _ hs => hIc.keep r hs
               (Tpool.root_ne_next hfresh hs)⟩ h8par h8nb h8nm)
+  refine ⟨m', some m.next, nm, hc, hRep, by omega, by omega, hpw', hfr', fun h => absurd h (by omega),
+    Or.inr fun b' hb => ?_⟩
+  cases hb; exact Nat.le_refl _
+
+variable (c structs) in
+/-- `AbsReserveMaybe`'s statements. -/
+def absMSS : List Stmt :=
+  [ set (lv "_old") (c.rpf "max")
+  , when (lt (rv "_old") (rv "n"))
+    [ set (lv "_nm") (add (rv "_old") (rv "_old"))
+    , when (lt (rv "_nm") (rv "n")) [set (lv "_nm") (rv "n")]
+    , when (lt (rv "_nm") (u32l 4)) [set (lv "_nm") (u32l 4)]
+    , .alloc "_nb" (arrTy c) (some (.var "_nm"))
+    , when (eq (rv "_nb") (.null (arrTy c))) [ret (bl false)]
+    , set (lv "_ob") (c.rpf "elems")
+    , set (lv "_cnt") (c.rpf "n")
+    , .forN "_i" (.var "_cnt") (blk (copyAt structs (at_ "_nb" "_i") (at_ "_ob" "_i") (.strct c.elem)))
+    , when (lt (u32l 0) (rv "_old")) [.free "_ob" (arrTy c)]
+    , set (c.pf "elems") (rv "_nb")
+    , set (c.pf "max") (rv "_nm") ]
+  , ret (bl true) ]
+
+theorem absReserveMaybe_body : (absReserveMaybeDef c structs).body = Stmt.block (absMSS c structs) := rfl
+
+/-- **`AbsReserveMaybe(n)`**, `n ≤ 2^29`: `AbsReserve(n)` that answers.  With
+`n ≤ max`, true and nothing changes.  Otherwise, when the allocator refuses
+`max(2·max, n, 4)` elements, false, and nothing changes but the allocator's
+history, which records the refusal (where `AbsReserve` traps); when it grants, true, and as `AbsReserve`: the owner holds the same
+rows in the new block (fresh), with at least `n` allocated, and only the
+owner's fields and the old block were written. -/
+theorem absReserveMaybe_spec {p : Program}
+    (hlk : lookupFun p (c.fn "AbsReserveMaybe") = .ok (absReserveMaybeDef c structs))
+    (hz : Tpool.ZOk c structs p) {m : Mem} {o : Path} {B : Option Nat} {mx : Nat} {es : List Row}
+    (hown : OwnerAt c o) (hr : RepB c structs m o B mx es) (hfresh : m.Fresh) (n : UInt32)
+    (hn : n.toNat ≤ 2 ^ 29) (d : Nat) :
+    (∃ nm, callAt p d m (c.fn "AbsReserveMaybe") (argsV c o ++ [.u32 n]) =
+        .ok ({ m with ah := .refuse ⟨.strct c.elem, some nm⟩ :: m.ah }, some (.bool false)) ∧
+      m.al.grant m.ah ⟨.strct c.elem, some nm⟩ = false ∧ mx < n.toNat) ∨
+    ∃ m' B' mx', callAt p d m (c.fn "AbsReserveMaybe") (argsV c o ++ [.u32 n]) = .ok (m', some (.bool true)) ∧
+      RepB c structs m' o B' mx' es ∧ n.toNat ≤ mx' ∧ mx ≤ mx' ∧ PWrites (opW c m o) m m' ∧ m'.Fresh ∧
+      (n.toNat ≤ mx → m' = m ∧ B' = B ∧ mx' = mx) ∧ (B' = B ∨ ∀ b', B' = some b' → m.next ≤ b') := by
+  have hg := hr.glob hown
+  obtain ⟨z, hz0, hzw⟩ := hz.zero
+  have hfr := frame_fnPV (c := c) (m := m) hown hg (op := "AbsReserveMaybe") (ps := [("n", .scalar .u32)])
+    (r := some (.scalar .bool)) (ls := absLs c) (body := absMSS c structs) rfl (by
+      intro ld hld
+      simp only [absLs, List.mem_cons, List.not_mem_nil, or_false] at hld
+      rcases hld with rfl | rfl | rfl | rfl | rfl | rfl <;>
+        first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩)
+    (vs := [.u32 n]) rfl
+  generalize hloc : frameOfV c o [("n", .scalar .u32)] [.u32 n] (absLs c) = loc0 at hfr
+  have hpar : loc0.get? "parent" = some (.ptr o) := by rw [← hloc]; simp only [absLs, arrL]; frame_get hown
+  have hnl : loc0.get? "n" = some (.u32 n) := by rw [← hloc]; simp only [absLs, arrL]; frame_get hown
+  have hsome : ∀ y ∈ ["_old", "_nm", "_i", "_cnt", "_ob", "_nb"], (loc0.get? y).isSome := by
+    intro y hy
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+    rw [← hloc]; simp only [absLs, arrL]
+    rcases hy with rfl | rfl | rfl | rfl | rfl | rfl <;> frame_get hown
+  have hmxN : (UInt32.ofNat mx).toNat = mx := u32_toNat (by have := hr.bound; omega)
+  -- `_old = max`, and the test
+  obtain ⟨w0, hw0⟩ := Option.isSome_iff_exists.mp (hsome "_old" (by simp))
+  have hx1 := x_set_var (p := p) (c := cl p d) hw0 (ev_pq hpar hr.max)
+  generalize hl1 : loc0.set "_old" (.u32 (UInt32.ofNat mx)) = loc1 at hx1
+  have h1 : ∀ y, y ≠ "_old" → loc1.get? y = loc0.get? y := fun y hy => by rw [← hl1, Env.get?_set_ne _ hy]
+  have h1old : loc1.get? "_old" = some (.u32 (UInt32.ofNat mx)) := by rw [← hl1, Env.get?_set_self, hw0]; rfl
+  have hlt : evalExpr (m.toStore loc1) (lt (rv "_old") (rv "n")) = .ok (.bool (decide (mx < n.toNat))) := by
+    refine (ev_bin_ok (by decide) (by decide) (ev_var h1old) (ev_var (by rw [h1 _ (by decide)]; exact hnl)) rfl).trans ?_
+    simp [UInt32.lt_iff_toNat_lt, hmxN]
+  by_cases hgrow : mx < n.toNat
+  rotate_left
+  · -- room enough: nothing changes
+    right
+    obtain ⟨m', v, hc, rfl, rfl⟩ := callAt_some (P := fun m' v => m' = m ∧ v = .bool true) hlk hfr
+      absReserveMaybe_body (by
+      simp only [absMSS]
+      refine ex_cons hx1 (ex_when hlt ?_)
+      simp only [hgrow, decide_false, Bool.false_eq_true, if_false, List.nil_append]
+      exact ex_ret (x_ret_some rfl) ⟨_, rfl, by simp [Store.toMem_toStore], rfl⟩)
+    exact ⟨_, B, mx, hc, hr, by omega, Nat.le_refl _, PWrites.refl _ _, hfresh, fun _ => ⟨rfl, rfl, rfl⟩, Or.inl rfl⟩
+  -- growth: `_nm = max(2·max, n, 4)`
+  have hmx29 : mx < 2 ^ 29 := by omega
+  have hsome1 : ∀ y ∈ ["_nm", "_i", "_cnt", "_ob", "_nb"], (loc1.get? y).isSome := by
+    intro y hy
+    have hy' : y ≠ "_old" := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+      rcases hy with rfl | rfl | rfl | rfl | rfl <;> decide
+    rw [h1 _ hy']; exact hsome y (List.mem_cons_of_mem _ hy)
+  obtain ⟨w1, hw1⟩ := Option.isSome_iff_exists.mp (hsome1 "_nm" (by simp))
+  have hx2 := x_set_var (p := p) (c := cl p d) (m := m) hw1
+    (ev_bin_ok (by decide) (by decide) (ev_var h1old) (ev_var h1old) rfl :
+      evalExpr (m.toStore loc1) (add (rv "_old") (rv "_old")) = .ok (.u32 (UInt32.ofNat mx + UInt32.ofNat mx)))
+  generalize hx0 : UInt32.ofNat mx + UInt32.ofNat mx = x at hx2
+  have hxN : x.toNat = 2 * mx := by
+    rw [← hx0, UInt32.toNat_add, hmxN, Nat.mod_eq_of_lt (by omega)]; omega
+  generalize hl2 : loc1.set "_nm" (.u32 x) = loc2 at hx2
+  have h2nm : loc2.get? "_nm" = some (.u32 x) := by rw [← hl2, Env.get?_set_self, hw1]; rfl
+  have h2 : ∀ y, y ≠ "_nm" → loc2.get? y = loc1.get? y := fun y hy => by rw [← hl2, Env.get?_set_ne _ hy]
+  have hx3 := x_max_set (prog := p) (cc := cl p d) (m := m) h2nm
+    (ev_var (by rw [h2 "n" (by decide), h1 "n" (by decide)]; exact hnl))
+  generalize hx2v : (if x.toNat < n.toNat then n else x) = x2 at hx3
+  generalize hl3 : loc2.set "_nm" (.u32 x2) = loc3 at hx3
+  have h3nm : loc3.get? "_nm" = some (.u32 x2) := by rw [← hl3, Env.get?_set_self, h2nm]; rfl
+  have hx4 := x_max_set (prog := p) (cc := cl p d) (m := m) (e := u32l 4) (b := Nat.toUInt32 4) h3nm rfl
+  generalize hx3v : (if x2.toNat < (Nat.toUInt32 4).toNat then Nat.toUInt32 4 else x2) = x3 at hx4
+  generalize hl4 : loc3.set "_nm" (.u32 x3) = loc4 at hx4
+  have h4nm : loc4.get? "_nm" = some (.u32 x3) := by rw [← hl4, Env.get?_set_self, h3nm]; rfl
+  have h4 : ∀ y, y ≠ "_nm" → loc4.get? y = loc1.get? y := fun y hy => by
+    rw [← hl4, Env.get?_set_ne _ hy, ← hl3, Env.get?_set_ne _ hy, h2 y hy]
+  have h4N : (Nat.toUInt32 4).toNat = 4 := rfl
+  have hx2N : x2.toNat = max (2 * mx) n.toNat := by
+    rw [← hx2v]; split <;> simp_all <;> omega
+  have hx3N : x3.toNat = max (max (2 * mx) n.toNat) 4 := by
+    rw [← hx3v, h4N]; split
+    · rename_i h; rw [h4N]; rw [hx2N] at h; omega
+    · rename_i h; rw [hx2N] at h ⊢; omega
+  generalize hnmd : x3.toNat = nm at hx3N
+  have hnmB : nm ≤ 2 ^ 30 := by omega
+  have hnmU : UInt32.ofNat nm = x3 := by rw [← hnmd]; exact UInt32.ofNat_toNat
+  -- the allocation
+  have hreq : allocReq p (m.toStore loc4) (arrTy c) (some (.var "_nm")) =
+      .ok (⟨.strct c.elem, some nm⟩, Value.arrOf nm z) := by
+    have hle : nm ≤ heapBound := by unfold heapBound; omega
+    simp only [allocReq, evalIndex, Store.getLocal, Mem.toStore, h4nm, hnmd, arrTy, hle, if_true, hz0, bind,
+      Except.bind]
+  obtain ⟨w5, hw5⟩ := Option.isSome_iff_exists.mp (show (loc4.get? "_nb").isSome by
+    rw [h4 _ (by decide)]; exact hsome1 "_nb" (by simp))
+  cases hgr : m.al.grant m.ah ⟨.strct c.elem, some nm⟩
+  · -- refused: false, and nothing changed
+    left
+    have hx5 := x_alloc_none (p := p) (c := cl p d) hw5 hreq hgr
+    have h5nb : (loc4.set "_nb" .null).get? "_nb" = some .null := by rw [Env.get?_set_self, hw5]; rfl
+    obtain ⟨m', v, hc, rfl, rfl⟩ := callAt_some
+      (P := fun m' v => m' = { m with ah := .refuse ⟨.strct c.elem, some nm⟩ :: m.ah } ∧ v = .bool false) hlk hfr
+      absReserveMaybe_body (by
+      simp only [absMSS]
+      refine ex_cons hx1 (ex_when hlt ?_)
+      simp only [hgrow, decide_true, if_true, List.cons_append, List.nil_append]
+      refine ex_cons hx2 (ex_cons hx3 (ex_cons hx4 (ex_cons hx5 (ex_when (β := true) ?_ ?_))))
+      · exact ev_bin_ok (o := .eq) (by decide) (by decide) (ev_var h5nb) rfl rfl
+      · simp only [if_true, List.cons_append, List.nil_append]
+        exact ex_ret (x_ret_some rfl) ⟨_, rfl, by simp [Store.toMem_toStore], rfl⟩)
+    exact ⟨nm, hc, hgr, hgrow⟩
+  -- granted
+  right
+  have hx5 := x_alloc_some (p := p) (c := cl p d) hw5 hreq hgr
+  change execAt p (cl p d) _ (m.toStore loc4) =
+    .ok ((allocM m (Value.arrOf nm z) ⟨.strct c.elem, some nm⟩).toStore
+      (loc4.set "_nb" (.ptr ⟨.blk m.next, []⟩)), .normal) at hx5
+  generalize hmA : allocM m (Value.arrOf nm z) ⟨.strct c.elem, some nm⟩ = mA at hx5
+  generalize hl5 : loc4.set "_nb" (.ptr ⟨.blk m.next, []⟩) = loc5 at hx5
+  have h5nb : loc5.get? "_nb" = some (.ptr ⟨.blk m.next, []⟩) := by rw [← hl5, Env.get?_set_self, hw5]; rfl
+  have h5 : ∀ y, y ≠ "_nb" → y ≠ "_nm" → loc5.get? y = loc1.get? y := fun y a b => by
+    rw [← hl5, Env.get?_set_ne _ a, h4 y b]
+  have hoN : o.root ≠ .blk m.next := by
+    have := Tpool.root_ne_next hfresh (P := fldPath o (nF c)) (by rw [show readMem m (fldPath o (nF c)) = rdP m o (nF c) from rfl, hr.n]; rfl)
+    simpa [fldPath] using this
+  have hkA : ∀ r, r.root ≠ .blk m.next → readMem mA r = readMem m r := fun r h => by
+    rw [← hmA]; exact readMem_alloc_ne h
+  have hpA : ∀ f, rdP mA o f = rdP m o f := fun f => hkA _ (by simpa [fldPath] using hoN)
+  have hx6 : execAt p (cl p d) (when (eq (rv "_nb") (.null (arrTy c))) [ret (bl false)]) (mA.toStore loc5) =
+      .ok (mA.toStore loc5, .normal) := by
+    have := ex_when (prog := p) (c := cl p d) (as := []) (Q := fun σ o => σ = mA.toStore loc5 ∧ o = .normal)
+      (e := eq (rv "_nb") (.null (arrTy c))) (ss := [ret (bl false)])
+      (β := false) (ev_bin_ok (o := .eq) (b := .null (arrTy c)) (vb := .null) (by decide) (by decide) (ev_var h5nb)
+        rfl rfl)
+      (ex_nil ⟨rfl, rfl⟩)
+    obtain ⟨σ', o', hx, rfl, rfl⟩ := ThashC.Th.ex_single this
+    exact hx
+  -- `_ob = elems`, `_cnt = n`
+  obtain ⟨w6, hw6⟩ := Option.isSome_iff_exists.mp (show (loc5.get? "_ob").isSome by
+    rw [h5 _ (by decide) (by decide)]; exact hsome1 "_ob" (by simp))
+  have hpar5 : loc5.get? "parent" = some (.ptr o) := by rw [h5 _ (by decide) (by decide), h1 _ (by decide)]; exact hpar
+  have hx7 := x_set_var (p := p) (c := cl p d) hw6 (ev_pq hpar5 (by rw [hpA]; exact hr.elems))
+  generalize hl6 : loc5.set "_ob" (blkV B) = loc6 at hx7
+  obtain ⟨w7, hw7⟩ := Option.isSome_iff_exists.mp (show (loc6.get? "_cnt").isSome by
+    rw [← hl6, Env.get?_set_ne _ (by decide), h5 _ (by decide) (by decide)]; exact hsome1 "_cnt" (by simp))
+  have hpar6 : loc6.get? "parent" = some (.ptr o) := by rw [← hl6, Env.get?_set_ne _ (by decide)]; exact hpar5
+  have hx8 := x_set_var (p := p) (c := cl p d) hw7 (ev_pq hpar6 (by rw [hpA]; exact hr.n))
+  generalize hl7 : loc6.set "_cnt" (.u32 (UInt32.ofNat es.length)) = loc7 at hx8
+  have h7 : ∀ y, y ≠ "_cnt" → y ≠ "_ob" → loc7.get? y = loc5.get? y := fun y a b => by
+    rw [← hl7, Env.get?_set_ne _ a, ← hl6, Env.get?_set_ne _ b]
+  have h7ob : loc7.get? "_ob" = some (blkV B) := by
+    rw [← hl7, Env.get?_set_ne _ (by decide), ← hl6, Env.get?_set_self, hw6]; rfl
+  have h7cnt : loc7.get? "_cnt" = some (.u32 (UInt32.ofNat es.length)) := by
+    rw [← hl7, Env.get?_set_self, hw7]; rfl
+  have hlenN : (UInt32.ofNat es.length).toNat = es.length := u32_toNat (by have := hr.le; omega)
+  have hlenle : es.length ≤ nm := by have := hr.le; omega
+  -- the copy loop
+  have hI0 : CopyInv (c := c) (structs := structs) m mA m.next nm es 0 := by
+    refine ⟨by rw [← hmA]; rfl, by rw [← hmA]; exact allocM_fresh hfresh _ _, fun r _ h => hkA r h,
+      fun i hi => ⟨?_, fun w hw => ?_⟩, fun i _ h => absurd h (Nat.not_lt_zero _)⟩
+    · rw [← pathApp_nil (elemP m.next i), ← hmA, readMem_newArr hi]; rfl
+    · rw [← hmA, readMem_newArr hi, hzw w hw]; rfl
+  obtain ⟨m', v, hc, rfl, hRep, hpw', hfr'⟩ := callAt_some
+    (P := fun m' v => v = .bool true ∧ RepB c structs m' o (some m.next) nm es ∧ PWrites (opW c m o) m m' ∧ m'.Fresh)
+    hlk hfr absReserveMaybe_body (by
+      simp only [absMSS]
+      refine ex_cons hx1 (ex_when hlt ?_)
+      simp only [hgrow, decide_true, if_true, List.cons_append, List.nil_append]
+      refine ex_cons hx2 (ex_cons hx3 (ex_cons hx4 (ex_cons hx5 (ex_cons hx6 (ex_cons hx7 (ex_cons hx8 ?_))))))
+      refine ex_forN_inv (σ := mA.toStore loc7) (n := es.length)
+        (by simp only [evalIndex, Store.getLocal, Mem.toStore, h7cnt, hlenN])
+        (fun k σ => ∃ M loc', σ = M.toStore loc' ∧ (∀ y, y ≠ "_i" → loc'.get? y = loc7.get? y) ∧
+          (loc'.get? "_i").isSome ∧ CopyInv (c := c) (structs := structs) m M m.next nm es k)
+        (fun i σ hi ⟨M, loc', hσ, hl', hli, hI⟩ => ?_)
+        ⟨mA, loc7, rfl, fun _ _ => rfl, by rw [← hl7, Env.get?_set_ne _ (by decide), ← hl6,
+          Env.get?_set_ne _ (by decide), h5 _ (by decide) (by decide)]; exact hsome1 "_i" (by simp), hI0⟩
+        (fun σ' ⟨Mc, loc', hσ, hl', hli, hIc⟩ => ?_)
+      · -- one element
+        subst hσ
+        obtain ⟨ob, hB⟩ := hr.some_of_lt hi
+        rw [toStore_setLocal]
+        have hli' : (loc'.set "_i" (.u32 (UInt32.ofNat i))).get? "_i" = some (.u32 (UInt32.ofNat i)) := by
+          obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hli; rw [Env.get?_set_self, hw]; rfl
+        have hnb' : (loc'.set "_i" (.u32 (UInt32.ofNat i))).get? "_nb" = some (.ptr ⟨.blk m.next, []⟩) := by
+          rw [Env.get?_set_ne _ (by decide), hl' _ (by decide), h7 _ (by decide) (by decide)]; exact h5nb
+        have hob' : (loc'.set "_i" (.u32 (UInt32.ofNat i))).get? "_ob" = some (.ptr ⟨.blk ob, []⟩) := by
+          rw [Env.get?_set_ne _ (by decide), hl' _ (by decide), h7ob, hB]; rfl
+        refine ex_mono (copy_step hz hr hfresh hB hi hlenle hI hnb' hob' hli') ?_
+        rintro σ₁ o' ⟨rfl, M', rfl, hI'⟩
+        exact ⟨rfl, M', _, rfl, fun y hy => by rw [Env.get?_set_ne _ hy, hl' y hy], by rw [hli']; rfl, hI'⟩
+      · -- after the loop: the free, then the owner's fields
+        subst hσ
+        rw [toStore_setLocal]
+        generalize hl8 : loc'.set "_i" (.u32 (UInt32.ofNat es.length)) = loc8
+        have h8 : ∀ y, y ≠ "_i" → loc8.get? y = loc7.get? y := fun y hy => by rw [← hl8, Env.get?_set_ne _ hy, hl' y hy]
+        have h8old : loc8.get? "_old" = some (.u32 (UInt32.ofNat mx)) := by
+          rw [h8 _ (by decide), h7 _ (by decide) (by decide), h5 _ (by decide) (by decide)]; exact h1old
+        have h8par : loc8.get? "parent" = some (.ptr o) := by
+          rw [h8 _ (by decide), h7 _ (by decide) (by decide)]; exact hpar5
+        have h8nb : loc8.get? "_nb" = some (.ptr ⟨.blk m.next, []⟩) := by
+          rw [h8 _ (by decide), h7 _ (by decide) (by decide)]; exact h5nb
+        have h8nm : loc8.get? "_nm" = some (.u32 (UInt32.ofNat nm)) := by
+          rw [h8 _ (by decide), h7 _ (by decide) (by decide), ← hl5, Env.get?_set_ne _ (by decide), h4nm, hnmU]
+        have h0lt : evalExpr (Mc.toStore loc8) (lt (u32l 0) (rv "_old")) = .ok (.bool (decide (0 < mx))) := by
+          refine (ev_bin_ok (by decide) (by decide) rfl (ev_var h8old) rfl).trans ?_
+          simp [UInt32.lt_iff_toNat_lt, hmxN]
+        refine ex_when h0lt ?_
+        by_cases hmx0 : 0 < mx
+        · -- free the old block
+          obtain ⟨ob, hB⟩ : ∃ ob, B = some ob := by
+            cases hB : B with
+            | none => have := hr.none hB; omega
+            | some b => exact ⟨b, rfl⟩
+          simp only [hmx0, decide_true, if_true, List.cons_append, List.nil_append]
+          have hobN := arr_ne_next hr hfresh hB hmx0
+          have hrd0 := ((hr.arr ob hB).1 0 hmx0).1
+          have hMc0 : (readMem Mc (elemP ob 0)).isSome := by
+            rw [hIc.keep _ hrd0 (by simp [elemP, hobN])]; exact hrd0
+          have hblk : ∃ w, Mc.hp.get? ob = some w := by
+            have := readMem_prefix (s := []) (t := [.idx 0]) (r := .blk ob) (by simpa [elemP] using hMc0)
+            rw [readMem_blk_root] at this
+            exact Option.isSome_iff_exists.mp this
+          obtain ⟨wb, hwb⟩ := hblk
+          have h8ob : loc8.get? "_ob" = some (.ptr ⟨.blk ob, []⟩) := by
+            rw [h8 _ (by decide), h7ob, hB]; rfl
+          have hx9 := x_free (p := p) (c := cl p (d + 1 - 1)) (t := arrTy c) h8ob hwb
+          refine ex_cons (x_free h8ob hwb) ?_
+          change Ex p _ _ ((freeM Mc ob).toStore loc8) _
+          refine grow_final_then hr hfresh hlenle hnmB (free_fresh hIc.fresh ob) (fun r hrr hr1 hr2 => ?_)
+            (fun i hi => ⟨?_, fun w hw => ?_⟩) (fun i hi => ?_) ?_ h8par h8nb h8nm
+            (fun M hM => ex_ret (x_ret_some rfl) ⟨_, rfl, by simpa [Store.toMem_toStore] using hM⟩)
+          · rw [readMem_free_ne (hr2 ob hB), hIc.keep r hrr hr1]
+          · have : elemP m.next i = ⟨.blk m.next, [.idx i]⟩ := rfl
+            rw [readMem_free_ne (by simp [elemP, Ne.symm hobN])]; exact (hIc.arr i hi).1
+          · rw [readMem_free_ne (by simp [pathApp, elemP, Ne.symm hobN])]; exact (hIc.arr i hi).2 w hw
+          · rw [← hIc.rows i hi hi]
+            simp only [leaves]
+            exact List.map_congr_left (fun w _ => readMem_free_ne (by simp [pathApp, elemP, Ne.symm hobN]))
+          · refine ⟨by simp only [freeM]; have := hIc.next; omega, fun r hr' hs => ?_⟩
+            have hrN : r.root ≠ .blk m.next := Tpool.root_ne_next hfresh hs
+            have hrO : r.root ≠ .blk ob := by
+              have := hr' _ (Or.inr (Or.inr (Or.inr ⟨ob, by rw [hr.elems, hB]; rfl, rfl⟩)))
+              intro e; simp [Path.overlaps, e] at this
+            rw [readMem_free_ne hrO, hIc.keep r hs hrN]
+        · -- no old block
+          simp only [hmx0, decide_false, Bool.false_eq_true, if_false, List.nil_append]
+          refine grow_final_then hr hfresh hlenle hnmB hIc.fresh (fun r hrr hr1 _ => hIc.keep r hrr hr1) hIc.arr
+            (fun i hi => hIc.rows i hi hi) ⟨by have := hIc.next; omega, fun r _ hs => hIc.keep r hs
+              (Tpool.root_ne_next hfresh hs)⟩ h8par h8nb h8nm
+            (fun M hM => ex_ret (x_ret_some rfl) ⟨_, rfl, by simpa [Store.toMem_toStore] using hM⟩))
   refine ⟨m', some m.next, nm, hc, hRep, by omega, by omega, hpw', hfr', fun h => absurd h (by omega),
     Or.inr fun b' hb => ?_⟩
   cases hb; exact Nat.le_refl _

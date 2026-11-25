@@ -513,7 +513,9 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
     -- card `tier4`
     | .Charset => some ⟨ix, .Charset, [("Match", s!"Charset.matchDef ctx_{t} cs_{t}", false)]⟩
     | .Tary => some ⟨ix, .Tary, [("AbsReserve", s!"Tary.absReserveDef ctx_{t} structs", false),
-        ("Reserve", s!"Tary.reserveDef ctx_{t}", false), ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
+        ("Reserve", s!"Tary.reserveDef ctx_{t}", false),
+        ("AbsReserveMaybe", s!"Tary.absReserveMaybeDef ctx_{t} structs", false),
+        ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
         ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]
         ++ taryRestOps t ix.ctx.glob.isNone
@@ -1100,6 +1102,7 @@ def tarySpecs : List (String × String × List String) :=
   [ ("N", "n_spec", ["N"]), ("Find", "find_spec", ["Find"]), ("qFind", "qFind_spec", ["qFind"])
   , ("RemoveAll", "removeAll_spec", ["RemoveAll"]), ("AbsReserve", "absReserve_spec", ["AbsReserve", "!Z"])
   , ("Reserve", "reserve_spec", ["Reserve", "AbsReserve", "!Z"])
+  , ("AbsReserveMaybe", "absReserveMaybe_spec", ["AbsReserveMaybe", "!Z"])
   , ("Alloc", "alloc_spec", ["Alloc", "Reserve", "AbsReserve", "!Z"])
   , ("AllocRoom", "alloc_room", ["Alloc", "Reserve", "AbsReserve", "!Z"]) ]
 

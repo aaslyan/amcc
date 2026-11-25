@@ -295,6 +295,8 @@ def manifest : List Entry :=
       "reftype:Tary" "on allocator refusal" .linear false
   , mkE "Tary" "Reserve" .admin .sequence "cap ≥ |xs| + k (keeps xs)" ``Amcc.Gen.Tary.reserve_spec none
       "reftype:Tary" "on allocator refusal" .linear false
+  , mkE "Tary" "AbsReserveMaybe" .admin .sequence "cap ≥ n (keeps xs), or false and nothing changed" ``Amcc.Gen.Tary.absReserveMaybe_spec none
+      "reftype:Tary" "never" .linear false
   , mkE "Tary" "Alloc" .insert .sequence "xs ++ [zero]" ``Amcc.Gen.Tary.alloc_spec none
       "reftype:Tary" "on growth refusal (never if reserved)" .amortConst false
   , mkE "Tary" "N" .read .sequence "xs.length" ``Amcc.Gen.Tary.n_spec none
@@ -755,7 +757,7 @@ theorem manifest_complete :
     hasAllOps "Ptrary" ((Statements.ptraryOps false).map Prod.fst) = true ∧
     hasAllOps "Ptrary(heap)" (Statements.ptraryHOps.map Prod.fst) = true ∧
     hasAllOps "Lary" ((Statements.laryOps "t" none).map Prod.fst) = true ∧
-    hasAllOps "Tary" (["AbsReserve", "Reserve", "Alloc", "N", "qFind", "Find", "RemoveAll"]
+    hasAllOps "Tary" (["AbsReserve", "Reserve", "AbsReserveMaybe", "Alloc", "N", "qFind", "Find", "RemoveAll"]
       ++ (Statements.taryRestOps "t" true).map Prod.fst
       ++ (Statements.tarySpanOps "t" true).map Prod.fst) = true ∧
     hasAllOps "Inlary(counted)" ((Statements.inlaryVarOps "t" 4 none).map Prod.fst) = true ∧
