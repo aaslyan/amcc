@@ -35,6 +35,7 @@ import Amcc.Gen.RangemapProof
 import Amcc.Gen.UfindProof
 import Amcc.View.Read
 import Amcc.View.SpanLib
+import Amcc.View.AryMaybe
 
 /-!
 # Container capability & theorem manifest (`Amcc.Gen.Manifest`, card `manifest`)
@@ -295,7 +296,7 @@ def manifest : List Entry :=
       "reftype:Tary" "on allocator refusal" .linear false
   , mkE "Tary" "Reserve" .admin .sequence "cap ≥ |xs| + k (keeps xs)" ``Amcc.Gen.Tary.reserve_spec none
       "reftype:Tary" "on allocator refusal" .linear false
-  , mkE "Tary" "AbsReserveMaybe" .admin .sequence "cap ≥ n (keeps xs), or false and nothing changed" ``Amcc.Gen.Tary.absReserveMaybe_spec none
+  , mkE "Tary" "AbsReserveMaybe" .admin .sequence "cap ≥ n (keeps xs), or false and nothing changed" ``Amcc.Gen.Tary.absReserveMaybe_spec (some ``Amcc.View.ary_absReserveMaybe_callAt)
       "reftype:Tary" "never" .linear false
   , mkE "Tary" "Alloc" .insert .sequence "xs ++ [zero]" ``Amcc.Gen.Tary.alloc_spec none
       "reftype:Tary" "on growth refusal (never if reserved)" .amortConst false
