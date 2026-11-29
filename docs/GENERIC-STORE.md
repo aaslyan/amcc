@@ -11,9 +11,9 @@ In the Lean package graph, `vlang` (`~/stream-engine/vlang`) depends on `Amcc`, 
    - `Amcc/View/Footprint.lean` — `GState`, `GAbs`, `Slot`, `SlotVal`, `read`, `SameOutside`, completeness (`SameOutside V (fun _ => False) st st' → st' = st`), and computable `Bool` precondition helpers (including `fitB`).
    - `Amcc/View/GStoreBase.lean` — pool and field operations, shims, `SameOutside` frame laws, run-level progress laws, `callAt` soundness lifted along `ExtOf`, and `C17Ok` safety.
    - `Amcc/View/GStoreAry.lean`, `Amcc/View/GStoreIx.lean`, `Amcc/View/GStore.lean` — array ops, generic `VIx` ops, `Rbtree` ordered reads, combined shim program, and universal schema-check discharge.
-2. **Thin `VLang` wrapper (handed to the `stream-engine` session, not edited directly in that repo)**:
-   - `VLang/AmccStore.lean` — wraps `Amcc.View.GStore` into `VLang.Store`, `VLang.Compile.Iface`, and `Iface.liftExt`.
-   - `VLang/AmccStoreClient.lean` — first end-to-end VLang client (`reserve_append_index`) on `committer.ssim`, compiled via `VLang.Compile.compile_correct` and transferred to ISO C17 via `printed_c_refines_callAt` + `FastCheck`.
+2. **Thin standalone `VLang` wrapper (kept under `contrib/vlang/` in `~/amcc`, never editing `~/stream-engine`)**:
+   - `contrib/vlang/VLang/AmccStore.lean` — wraps `Amcc.View.GStore` into `VLang.Store`, `VLang.Compile.Iface`, generic `liftExt`, and `compile_correct_c17`.
+   - `contrib/vlang/VLang/AmccStoreClient.lean` — first end-to-end VLang client (`reserve_append_index`) on `committer.ssim`, compiled via `VLang.Compile.compile_correct` + `liftExt` and transferred to ISO C17 via `printed_c_refines_callAt` + `FastCheck`.
 
 ## 2. State, coupling, and Option A (allocator state)
 
