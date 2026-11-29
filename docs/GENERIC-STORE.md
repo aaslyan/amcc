@@ -87,15 +87,16 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
 - `notInAnyIxB V db b := (List.finRange V.ni).all (fun k => notInIxB V db k b)` — sound for `∀ k o, b ∉ db.ix k o`.
 - `ownedIxsEmptyB V db t b` — sound for `∀ k o, OfRow b o → db.ix k o = []`.
 - `ownedTarysUnallocB V db t b` — sound for `∀ c w o, (c, w) ∈ V.tarys → OfRow b o → db.ablk c o = none`.
-- `writeKeyOkB V db f b := (List.finRange V.ni).all (fun k => !(V.ix k).rn.contains f || notInIxB V db k b)` — combined with static `V.fieldFreeB f ∨ V.keyWriteB f`, sound for `V.WriteOk db (.row b) f v`.
-- `fitB V db k o b : Bool` — computable key-fit check on `View.State` with soundness lemma:
+- `writeKeyOkB V db f b := (List.finRange V.ni).all (fun k => !(V.ix k).rn.contains f || notInIxB V db k b)` — combined with static `V.fieldFreeB f ∨ keyWriteScalarB V st f` (`st ≠ .bool`), sound for `V.WriteOk db (.row b) f v`.
+- `fitB V db k o b : Bool` — computable key-fit check on `View.State` with soundness contract `FitSound V k`:
   ```lean
-  V.Abs m db → fitB V db k o b = true → (V.spec db k).Fit m o.path (V.viewOf db k o) (rowP b)
+  V.Abs m db → V.Owner db k o → b ∈ db.live (V.elem k) → (∀ o', b ∉ db.ix k o') →
+    fitB V db k o b = true → (V.spec db k).Fit m o.path (V.viewOf db k o) (rowP b)
   ```
-  - For `Llist`, `Rbtree`, and `Bheap`: `fitB` is identically `true` (their `Fit` is `True`).
-  - For key-unique hash indexes (`Ohash`, `Thash` in Phase 2): `fitB` checks `(db.ix k o).all (fun r => V.key db k (rowP r) != V.key db k (rowP b))`, discharged by `ohash_fit` / `thash_fit`.
-- `okBoundB V db k o`: computable per-kind insert length bound (`true` for `Llist`, `len + 2 < 2^32` for `Rbtree`, `len + 3 < 2^29` + `len + 1 ≤ db.cap k o` for growing kinds).
-- `fitsScalarB (st : ScalarTy) (n : Nat) : Bool`: `n < 2^8` / `n < 2^32` / `n < 2^64` / `true` for `bool`.
+  - For `Llist`, `Rbtree`, `ThashNu`, and `Bheap` (`uniqKey = none ∧ getChk = false`): `fitB` reduces to `true` (`fitB_triv_eq_true`), discharged universally by `fitSound_of_triv` via `IxSpec.fitTriv`.
+  - For key-unique hash indexes (`Ohash`, `Thash` in Phase 2): `fitB` checks `(db.ix k o).all (fun r => V.key db k (rowP r) != V.key db k (rowP b))`, discharged by `fitSound_of_uniqKey`.
+- `okBoundB V db k o`: computable insert length & room bound (`len + 3 < 2^29`, plus `len + 1 ≤ db.cap k o` when `!(V.ix k).noGrow`).
+- `fitsScalarB (st : ScalarTy) (n : Nat) : Bool` / `fitsFTB (ft : FieldTy) (fv : FVal) : Bool`: range & tag check (`n < 2^8` / `2^32` / `2^64`, `bool`, handle).
 
 ## 5. Handle sorts, static vs runtime arguments, and shims
 
@@ -112,11 +113,11 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
 | Static op (`GOp V`) | Runtime args → Result | Computable `pre` (on `db : View.State`) | Spec-level Effect (on `db'`, allocator-free) | Footprint (Frame) | Resource / Run-level exact law (on `GState V`) |
 | --- | --- | --- | --- | --- | --- |
 | **Pools (`Tpool`)** | | | | | |
-| `poolAllocMaybe (t : Fin V.np)` | `[]` → `h t` | `true` | Grant: `some b`, `∀ t', b ∉ db.live t'`, `db' = V.alloc db t b`. Refuse: `none`, `db' = db`, `db.free t = []`. | `{pool t, val o' _ (OfRow b o'), ary _ o' (OfRow b o'), alloc}` (`{alloc}` on refuse) | If `free t = b :: _`: returns `some b`, `ah`/`next` unchanged. If `free t = []`: grants `next` (`next' = next + 1`, `ah' = .alloc req next :: ah`) iff `al.grant ah req = true`; else `none` (`ah' = .refuse req :: ah`). Never traps. |
-| `poolDelete (t : Fin V.np)` | `[b : h t]` → `none` | `b ≠ none ∧ (db.live t).contains b ∧ notInAnyIxB db b ∧ ownedIxsEmptyB db t b ∧ ownedTarysUnallocB db t b` | `db' = V.dealloc db t b` (`b` moves from `live t` to head of `free t`). | `{pool t}` | Matches generated `Tpool.Delete`: calls `Unxref` (if present) and pushes `b` to `free`; never calls `.free`. `ownedTarysUnallocB` prevents leaking a `Tary` block. `ah`/`next` unchanged; never traps. |
+| `poolAllocMaybe (t : Fin V.np)` | `[]` → `h t` | `true` | Grant: `some b`, `∀ t', b ∉ db.live t'`, `db' = V.alloc db t b`. Refuse: `none`, `db' = db`, `db.free t = []`. | `{pool t, val o' _ (OfRow b o'), ix _ o' (OfRow b o'), ary _ o' (OfRow b o'), alloc}` (`{alloc}` on refuse) | If `free t = b :: _`: returns `some b`, `ah`/`next` unchanged. If `free t = []`: grants `next` (`next' = next + 1`, `ah' = .alloc req next :: ah`) iff `al.grant ah req = true`; else `none` (`ah' = .refuse req :: ah`). Never traps. |
+| `poolDelete (t : Fin V.np)` | `[b : h t]` → `none` | `b ≠ none ∧ (db.live t).contains b ∧ notInAnyIxB db b ∧ ownedIxsEmptyB db t b ∧ ownedTarysUnallocB db t b` | `db' = V.dealloc db t b` (`b` moves from `live t` to head of `free t`). | `{pool t}` | Matches generated `Tpool.Delete` (both with and without `Unxref`): never calls `.free`. `ownedTarysUnallocB` prevents leaking a `Tary` block. `ah`/`next` unchanged; never traps. |
 | **Scalar / Upptr fields** | | | | | |
-| `fieldGet (tgt : FTgt) (f : Ident) (ft : FieldTy)` | `tgtArgs(tgt)` → `valTy(ft)` | `tgtLiveB db tgt` | Returns `db.val o f`, `db' = db`. | `∅` | Pure read; `ah`/`next` unchanged; never traps. |
-| `fieldSet (tgt : FTgt) (f : Ident) (ft : FieldTy)` | `tgtArgs(tgt) ++ [v]` → `none` | `tgtLiveB db tgt ∧ fitsFTB ft v ∧ (V.fieldFreeB f ∨ (V.keyWriteB f ∧ writeKeyOkB db f b))` | `db' = db.setVal o f (encFT ft v)`. | `{val o f}` | In-place write; `ah`/`next` unchanged; never traps. |
+| `fieldGet (tgt : FTgt) (f : Ident) (ft : FieldTy)` | `tgtArgs(tgt)` → `valTy(ft)` | `tgtHasFieldB tgt f ∧ tgtLiveB db tgt ∧ (decFieldVal ft (db.val o f)).isSome` | Returns decoded `db.val o f`, `db' = db`. | `∅` | Pure read (widening `u8`/`u32` → `u64` at shim ABI); `ah`/`next` unchanged; never traps. |
+| `fieldSet (tgt : FTgt) (f : Ident) (ft : FieldTy)` | `tgtArgs(tgt) ++ [v]` → `none` | `tgtHasFieldB tgt f ∧ tgtLiveB db tgt ∧ fitsFTB ft v ∧ (V.fieldFreeB f ∨ (st ≠ .bool ∧ keyWriteScalarB st f ∧ writeKeyOkB db f b))` | `db' = db.setVal o f (encFieldVal ft v)`. | `{val o f}` | In-place write (narrowing `u64` → `u8`/`u32` at shim ABI); `ah`/`next` unchanged; never traps. |
 | **Arrays (`Tary`)** | | | | | |
 | `aryReserveMaybe (ai : Fin V.tarys.length)` | `ownArgs(w) ++ [n : int]` → `bool` | `isOwnerB db w o ∧ n ≤ 2^29` | `true`: `ary' = ary`, `n ≤ amax'`, `amax ≤ amax'`. `false`: `db' = db`, `amax < n`. | `{ary c o, alloc}` (`{alloc}` on refuse; `∅` if `n ≤ amax`) | If `n ≤ amax`: returns `true`, `st' = st`. Else `nm := max (max (2·amax) n) 4`, `req := ⟨.strct c.elem, some nm⟩`: grants `B' = some next`, `mx' = nm`, `next' = next + 1`, `ah' = (match ablk with some ob => [.free ob] \| none => []) ++ [.alloc req next] ++ ah` iff `al.grant ah req = true`; else `false` (`ah' = .refuse req :: ah`). Never traps. |
 | `aryAllocRoom (ai : Fin V.tarys.length)` | `ownArgs(w)` → `int` | `isOwnerB db w o ∧ len < 2^29 ∧ len < db.amax c o` | Returns `len`; `db' = V.tupd db c o (ary ++ [zrow]) ablk amax`. | `{ary c o}` | Uses reserved room: no alloc/free (`ablk`, `amax`, `ah`, `next` unchanged); never traps. |
