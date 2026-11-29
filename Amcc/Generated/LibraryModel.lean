@@ -2857,10 +2857,8 @@ def rem_Lib_rb_title (s : Db) (b : TitleId) : Db :=
   s.setIx i_Lib_rb_title (.glob view.g) ((ix_Lib_rb_title s).erase b)
 
 @[simp] theorem ix_Lib_rb_title_ins_self (s : Db) (b : TitleId) :
-    ix_Lib_rb_title (ins_Lib_rb_title s b) = Rbtree.Side.insertBy (fun r => ((getTitle s r).year).toNat) true b (ix_Lib_rb_title s) := by
-  have hk : (view.key s i_Lib_rb_title ∘ rowP) = (fun r => ((getTitle s r).year).toNat) := by
-    funext r; exact (toNat_decU64 (s.val (.row r) "year")).symm
-  simp [ix_Lib_rb_title, ins_Lib_rb_title]; rw [← hk]; rfl
+    ix_Lib_rb_title (ins_Lib_rb_title s b) = Rbtree.Side.insertBy (view.key s i_Lib_rb_title ∘ rowP) true b (ix_Lib_rb_title s) := by
+  simp [ix_Lib_rb_title, ins_Lib_rb_title]; rfl
 
 @[simp] theorem ix_Lib_rb_title_rem_self (s : Db) (b : TitleId) :
     ix_Lib_rb_title (rem_Lib_rb_title s b) = (ix_Lib_rb_title s).erase b := by
@@ -2924,50 +2922,6 @@ theorem mem_ins_Lib_rb_title (s : Db) (b r : TitleId) :
 @[simp] theorem getHold_rem_Lib_rb_title (s : Db) (b : TitleId) (r : HoldId) :
     getHold (rem_Lib_rb_title s b) r = getHold s r := rfl
 
-@[simp] theorem key_Lib_rb_title_eq (s : Db) (b : TitleId) :
-    view.key s i_Lib_rb_title (rowP b) = ((getTitle s b).year).toNat :=
-  (toNat_decU64 (s.val (.row b) "year")).symm
-
-/-- Pure model lookup in `Lib.rb_title` for key `k`. -/
-def find_Lib_rb_title (s : Db) (k : UInt64) : Option TitleId :=
-  (ix_Lib_rb_title s).find? (fun b => (getTitle s b).year == k)
-
-theorem find_Lib_rb_title_ins_same (s : Db) {b : TitleId} {k : UInt64}
-    (hb : (getTitle s b).year = k)
-    (hno : ∀ r ∈ ix_Lib_rb_title s, (getTitle s r).year ≠ k) :
-    find_Lib_rb_title (ins_Lib_rb_title s b) k = some b := by
-  unfold find_Lib_rb_title; rw [ix_Lib_rb_title_ins_self]; simp only [getTitle_ins_Lib_rb_title]
-  exact find?_insertBy_u64_same (fun r => (getTitle s r).year) hb hno
-
-theorem find_Lib_rb_title_ins_other (s : Db) {b : TitleId} {k : UInt64}
-    (hb : (getTitle s b).year ≠ k) :
-    find_Lib_rb_title (ins_Lib_rb_title s b) k = find_Lib_rb_title s k := by
-  unfold find_Lib_rb_title; rw [ix_Lib_rb_title_ins_self]; simp only [getTitle_ins_Lib_rb_title]
-  exact find?_insertBy_u64_other (fun r => (getTitle s r).year) hb (ix_Lib_rb_title s)
-
-theorem find_Lib_rb_title_rem_other (s : Db) {b : TitleId} {k : UInt64}
-    (hb : (getTitle s b).year ≠ k) :
-    find_Lib_rb_title (rem_Lib_rb_title s b) k = find_Lib_rb_title s k := by
-  unfold find_Lib_rb_title; rw [ix_Lib_rb_title_rem_self]; simp only [getTitle_rem_Lib_rb_title]
-  exact find?_erase_of_false (P := fun r => (getTitle s r).year == k) (beq_false_of_ne hb) (ix_Lib_rb_title s)
-
-theorem find_Lib_rb_title_rem_same (s : Db) {b : TitleId} {k : UInt64}
-    (hnd : (ix_Lib_rb_title s).Nodup)
-    (huniq : ∀ r ∈ ix_Lib_rb_title s, (getTitle s r).year = k → r = b) :
-    find_Lib_rb_title (rem_Lib_rb_title s b) k = none := by
-  unfold find_Lib_rb_title; rw [ix_Lib_rb_title_rem_self]; simp only [getTitle_rem_Lib_rb_title, List.find?_eq_none]
-  intro r hr hk
-  have hrb := huniq r (List.mem_of_mem_erase hr) (beq_iff_eq.mp hk)
-  subst hrb
-  exact List.Nodup.not_mem_erase hnd hr
-
-theorem sorted_Lib_rb_title_ins (s : Db) (b : TitleId)
-    (h : (ix_Lib_rb_title s).Pairwise (fun a c => (getTitle s a).year ≤ (getTitle s c).year)) :
-    (ix_Lib_rb_title (ins_Lib_rb_title s b)).Pairwise
-      (fun a c => (getTitle (ins_Lib_rb_title s b) a).year ≤ (getTitle (ins_Lib_rb_title s b) c).year) := by
-  rw [ix_Lib_rb_title_ins_self]; simp only [getTitle_ins_Lib_rb_title]
-  exact insertBy_u64_sorted (fun r => (getTitle s r).year) b h
-
 /-- `Lib_rb_title_First`: return the minimum-key row of `Lib.rb_title`, leaving memory unchanged. -/
 theorem Lib_rb_title_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) (d : Nat) :
     callAt program d m "Lib_rb_title_First" ([] : List Value) =
@@ -2980,14 +2934,6 @@ theorem Lib_rb_title_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s)
     callAt program d m "Lib_rb_title_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Lib_rb_title s) b))) :=
   rbtree_next_callAt view_names (k := i_Lib_rb_title) (rfl : view.Owner s i_Lib_rb_title (.glob view.g)) d (t := tr_Lib_rb_title) rfl (fun _ _ _ _ h => h) Lib_rb_title_lk_Next hb hA
-
-/-- `Lib_rb_title_Find`: look up key `k` in `Lib.rb_title`, leaving memory unchanged. -/
-theorem Lib_rb_title_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    (k : UInt64) (d : Nat) :
-    callAt program (d + 1) m "Lib_rb_title_Find" [.u64 k] =
-      .ok (m, some (encR (find_Lib_rb_title s k))) :=
-  rbtree_find_u64_callAt view_names (k := i_Lib_rb_title) (rfl : view.Owner s i_Lib_rb_title (.glob view.g)) d (t := tr_Lib_rb_title) rfl rfl
-    (key_Lib_rb_title_eq s) (fun _ _ _ _ h => h) Lib_rb_title_valid Lib_rb_title_names Lib_rb_title_lk_Find k hA
 
 /-- `Lib_rb_title_Insert`: ordered insert of row `b` into `Lib.rb_title`. -/
 theorem Lib_rb_title_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
