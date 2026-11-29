@@ -58,6 +58,11 @@ import Amcc.Codegen.Parse
 import Amcc.Codegen.ParseChecks
 import Amcc.Codegen.SpanC
 import Amcc.Codegen.IntC
+import Amcc.Codegen.CSem
+import Amcc.Codegen.CRep
+import Amcc.Codegen.CCompileProof
+import Amcc.Codegen.PrintParseProof
+import Amcc.Codegen.FastCheck
 import Amcc.Gen.Basic
 import Amcc.Gen.Llist
 import Amcc.Logic.Loop
@@ -164,6 +169,7 @@ import Amcc.Gen.RbtreeRest
 import Amcc.Gen.CharsetProof
 import Amcc.Gen.Statements
 import Amcc.Gen.Manifest
+import Amcc.Gen.C17Safety
 
 /-!
 # Everything but the schemas' generated Lean files

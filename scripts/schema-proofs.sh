@@ -37,6 +37,7 @@ axioms_check() {
   cat > "$tmp/Axioms.lean" <<EOF
 import Lean
 import Amcc.Generated.${mod}Specs
+import Amcc.Generated.${mod}C17
 open Lean Elab Command
 elab "#axioms_of" : command => do
   let env ← getEnv
@@ -52,6 +53,39 @@ elab "#axioms_of" : command => do
 #axioms_of
 EOF
   lake env lean "$tmp/Axioms.lean"
+}
+
+emit_c17_module() {
+  local mod="$1" ns="$2" dest="$3"
+  cat > "$dest" <<EOF
+import Amcc.Generated.${mod}
+import Amcc.Codegen.FastCheck
+
+set_option maxRecDepth 100000
+set_option maxHeartbeats 1600000
+
+namespace Generated.${ns}
+
+theorem c17_wf_ok : program.wf = true :=
+  Codegen.FastCheck.wf_of_wfFast (by decide)
+
+theorem c17_safety_ok : Codegen.CCompileProof.C17Ok program = true :=
+  Codegen.FastCheck.c17Ok_of_wf_and_extra c17_wf_ok (by decide)
+
+theorem c17_readback_ok :
+    ∃ q, (q = program ∨ q = Codegen.PrintParseProof.normU8Band program) ∧
+      q.wf = true ∧
+      Codegen.CCompileProof.C17Ok q = true ∧
+      (∀ d m fn args, Amcc.Logic.callAt q d m fn args = Amcc.Logic.callAt program d m fn args) ∧
+      Codegen.Parse.program2 q.hosts
+        (Codegen.Parse.headerBody (Codegen.header program))
+        (Codegen.Parse.implBody q.structs (Codegen.impl program)) = some q := by
+  first
+  | exact Codegen.FastCheck.program2_print_roundtrip_any_direct c17_wf_ok c17_safety_ok (by decide)
+  | exact Codegen.FastCheck.program2_print_roundtrip_any_norm c17_wf_ok c17_safety_ok (by decide)
+
+end Generated.${ns}
+EOF
 }
 
 check() {
@@ -72,7 +106,15 @@ check() {
       cp "$f" "$g"; placed+=("$g")
     fi
   done
-  lake build "Amcc.Generated.${mod}Specs" >/dev/null || { echo "schema-proofs: $stem: the generated Lean does not build"; exit 1; }
+  local c17f="Amcc/Generated/${mod}C17.lean"
+  local c17tmp="$tmp/${mod}C17.lean"
+  emit_c17_module "$mod" "$stem" "$c17tmp"
+  if [ -f "$c17f" ] && git ls-files --error-unmatch "$c17f" >/dev/null 2>&1; then
+    diff -q "$c17tmp" "$c17f" >/dev/null || { echo "schema-proofs: $c17f differs from what emit_c17_module writes"; exit 1; }
+  else
+    cp "$c17tmp" "$c17f"; placed+=("$c17f")
+  fi
+  lake build "Amcc.Generated.${mod}Specs" "Amcc.Generated.${mod}C17" >/dev/null || { echo "schema-proofs: $stem: the generated Lean or kernel C17/readback proofs do not build"; exit 1; }
   local ax
   ax="$(axioms_check "$mod" "$stem")" || { echo "$ax"; echo "schema-proofs: $stem: the axiom check failed"; exit 1; }
   if echo "$ax" | grep -q '^AXIOM'; then echo "$ax" | grep '^AXIOM'; echo "schema-proofs: $stem: non-standard axioms"; exit 1; fi
@@ -82,7 +124,7 @@ check() {
   nc="$(grep -c ' — not covered' "Amcc/Generated/${mod}.lean" || true)"
   # what round 1 leaves unproved: the AVL tree (`Atree`), and the xref of an element with an `Atree` index
   other="$(grep ' — not covered' "Amcc/Generated/${mod}.lean" | grep -v 'Atree' | sed 's/^\* `\([^`]*\)`.*/\1/' | tr '\n' ' ' || true)"
-  echo "schema-proofs: $stem OK — $nthm theorems, standard axioms; $cov functions covered, $nc listed as not covered${other:+ (not Atree: $other)}"
+  echo "schema-proofs: $stem OK — $nthm theorems (incl. kernel C17/readback), standard axioms; $cov functions covered, $nc listed as not covered${other:+ (not Atree: $other)}"
 }
 
 if [ ${#only[@]} -gt 0 ]; then

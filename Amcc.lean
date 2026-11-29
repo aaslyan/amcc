@@ -31,6 +31,12 @@ import Amcc.Gen.PtraryHIns
 import Amcc.Gen.CursAI
 import Amcc.Gen.CursL
 import Amcc.Gen.CursT
+-- Formal ISO C17 transfer & universal all-`.ssim` container guarantee
+import Amcc.Gen.SsimGuarantee
+import Amcc.Generated.Round1C17
+import Amcc.Generated.WideC17
+import Amcc.Generated.ManyC17
+import Amcc.Generated.ShopC17
 
 /-!
 # AMCC — a verified schema-to-C generator
