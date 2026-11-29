@@ -279,7 +279,7 @@ def poolAllocMaybe_run (t : Fin V.np) (st : GState V) : GState V × Option Nat :
 /-- Allocator-free relational specification of `poolAllocMaybe t` on `View.State`. -/
 def poolAllocMaybe_spec (t : Fin V.np) (db db' : View.State V.np V.ni) (res : Option Nat) : Prop :=
   match res with
-  | some b => db' = V.alloc db t b
+  | some b => (∀ t', b ∉ db.live t') ∧ db' = V.alloc db t b
   | none   => db' = db ∧ db.free t = []
 
 /-- Footprint of `poolAllocMaybe t` given its result handle `res`.
@@ -296,17 +296,49 @@ def poolAllocMaybe_fp (t : Fin V.np) (res : Option Nat) (sl : Slot V) : Prop :=
   | none =>
     sl = .alloc
 
-/-- Spec law: `poolAllocMaybe_run` satisfies `poolAllocMaybe_spec`. -/
-theorem poolAllocMaybe_spec_holds (t : Fin V.np) (st : GState V) :
+/-- Spec law: on any well-formed state (`GWf V st`), `poolAllocMaybe_run` satisfies
+`poolAllocMaybe_spec` including freshness (`∀ t', b ∉ st.db.live t'`). -/
+theorem poolAllocMaybe_spec_holds (t : Fin V.np) {st : GState V} (hwf : GWf V st) :
     poolAllocMaybe_spec V t st.db (poolAllocMaybe_run V t st).1.db (poolAllocMaybe_run V t st).2 := by
   unfold poolAllocMaybe_run
   cases hf : st.db.free t with
-  | cons b rest => rfl
+  | cons b rest =>
+    exact ⟨hwf.dbInv.free_not_live V (hf ▸ List.mem_cons_self ..), rfl⟩
   | nil =>
     dsimp only
     split
-    · rfl
+    · exact ⟨hwf.next_not_live V, rfl⟩
     · exact ⟨rfl, hf⟩
+
+/-- `GWf` preservation for `poolAllocMaybe_run`. -/
+theorem poolAllocMaybe_run_gWf (t : Fin V.np) {st : GState V} (hwf : GWf V st) :
+    GWf V (poolAllocMaybe_run V t st).1 := by
+  unfold poolAllocMaybe_run
+  cases hf : st.db.free t with
+  | cons b rest =>
+    refine ⟨dbInv_alloc_head V hwf.dbInv hf, fun t' r hr => ?_⟩
+    simp only [VSch.alloc] at hr
+    by_cases ht : t' = t
+    · subst ht; simp only [if_true, hf, List.tail_cons, List.mem_cons] at hr
+      rcases hr with hr | rfl | hr
+      · exact hwf.ltNext t' r (Or.inl (hf ▸ List.mem_cons_of_mem _ hr))
+      · exact hwf.ltNext t' r (Or.inl (hf ▸ List.mem_cons_self ..))
+      · exact hwf.ltNext t' r (Or.inr hr)
+    · simp only [ht, if_false] at hr; exact hwf.ltNext t' r hr
+  | nil =>
+    dsimp only
+    split
+    · refine ⟨dbInv_alloc_fresh V hwf.dbInv hf (fun t' => ⟨hwf.next_not_free V t', hwf.next_not_live V t'⟩),
+        fun t' r hr => ?_⟩
+      simp only [VSch.alloc] at hr
+      by_cases ht : t' = t
+      · subst ht; simp only [if_true, hf, List.tail_nil, List.not_mem_nil, false_or, List.mem_cons] at hr
+        rcases hr with rfl | hr
+        · exact Nat.lt_succ_self _
+        · exact Nat.lt_trans (hwf.ltNext t' r (Or.inr hr)) (Nat.lt_succ_self _)
+      · simp only [ht, if_false] at hr
+        exact Nat.lt_trans (hwf.ltNext t' r hr) (Nat.lt_succ_self _)
+    · exact ⟨hwf.dbInv, hwf.ltNext⟩
 
 /-- Helper: `V.alloc db t b` leaves every slot outside `pool t` and `OfRow b _` unchanged. -/
 private theorem alloc_sameOutside_core (t : Fin V.np) (b : Nat) (st : GState V)
@@ -418,7 +450,7 @@ theorem poolAllocMaybe_shim_callAt {q : Program} {instTy : Ty}
     ∃ m', callAt q (d + 1) m (poolAllocMaybeShimName V t) [instV] =
         .ok (m', some (encR (poolAllocMaybe_run V t st).2)) ∧
       GAbs V m' (poolAllocMaybe_run V t st).1 := by
-  obtain ⟨hAbs, hal, hah, hnx⟩ := hA
+  obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
   -- Step 1: exact `callAt p d` on AMCC's `AllocMaybe`, lifted to `q` via `ExtOf`
   have hinner : ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") [] =
       .ok (m', some (encR (poolAllocMaybe_run V t st).2)) ∧
@@ -428,7 +460,7 @@ theorem poolAllocMaybe_shim_callAt {q : Program} {instTy : Ty}
       rw [poolAllocMaybe_run_free V t st hf]
       obtain ⟨m', hc, _, hA', hal', hah', hnx'⟩ :=
         pool_allocMaybe_head_exact hN hZ hAbs hf hlkM hz d
-      exact ⟨m', hc, hA', hal'.trans hal, hah'.trans hah, hnx'.trans hnx⟩
+      exact ⟨m', hc, hA', hal'.trans hal, hah'.trans hah, hnx'.trans hnx, aryEmpty_alloc V hae⟩
     | nil =>
       cases hg : st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ with
       | true =>
@@ -438,14 +470,14 @@ theorem poolAllocMaybe_shim_callAt {q : Program} {instTy : Ty}
         obtain ⟨m', hc, _, hA', hal', hah', hnx'⟩ :=
           pool_allocMaybe_empty_grant_exact hN hZ hAbs hf hlkM hz hgm d
         rw [hnx] at hc hA' hah' hnx'
-        exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx'⟩
+        exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx', aryEmpty_alloc V hae⟩
       | false =>
         rw [poolAllocMaybe_run_empty_refuse V t st hf hg]
         have hgm : m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = false := by
           rw [hal, hah]; exact hg
         obtain ⟨m', hc, hA', hal', hah', hnx'⟩ :=
           pool_allocMaybe_empty_refuse_exact hZ hAbs hf hlkM hz hgm d
-        exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx'.trans hnx⟩
+        exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx'.trans hnx, hae⟩
   obtain ⟨m', hcP, hG'⟩ := hinner
   have hcQ : callAt q d m ((V.pool t).fn "AllocMaybe") [] =
       .ok (m', some (encR (poolAllocMaybe_run V t st).2)) :=
@@ -530,6 +562,27 @@ theorem poolDelete_spec_holds (t : Fin V.np) (st : GState V) {mb : Option Nat}
   | none => cases hpre
   | some b => rfl
 
+/-- `GWf` preservation for `poolDelete_run` under `poolDelete_pre`. -/
+theorem poolDelete_run_gWf (t : Fin V.np) {st : GState V} {mb : Option Nat}
+    (hwf : GWf V st) (hpre : poolDelete_pre V t st.db mb = true) :
+    GWf V (poolDelete_run V t st mb) := by
+  cases mb with
+  | none => cases hpre
+  | some b =>
+    simp only [poolDelete_pre, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
+    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, hun⟩ := hpre
+    refine ⟨dbInv_dealloc V hwf.dbInv hb
+      (notInAnyIxB_of_dbInv V hwf.dbInv hnot)
+      (ownedIxsEmptyB_of_dbInv V hwf.dbInv hb hown0) hun, fun t' r hr => ?_⟩
+    simp only [poolDelete_run, VSch.dealloc] at hr
+    by_cases ht : t' = t
+    · subst ht; simp only [if_true, List.mem_cons] at hr
+      rcases hr with (rfl | hr) | hr
+      · exact hwf.ltNext t' r (Or.inr hb)
+      · exact hwf.ltNext t' r (Or.inl hr)
+      · exact hwf.ltNext t' r (Or.inr (List.mem_of_mem_erase hr))
+    · simp only [ht, if_false] at hr; exact hwf.ltNext t' r hr
+
 /-- Frame law for `poolDelete`: only `pool t` changes; every other pool, all
 fields, all indexes, all arrays, `alloc` (`ah`/`next`), and `oracle` (`al`) are preserved. -/
 theorem poolDelete_frame (t : Fin V.np) (st : GState V) (mb : Option Nat) :
@@ -589,9 +642,10 @@ theorem poolDelete_shim_callAt {q : Program} {instTy : Ty}
   cases mb with
   | none => cases hpre
   | some b =>
-    obtain ⟨hAbs, hal, hah, hnx⟩ := hA
+    have hwf := gAbs_gWf hA
+    obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
     simp only [poolDelete_pre, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, _⟩ := hpre
+    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, hun⟩ := hpre
     obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
       pool_delete_exact hN hZ hAbs hflat hn hz hb
         (notInAnyIxB_sound V hAbs hnot)
@@ -599,7 +653,7 @@ theorem poolDelete_shim_callAt {q : Program} {instTy : Ty}
         hlkU hlkD hxs hvs d
     have hcQ := callAt_extOf hE hcP
     exact ⟨m', poolDelete_shim_wrap V hlkS hcQ,
-      hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx⟩
+      hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx, aryEmpty_dealloc V hwf.dbInv hb hun⟩
 
 /-- **`Iface`-shaped theorem for `poolDelete` (without `Unxref`)**:
 for pools whose element struct has no xrefs. -/
@@ -616,9 +670,10 @@ theorem poolDelete_noUnxref_shim_callAt {q : Program} {instTy : Ty}
   cases mb with
   | none => cases hpre
   | some b =>
-    obtain ⟨hAbs, hal, hah, hnx⟩ := hA
+    have hwf := gAbs_gWf hA
+    obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
     simp only [poolDelete_pre, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, _⟩ := hpre
+    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, hun⟩ := hpre
     obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
       pool_delete_noUnxref_exact hN hZ hAbs hflat hn hz hb
         (notInAnyIxB_sound V hAbs hnot)
@@ -626,7 +681,7 @@ theorem poolDelete_noUnxref_shim_callAt {q : Program} {instTy : Ty}
         hlkD d
     have hcQ := callAt_extOf hE hcP
     exact ⟨m', poolDelete_shim_wrap V hlkS hcQ,
-      hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx⟩
+      hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx, aryEmpty_dealloc V hwf.dbInv hb hun⟩
 
 end PoolDelete
 
@@ -928,7 +983,7 @@ theorem fieldGet_shim_callAt {q : Program} {instTy : Ty}
     (hpre : fieldGet_pre V tgt f ft st.db arg = true) (d : Nat) :
     callAt q d m (fieldGetShimName V tgt f) (instV :: tgtArgs V tgt arg) =
       .ok (m, some (fieldGet_run V tgt f ft st arg).toAbi) := by
-  obtain ⟨⟨F, hAF⟩, -, -, -⟩ := hA
+  obtain ⟨⟨F, hAF⟩, -, -, -, -⟩ := hA
   simp only [fieldGet_pre, Bool.and_eq_true] at hpre
   obtain ⟨⟨hhas, hlive⟩, hdecSome⟩ := hpre
   cases ho : tgtObj V tgt arg with
@@ -1048,6 +1103,18 @@ theorem fieldSet_spec_holds (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
     | some b =>
       exact ⟨.row b, v, rfl, hv, by simp [fieldSet_run, tgtObj, hv]⟩
 
+/-- `GWf` preservation for `fieldSet_run`. -/
+theorem fieldSet_run_gWf (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
+    {st : GState V} (hwf : GWf V st) (arg : Option Nat) (fv : FVal) :
+    GWf V (fieldSet_run V tgt f ft st arg fv) := by
+  unfold fieldSet_run
+  cases tgtObj V tgt arg with
+  | none => exact hwf
+  | some o =>
+    cases encFieldVal ft fv with
+    | none => exact hwf
+    | some v => exact ⟨dbInv_setVal V hwf.dbInv o f v, hwf.ltNext⟩
+
 /-- Frame law for `fieldSet`: only `val o f` changes. -/
 theorem fieldSet_frame (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
     (st : GState V) (arg : Option Nat) (fv : FVal) :
@@ -1107,7 +1174,7 @@ theorem fieldSet_shim_callAt {q : Program} {instTy : Ty}
     ∃ m', callAt q d m (fieldSetShimName V tgt f) (instV :: tgtArgs V tgt arg ++ [fv.toAbi]) =
         .ok (m', none) ∧
       GAbs V m' (fieldSet_run V tgt f ft st arg fv) := by
-  obtain ⟨⟨F, hAF⟩, hal, hah, hnx⟩ := hA
+  obtain ⟨⟨F, hAF⟩, hal, hah, hnx, hae⟩ := hA
   simp only [fieldSet_pre, Bool.and_eq_true] at hpre
   obtain ⟨⟨⟨hhas, hlive⟩, hfits⟩, hwkB⟩ := hpre
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (encFieldVal_of_fitsFTB V hfits)
@@ -1165,7 +1232,7 @@ theorem fieldSet_shim_callAt {q : Program} {instTy : Ty}
   obtain ⟨loc, hfr, hvLoc, hrow⟩ := hfr
   have hevRhs := eval_fieldSetRhs V (m := m) hvLoc hv
   refine ⟨wrP m o.path f v, ?_, ⟨F, hAF'⟩, (wrP_al m o.path f v).trans hal,
-    (wrP_ah m o.path f v).trans hah, (wrP_next m o.path f v).trans hnx⟩
+    (wrP_ah m o.path f v).trans hah, (wrP_next m o.path f v).trans hnx, aryEmpty_setVal V hae o f v⟩
   simp only [callAt, hlkS, hfr, bind, Except.bind]
   have hbody : (fieldSetShim V instTy tgt f ft).body = .assign (tgtLVal V tgt f) (fieldSetRhs V ft) := rfl
   rw [hbody]

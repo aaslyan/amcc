@@ -28,7 +28,7 @@ namespace Amcc.View.GStore
 open CSubset Amcc.Logic Amcc.Gen Amcc.View
 open Amcc.Gen.Tpool (rowP)
 
-/-! ## 1. State and coupling -/
+/-! ## 1. State, coupling, and well-formedness (`GState`, `GAbs`, `DbInv`, `GWf`) -/
 
 /-- Generic store state for any AMCC schema view `V`: the pure abstract
 database plus the allocator oracle, history, and fresh-block counter. -/
@@ -38,10 +38,72 @@ structure GState {p : Program} (V : VSch p) where
   ah   : List CSubset.AllocEv
   next : Nat
 
-/-- Coupling invariant: memory `m` represents `st.db` and has the exact
-allocator state recorded in `st`. -/
+/-- No array state lives on a non-owner: for every `(c, o)` not owned by any
+live owner of `c` in `V.tarys`, `ary = []`, `ablk = none`, and `amax = 0`. -/
+def AryEmpty {p : Program} (V : VSch p) (db : View.State V.np V.ni) : Prop :=
+  ∀ c o, (∀ w, (c, w) ∈ V.tarys → ¬ V.OwnerK db w o) →
+    db.ary c o = [] ∧ db.ablk c o = none ∧ db.amax c o = 0
+
+/-- Coupling invariant: memory `m` represents `st.db`, agrees with `(st.al, st.ah, st.next)`,
+and carries no array state on non-owners. -/
 def GAbs {p : Program} (V : VSch p) (m : Mem) (st : GState V) : Prop :=
-  V.Abs m st.db ∧ m.al = st.al ∧ m.ah = st.ah ∧ m.next = st.next
+  V.Abs m st.db ∧ m.al = st.al ∧ m.ah = st.ah ∧ m.next = st.next ∧ AryEmpty V st.db
+
+/-- Pure view-level database invariant (no memory, no allocator state):
+* free lists and live lists are duplicate-free, mutually disjoint, and apart across pools;
+* every index row is live in its element pool, appears in at most one owner's list per index,
+  and non-owners hold empty lists;
+* non-owners hold empty array state, unallocated arrays are empty with `amax = 0`,
+  allocated arrays have `0 < amax`, and `ary.length ≤ amax`. -/
+structure DbInv {p : Program} (V : VSch p) (db : View.State V.np V.ni) : Prop where
+  nodup    : ((List.finRange V.np).flatMap fun t => db.free t ++ db.live t).Nodup
+  ixLive   : ∀ k o b, b ∈ db.ix k o → b ∈ db.live (V.elem k)
+  ixUniq   : ∀ k o o' b, b ∈ db.ix k o → b ∈ db.ix k o' → o = o'
+  ixEmpty  : ∀ k o, ¬ V.Owner db k o → db.ix k o = []
+  aryEmpty : AryEmpty V db
+  aryNoBlk : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → db.ablk c o = none →
+               db.ary c o = [] ∧ db.amax c o = 0
+  aryPos   : ∀ c w, (c, w) ∈ V.tarys → ∀ o b, V.OwnerK db w o → db.ablk c o = some b → 0 < db.amax c o
+  aryLe    : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → (db.ary c o).length ≤ db.amax c o
+
+/-- Store-level well-formedness: `DbInv V st.db` plus every free or live row id
+is strictly below `st.next`. -/
+structure GWf {p : Program} (V : VSch p) (st : GState V) : Prop where
+  dbInv  : DbInv V st.db
+  ltNext : ∀ t b, b ∈ st.db.free t ∨ b ∈ st.db.live t → b < st.next
+
+/-- Well-formed generic store state (the state type used to instantiate `VLang.Store`). -/
+abbrev WfState {p : Program} (V : VSch p) := { st : GState V // GWf V st }
+
+/-- View projection of a well-formed store state. -/
+def WfState.view {p : Program} {V : VSch p} (s : WfState V) : View.State V.np V.ni := s.1.db
+
+/-- Every well-formed store state exposes `DbInv V (view s)` unconditionally. -/
+theorem WfState.dbInv {p : Program} {V : VSch p} (s : WfState V) : DbInv V s.view := s.2.dbInv
+
+/-- Coupling implies store well-formedness. -/
+theorem gAbs_gWf {p : Program} {V : VSch p} {m : Mem} {st : GState V}
+    (hA : GAbs V m st) : GWf V st := by
+  obtain ⟨⟨F, hAF⟩, -, -, hnx, hae⟩ := hA
+  have hnd : ((List.finRange V.np).flatMap fun t => st.db.free t ++ st.db.live t).Nodup := by
+    have h := hAF.nodup
+    have hfun : (fun t => F t ++ st.db.live t) = (fun t => st.db.free t ++ st.db.live t) := by
+      funext t; rw [hAF.freeN t]
+    rwa [hfun] at h
+  refine ⟨⟨hnd, hAF.live, hAF.uniq, hAF.empty, hae, ?_, hAF.apos, ?_⟩, ?_⟩
+  · intro c w hcw o ho hnone
+    have hr := hAF.ary c w hcw o ho
+    have hmx0 : st.db.amax c o = 0 := hr.none hnone
+    have hle := hr.le
+    rw [hmx0] at hle
+    exact ⟨List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero hle), hmx0⟩
+  · intro c w hcw o ho
+    exact (hAF.ary c w hcw o ho).le
+  · intro t b hb
+    rw [← hnx]
+    have hmem : b ∈ F t ++ st.db.live t := by
+      rw [hAF.freeN t, List.mem_append]; exact hb
+    exact (hAF.pool t).lt b hmem
 
 /-! ## 2. Footprint abstraction (`Slot`, `SlotVal`, `read`, `SameOutside`) -/
 
@@ -589,6 +651,517 @@ theorem inIxB_iff_exists {db : View.State V.np V.ni} {k : Fin V.ni} {b : Nat} :
     inIxB V db k b = true ↔ ∃ o, V.Owner db k o ∧ b ∈ db.ix k o := by
   simp only [inIxB, List.any_eq_true, List.contains_eq_mem, decide_eq_true_eq,
     mem_ownersOf_ix_iff]
+
+/-! ## 4. Pure `DbInv` / `GWf` derived facts and preservation lemmas -/
+
+theorem DbInv.free_not_live {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hf : b ∈ db.free t) : ∀ t', b ∉ db.live t' :=
+  fun _ hl => V.live_not_free h.nodup hl hf
+
+theorem DbInv.live_apart {db : View.State V.np V.ni} (h : DbInv V db)
+    {t t' : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (hb' : b ∈ db.live t') : t = t' :=
+  V.live_apart h.nodup hb hb'
+
+theorem DbInv.live_nodup {db : View.State V.np V.ni} (h : DbInv V db) (t : Fin V.np) :
+    (db.live t).Nodup :=
+  (List.nodup_append.mp (nodup_of_flatMap (f := fun t => db.free t ++ db.live t)
+    (List.mem_finRange t) h.nodup)).2.1
+
+theorem DbInv.free_nodup {db : View.State V.np V.ni} (h : DbInv V db) (t : Fin V.np) :
+    (db.free t).Nodup :=
+  (List.nodup_append.mp (nodup_of_flatMap (f := fun t => db.free t ++ db.live t)
+    (List.mem_finRange t) h.nodup)).1
+
+theorem GWf.next_not_live {st : GState V} (h : GWf V st) : ∀ t', st.next ∉ st.db.live t' :=
+  fun t' hl => Nat.lt_irrefl _ (h.ltNext t' st.next (Or.inr hl))
+
+theorem GWf.next_not_free {st : GState V} (h : GWf V st) : ∀ t', st.next ∉ st.db.free t' :=
+  fun t' hf => Nat.lt_irrefl _ (h.ltNext t' st.next (Or.inl hf))
+
+theorem notInIxB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {k : Fin V.ni} {b : Nat} (hb : notInIxB V db k b = true) : ∀ o, b ∉ db.ix k o := by
+  intro o
+  by_cases ho : V.Owner db k o
+  · have hmem : o ∈ ownersOf V db (V.own k) := (mem_ownersOf_ix_iff V db k o).mpr ho
+    simp only [notInIxB, List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem,
+      decide_eq_false_iff_not] at hb
+    exact hb o hmem
+  · rw [h.ixEmpty k o ho]; simp
+
+theorem notInAnyIxB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {b : Nat} (hb : notInAnyIxB V db b = true) : ∀ k o, b ∉ db.ix k o := by
+  simp only [notInAnyIxB, List.all_eq_true, List.mem_finRange, forall_const] at hb
+  intro k; exact notInIxB_of_dbInv V h (hb k)
+
+theorem ownedObjsOfRow_iff_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (w : Own V.np) (o : Obj) :
+    o ∈ ownedObjsOfRow V t b w ↔ V.OwnerK db w o ∧ OfRow b o := by
+  cases w with
+  | root =>
+    simp only [ownedObjsOfRow, VSch.OwnerK, List.not_mem_nil, false_iff]
+    rintro ⟨rfl, hof⟩; exact hof
+  | rows t' =>
+    simp only [ownedObjsOfRow, VSch.OwnerK]
+    constructor
+    · intro hm
+      split at hm
+      · rename_i heq; have ht : t' = t := eq_of_beq heq; subst ht
+        simp only [List.mem_singleton] at hm; subst hm; exact ⟨⟨b, hb, rfl⟩, rfl⟩
+      · simp at hm
+    · rintro ⟨⟨b', hb', rfl⟩, hof⟩
+      have hbb : b' = b := hof; subst hbb
+      have ht : t' = t := DbInv.live_apart V h hb' hb; subst ht
+      simp
+  | inl t' f n =>
+    simp only [ownedObjsOfRow, VSch.OwnerK]
+    constructor
+    · intro hm
+      split at hm
+      · rename_i heq; have ht : t' = t := eq_of_beq heq; subst ht
+        simp only [List.mem_map, List.mem_range] at hm
+        obtain ⟨i, hi, rfl⟩ := hm; exact ⟨⟨b, hb, i, hi, rfl⟩, rfl⟩
+      · simp at hm
+    · rintro ⟨⟨b', hb', i, hi, rfl⟩, hof⟩
+      have hbb : b' = b := hof; subst hbb
+      have ht : t' = t := DbInv.live_apart V h hb' hb; subst ht
+      simp only [beq_self_eq_true, if_true, List.mem_map, List.mem_range]
+      exact ⟨i, hi, rfl⟩
+
+theorem ownedIxsEmptyB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (he : ownedIxsEmptyB V db t b = true) :
+    ∀ k o, OfRow b o → db.ix k o = [] := by
+  simp only [ownedIxsEmptyB, List.all_eq_true, List.mem_finRange, forall_const,
+    List.isEmpty_iff] at he
+  intro k o hof
+  by_cases ho : V.Owner db k o
+  · exact he k o ((ownedObjsOfRow_iff_of_dbInv V h hb (V.own k) o).mpr
+      ⟨(owner_eq_ownerK V db k o).mp ho, hof⟩)
+  · exact h.ixEmpty k o ho
+
+theorem ownedTarysUnallocB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (he : ownedTarysUnallocB V db t b = true) :
+    ∀ c w o, (c, w) ∈ V.tarys → V.OwnerK db w o → OfRow b o → db.ablk c o = none := by
+  simp only [ownedTarysUnallocB, List.all_eq_true, Option.isNone_iff_eq_none] at he
+  intro c w o hcw ho hof
+  exact he (c, w) hcw o ((ownedObjsOfRow_iff_of_dbInv V h hb w o).mpr ⟨ho, hof⟩)
+
+theorem ownerOfRow_eq_some_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {k : Fin V.ni} {o : Obj} {b : Nat} (hb : b ∈ db.ix k o) :
+    ownerOfRow V db k b = some o := by
+  have ho : V.Owner db k o := Classical.byContradiction fun hno => by
+    rw [h.ixEmpty k o hno] at hb; cases hb
+  have hmem : o ∈ ownersOf V db (V.own k) := (mem_ownersOf_ix_iff V db k o).mpr ho
+  cases hf : ownerOfRow V db k b with
+  | none =>
+    simp only [ownerOfRow, List.find?_eq_none, List.contains_eq_mem, decide_eq_true_eq] at hf
+    exact absurd hb (hf o hmem)
+  | some o' =>
+    have hpred := List.find?_some hf
+    simp only [List.contains_eq_mem, decide_eq_true_eq] at hpred
+    rw [h.ixUniq k o' o b hpred hb]
+
+/-! ### `AryEmpty` and `DbInv` preservation across all view state transitions -/
+
+private theorem ownerK_alloc_of_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+    {w : Own V.np} {o : Obj} (hno : ¬ OfRow b o) :
+    V.OwnerK (V.alloc db t b) w o ↔ V.OwnerK db w o := by
+  cases w with
+  | root => rfl
+  | rows t' =>
+    simp only [VSch.OwnerK, VSch.alloc]
+    by_cases ht : t' = t
+    · subst ht; simp only [if_true, List.mem_cons]
+      constructor
+      · rintro ⟨b', rfl | hb', rfl⟩
+        · exact absurd rfl hno
+        · exact ⟨b', hb', rfl⟩
+      · rintro ⟨b', hb', rfl⟩; exact ⟨b', Or.inr hb', rfl⟩
+    · simp [ht]
+  | inl t' f n =>
+    simp only [VSch.OwnerK, VSch.alloc]
+    by_cases ht : t' = t
+    · subst ht; simp only [if_true, List.mem_cons]
+      constructor
+      · rintro ⟨b', rfl | hb', i, hi, rfl⟩
+        · exact absurd rfl hno
+        · exact ⟨b', hb', i, hi, rfl⟩
+      · rintro ⟨b', hb', i, hi, rfl⟩; exact ⟨b', Or.inr hb', i, hi, rfl⟩
+    · simp [ht]
+
+private theorem ownerK_alloc_imp {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+    {w : Own V.np} {o : Obj} (ho : V.OwnerK db w o) :
+    V.OwnerK (V.alloc db t b) w o := by
+  cases w with
+  | root => exact ho
+  | rows t' =>
+    obtain ⟨b', hb', rfl⟩ := ho
+    refine ⟨b', ?_, rfl⟩
+    simp only [VSch.alloc]
+    by_cases ht : t' = t
+    · subst ht; simp [hb']
+    · simp [ht, hb']
+  | inl t' f n =>
+    obtain ⟨b', hb', i, hi, rfl⟩ := ho
+    refine ⟨b', ?_, i, hi, rfl⟩
+    simp only [VSch.alloc]
+    by_cases ht : t' = t
+    · subst ht; simp [hb']
+    · simp [ht, hb']
+
+private theorem alloc_ary_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+    {c : FieldCtx} {o : Obj} (hof : OfRow b o) :
+    (V.alloc db t b).ary c o = [] ∧ (V.alloc db t b).ablk c o = none ∧ (V.alloc db t b).amax c o = 0 := by
+  cases o with
+  | row b' =>
+    have hbb : b' = b := hof; subst hbb; simp [VSch.alloc]
+  | inl r a i =>
+    cases r with
+    | blk b' => have hbb : b' = b := hof; subst hbb; simp [VSch.alloc]
+    | glob _ | ro _ => cases hof
+  | glob _ | elem _ _ => cases hof
+
+private theorem alloc_ary_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+    {c : FieldCtx} {o : Obj} (hno : ¬ OfRow b o) :
+    (V.alloc db t b).ary c o = db.ary c o ∧
+    (V.alloc db t b).ablk c o = db.ablk c o ∧
+    (V.alloc db t b).amax c o = db.amax c o := by
+  cases o with
+  | row b' =>
+    have hne : b' ≠ b := hno; simp [VSch.alloc, hne]
+  | inl r a i =>
+    cases r with
+    | blk b' => have hne : b' ≠ b := hno; simp [VSch.alloc, hne]
+    | glob _ | ro _ => exact ⟨rfl, rfl, rfl⟩
+  | glob _ | elem _ _ => exact ⟨rfl, rfl, rfl⟩
+
+theorem aryEmpty_alloc {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+    (h : AryEmpty V db) : AryEmpty V (V.alloc db t b) := by
+  intro c o hno
+  by_cases hof : OfRow b o
+  · exact alloc_ary_ofRow V hof
+  · rw [(alloc_ary_not_ofRow V hof).1, (alloc_ary_not_ofRow V hof).2.1, (alloc_ary_not_ofRow V hof).2.2]
+    exact h c o fun w hcw ho => hno w hcw (ownerK_alloc_imp V ho)
+
+private theorem ownerK_dealloc_imp {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+    {w : Own V.np} {o : Obj} (ho : V.OwnerK (V.dealloc db t b) w o) :
+    V.OwnerK db w o := by
+  cases w with
+  | root => exact ho
+  | rows t' =>
+    obtain ⟨b', hb', rfl⟩ := ho
+    simp only [VSch.dealloc] at hb'
+    refine ⟨b', ?_, rfl⟩
+    by_cases ht : t' = t
+    · subst ht; simp only [if_true] at hb'; exact List.mem_of_mem_erase hb'
+    · simpa [ht] using hb'
+  | inl t' f n =>
+    obtain ⟨b', hb', i, hi, rfl⟩ := ho
+    simp only [VSch.dealloc] at hb'
+    refine ⟨b', ?_, i, hi, rfl⟩
+    by_cases ht : t' = t
+    · subst ht; simp only [if_true] at hb'; exact List.mem_of_mem_erase hb'
+    · simpa [ht] using hb'
+
+private theorem ownerK_dealloc_of_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+    {w : Own V.np} {o : Obj} (hno : ¬ OfRow b o) :
+    V.OwnerK (V.dealloc db t b) w o ↔ V.OwnerK db w o := by
+  refine ⟨ownerK_dealloc_imp V, fun ho => ?_⟩
+  cases w with
+  | root => exact ho
+  | rows t' =>
+    obtain ⟨b', hb', rfl⟩ := ho
+    have hne : b' ≠ b := hno
+    refine ⟨b', ?_, rfl⟩
+    simp only [VSch.dealloc]
+    by_cases ht : t' = t
+    · subst ht; simp [List.mem_erase_of_ne hne, hb']
+    · simp [ht, hb']
+  | inl t' f n =>
+    obtain ⟨b', hb', i, hi, rfl⟩ := ho
+    have hne : b' ≠ b := hno
+    refine ⟨b', ?_, i, hi, rfl⟩
+    simp only [VSch.dealloc]
+    by_cases ht : t' = t
+    · subst ht; simp [List.mem_erase_of_ne hne, hb']
+    · simp [ht, hb']
+
+theorem aryEmpty_dealloc {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t)
+    (hun : ownedTarysUnallocB V db t b = true) :
+    AryEmpty V (V.dealloc db t b) := by
+  intro c o hno
+  by_cases hall : ∀ w, (c, w) ∈ V.tarys → ¬ V.OwnerK db w o
+  · exact h.aryEmpty c o hall
+  · have hex : ∃ w, (c, w) ∈ V.tarys ∧ V.OwnerK db w o :=
+      Classical.byContradiction fun hne => hall fun w hcw ho => hne ⟨w, hcw, ho⟩
+    obtain ⟨w, hcw, ho⟩ := hex
+    have hof : OfRow b o := Classical.byContradiction fun hnot =>
+      hno w hcw ((ownerK_dealloc_of_not_ofRow V hnot).mpr ho)
+    have hnone : db.ablk c o = none := ownedTarysUnallocB_of_dbInv V h hb hun c w o hcw ho hof
+    have ⟨hary0, hmax0⟩ := h.aryNoBlk c w hcw o ho hnone
+    exact ⟨hary0, hnone, hmax0⟩
+
+theorem aryEmpty_setVal {db : View.State V.np V.ni} (h : AryEmpty V db)
+    (o : Obj) (f : Ident) (v : Value) : AryEmpty V (db.setVal o f v) := h
+
+theorem aryEmpty_tupd {db : View.State V.np V.ni} {c : FieldCtx} {w : Own V.np} {o : Obj}
+    (hcw : (c, w) ∈ V.tarys) (ho : V.OwnerK db w o) (h : AryEmpty V db)
+    (es : List Tary.Row) (B : Option Nat) (mx : Nat) :
+    AryEmpty V (V.tupd db c o es B mx) := by
+  intro c' o' hno
+  have hne : ¬ (c' = c ∧ o' = o) := by
+    rintro ⟨rfl, rfl⟩; exact hno w hcw ho
+  simp only [VSch.tupd, hne, if_false]
+  exact h c' o' hno
+
+theorem aryEmpty_tset {db : View.State V.np V.ni} {c : FieldCtx} {w : Own V.np} {o : Obj}
+    (hcw : (c, w) ∈ V.tarys) (ho : V.OwnerK db w o) (h : AryEmpty V db)
+    (i : Nat) (f : Ident) (v : Value) :
+    AryEmpty V (V.tset db c o i f v) := by
+  intro c' o' hno
+  have hne : ¬ (c' = c ∧ o' = o) := by
+    rintro ⟨rfl, rfl⟩; exact hno w hcw ho
+  simp only [VSch.tset, hne, if_false]
+  exact h c' o' hno
+
+theorem aryEmpty_setIx {db : View.State V.np V.ni} (h : AryEmpty V db)
+    (k : Fin V.ni) (o : Obj) (xs : List Nat) : AryEmpty V (db.setIx k o xs) := h
+
+private theorem flatMap_perm_of_pointwise {α β : Type} {f g : α → List β} :
+    ∀ (l : List α), (∀ x ∈ l, (f x).Perm (g x)) → (l.flatMap f).Perm (l.flatMap g)
+  | [], _ => .refl []
+  | a :: rest, h =>
+    (h a (by simp)).append (flatMap_perm_of_pointwise rest fun x hx => h x (by simp [hx]))
+
+private theorem dbInv_alloc_common {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat}
+    (hnd' : ((List.finRange V.np).flatMap fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t').Nodup) :
+    DbInv V (V.alloc db t b) := by
+  refine ⟨hnd', ?_, h.ixUniq, ?_, aryEmpty_alloc V h.aryEmpty, ?_, ?_, ?_⟩
+  · intro k o r hr
+    have hrl := h.ixLive k o r hr
+    simp only [VSch.alloc]
+    by_cases ht : V.elem k = t
+    · rw [ht, if_pos rfl]; exact List.mem_cons_of_mem _ (ht ▸ hrl)
+    · rw [if_neg ht]; exact hrl
+  · intro k o hno
+    exact h.ixEmpty k o fun ho => hno ((owner_eq_ownerK V _ k o).mpr (ownerK_alloc_imp V ((owner_eq_ownerK V db k o).mp ho)))
+  · intro c w hcw o ho hnone
+    by_cases hof : OfRow b o
+    · exact ⟨(alloc_ary_ofRow V hof).1, (alloc_ary_ofRow V hof).2.2⟩
+    · have ho0 := (ownerK_alloc_of_not_ofRow V hof).mp ho
+      rw [(alloc_ary_not_ofRow V hof).1, (alloc_ary_not_ofRow V hof).2.2]
+      rw [(alloc_ary_not_ofRow V hof).2.1] at hnone
+      exact h.aryNoBlk c w hcw o ho0 hnone
+  · intro c w hcw o ob ho hsome
+    by_cases hof : OfRow b o
+    · rw [(alloc_ary_ofRow V hof).2.1] at hsome; cases hsome
+    · have ho0 := (ownerK_alloc_of_not_ofRow V hof).mp ho
+      rw [(alloc_ary_not_ofRow V hof).2.2]
+      rw [(alloc_ary_not_ofRow V hof).2.1] at hsome
+      exact h.aryPos c w hcw o ob ho0 hsome
+  · intro c w hcw o ho
+    by_cases hof : OfRow b o
+    · rw [(alloc_ary_ofRow V hof).1, (alloc_ary_ofRow V hof).2.2]; exact Nat.le_refl 0
+    · have ho0 := (ownerK_alloc_of_not_ofRow V hof).mp ho
+      rw [(alloc_ary_not_ofRow V hof).1, (alloc_ary_not_ofRow V hof).2.2]
+      exact h.aryLe c w hcw o ho0
+
+/-- `DbInv` preservation when popping the head `b` of `db.free t`. -/
+theorem dbInv_alloc_head {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} {rest : List Nat} (hf : db.free t = b :: rest) :
+    DbInv V (V.alloc db t b) := by
+  refine dbInv_alloc_common V h ?_
+  have hperm : ((List.finRange V.np).flatMap fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t').Perm
+      ((List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
+    refine flatMap_perm_of_pointwise (List.finRange V.np) fun t' _ => ?_
+    simp only [VSch.alloc]
+    by_cases ht : t' = t
+    · subst ht; simp only [if_true, hf, List.tail_cons]
+      exact List.perm_middle
+    · simp [ht]
+  exact hperm.nodup_iff.mpr h.nodup
+
+/-- `DbInv` preservation when allocating a fresh row `b` (not in any `free t' ++ live t'`). -/
+theorem dbInv_alloc_fresh {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hf : db.free t = [])
+    (hfresh : ∀ t', b ∉ db.free t' ∧ b ∉ db.live t') :
+    DbInv V (V.alloc db t b) := by
+  refine dbInv_alloc_common V h ?_
+  have hperm : ((List.finRange V.np).flatMap fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t').Perm
+      (b :: (List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
+    have hstep : (fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t') =
+        (fun t' => if t' = t then b :: (db.free t' ++ db.live t') else db.free t' ++ db.live t') := by
+      funext t'
+      simp only [VSch.alloc]
+      by_cases ht : t' = t
+      · subst ht; simp [hf]
+      · simp [ht]
+    rw [hstep]
+    exact flatMap_insert_perm (finRange_nodup V.np) (List.mem_finRange t)
+  rw [hperm.nodup_iff, List.nodup_cons]
+  refine ⟨?_, h.nodup⟩
+  simp only [List.mem_flatMap, List.mem_finRange, true_and, List.mem_append, not_exists]
+  intro t' hmem
+  exact hmem.elim (hfresh t').1 (hfresh t').2
+
+/-- `DbInv` preservation for `V.dealloc` under `poolDelete` preconditions. -/
+theorem dbInv_dealloc {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t)
+    (hout : ∀ k o, b ∉ db.ix k o)
+    (hown0 : ∀ k o, OfRow b o → db.ix k o = [])
+    (hun : ownedTarysUnallocB V db t b = true) :
+    DbInv V (V.dealloc db t b) := by
+  have hnd' : ((List.finRange V.np).flatMap fun t' => (V.dealloc db t b).free t' ++ (V.dealloc db t b).live t').Nodup := by
+    have hperm : ((List.finRange V.np).flatMap fun t' => (V.dealloc db t b).free t' ++ (V.dealloc db t b).live t').Perm
+        ((List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
+      refine flatMap_perm_of_pointwise (List.finRange V.np) fun t' _ => ?_
+      simp only [VSch.dealloc]
+      by_cases ht : t' = t
+      · subst ht; simp only [if_true]
+        have h1 : (b :: db.free t' ++ (db.live t').erase b).Perm (db.free t' ++ b :: (db.live t').erase b) :=
+          List.perm_middle.symm
+        exact h1.trans ((List.Perm.refl _).append (List.perm_cons_erase hb).symm)
+      · simp [ht]
+    exact hperm.nodup_iff.mpr h.nodup
+  refine ⟨hnd', ?_, h.ixUniq, ?_, aryEmpty_dealloc V h hb hun, ?_, ?_, ?_⟩
+  · intro k o r hr
+    have hrl := h.ixLive k o r hr
+    have hne : r ≠ b := fun e => hout k o (e ▸ hr)
+    simp only [VSch.dealloc]
+    by_cases ht : V.elem k = t
+    · rw [ht, if_pos rfl]; exact (List.mem_erase_of_ne hne).mpr (ht ▸ hrl)
+    · rw [if_neg ht]; exact hrl
+  · intro k o hno
+    by_cases hof : OfRow b o
+    · exact hown0 k o hof
+    · exact h.ixEmpty k o fun ho => hno ((owner_eq_ownerK V _ k o).mpr
+        ((ownerK_dealloc_of_not_ofRow V hof).mpr ((owner_eq_ownerK V db k o).mp ho)))
+  · intro c w hcw o ho hnone
+    exact h.aryNoBlk c w hcw o (ownerK_dealloc_imp V ho) hnone
+  · intro c w hcw o ob ho hsome
+    exact h.aryPos c w hcw o ob (ownerK_dealloc_imp V ho) hsome
+  · intro c w hcw o ho
+    exact h.aryLe c w hcw o (ownerK_dealloc_imp V ho)
+
+/-- `DbInv` preservation for `State.setVal` (only `val` changes). -/
+theorem dbInv_setVal {db : View.State V.np V.ni} (h : DbInv V db)
+    (o : Obj) (f : Ident) (v : Value) : DbInv V (db.setVal o f v) :=
+  ⟨h.nodup, h.ixLive, h.ixUniq, h.ixEmpty, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+
+/-- `DbInv` preservation for `V.tupd` at a live owner `(c, w) ∈ V.tarys`. -/
+theorem dbInv_tupd {db : View.State V.np V.ni} (h : DbInv V db)
+    {c : FieldCtx} {w : Own V.np} {o : Obj} (hcw : (c, w) ∈ V.tarys) (ho : V.OwnerK db w o)
+    {es : List Tary.Row} {B : Option Nat} {mx : Nat}
+    (hnone : B = none → es = [] ∧ mx = 0)
+    (hpos : ∀ b, B = some b → 0 < mx)
+    (hle : es.length ≤ mx) :
+    DbInv V (V.tupd db c o es B mx) := by
+  refine ⟨h.nodup, h.ixLive, h.ixUniq, h.ixEmpty, aryEmpty_tupd V hcw ho h.aryEmpty es B mx, ?_, ?_, ?_⟩
+  · intro c' w' hcw' o' ho' hn'
+    by_cases heq : c' = c ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq
+      simp only [VSch.tupd, and_self, if_true] at hn' ⊢
+      exact hnone hn'
+    · simp only [VSch.tupd, heq, if_false] at hn' ⊢
+      exact h.aryNoBlk c' w' hcw' o' ho' hn'
+  · intro c' w' hcw' o' ob ho' hs'
+    by_cases heq : c' = c ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq
+      simp only [VSch.tupd, and_self, if_true] at hs' ⊢
+      exact hpos ob hs'
+    · simp only [VSch.tupd, heq, if_false] at hs' ⊢
+      exact h.aryPos c' w' hcw' o' ob ho' hs'
+  · intro c' w' hcw' o' ho'
+    by_cases heq : c' = c ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq
+      simp only [VSch.tupd, and_self, if_true]
+      exact hle
+    · simp only [VSch.tupd, heq, if_false]
+      exact h.aryLe c' w' hcw' o' ho'
+
+/-- `DbInv` preservation for `V.tset` at a live owner `(c, w) ∈ V.tarys` and valid index `i < (db.ary c o).length`. -/
+theorem dbInv_tset {db : View.State V.np V.ni} (h : DbInv V db)
+    {c : FieldCtx} {w : Own V.np} {o : Obj} (hcw : (c, w) ∈ V.tarys) (ho : V.OwnerK db w o)
+    {i : Nat} (hi : i < (db.ary c o).length) (f : Ident) (v : Value) :
+    DbInv V (V.tset db c o i f v) := by
+  refine ⟨h.nodup, h.ixLive, h.ixUniq, h.ixEmpty, aryEmpty_tset V hcw ho h.aryEmpty i f v, ?_, ?_, ?_⟩
+  · intro c' w' hcw' o' ho' hn'
+    by_cases heq : c' = c ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq
+      have ⟨hary0, _⟩ := h.aryNoBlk c' w' hcw' o' ho' hn'
+      rw [hary0] at hi; simp at hi
+    · simp only [VSch.tset, heq, if_false]
+      exact h.aryNoBlk c' w' hcw' o' ho' hn'
+  · exact h.aryPos
+  · intro c' w' hcw' o' ho'
+    by_cases heq : c' = c ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq
+      simp only [VSch.tset, and_self, if_true, List.length_set]
+      exact h.aryLe c' w' hcw' o' ho'
+    · simp only [VSch.tset, heq, if_false]
+      exact h.aryLe c' w' hcw' o' ho'
+
+/-- `DbInv` preservation for `State.setIx` on insert at live owner `o` of live row `b` outside index `k`. -/
+theorem dbInv_setIx_insert {db : View.State V.np V.ni} (h : DbInv V db)
+    {k : Fin V.ni} {o : Obj} {b : Nat}
+    (ho : V.Owner db k o) (hb : b ∈ db.live (V.elem k)) (hout : ∀ o', b ∉ db.ix k o') :
+    DbInv V (db.setIx k o ((V.ix k).insN (V.key db k) (db.ix k o) b)) := by
+  refine ⟨h.nodup, ?_, ?_, ?_, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+  · intro k' o' r hr
+    by_cases heq : k' = k ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq
+      simp only [State.setIx, State.setIxC, and_self, if_true] at hr
+      rcases (V.mem_insN k' (V.key db k') (db.ix k' o') b r).mp hr with rfl | hr0
+      · exact hb
+      · exact h.ixLive k' o' r hr0
+    · simp only [State.setIx, State.setIxC, heq, if_false] at hr
+      exact h.ixLive k' o' r hr
+  · intro k' o1 o2 r h1 h2
+    by_cases hk : k' = k
+    · subst hk
+      by_cases h1o : o1 = o <;> by_cases h2o : o2 = o
+      · rw [h1o, h2o]
+      · subst h1o
+        simp only [State.setIx, State.setIxC, and_self, if_true] at h1
+        simp only [State.setIx, State.setIxC, h2o, and_false, if_false] at h2
+        rcases (V.mem_insN k' (V.key db k') (db.ix k' o1) b r).mp h1 with rfl | hr0
+        · exact absurd h2 (hout o2)
+        · exact h.ixUniq k' o1 o2 r hr0 h2
+      · subst h2o
+        simp only [State.setIx, State.setIxC, h1o, and_false, if_false] at h1
+        simp only [State.setIx, State.setIxC, and_self, if_true] at h2
+        rcases (V.mem_insN k' (V.key db k') (db.ix k' o2) b r).mp h2 with rfl | hr0
+        · exact absurd h1 (hout o1)
+        · exact h.ixUniq k' o1 o2 r h1 hr0
+      · simp only [State.setIx, State.setIxC, h1o, h2o, and_false, if_false] at h1 h2
+        exact h.ixUniq k' o1 o2 r h1 h2
+    · simp only [State.setIx, State.setIxC, hk, false_and, if_false] at h1 h2
+      exact h.ixUniq k' o1 o2 r h1 h2
+  · intro k' o' hno
+    by_cases heq : k' = k ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq; exact absurd ho hno
+    · simp only [State.setIx, State.setIxC, heq, if_false]; exact h.ixEmpty k' o' hno
+
+/-- `DbInv` preservation for `State.setIx` on remove (`(db.ix k o).erase b`). -/
+theorem dbInv_setIx_remove {db : View.State V.np V.ni} (h : DbInv V db)
+    (k : Fin V.ni) (o : Obj) (b : Nat) :
+    DbInv V (db.setIx k o ((db.ix k o).erase b)) := by
+  have hsub : ∀ k' o' r, r ∈ (db.setIx k o ((db.ix k o).erase b)).ix k' o' → r ∈ db.ix k' o' := by
+    intro k' o' r hr
+    by_cases heq : k' = k ∧ o' = o
+    · obtain ⟨rfl, rfl⟩ := heq
+      simp only [State.setIx, State.setIxC, and_self, if_true] at hr
+      exact List.mem_of_mem_erase hr
+    · simp only [State.setIx, State.setIxC, heq, if_false] at hr; exact hr
+  refine ⟨h.nodup, fun k' o' r hr => h.ixLive k' o' r (hsub k' o' r hr),
+    fun k' o1 o2 r h1 h2 => h.ixUniq k' o1 o2 r (hsub k' o1 r h1) (hsub k' o2 r h2),
+    ?_, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+  intro k' o' hno
+  by_cases heq : k' = k ∧ o' = o
+  · obtain ⟨rfl, rfl⟩ := heq
+    simp only [State.setIx, State.setIxC, and_self, if_true, h.ixEmpty k' o' hno, List.erase_nil]
+  · simp only [State.setIx, State.setIxC, heq, if_false]; exact h.ixEmpty k' o' hno
 
 end PreHelpers
 

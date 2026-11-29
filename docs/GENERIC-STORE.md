@@ -26,11 +26,33 @@ structure GState {p : Program} (V : VSch p) where
   ah   : List CSubset.AllocEv
   next : Nat
 
+def AryEmpty {p : Program} (V : VSch p) (db : View.State V.np V.ni) : Prop :=
+  ∀ c o, (∀ w, (c, w) ∈ V.tarys → ¬ V.OwnerK db w o) →
+    db.ary c o = [] ∧ db.ablk c o = none ∧ db.amax c o = 0
+
 def GAbs {p : Program} (V : VSch p) (m : CSubset.Mem) (st : GState V) : Prop :=
-  V.Abs m st.db ∧ m.al = st.al ∧ m.ah = st.ah ∧ m.next = st.next
+  V.Abs m st.db ∧ m.al = st.al ∧ m.ah = st.ah ∧ m.next = st.next ∧ AryEmpty V st.db
+
+structure DbInv {p : Program} (V : VSch p) (db : View.State V.np V.ni) : Prop where
+  nodup    : ((List.finRange V.np).flatMap fun t => db.free t ++ db.live t).Nodup
+  ixLive   : ∀ k o b, b ∈ db.ix k o → b ∈ db.live (V.elem k)
+  ixUniq   : ∀ k o o' b, b ∈ db.ix k o → b ∈ db.ix k o' → o = o'
+  ixEmpty  : ∀ k o, ¬ V.Owner db k o → db.ix k o = []
+  aryEmpty : AryEmpty V db
+  aryNoBlk : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → db.ablk c o = none →
+               db.ary c o = [] ∧ db.amax c o = 0
+  aryPos   : ∀ c w, (c, w) ∈ V.tarys → ∀ o b, V.OwnerK db w o → db.ablk c o = some b → 0 < db.amax c o
+  aryLe    : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → (db.ary c o).length ≤ db.amax c o
+
+structure GWf {p : Program} (V : VSch p) (st : GState V) : Prop where
+  dbInv  : DbInv V st.db
+  ltNext : ∀ t b, b ∈ st.db.free t ∨ b ∈ st.db.live t → b < st.next
+
+abbrev WfState {p : Program} (V : VSch p) := { st : GState V // GWf V st }
 ```
 
-- **Keeping allocator state out of client proofs**: `VLang.Store.View := View.State V.np V.ni` with `Store.view := GState.db`. Preconditions (`pre : View.State → Op → List Val → Bool`) and relational contracts (`spec`) mention only `View.State`.
+- **Well-formedness by construction (`DbInv`, `GWf`, `WfState`)**: `gAbs_gWf : GAbs V m st → GWf V st`, every `*_run` preserves `GWf V st` under its `pre`, and `VLang.Store` is instantiated on `WfState V := { st : GState V // GWf V st }` with `Store.view s := s.1.db` and `WfState.dbInv : ∀ s, DbInv V (view s)`. This makes the freshness clause `∀ t', b ∉ db.live t'` in `poolAllocMaybe_spec` unconditionally provable under `VLang.Store.law`.
+- **Keeping allocator state out of client proofs**: `VLang.Store.View := View.State V.np V.ni` with `Store.view := WfState.view`. Preconditions (`pre : View.State → Op → List Val → Bool`) and relational contracts (`spec`) mention only `View.State`.
 - **Determinism and no traps**: `run : GState V → Op → List Val → GState V × Option Val` uses `(al, ah, next)` to predict every grant/refusal, new block identity (`next`), and grown capacity (`max (max (2 * amax) n) 4`). Every op in `GStore` proves the non-trapping `Or.inl` branch of `VLang.Compile.Iface.opSpec` (`VLang.Compile.compile_correct` is unchanged).
 - **Both spec-level and run-level laws**: alongside the allocator-free relational `spec` ("granted or refused"), each allocating op exports an exact run-level theorem (`granted iff al.grant ah req = true`) so clients can prove progress when memory is available.
 
@@ -114,7 +136,7 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
 | --- | --- | --- | --- | --- | --- |
 | **Pools (`Tpool`)** | | | | | |
 | `poolAllocMaybe (t : Fin V.np)` | `[]` → `h t` | `true` | Grant: `some b`, `∀ t', b ∉ db.live t'`, `db' = V.alloc db t b`. Refuse: `none`, `db' = db`, `db.free t = []`. | `{pool t, val o' _ (OfRow b o'), ix _ o' (OfRow b o'), ary _ o' (OfRow b o'), alloc}` (`{alloc}` on refuse) | If `free t = b :: _`: returns `some b`, `ah`/`next` unchanged. If `free t = []`: grants `next` (`next' = next + 1`, `ah' = .alloc req next :: ah`) iff `al.grant ah req = true`; else `none` (`ah' = .refuse req :: ah`). Never traps. |
-| `poolDelete (t : Fin V.np)` | `[b : h t]` → `none` | `b ≠ none ∧ (db.live t).contains b ∧ notInAnyIxB db b ∧ ownedIxsEmptyB db t b ∧ ownedTarysUnallocB db t b` | `db' = V.dealloc db t b` (`b` moves from `live t` to head of `free t`). | `{pool t}` | Matches generated `Tpool.Delete` (both with and without `Unxref`): never calls `.free`. `ownedTarysUnallocB` prevents leaking a `Tary` block. `ah`/`next` unchanged; never traps. |
+| `poolDelete (t : Fin V.np)` *(requires static `V.flatB t = true`)* | `[b : h t]` → `none` | `b ≠ none ∧ (db.live t).contains b ∧ notInAnyIxB db b ∧ ownedIxsEmptyB db t b ∧ ownedTarysUnallocB db t b` | `db' = V.dealloc db t b` (`b` moves from `live t` to head of `free t`). | `{pool t}` | Matches generated `Tpool.Delete` (both with and without `Unxref`): never calls `.free`. `ownedTarysUnallocB` prevents leaking a `Tary` block. Static `V.flatB t = true` requires every zero-cleared leaf path in `Tpool.Zw V.structs (V.pool t).elem` to be a top-level field `[.fld g]` or a direct field of a declared `Inlary` struct element `[.fld a, .idx i, .fld _]` — excluding rows with direct nested sub-structs (`Val` of a non-scalar ctype), non-struct scalar inline arrays (`Smallstr`, `Bitset`, scalar `Inlary`), or nested inline structs of path depth > 3. In `committer.ssim`, **all 6 pools** (`replica_pool`, `seg_pool`, `six_pool`, `chunk_pool`, `boundary_pool`, `pin_pool`) satisfy `V.flatB t = true`. `ah`/`next` unchanged; never traps. |
 | **Scalar / Upptr fields** | | | | | |
 | `fieldGet (tgt : FTgt) (f : Ident) (ft : FieldTy)` | `tgtArgs(tgt)` → `valTy(ft)` | `tgtHasFieldB tgt f ∧ tgtLiveB db tgt ∧ (decFieldVal ft (db.val o f)).isSome` | Returns decoded `db.val o f`, `db' = db`. | `∅` | Pure read (widening `u8`/`u32` → `u64` at shim ABI); `ah`/`next` unchanged; never traps. |
 | `fieldSet (tgt : FTgt) (f : Ident) (ft : FieldTy)` | `tgtArgs(tgt) ++ [v]` → `none` | `tgtHasFieldB tgt f ∧ tgtLiveB db tgt ∧ fitsFTB ft v ∧ (V.fieldFreeB f ∨ (st ≠ .bool ∧ keyWriteScalarB st f ∧ writeKeyOkB db f b))` | `db' = db.setVal o f (encFieldVal ft v)`. | `{val o f}` | In-place write (narrowing `u64` → `u8`/`u32` at shim ABI); `ah`/`next` unchanged; never traps. |
