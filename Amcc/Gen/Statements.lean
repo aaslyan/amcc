@@ -517,7 +517,8 @@ def proved (d : Dmmeta.Db) (ixs : List Indexed) : List Proved :=
         ("AbsReserveMaybe", s!"Tary.absReserveMaybeDef ctx_{t} structs", false),
         ("Alloc", s!"Tary.allocDef ctx_{t} structs", false),
         ("N", s!"Tary.nDef ctx_{t}", false), ("qFind", s!"Tary.qFindDef ctx_{t}", false),
-        ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false)]
+        ("Find", s!"Tary.findDef ctx_{t}", false), ("RemoveAll", s!"Tary.removeAllDef ctx_{t}", false),
+        ("Release", s!"Tary.releaseDef ctx_{t}", false)]
         ++ taryRestOps t ix.ctx.glob.isNone
         ++ tarySpanOps t ix.ctx.glob.isNone⟩   -- card `tier3-last`
     -- card `lary`
@@ -1100,7 +1101,8 @@ theorem {mq}_{op} : type_of% ({term}) :=
 after the field (`!Z`: `ZOk`, else a lookup). -/
 def tarySpecs : List (String × String × List String) :=
   [ ("N", "n_spec", ["N"]), ("Find", "find_spec", ["Find"]), ("qFind", "qFind_spec", ["qFind"])
-  , ("RemoveAll", "removeAll_spec", ["RemoveAll"]), ("AbsReserve", "absReserve_spec", ["AbsReserve", "!Z"])
+  , ("RemoveAll", "removeAll_spec", ["RemoveAll"]), ("Release", "release_spec", ["Release"])
+  , ("AbsReserve", "absReserve_spec", ["AbsReserve", "!Z"])
   , ("Reserve", "reserve_spec", ["Reserve", "AbsReserve", "!Z"])
   , ("AbsReserveMaybe", "absReserveMaybe_spec", ["AbsReserveMaybe", "!Z"])
   , ("Alloc", "alloc_spec", ["Alloc", "Reserve", "AbsReserve", "!Z"])

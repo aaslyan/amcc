@@ -341,6 +341,7 @@ def program : Program :=
 * `Root_record_qFind` — Tary `Root.record`, operation `qFind` — call specification in `Round1Spec12`
 * `Root_record_Find` — Tary `Root.record`, operation `Find` — call specification in `Round1Spec12`
 * `Root_record_RemoveAll` — Tary `Root.record`, operation `RemoveAll` — call specification in `Round1Spec12`
+* `Root_record_Release` — Tary `Root.record`, operation `Release` — call specification in `Round1Spec12`
 * `Root_record_EmptyQ` — Tary `Root.record`, operation `EmptyQ` — call specification in `Round1Spec12`
 * `Root_record_Max` — Tary `Root.record`, operation `Max` — call specification in `Round1Spec12`
 * `Root_record_Last` — Tary `Root.record`, operation `Last` — call specification in `Round1Spec12`

@@ -625,7 +625,8 @@ def badTails : List (List Char) :=
   , ['y','r','a','d','d','A','_']
   , ['y','r','a','s','n','I','_']
   , ['2','y','r','a','t','e','S','_']
-  , ['e','t','e','l','e','D','_'] ]
+  , ['e','t','e','l','e','D','_']
+  , ['e','s','a','e','l','e','R','_'] ]
 
 def hasBadTail (s : String) : Bool :=
   badTails.any (fun t => t.isPrefixOf s.toList.reverse)
@@ -866,10 +867,10 @@ theorem stmtSafeFree_forW {u8tbl Bad x bd g b} (h : StmtSafeFree u8tbl Bad b) :
 
 /-! ### 4A. Field Emitters (`emitField`) -/
 
-/-- Tag `Tary.emit`'s 12 growing functions as `true` and its 11 non-growing functions as `false`. -/
+/-- Tag `Tary.emit`'s 13 growing/freeing functions as `true` and its 11 non-growing functions as `false`. -/
 def isTaryGrowing (c : FieldCtx) (fd : FunDef) : Bool :=
   fd.name == c.fn "AbsReserve" || fd.name == c.fn "Reserve" || fd.name == c.fn "AbsReserveMaybe" ||
-  fd.name == c.fn "Alloc" ||
+  fd.name == c.fn "Alloc" || fd.name == c.fn "Release" ||
   fd.name == c.fn "AllocN" || fd.name == c.fn "AllocNVal" || fd.name == c.fn "AllocNAt" ||
   fd.name == c.fn "AllocAt" || fd.name == c.fn "Setary" || fd.name == c.fn "Addary" ||
   fd.name == c.fn "Insary" || fd.name == c.fn "Setary2"
@@ -879,11 +880,12 @@ theorem isTaryGrowing_false_of_tail {c : FieldCtx} {fd : FunDef}
   by_cases hg : isTaryGrowing c fd = true
   · exfalso
     simp only [isTaryGrowing, Bool.or_eq_true, beq_iff_eq] at hg
-    rcases hg with (((((((((((he|he)|he)|he)|he)|he)|he)|he)|he)|he)|he)|he)
+    rcases hg with ((((((((((((he|he)|he)|he)|he)|he)|he)|he)|he)|he)|he)|he)|he)
     · have ht := hasBadTail_fn_true c "AbsReserve"; rw [← he, h] at ht; cases ht
     · have ht := hasBadTail_fn_true c "Reserve"; rw [← he, h] at ht; cases ht
     · have ht := hasBadTail_fn_true c "AbsReserveMaybe"; rw [← he, h] at ht; cases ht
     · have ht := hasBadTail_fn_true c "Alloc"; rw [← he, h] at ht; cases ht
+    · have ht := hasBadTail_fn_true c "Release"; rw [← he, h] at ht; cases ht
     · have ht := hasBadTail_fn_true c "AllocN"; rw [← he, h] at ht; cases ht
     · have ht := hasBadTail_fn_true c "AllocNVal"; rw [← he, h] at ht; cases ht
     · have ht := hasBadTail_fn_true c "AllocNAt"; rw [← he, h] at ht; cases ht
@@ -1164,7 +1166,7 @@ theorem tary_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
   have hzr2 := zeroAt_props hss (l := Tary.at_ "_a" "_d") (e := c.elem) (fun _ h => by cases h) rfl
   have hmemSet : g ∈ [Tary.absReserveDef c structs, Tary.reserveDef c, Tary.absReserveMaybeDef c structs,
       Tary.allocDef c structs,
-      Tary.nDef c, Tary.qFindDef c, Tary.findDef c, Tary.removeAllDef c,
+      Tary.nDef c, Tary.qFindDef c, Tary.findDef c, Tary.removeAllDef c, Tary.releaseDef c,
       Tary.emptyQDef c, Tary.maxDef c, Tary.lastDef c, Tary.qLastDef c,
       Tary.removeLastDef c, Tary.removeDef c structs, Tary.allocNDef c,
       Tary.allocNValDef c structs, Tary.allocNAtDef c structs, Tary.allocAtDef c,
@@ -1173,7 +1175,7 @@ theorem tary_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
     simp only [Tary.emit, Tary.restFuns, Tary.spanFuns, List.mem_append, List.mem_cons,
       List.not_mem_nil, or_false] at hg ⊢
     rcases hg with (hg | hg) | hg
-    · rcases hg with h | h | h | h | h | h | h | h <;> simp [h]
+    · rcases hg with h | h | h | h | h | h | h | h | h <;> simp [h]
     · rcases hg with h | h
       · rcases h with h | h | h | h | h | h | h | h | h | h <;> simp [h]
       · split at h <;> simp at h; simp [h]
@@ -1183,7 +1185,7 @@ theorem tary_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
   clear hg
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hmemSet
   rcases hmemSet with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rw [show isTaryGrowing c (Tary.absReserveDef c structs) = true by simp [isTaryGrowing, Tary.absReserveDef]]
     exact ⟨by simp [Tary.absReserveDef, Tary.arrL, hcp1.1, hcp1.2.1, hcp1.2.2.1],
       fun _ => ⟨funHasSpan_fnP_false (by decide) (by simp [Tary.arrL, u32L, LocalDef.zeroed]), by simpa [Tary.absReserveDef] using hasBadTail_fn_true c "AbsReserve"⟩,
@@ -1210,6 +1212,10 @@ theorem tary_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
       fun _ => by simp [Tary.findDef, FieldCtx.fnP, blk, when, Stmt.when, Stmt.block, StmtSafeFree]⟩
   · rw [isTaryGrowing_false_of_tail (by simpa [Tary.removeAllDef] using hasBadTail_fn_false c "RemoveAll")]
     exact ⟨by simp [Tary.removeAllDef], (fun h => by cases h), fun _ => by simp [Tary.removeAllDef, FieldCtx.fnP, blk, Stmt.block, StmtSafeFree]⟩
+  · rw [show isTaryGrowing c (Tary.releaseDef c) = true by simp [isTaryGrowing, Tary.releaseDef]]
+    exact ⟨by simp [Tary.releaseDef, Tary.arrL],
+      fun _ => ⟨funHasSpan_fnP_false (by decide) (by simp [Tary.arrL, u32L, LocalDef.zeroed]), by simpa [Tary.releaseDef] using hasBadTail_fn_true c "Release"⟩,
+      fun h => by cases h⟩
   · rw [isTaryGrowing_false_of_tail (by simpa [Tary.emptyQDef] using hasBadTail_fn_false c "EmptyQ")]
     exact ⟨by simp [Tary.emptyQDef], (fun h => by cases h), fun _ => by simp [Tary.emptyQDef, FieldCtx.fnP, blk, Stmt.block, StmtSafeFree]⟩
   · rw [isTaryGrowing_false_of_tail (by simpa [Tary.maxDef] using hasBadTail_fn_false c "Max")]

@@ -447,6 +447,7 @@ def program : Program :=
 * `Exch_tick_qFind` — Tary `Exch.tick`, operation `qFind` — call specification in `WideSpec17`
 * `Exch_tick_Find` — Tary `Exch.tick`, operation `Find` — call specification in `WideSpec17`
 * `Exch_tick_RemoveAll` — Tary `Exch.tick`, operation `RemoveAll` — call specification in `WideSpec17`
+* `Exch_tick_Release` — Tary `Exch.tick`, operation `Release` — call specification in `WideSpec17`
 * `Exch_tick_EmptyQ` — Tary `Exch.tick`, operation `EmptyQ` — call specification in `WideSpec17`
 * `Exch_tick_Max` — Tary `Exch.tick`, operation `Max` — call specification in `WideSpec17`
 * `Exch_tick_Last` — Tary `Exch.tick`, operation `Last` — call specification in `WideSpec17`

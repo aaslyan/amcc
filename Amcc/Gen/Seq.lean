@@ -116,6 +116,18 @@ def findDef : FunDef :=
 
 def removeAllDef : FunDef := c.fnP "RemoveAll" [] none [] [set (c.pf "n") (u32l 0)]
 
+/-- `Release()`: free the backing array block if allocated (`max > 0`), and reset
+`elems = NULL`, `n = 0`, `max = 0`. A no-op when unallocated (`max == 0`). -/
+def releaseDef : FunDef :=
+  c.fnP "Release" [] none [u32L "_old", arrL c "_ob"]
+    [ set (lv "_old") (c.rpf "max")
+    , when (lt (u32l 0) (rv "_old"))
+      [ set (lv "_ob") (c.rpf "elems")
+      , .free "_ob" (arrTy c)
+      , set (c.pf "elems") (.null (arrTy c))
+      , set (c.pf "n") (u32l 0)
+      , set (c.pf "max") (u32l 0) ] ]
+
 /-! ### The rest of `Tary` (card `tary-rest`)
 
 Readers, removal, bulk and positional allocation, and the copy from
@@ -291,7 +303,7 @@ def spanFuns : List FunDef :=
 def emit : Emit where
   ownerFields := [(c.pfN "elems", .ptr (arrTy c)), (c.pfN "n", .scalar .u32), (c.pfN "max", .scalar .u32)]
   funs := [absReserveDef c structs, reserveDef c, absReserveMaybeDef c structs, allocDef c structs, nDef c,
-           qFindDef c, findDef c, removeAllDef c] ++ restFuns c structs
+           qFindDef c, findDef c, removeAllDef c, releaseDef c] ++ restFuns c structs
            ++ spanFuns c structs   -- card `tier3-last`
 
 end Tary

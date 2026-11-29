@@ -308,6 +308,8 @@ def manifest : List Entry :=
       "reftype:Tary" "never" .const false
   , mkE "Tary" "RemoveAll" .remove .sequence "[]" ``Amcc.Gen.Tary.removeAll_spec none
       "reftype:Tary" "never" .const false
+  , mkE "Tary" "Release" .remove .sequence "[] and free backing block (max := 0)" ``Amcc.Gen.Tary.release_spec none
+      "reftype:Tary" "never" .const false
   , mkE "Tary" "EmptyQ" .read .sequence "xs.isEmpty" ``Amcc.Gen.Tary.emptyQ_spec none
       "reftype:Tary" "never" .const false
   , mkE "Tary" "Max" .read .sequence "cap" ``Amcc.Gen.Tary.max_spec none
@@ -758,7 +760,7 @@ theorem manifest_complete :
     hasAllOps "Ptrary" ((Statements.ptraryOps false).map Prod.fst) = true ∧
     hasAllOps "Ptrary(heap)" (Statements.ptraryHOps.map Prod.fst) = true ∧
     hasAllOps "Lary" ((Statements.laryOps "t" none).map Prod.fst) = true ∧
-    hasAllOps "Tary" (["AbsReserve", "Reserve", "AbsReserveMaybe", "Alloc", "N", "qFind", "Find", "RemoveAll"]
+    hasAllOps "Tary" (["AbsReserve", "Reserve", "AbsReserveMaybe", "Alloc", "N", "qFind", "Find", "RemoveAll", "Release"]
       ++ (Statements.taryRestOps "t" true).map Prod.fst
       ++ (Statements.tarySpanOps "t" true).map Prod.fst) = true ∧
     hasAllOps "Inlary(counted)" ((Statements.inlaryVarOps "t" 4 none).map Prod.fst) = true ∧

@@ -28,6 +28,7 @@ theorem Lib_event_lk_N : lookupFun program (ctx_Lib_event.fn "N") = .ok (Tary.nD
 theorem Lib_event_lk_qFind : lookupFun program (ctx_Lib_event.fn "qFind") = .ok (Tary.qFindDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_Find : lookupFun program (ctx_Lib_event.fn "Find") = .ok (Tary.findDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_RemoveAll : lookupFun program (ctx_Lib_event.fn "RemoveAll") = .ok (Tary.removeAllDef ctx_Lib_event) := by rfl
+theorem Lib_event_lk_Release : lookupFun program (ctx_Lib_event.fn "Release") = .ok (Tary.releaseDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_EmptyQ : lookupFun program (ctx_Lib_event.fn "EmptyQ") = .ok (Tary.emptyQDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_Max : lookupFun program (ctx_Lib_event.fn "Max") = .ok (Tary.maxDef ctx_Lib_event) := by rfl
 theorem Lib_event_lk_Last : lookupFun program (ctx_Lib_event.fn "Last") = .ok (Tary.lastDef ctx_Lib_event) := by rfl
@@ -61,6 +62,10 @@ theorem Lib_event_qFind : type_of% (@Tary.qFind_spec ctx_Lib_event structs progr
 /-- `Lib_event_RemoveAll`: `Tary.removeAll_spec` for this field. -/
 theorem Lib_event_RemoveAll : type_of% (@Tary.removeAll_spec ctx_Lib_event structs program Lib_event_lk_RemoveAll) :=
   @Tary.removeAll_spec ctx_Lib_event structs program Lib_event_lk_RemoveAll
+
+/-- `Lib_event_Release`: `Tary.release_spec` for this field. -/
+theorem Lib_event_Release : type_of% (@Tary.release_spec ctx_Lib_event structs program Lib_event_lk_Release) :=
+  @Tary.release_spec ctx_Lib_event structs program Lib_event_lk_Release
 
 /-- `Lib_event_AbsReserve`: `Tary.absReserve_spec` for this field. -/
 theorem Lib_event_AbsReserve : type_of% (@Tary.absReserve_spec ctx_Lib_event structs program Lib_event_lk_AbsReserve Lib_event_zok) :=

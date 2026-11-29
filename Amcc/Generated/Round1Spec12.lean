@@ -28,6 +28,7 @@ theorem Root_record_lk_N : lookupFun program (ctx_Root_record.fn "N") = .ok (Tar
 theorem Root_record_lk_qFind : lookupFun program (ctx_Root_record.fn "qFind") = .ok (Tary.qFindDef ctx_Root_record) := by rfl
 theorem Root_record_lk_Find : lookupFun program (ctx_Root_record.fn "Find") = .ok (Tary.findDef ctx_Root_record) := by rfl
 theorem Root_record_lk_RemoveAll : lookupFun program (ctx_Root_record.fn "RemoveAll") = .ok (Tary.removeAllDef ctx_Root_record) := by rfl
+theorem Root_record_lk_Release : lookupFun program (ctx_Root_record.fn "Release") = .ok (Tary.releaseDef ctx_Root_record) := by rfl
 theorem Root_record_lk_EmptyQ : lookupFun program (ctx_Root_record.fn "EmptyQ") = .ok (Tary.emptyQDef ctx_Root_record) := by rfl
 theorem Root_record_lk_Max : lookupFun program (ctx_Root_record.fn "Max") = .ok (Tary.maxDef ctx_Root_record) := by rfl
 theorem Root_record_lk_Last : lookupFun program (ctx_Root_record.fn "Last") = .ok (Tary.lastDef ctx_Root_record) := by rfl
@@ -61,6 +62,10 @@ theorem Root_record_qFind : type_of% (@Tary.qFind_spec ctx_Root_record structs p
 /-- `Root_record_RemoveAll`: `Tary.removeAll_spec` for this field. -/
 theorem Root_record_RemoveAll : type_of% (@Tary.removeAll_spec ctx_Root_record structs program Root_record_lk_RemoveAll) :=
   @Tary.removeAll_spec ctx_Root_record structs program Root_record_lk_RemoveAll
+
+/-- `Root_record_Release`: `Tary.release_spec` for this field. -/
+theorem Root_record_Release : type_of% (@Tary.release_spec ctx_Root_record structs program Root_record_lk_Release) :=
+  @Tary.release_spec ctx_Root_record structs program Root_record_lk_Release
 
 /-- `Root_record_AbsReserve`: `Tary.absReserve_spec` for this field. -/
 theorem Root_record_AbsReserve : type_of% (@Tary.absReserve_spec ctx_Root_record structs program Root_record_lk_AbsReserve Root_record_zok) :=

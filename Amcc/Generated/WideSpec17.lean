@@ -28,6 +28,7 @@ theorem Exch_tick_lk_N : lookupFun program (ctx_Exch_tick.fn "N") = .ok (Tary.nD
 theorem Exch_tick_lk_qFind : lookupFun program (ctx_Exch_tick.fn "qFind") = .ok (Tary.qFindDef ctx_Exch_tick) := by rfl
 theorem Exch_tick_lk_Find : lookupFun program (ctx_Exch_tick.fn "Find") = .ok (Tary.findDef ctx_Exch_tick) := by rfl
 theorem Exch_tick_lk_RemoveAll : lookupFun program (ctx_Exch_tick.fn "RemoveAll") = .ok (Tary.removeAllDef ctx_Exch_tick) := by rfl
+theorem Exch_tick_lk_Release : lookupFun program (ctx_Exch_tick.fn "Release") = .ok (Tary.releaseDef ctx_Exch_tick) := by rfl
 theorem Exch_tick_lk_EmptyQ : lookupFun program (ctx_Exch_tick.fn "EmptyQ") = .ok (Tary.emptyQDef ctx_Exch_tick) := by rfl
 theorem Exch_tick_lk_Max : lookupFun program (ctx_Exch_tick.fn "Max") = .ok (Tary.maxDef ctx_Exch_tick) := by rfl
 theorem Exch_tick_lk_Last : lookupFun program (ctx_Exch_tick.fn "Last") = .ok (Tary.lastDef ctx_Exch_tick) := by rfl
@@ -61,6 +62,10 @@ theorem Exch_tick_qFind : type_of% (@Tary.qFind_spec ctx_Exch_tick structs progr
 /-- `Exch_tick_RemoveAll`: `Tary.removeAll_spec` for this field. -/
 theorem Exch_tick_RemoveAll : type_of% (@Tary.removeAll_spec ctx_Exch_tick structs program Exch_tick_lk_RemoveAll) :=
   @Tary.removeAll_spec ctx_Exch_tick structs program Exch_tick_lk_RemoveAll
+
+/-- `Exch_tick_Release`: `Tary.release_spec` for this field. -/
+theorem Exch_tick_Release : type_of% (@Tary.release_spec ctx_Exch_tick structs program Exch_tick_lk_Release) :=
+  @Tary.release_spec ctx_Exch_tick structs program Exch_tick_lk_Release
 
 /-- `Exch_tick_AbsReserve`: `Tary.absReserve_spec` for this field. -/
 theorem Exch_tick_AbsReserve : type_of% (@Tary.absReserve_spec ctx_Exch_tick structs program Exch_tick_lk_AbsReserve Exch_tick_zok) :=
