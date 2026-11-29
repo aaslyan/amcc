@@ -685,6 +685,178 @@ theorem poolDelete_noUnxref_shim_callAt {q : Program} {instTy : Ty}
 
 end PoolDelete
 
+/-! ## 4B. Operation 2B: `poolReserve` -/
+
+section PoolReserve
+
+variable {p : Program} (V : VSch p)
+
+/-- Shim function name for `poolReserve t`. -/
+def poolReserveShimName (t : Fin V.np) : Ident :=
+  s!"gs_{(V.pool t).fn "Reserve"}"
+
+/-- Calling-convention shim for `poolReserve t`: takes `(_inst, n : u64)`, calls
+`Tpool.Reserve((uint32_t) n)`, and returns `(uint64_t) k`. -/
+def poolReserveShim (instTy : Ty) (t : Fin V.np) : FunDef :=
+  { name   := poolReserveShimName V t
+    params := [("_inst", .ptr instTy), ("n", .scalar .u64)]
+    ret    := some (.scalar .u64)
+    locals := [u32L "_k"]
+    body   := Stmt.block [
+      .call (some "_k") ((V.pool t).fn "Reserve") [.cast .u32 (rv "n")],
+      .ret (some (.cast .u64 (rv "_k")))
+    ] }
+
+theorem poolReserveShim_c17Ok (instTy : Ty) (t : Fin V.np) :
+    shimC17Ok (poolReserveShim V instTy t) = true := rfl
+
+/-- Computable precondition for `poolReserve t`: `n < 2^32`. -/
+def poolReserve_pre (n : Nat) : Bool :=
+  decide (n < 2 ^ 32)
+
+/-- Deterministic state transition for `poolReserve t n`: pushes `k ≤ n` fresh rows
+(`freshRows st.next k`) onto `st.db.free t` and returns `(st', k)`. -/
+def poolReserve_run (t : Fin V.np) (st : GState V) (n : Nat) : GState V × Nat :=
+  let res := poolReserveSim st.al (V.pool t).elem n st.ah st.next
+  let fresh := freshRows st.next res.1
+  ({ db   := poolReserveDb V st.db t fresh
+     al   := st.al
+     ah   := res.2.1
+     next := res.2.2 },
+   res.1)
+
+/-- Allocator-free postcondition of `poolReserve t n`: returns `k ≤ n` and prepends
+`k` distinct fresh rows (not in any pool's free or live list) onto `db.free t`. -/
+def poolReserve_spec (t : Fin V.np) (db db' : View.State V.np V.ni) (n k : Nat) : Prop :=
+  k ≤ n ∧
+  ∃ fresh : List Nat,
+    fresh.length = k ∧
+    fresh.Nodup ∧
+    (∀ b ∈ fresh, ∀ t', b ∉ db.free t' ∧ b ∉ db.live t') ∧
+    db' = poolReserveDb V db t fresh
+
+/-- Footprint of `poolReserve t`: `{.pool t, .alloc}`. -/
+def poolReserve_fp (t : Fin V.np) (sl : Slot V) : Prop :=
+  sl = .pool t ∨ sl = .alloc
+
+theorem poolReserve_spec_holds (t : Fin V.np) {st : GState V} (hwf : GWf V st) (n : Nat) :
+    poolReserve_spec V t st.db (poolReserve_run V t st n).1.db n (poolReserve_run V t st n).2 := by
+  simp only [poolReserve_run, poolReserve_spec]
+  refine ⟨poolReserveSim_le st.al (V.pool t).elem n st.ah st.next,
+    freshRows st.next (poolReserveSim st.al (V.pool t).elem n st.ah st.next).1,
+    freshRows_length _ _, freshRows_nodup _ _, fun b hb t' => ?_, rfl⟩
+  have hge := (mem_freshRows_iff.mp hb).1
+  exact ⟨fun hf => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inl hf)),
+         fun hl => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inr hl))⟩
+
+theorem poolReserve_run_gWf (t : Fin V.np) {st : GState V} (hwf : GWf V st) (n : Nat) :
+    GWf V (poolReserve_run V t st n).1 := by
+  simp only [poolReserve_run]
+  let res := poolReserveSim st.al (V.pool t).elem n st.ah st.next
+  have hnx : res.2.2 = st.next + res.1 := poolReserveSim_next st.al (V.pool t).elem n st.ah st.next
+  have hfresh : ∀ b ∈ freshRows st.next res.1, ∀ t', b ∉ st.db.free t' ∧ b ∉ st.db.live t' := by
+    intro b hb t'
+    have hge := (mem_freshRows_iff.mp hb).1
+    exact ⟨fun hf => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inl hf)),
+           fun hl => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inr hl))⟩
+  refine ⟨dbInv_poolReserve V hwf.dbInv (freshRows_nodup _ _) hfresh, fun t' b hb => ?_⟩
+  dsimp only
+  rw [hnx]
+  rcases hb with hf | hl
+  · simp only [poolReserveDb] at hf
+    by_cases he : t' = t
+    · subst he
+      simp only [beq_self_eq_true, if_true, List.mem_append] at hf
+      rcases hf with h1 | h2
+      · exact (mem_freshRows_iff.mp h1).2
+      · have := hwf.ltNext t' b (Or.inl h2); omega
+    · simp only [beq_eq_false_iff_ne.mpr he, Bool.false_eq_true, if_false] at hf
+      have := hwf.ltNext t' b (Or.inl hf); omega
+  · have := hwf.ltNext t' b (Or.inr hl); omega
+
+theorem poolReserve_frame (t : Fin V.np) (st : GState V) (n : Nat) :
+    SameOutside V (poolReserve_fp V t) st (poolReserve_run V t st n).1 := by
+  intro sl hnot
+  cases sl with
+  | pool t' =>
+    have hne : t' ≠ t := fun h => hnot (Or.inl (by rw [h]))
+    simp [read, poolReserve_run, poolReserveDb, hne]
+  | alloc => exact absurd (Or.inr rfl) hnot
+  | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+
+/-- **`Iface`-shaped theorem for `poolReserve t n`**: always succeeds without trapping,
+returns `(uint64_t) k`, and preserves `GAbs`. -/
+theorem poolReserve_shim_callAt {q : Program} {instTy : Ty}
+    {t : Fin V.np} {m : Mem} {st : GState V} {n : Nat} {instV : Value}
+    (hE : ExtOf p q) (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : GAbs V m st)
+    (hn : NextIn (V.pool t) V.structs) (hz : ZOk (V.pool t) V.structs p)
+    (hlkR : lookupFun p ((V.pool t).fn "Reserve") = .ok (Tpool.reserveDef (V.pool t)))
+    (hlkS : lookupFun q (poolReserveShimName V t) = .ok (poolReserveShim V instTy t))
+    (hpre : poolReserve_pre n = true) (d : Nat) :
+    ∃ m', callAt q (d + 1) m (poolReserveShimName V t) [instV, .u64 (UInt64.ofNat n)] =
+        .ok (m', some (.u64 (UInt64.ofNat (poolReserve_run V t st n).2))) ∧
+      GAbs V m' (poolReserve_run V t st n).1 := by
+  simp only [poolReserve_pre, decide_eq_true_eq] at hpre
+  obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
+  have hn32 : (UInt32.ofNat n).toNat = n := by
+    rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt hpre
+  obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
+    pool_reserve_exact hN hZ hAbs hn hz hlkR (UInt32.ofNat n) d
+  rw [hal, hah, hnx, hn32] at hcP hAbs' hah' hnx'
+  have hcQ := callAt_extOf hE hcP
+  have hfr : buildFrame m (poolReserveShim V instTy t) [instV, .u64 (UInt64.ofNat n)] =
+      .ok [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)] := by
+    simp [buildFrame, bindParams, poolReserveShim, u32L, LocalDef.zeroed, evalExpr,
+      bind, Except.bind, pure, Except.pure]
+  have hcastArg : ([.cast .u32 (rv "n")] : List Expr).mapM
+      (evalExpr (m.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)])) =
+      .ok [.u32 (UInt32.ofNat n)] := by
+    have hgn : Env.get? [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)] "n" =
+        some (.u64 (UInt64.ofNat n)) := rfl
+    have hev : evalExpr (m.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)])
+        (.cast .u32 (rv "n")) = .ok (.u32 (UInt32.ofNat n)) := by
+      change (evalExpr _ (.rd (.var "n")) >>= evalCast .u32) = _
+      rw [ev_var hgn]
+      simp only [bind, Except.bind, evalCast, UInt64.toUInt32, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (Nat.lt_trans hpre (by decide : 2 ^ 32 < 2 ^ 64))]
+    exact mapM_evalExpr_cons hev rfl
+  let k := (poolReserveSim st.al (V.pool t).elem n st.ah st.next).1
+  have hkLe : k ≤ n := poolReserveSim_le st.al (V.pool t).elem n st.ah st.next
+  have hk32 : (UInt32.ofNat k).toNat = k := by
+    rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  refine ⟨m', ?_, hAbs', hal'.trans hal, hah', hnx', hae⟩
+  simp only [callAt, hlkS, hfr, bind, Except.bind]
+  have hbody : (poolReserveShim V instTy t).body =
+      .seq (.call (some "_k") ((V.pool t).fn "Reserve") [.cast .u32 (rv "n")])
+           (.ret (some (.cast .u64 (rv "_k")))) := rfl
+  rw [hbody, execStmt, execAt_seq']
+  have hcallStep : execAt q (execStmt q d)
+      (.call (some "_k") ((V.pool t).fn "Reserve") [.cast .u32 (rv "n")])
+      (m.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)]) =
+      .ok (m'.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 (UInt32.ofNat k))], .normal) := by
+    have hstep := x_call_some (p := q) (d := d) (m := m)
+      (loc := [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)])
+      (x := "_k") (f := (V.pool t).fn "Reserve") (args := [.cast .u32 (rv "n")])
+      (vs := [.u32 (UInt32.ofNat n)]) (v0 := .u32 0)
+      (by simp [Env.get?]) hcastArg hcQ
+    simpa [Env.set] using hstep
+  rw [hcallStep]
+  have hretEv : evalExpr (m'.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 (UInt32.ofNat k))])
+      (.cast .u64 (rv "_k")) = .ok (.u64 (UInt64.ofNat k)) := by
+    have hgk : Env.get? [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 (UInt32.ofNat k))] "_k" =
+        some (.u32 (UInt32.ofNat k)) := rfl
+    change (evalExpr _ (.rd (.var "_k")) >>= evalCast .u64) = _
+    rw [ev_var hgk]
+    simp only [bind, Except.bind, evalCast]
+    congr 1; congr 1
+    apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+    simp only [UInt32.toUInt64, hk32]
+    exact (Nat.mod_eq_of_lt (show k < 2 ^ 64 by omega)).symm
+  simp only [bind, Except.bind, execAt, hretEv]
+  rfl
+
+end PoolReserve
+
 /-! ## 5. Field helpers (shared by `fieldGet` and `fieldSet`) -/
 
 section FieldCommon

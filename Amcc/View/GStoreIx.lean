@@ -1,21 +1,24 @@
 import Amcc.View.GStoreAry
 
 /-!
-# Generic Store — Index (`VIx`) and Red-Black Tree (`Rbtree`) Operations
+# Generic Store — Index (`VIx`), Hash (`Ohash`/`Thash`), and Red-Black Tree (`Rbtree`) Operations
 
-Operations 12–22 of the schema-generic verified store (`docs/GENERIC-STORE.md`):
-- **Generic `VIx` index ops** (indexed by `k : Fin V.ni`):
+Index operations of the schema-generic verified store (`docs/GENERIC-STORE.md`):
+- **Generic `VIx` index ops** (indexed by `k : Fin V.ni`, supporting all 6 `VIx` kinds —
+  `Llist`, `Rbtree`, `Ohash`, `Thash`, `ThashNu`, `Bheap`):
   - `ixInsert`: insert a live unindexed row into index `k` at owner `o`
     (works for both `noGrow = true` and capacity-checked growing indexes);
   - `ixRemove`: remove a row from index `k` at owner `o`;
   - `ixN`: pure read of `(db.ix k o).length` via `(V.ix k).cntF`;
-  - `ixCap`: pure read of `db.cap k o` via `(V.ix k).roomC` / `(V.ix k).roomF`;
+  - `ixCap`: pure read of `db.cap k o` via constant, direct `u32` field, or halved `u32` field (`slots_n >> 1`);
   - `ixFirst`: pure read of `(db.ix k o).head?` (for any `HasFirst V k`);
   - `ixNext`: pure read of `nextAfter (db.ix k o) b` at the unique owner of `b`
     (for any `HasNext V k`; uniqueness by `DbInv.ixUniq` / `AbsF.uniq`).
 - **`Rbtree`-specific ordered reads** (for any `IsRbtree V k`):
   - `rbLast`, `rbPrev`, `rbFind`, `rbFirstGe`, `rbLastLt` (for any integer key
     width `u8` / `u32` / `u64`).
+- **Hash key lookup** (for any `HasHashFind V k`: `Ohash` and unique `Thash`):
+  - `hashFind`: pure key lookup returning `(db.ix k o).find? (fun b => V.key db k (rowP b) == key)`.
 
 Every operation carries:
 - Calling-convention shim (`gs_*`) + `shimC17Ok = true`;
@@ -297,6 +300,701 @@ theorem llist_remove_noAF {c : FieldCtx}
       simp [Llist.removeDef, Llist.removeBody, FieldCtx.fnP, blk, Stmt.block, when, Stmt.when, ifte, Amcc.Gen.set, stmtNoAF])
     (beq_self_eq_true _) hc
 
+/-- Every `Ohash` `Remove` call preserves `(al, ah, next)`. -/
+theorem ohash_remove_noAF {c : FieldCtx}
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (Ohash.removeDef c))
+    {d : Nat} {m m' : Mem} {vs : List Value} {r : Option Value}
+    (hc : callAt p d m (c.fn "Remove") vs = .ok (m', r)) :
+    m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next :=
+  callAt_noAF_closed (okCall := fun nm => nm == c.fn "Remove")
+    (fun f fd hf hlk => by
+      have heq : f = c.fn "Remove" := eq_of_beq hf
+      subst heq; rw [hlkR] at hlk; cases hlk
+      simp [Ohash.removeDef, Ohash.stepSS, FieldCtx.fnP, blk, Stmt.block, when, Stmt.when,
+        loopW, Amcc.Gen.set, stmtNoAF])
+    (beq_self_eq_true _) hc
+
+/-- Every `Thash` / `ThashNu` `Remove` call preserves `(al, ah, next)`. -/
+theorem thash_remove_noAF {c : FieldCtx}
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
+    {d : Nat} {m m' : Mem} {vs : List Value} {r : Option Value}
+    (hc : callAt p d m (c.fn "Remove") vs = .ok (m', r)) :
+    m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next :=
+  callAt_noAF_closed (okCall := fun nm => nm == c.fn "Remove")
+    (fun f fd hf hlk => by
+      have heq : f = c.fn "Remove" := eq_of_beq hf
+      subst heq; rw [hlkR] at hlk; cases hlk
+      simp [Thash.removeDef, FieldCtx.fnP, blk, Stmt.block, when, Stmt.when, ifte,
+        loopW, Amcc.Gen.set, stmtNoAF])
+    (beq_self_eq_true _) hc
+
+/-- Closed set of alloc-free `Bheap` functions (`Remove`, `Upheap`, `Downheap`). -/
+def bheapRemNoAFSet (c : FieldCtx) (nm : Ident) : Bool :=
+  nm == c.fn "Remove" || nm == c.fn "Upheap" || nm == c.fn "Downheap"
+
+/-- Every `Bheap` `Remove` call preserves `(al, ah, next)`. -/
+theorem bheap_remove_noAF {c : FieldCtx} {key : Ident}
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (Bheap.removeDef c))
+    (hlkU : lookupFun p (c.fn "Upheap") = .ok (Bheap.upheapDef c key))
+    (hlkD : lookupFun p (c.fn "Downheap") = .ok (Bheap.downheapDef c key))
+    {d : Nat} {m m' : Mem} {vs : List Value} {r : Option Value}
+    (hc : callAt p d m (c.fn "Remove") vs = .ok (m', r)) :
+    m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next :=
+  callAt_noAF_closed (okCall := bheapRemNoAFSet c)
+    (fun f fd hf hlk => by
+      simp only [bheapRemNoAFSet, Bool.or_eq_true, beq_iff_eq] at hf
+      rcases hf with (rfl | rfl) | rfl
+      · rw [hlkR] at hlk; cases hlk
+        simp [Bheap.removeDef, FieldCtx.fnP, blk, Stmt.block, when, Stmt.when, callTo,
+          Amcc.Gen.set, stmtNoAF, bheapRemNoAFSet]
+      · rw [hlkU] at hlk; cases hlk
+        simp [Bheap.upheapDef, FieldCtx.fnP, blk, Stmt.block, ifte, loopW, Amcc.Gen.set, ret, stmtNoAF]
+      · rw [hlkD] at hlk; cases hlk
+        simp [Bheap.downheapDef, FieldCtx.fnP, blk, Stmt.block, when, Stmt.when, ifte, loopW,
+          Amcc.Gen.set, ret, stmtNoAF])
+    (by simp [bheapRemNoAFSet]) hc
+
+/-- Helper: `wrP` preserves `m.next`. -/
+private theorem wrP_next_eq (m : Mem) (q : Path) (f : Ident) (w : Value) :
+    (wrP m q f w).next = m.next := by
+  unfold wrP
+  split
+  · rename_i σ h
+    simp only [Store.writePath] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+        cases (fldPath q f).root <;> simp [Store.setRoot, Store.toMem, Mem.toStore]
+  · rfl
+
+/-- When `Ohash` already has `2 * (len + 1) ≤ slots_n`, `InsertMaybe` preserves `(al, ah, next)`. -/
+theorem ohash_insert_noAF {t : OhashC.Oh}
+    (hv : t.Valid) (hz : t.SlotZero p)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ohash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Ohash.absReserveDef t.c))
+    {m m' : Mem} {o q : Path} {rs : List Path} {r : Option Value} {d : Nat}
+    (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh)
+    (hq : q ∉ rs) (hrdy : t.Ready m q) (hsep : Rbtree.SepOn o (q :: rs)) (hcap : rs.length + 3 < 2 ^ 29)
+    {S : UInt32} (hsN : rdP m o t.sN = some (.u32 S)) (hroom : 2 * (rs.length + 1) ≤ S.toNat)
+    (hc : callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o ++ [.ptr q]) = .ok (m', r)) :
+    m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next := by
+  have hd := hv.distinct
+  have hsn := t.hv_not_slot
+  have hg := t.rep_glob hr hown
+  obtain ⟨hinl, hhvS, kvq, hkvq, hdq⟩ := hrdy
+  have hSq : ∀ x, x ∈ rs → Sep q x := fun x hx => hsep q x (Or.inr (by simp)) (Or.inr (by simp [hx]))
+  have hSoq : Sep o q := hsep o q (Or.inl rfl) (Or.inr (by simp))
+  have hqne : ∀ x ∈ rs, x ≠ q := fun x hx e => hq (e ▸ hx)
+  have hnotpar : ∀ f, f ∈ t.rowFields → f ∉ t.parFields := fun f hf h' => hd.row_par f hf f h' rfl
+  have hfr := frame_fnPV (c := t.c) (m := m) hown hg (op := "InsertMaybe") (ps := [("row", t.c.eT)])
+    (r := some (.scalar .bool)) (ls := t.insLs) (body := t.insertSS)
+    (by unfold OhashC.Oh.insertSS OhashC.Oh.insSS FieldCtx.args; cases t.c.glob <;> rfl)
+    (by
+      intro ld hld
+      simp only [OhashC.Oh.insLs, List.mem_cons, List.not_mem_nil, or_false] at hld
+      rcases hld with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩)
+    (vs := [.ptr q]) rfl
+  change buildFrame m (Ohash.insertMaybeDef t.c t.key) (argsV t.c o ++ [.ptr q]) = _ at hfr
+  generalize hloc : frameOfV t.c o [("row", t.c.eT)] [.ptr q] t.insLs = loc0 at hfr
+  have hpar : loc0.get? "parent" = some (.ptr o) := by rw [← hloc]; simp only [OhashC.Oh.insLs]; oh_get hown
+  have hrow : loc0.get? "row" = some (.ptr q) := by rw [← hloc]; simp only [OhashC.Oh.insLs]; oh_get hown
+  have hret0 : loc0.get? "_ret" = some (.bool false) := by rw [← hloc]; simp only [OhashC.Oh.insLs]; oh_get hown
+  have hh0 : loc0.get? "_h" = some (.u32 0) := by rw [← hloc]; simp only [OhashC.Oh.insLs]; oh_get hown
+  simp only [callAt, hlkI, hfr, bind, Except.bind] at hc
+  cases hex : execStmt p (d + 2) (Ohash.insertMaybeDef t.c t.key).body (m.toStore loc0) with
+  | error _ => rw [hex] at hc; cases hc
+  | ok res =>
+    rw [hex] at hc
+    obtain ⟨σf, outf⟩ := res
+    have hmf : σf.toMem = m' := by
+      cases outf <;> (simp only [Except.ok.injEq, Prod.mk.injEq] at hc; exact hc.1)
+    rw [← hmf]
+    -- Unfold `Ohash.insertMaybeDef` body
+    change execAt p (execStmt p (d + 1))
+      (.seq (Amcc.Gen.set (lv "_ret") (bl true))
+        (.seq (when (lnot (rf "row" (Ohash.inF t.c)))
+          (callTo "_h" (t.c.fn "Hash") [rf "row" t.key] ::
+           Amcc.Gen.set (fx "row" (Ohash.hashF t.c)) (rv "_h") ::
+           call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]) ::
+           [ Amcc.Gen.set (lv "_m") (sub (t.c.rpf "slots_n") (u32l 1))
+           , Amcc.Gen.set (lv "_s") (t.c.rpf "slots")
+           , Amcc.Gen.set (lv "_i") (.bin .band (rv "_h") (rv "_m"))
+           , Amcc.Gen.set (lv "_e") (.rd (Ohash.rowAt "_s" "_i"))
+           , Amcc.Gen.set (lv "_bd") (add (t.c.rpf "n") (u32l 1))
+           , loopW "_it" (.var "_bd") (Ohash.probeG t.c t.key "_h" (rf "row" t.key)) Ohash.stepSS
+           , when (notNull "_e" t.c.elem) [Amcc.Gen.set (lv "_ret") (bl false)]
+           , when (rv "_ret")
+             [ Amcc.Gen.set (Ohash.rowAt "_s" "_i") (rv "row")
+             , Amcc.Gen.set (Ohash.hcAt "_s" "_i") (rv "_h")
+             , Amcc.Gen.set (fx "row" (Ohash.inF t.c)) (bl true)
+             , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ] ]))
+          (ret (rv "_ret")))) (m.toStore loc0) = .ok (σf, outf) at hex
+    rw [execAt_seq'] at hex
+    have hx1 : execAt p (execStmt p (d + 1)) (Amcc.Gen.set (lv "_ret") (bl true)) (m.toStore loc0) =
+        .ok (m.toStore (loc0.set "_ret" (.bool true)), .normal) :=
+      x_set_var (p := p) (c := execStmt p (d + 1)) hret0 rfl
+    rw [hx1] at hex; simp only [bind, Except.bind] at hex
+    generalize hl1 : loc0.set "_ret" (.bool true) = loc1 at hex
+    have h1 : ∀ y, y ≠ "_ret" → loc1.get? y = loc0.get? y := fun y hy => by rw [← hl1, Env.get?_set_ne _ hy]
+    have h1row : loc1.get? "row" = some (.ptr q) := by rw [h1 _ (by decide)]; exact hrow
+    have h1par : loc1.get? "parent" = some (.ptr o) := by rw [h1 _ (by decide)]; exact hpar
+    have h1h : loc1.get? "_h" = some (.u32 0) := by rw [h1 _ (by decide)]; exact hh0
+    rw [execAt_seq'] at hex
+    obtain ⟨⟨σw, outw⟩, hxw, hexRet⟩ := bindOk hex
+    have hflag : evalExpr (m.toStore loc1) (lnot (rf "row" (Ohash.inF t.c))) = .ok (.bool true) :=
+      ev_lnot (ev_pq h1row hinl)
+    simp only [when, Stmt.when, execAt, hflag, bind, Except.bind] at hxw
+    change execAt p (execStmt p (d + 1))
+      (.seq (callTo "_h" (t.c.fn "Hash") [rf "row" t.key])
+        (.seq (Amcc.Gen.set (fx "row" (Ohash.hashF t.c)) (rv "_h"))
+          (.seq (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]))
+            (blk [ Amcc.Gen.set (lv "_m") (sub (t.c.rpf "slots_n") (u32l 1))
+                 , Amcc.Gen.set (lv "_s") (t.c.rpf "slots")
+                 , Amcc.Gen.set (lv "_i") (.bin .band (rv "_h") (rv "_m"))
+                 , Amcc.Gen.set (lv "_e") (.rd (Ohash.rowAt "_s" "_i"))
+                 , Amcc.Gen.set (lv "_bd") (add (t.c.rpf "n") (u32l 1))
+                 , loopW "_it" (.var "_bd") (Ohash.probeG t.c t.key "_h" (rf "row" t.key)) Ohash.stepSS
+                 , when (notNull "_e" t.c.elem) [Amcc.Gen.set (lv "_ret") (bl false)]
+                 , when (rv "_ret")
+                   [ Amcc.Gen.set (Ohash.rowAt "_s" "_i") (rv "row")
+                   , Amcc.Gen.set (Ohash.hcAt "_s" "_i") (rv "_h")
+                   , Amcc.Gen.set (fx "row" (Ohash.inF t.c)) (bl true)
+                   , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ] ]))))
+      (m.toStore loc1) = .ok (σw, outw) at hxw
+    rw [execAt_seq'] at hxw
+    have hx2 : execAt p (execStmt p (d + 1)) (callTo "_h" (t.c.fn "Hash") [rf "row" t.key]) (m.toStore loc1) =
+        .ok (m.toStore (loc1.set "_h" (.u32 (ThashC.hashV kvq))), .normal) :=
+      x_call_some (p := p) (d := d + 1) (m := m) (loc := loc1) (x := "_h") h1h
+        (args1 (ev_pq h1row hkvq)) (ThashC.hash_call hlkH hdq m (d + 1))
+    rw [hx2] at hxw; simp only [bind, Except.bind] at hxw
+    generalize hl2 : loc1.set "_h" (.u32 (ThashC.hashV kvq)) = loc2 at hxw
+    have h2 : ∀ y, y ≠ "_h" → loc2.get? y = loc1.get? y := fun y hy => by rw [← hl2, Env.get?_set_ne _ hy]
+    have h2h : loc2.get? "_h" = some (.u32 (ThashC.hashV kvq)) := by rw [← hl2, Env.get?_set_self, h1h]; rfl
+    have h2row : loc2.get? "row" = some (.ptr q) := by rw [h2 _ (by decide)]; exact h1row
+    have h2par : loc2.get? "parent" = some (.ptr o) := by rw [h2 _ (by decide)]; exact h1par
+    rw [execAt_seq'] at hxw
+    obtain ⟨hv0, hhv0⟩ := Option.isSome_iff_exists.mp hhvS
+    have hx3 : execAt p (execStmt p (d + 1)) (Amcc.Gen.set (fx "row" (Ohash.hashF t.c)) (rv "_h")) (m.toStore loc2) =
+        .ok ((wrP m q t.hv (.u32 (ThashC.hashV kvq))).toStore loc2, .normal) :=
+      x_set_pq (p := p) (c := execStmt p (d + 1)) h2row hhv0 (ev_var h2h)
+    rw [hx3] at hxw; simp only [bind, Except.bind] at hxw
+    generalize hm1 : wrP m q t.hv (.u32 (ThashC.hashV kvq)) = m1 at hxw
+    have hqbk : ∀ b, rdP m o t.sE = some (.ptr ⟨.blk b, []⟩) → q.root ≠ .blk b := fun b hb =>
+      t.out_slots hr hsn hb (by rw [hhv0]; rfl)
+    have hr1 : t.Rep m1 o rs := t.rep_frame hr (fun r hfp => by
+      rw [← hm1]
+      refine readMem_wrP_of ?_
+      rcases hfp with ⟨f, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | ⟨b, hb, s, rfl⟩
+      · exact ThashC.fld_nov hSoq.symm (fun _ e => hnotpar t.hv (by simp [OhashC.Oh.rowFields]) (e ▸ hf))
+      · exact ThashC.fld_nov (hSq x hx) (fun e => absurd e.symm (hqne x hx))
+      · simp [Path.overlaps, fldPath, hqbk b hb])
+    have hfresh1 : m1.Fresh := by rw [← hm1]; exact ThashC.wrP_fresh hfresh _ _ _
+    have hsN1 : rdP m1 o t.sN = some (.u32 S) := by
+      rw [← hm1, OhashC.Ins.rdP_wrP_other hSoq.symm
+        (fun _ e => hnotpar t.hv (by simp [OhashC.Oh.rowFields]) (by rw [e]; simp [OhashC.Oh.parFields]))]
+      exact hsN
+    have h1al : m1.al = m.al := by rw [← hm1]; exact (OhashC.Ins.wrP_al_ah m q t.hv _).1
+    have h1ah : m1.ah = m.ah := by rw [← hm1]; exact (OhashC.Ins.wrP_al_ah m q t.hv _).2
+    have h1nx : m1.next = m.next := by rw [← hm1]; exact wrP_next_eq m q t.hv _
+    have hres := t.reserve_spec hv hlkR hlkA hz hown hr1 hfresh1 1 (by simp; omega) d
+    rcases hres with ⟨_, _, _, _, hbad⟩ | ⟨m2, hcR, -, -, -, -, -, hsame⟩
+    · exact absurd (hbad S hsN1) (by simp; omega)
+    have hm2 : m2 = m1 := hsame S hsN1 (by simp; omega)
+    rw [hm2] at hcR
+    have hargsR : (t.c.args ++ [u32l 1]).mapM (evalExpr (m1.toStore loc2)) = .ok (argsV t.c o ++ [.u32 1]) := by
+      unfold FieldCtx.args argsV
+      cases t.c.glob with
+      | none => exact mapM_evalExpr_cons (ev_var h2par) (mapM_evalExpr_cons rfl rfl)
+      | some _ => exact mapM_evalExpr_cons rfl rfl
+    rw [execAt_seq'] at hxw
+    have hx4 : execAt p (execStmt p (d + 1)) (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])) (m1.toStore loc2) =
+        .ok (m1.toStore loc2, .normal) := x_call_none hargsR hcR
+    rw [hx4] at hxw; simp only [bind, Except.bind] at hxw
+    have hnoTail : stmtNoAF (fun _ => false)
+        (blk [ Amcc.Gen.set (lv "_m") (sub (t.c.rpf "slots_n") (u32l 1))
+             , Amcc.Gen.set (lv "_s") (t.c.rpf "slots")
+             , Amcc.Gen.set (lv "_i") (.bin .band (rv "_h") (rv "_m"))
+             , Amcc.Gen.set (lv "_e") (.rd (Ohash.rowAt "_s" "_i"))
+             , Amcc.Gen.set (lv "_bd") (add (t.c.rpf "n") (u32l 1))
+             , loopW "_it" (.var "_bd") (Ohash.probeG t.c t.key "_h" (rf "row" t.key)) Ohash.stepSS
+             , when (notNull "_e" t.c.elem) [Amcc.Gen.set (lv "_ret") (bl false)]
+             , when (rv "_ret")
+               [ Amcc.Gen.set (Ohash.rowAt "_s" "_i") (rv "row")
+               , Amcc.Gen.set (Ohash.hcAt "_s" "_i") (rv "_h")
+               , Amcc.Gen.set (fx "row" (Ohash.inF t.c)) (bl true)
+               , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ] ]) = true := by
+      simp [Ohash.stepSS, blk, Stmt.block, when, Stmt.when, loopW, Amcc.Gen.set, stmtNoAF]
+    have hwa := execAt_noAF (fun _ _ h => by cases h) hnoTail hxw
+    have hwa' : σw.al = m.al ∧ σw.ah = m.ah ∧ σw.next = m.next :=
+      ⟨hwa.1.trans h1al, hwa.2.1.trans h1ah, hwa.2.2.trans h1nx⟩
+    cases outw with
+    | normal =>
+      have hretNo : stmtNoAF (fun _ => false) (ret (rv "_ret")) = true := rfl
+      have hra := execAt_noAF (fun _ _ h => by cases h) hretNo hexRet
+      exact ⟨hra.1.trans hwa'.1, hra.2.1.trans hwa'.2.1, hra.2.2.trans hwa'.2.2⟩
+    | ret _ => cases hexRet; exact hwa'
+
+/-- When unique `Thash` already has `len + 1 ≤ buckets_n`, `InsertMaybe` preserves `(al, ah, next)`. -/
+theorem thash_insert_noAF {t : ThashC.Th}
+    (hv : t.Valid)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    {m m' : Mem} {o q : Path} {rs : List Path} {r : Option Value} {d : Nat}
+    (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh)
+    (hq : q ∉ rs) (hrdy : t.Ready m q) (hsep : Rbtree.SepOn o (q :: rs)) (hcap : rs.length + 3 < 2 ^ 29)
+    {nb : UInt32} (hbN : rdP m o t.bN = some (.u32 nb)) (hroom : rs.length + 1 ≤ nb.toNat)
+    (hc : callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o ++ [.ptr q]) = .ok (m', r)) :
+    m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next := by
+  have hrG : t.toG.Rep m o rs := t.rep_iff.mp hr
+  have hd := (show t.toG.Valid from hv).distinct
+  have hg := t.toG.rep_glob hrG hown
+  obtain ⟨hinl, hnxS, hhvS, kvq, hkvq, hdq⟩ := hrdy
+  have hSq : ∀ x, x ∈ rs → Sep q x := fun x hx => hsep q x (Or.inr (by simp)) (Or.inr (by simp [hx]))
+  have hSoq : Sep o q := hsep o q (Or.inl rfl) (Or.inr (by simp))
+  have hqne : ∀ x ∈ rs, x ≠ q := fun x hx e => hq (e ▸ hx)
+  let ls : List LocalDef :=
+    [boolL "_ret", u32L "_idx", u32L "_it", u32L "_bd", Thash.bucketsL t.c "_b", ptrL "_e" t.c.elem]
+  have hfr := frame_fnPV (c := t.c) (m := m) hown hg (op := "InsertMaybe") (ps := [("row", t.c.eT)])
+    (r := some (.scalar .bool)) (ls := ls)
+    (body := t.toG.insertSS (rf "row" t.key) (Thash.dupLoop t.c t.key))
+    (by unfold ThashC.G.insertSS ThashC.G.insSS Thash.dupLoop FieldCtx.args
+        cases t.c.glob <;>
+          simp [blk, when, Stmt.when, Stmt.block, ifte, loopW, call, callTo, rv, fx, rf,
+            Amcc.Gen.set, lv, sub, add, land, eq, notNull, Thash.slot,
+            stmtMentions, exprMentions, lvalMentions, FieldCtx.rpf, FieldCtx.pf])
+    (by
+      intro ld hld
+      simp only [ls, List.mem_cons, List.not_mem_nil, or_false] at hld
+      rcases hld with rfl | rfl | rfl | rfl | rfl | rfl <;>
+        first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩)
+    (vs := [.ptr q]) rfl
+  change buildFrame m (Thash.insertMaybeDef t.c t.key) (argsV t.c o ++ [.ptr q]) = _ at hfr
+  generalize hloc : frameOfV t.c o [("row", t.c.eT)] [.ptr q] ls = loc0 at hfr
+  have hpar : loc0.get? "parent" = some (.ptr o) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  have hrow : loc0.get? "row" = some (.ptr q) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  have hret0 : loc0.get? "_ret" = some (.bool false) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  have hidx0 : loc0.get? "_idx" = some (.u32 0) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  simp only [callAt, hlkI, hfr, bind, Except.bind] at hc
+  cases hex : execStmt p (d + 2) (Thash.insertMaybeDef t.c t.key).body (m.toStore loc0) with
+  | error _ => rw [hex] at hc; cases hc
+  | ok res =>
+    rw [hex] at hc
+    obtain ⟨σf, outf⟩ := res
+    have hmf : σf.toMem = m' := by
+      cases outf <;> (simp only [Except.ok.injEq, Prod.mk.injEq] at hc; exact hc.1)
+    rw [← hmf]
+    change execAt p (execStmt p (d + 1))
+      (.seq (Amcc.Gen.set (lv "_ret") (bl true))
+        (.seq (when (lnot (rf "row" (Thash.inF t.c)))
+          (callTo "_idx" (t.c.fn "Hash") [rf "row" t.key] ::
+           Amcc.Gen.set (fx "row" (Thash.hashF t.c)) (rv "_idx") ::
+           call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]) ::
+           [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
+           , Amcc.Gen.set (lv "_b") (t.c.rpf "buckets_elems")
+           , Amcc.Gen.set (lv "_e") (.rd (Thash.slot "_b" "_idx"))
+           , Amcc.Gen.set (lv "_bd") (add (t.c.rpf "n") (u32l 1))
+           , Thash.dupLoop t.c t.key
+           , when (rv "_ret")
+             [ Amcc.Gen.set (fx "row" (Thash.nextF t.c)) (.rd (Thash.slot "_b" "_idx"))
+             , Amcc.Gen.set (Thash.slot "_b" "_idx") (rv "row")
+             , Amcc.Gen.set (fx "row" (Thash.inF t.c)) (bl true)
+             , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ] ]))
+          (ret (rv "_ret")))) (m.toStore loc0) = .ok (σf, outf) at hex
+    rw [execAt_seq'] at hex
+    have hx1 : execAt p (execStmt p (d + 1)) (Amcc.Gen.set (lv "_ret") (bl true)) (m.toStore loc0) =
+        .ok (m.toStore (loc0.set "_ret" (.bool true)), .normal) :=
+      x_set_var (p := p) (c := execStmt p (d + 1)) hret0 rfl
+    rw [hx1] at hex; simp only [bind, Except.bind] at hex
+    generalize hl1 : loc0.set "_ret" (.bool true) = loc1 at hex
+    have h1 : ∀ y, y ≠ "_ret" → loc1.get? y = loc0.get? y := fun y hy => by rw [← hl1, Env.get?_set_ne _ hy]
+    have h1row : loc1.get? "row" = some (.ptr q) := by rw [h1 _ (by decide)]; exact hrow
+    have h1par : loc1.get? "parent" = some (.ptr o) := by rw [h1 _ (by decide)]; exact hpar
+    have h1idx : loc1.get? "_idx" = some (.u32 0) := by rw [h1 _ (by decide)]; exact hidx0
+    rw [execAt_seq'] at hex
+    obtain ⟨⟨σw, outw⟩, hxw, hexRet⟩ := bindOk hex
+    have hflag : evalExpr (m.toStore loc1) (lnot (rf "row" (Thash.inF t.c))) = .ok (.bool true) :=
+      ev_lnot (ev_pq h1row hinl)
+    simp only [when, Stmt.when, execAt, hflag, bind, Except.bind] at hxw
+    change execAt p (execStmt p (d + 1))
+      (.seq (callTo "_idx" (t.c.fn "Hash") [rf "row" t.key])
+        (.seq (Amcc.Gen.set (fx "row" (Thash.hashF t.c)) (rv "_idx"))
+          (.seq (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]))
+            (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
+                 , Amcc.Gen.set (lv "_b") (t.c.rpf "buckets_elems")
+                 , Amcc.Gen.set (lv "_e") (.rd (Thash.slot "_b" "_idx"))
+                 , Amcc.Gen.set (lv "_bd") (add (t.c.rpf "n") (u32l 1))
+                 , Thash.dupLoop t.c t.key
+                 , when (rv "_ret")
+                   [ Amcc.Gen.set (fx "row" (Thash.nextF t.c)) (.rd (Thash.slot "_b" "_idx"))
+                   , Amcc.Gen.set (Thash.slot "_b" "_idx") (rv "row")
+                   , Amcc.Gen.set (fx "row" (Thash.inF t.c)) (bl true)
+                   , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ] ]))))
+      (m.toStore loc1) = .ok (σw, outw) at hxw
+    rw [execAt_seq'] at hxw
+    have hx2 : execAt p (execStmt p (d + 1)) (callTo "_idx" (t.c.fn "Hash") [rf "row" t.key]) (m.toStore loc1) =
+        .ok (m.toStore (loc1.set "_idx" (.u32 (ThashC.hashV kvq))), .normal) :=
+      x_call_some (p := p) (d := d + 1) (m := m) (loc := loc1) (x := "_idx") h1idx
+        (args1 (ev_pq h1row hkvq)) (ThashC.hash_call hlkH hdq m (d + 1))
+    rw [hx2] at hxw; simp only [bind, Except.bind] at hxw
+    generalize hl2 : loc1.set "_idx" (.u32 (ThashC.hashV kvq)) = loc2 at hxw
+    have h2 : ∀ y, y ≠ "_idx" → loc2.get? y = loc1.get? y := fun y hy => by rw [← hl2, Env.get?_set_ne _ hy]
+    have h2idx : loc2.get? "_idx" = some (.u32 (ThashC.hashV kvq)) := by rw [← hl2, Env.get?_set_self, h1idx]; rfl
+    have h2row : loc2.get? "row" = some (.ptr q) := by rw [h2 _ (by decide)]; exact h1row
+    have h2par : loc2.get? "parent" = some (.ptr o) := by rw [h2 _ (by decide)]; exact h1par
+    rw [execAt_seq'] at hxw
+    obtain ⟨hv0, hhv0⟩ := Option.isSome_iff_exists.mp hhvS
+    have hx3 : execAt p (execStmt p (d + 1)) (Amcc.Gen.set (fx "row" (Thash.hashF t.c)) (rv "_idx")) (m.toStore loc2) =
+        .ok ((wrP m q t.hv (.u32 (ThashC.hashV kvq))).toStore loc2, .normal) :=
+      x_set_pq (p := p) (c := execStmt p (d + 1)) h2row hhv0 (ev_var h2idx)
+    rw [hx3] at hxw; simp only [bind, Except.bind] at hxw
+    generalize hm1 : wrP m q t.hv (.u32 (ThashC.hashV kvq)) = m1 at hxw
+    have hqbk : ∀ b, rdP m o t.toG.bE = some (.ptr ⟨.blk b, []⟩) → q.root ≠ .blk b := fun b hb => by
+      obtain ⟨vs, hvs, hpv⟩ := t.toG.rep_blk hrG hb
+      exact fld_not_ptrarr hvs hpv (show (readMem m (fldPath q t.hv)).isSome by
+        rw [show readMem m (fldPath q t.hv) = rdP m q t.hv from rfl, hhv0]; rfl)
+    have hr1 : t.toG.Rep m1 o rs := t.toG.rep_frame hrG (fun r hfp => by
+      rw [← hm1]
+      refine readMem_wrP_of ?_
+      rcases hfp with ⟨f, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | ⟨b, hb, rfl⟩
+      · refine ThashC.fld_nov hSoq.symm (fun _ e => ?_)
+        subst e; simp [ThashC.G.parFields] at hf
+        rcases hf with h | h | h
+        · exact hd.bE_hv h.symm
+        · exact hd.bN_hv h.symm
+        · exact hd.cnt_hv h.symm
+      · exact ThashC.fld_nov (hSq x hx) (fun e => absurd e.symm (hqne x hx))
+      · rw [overlaps_symm]; exact ThashC.root_nov (hqbk b hb))
+    have hfresh1 : m1.Fresh := by rw [← hm1]; exact ThashC.wrP_fresh hfresh _ _ _
+    have hbN1 : rdP m1 o t.toG.bN = some (.u32 nb) := by
+      rw [← hm1]
+      exact (ThashC.G.rdP_wrP_sep' hSoq.symm (fun _ => hd.bN_hv)).trans hbN
+    have h1al : m1.al = m.al := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q t.hv _).1
+    have h1ah : m1.ah = m.ah := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q t.hv _).2
+    have h1nx : m1.next = m.next := by rw [← hm1]; exact wrP_next_eq m q t.hv _
+    have hres := t.toG.reserve_spec hv hlkR hlkA hown hr1 hfresh1 1 (by simp; omega) d
+    rcases hres with ⟨_, _, _, _, hbad⟩ | ⟨m2, hcR, -, -, -, -, hsame⟩
+    · exact absurd (hbad nb hbN1) (by simp; omega)
+    have hm2 : m2 = m1 := hsame nb hbN1 (by simp; omega)
+    rw [hm2] at hcR
+    have hargsR : (t.c.args ++ [u32l 1]).mapM (evalExpr (m1.toStore loc2)) = .ok (argsV t.c o ++ [.u32 1]) := by
+      unfold FieldCtx.args argsV
+      cases t.c.glob with
+      | none => exact mapM_evalExpr_cons (ev_var h2par) (mapM_evalExpr_cons rfl rfl)
+      | some _ => exact mapM_evalExpr_cons rfl rfl
+    rw [execAt_seq'] at hxw
+    have hx4 : execAt p (execStmt p (d + 1)) (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])) (m1.toStore loc2) =
+        .ok (m1.toStore loc2, .normal) := x_call_none hargsR hcR
+    rw [hx4] at hxw; simp only [bind, Except.bind] at hxw
+    have hnoTail : stmtNoAF (fun _ => false)
+        (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
+             , Amcc.Gen.set (lv "_b") (t.c.rpf "buckets_elems")
+             , Amcc.Gen.set (lv "_e") (.rd (Thash.slot "_b" "_idx"))
+             , Amcc.Gen.set (lv "_bd") (add (t.c.rpf "n") (u32l 1))
+             , Thash.dupLoop t.c t.key
+             , when (rv "_ret")
+               [ Amcc.Gen.set (fx "row" (Thash.nextF t.c)) (.rd (Thash.slot "_b" "_idx"))
+               , Amcc.Gen.set (Thash.slot "_b" "_idx") (rv "row")
+               , Amcc.Gen.set (fx "row" (Thash.inF t.c)) (bl true)
+               , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ] ]) = true := by
+      simp [Thash.dupLoop, blk, Stmt.block, when, Stmt.when, ifte, loopW, Amcc.Gen.set, stmtNoAF]
+    have hwa := execAt_noAF (fun _ _ h => by cases h) hnoTail hxw
+    have hwa' : σw.al = m.al ∧ σw.ah = m.ah ∧ σw.next = m.next :=
+      ⟨hwa.1.trans h1al, hwa.2.1.trans h1ah, hwa.2.2.trans h1nx⟩
+    cases outw with
+    | normal =>
+      have hretNo : stmtNoAF (fun _ => false) (ret (rv "_ret")) = true := rfl
+      have hra := execAt_noAF (fun _ _ h => by cases h) hretNo hexRet
+      exact ⟨hra.1.trans hwa'.1, hra.2.1.trans hwa'.2.1, hra.2.2.trans hwa'.2.2⟩
+    | ret _ => cases hexRet; exact hwa'
+
+/-- When non-unique `ThashNu` already has `len + 1 ≤ buckets_n`, `InsertMaybe` preserves `(al, ah, next)`. -/
+theorem thashNu_insert_noAF {t : ThashC.Th}
+    (hv : (t.toGU false).Valid)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    {m m' : Mem} {o q : Path} {rs : List Path} {r : Option Value} {d : Nat}
+    (hown : OwnerAt t.c o) (hr : (t.toGU false).Rep m o rs) (hfresh : m.Fresh)
+    (hq : q ∉ rs) (hrdy : (t.toGU false).Ready m q) (hsep : Rbtree.SepOn o (q :: rs)) (hcap : rs.length + 3 < 2 ^ 29)
+    {nb : UInt32} (hbN : rdP m o t.bN = some (.u32 nb)) (hroom : rs.length + 1 ≤ nb.toNat)
+    (hc : callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o ++ [.ptr q]) = .ok (m', r)) :
+    m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next := by
+  let g := t.toGU false
+  have hd := hv.distinct
+  have hg := g.rep_glob hr hown
+  obtain ⟨hinl, hnxS, hhvS, hdq⟩ := hrdy
+  obtain ⟨kq, hkq⟩ := Option.isSome_iff_exists.mp hdq
+  have hSq : ∀ x, x ∈ rs → Sep q x := fun x hx => hsep q x (Or.inr (by simp)) (Or.inr (by simp [hx]))
+  have hSoq : Sep o q := hsep o q (Or.inl rfl) (Or.inr (by simp))
+  have hqne : ∀ x ∈ rs, x ≠ q := fun x hx e => hq (e ▸ hx)
+  let ls : List LocalDef := [boolL "_ret", u32L "_idx", Thash.bucketsL t.c "_b"]
+  have hfr := frame_fnPV (c := t.c) (m := m) hown hg (op := "InsertMaybe") (ps := [("row", t.c.eT)])
+    (r := some (.scalar .bool)) (ls := ls)
+    (body := g.insertNuSS (rf "row" t.key))
+    (by unfold ThashC.G.insertNuSS ThashC.G.insNuSS FieldCtx.args
+        cases t.c.glob <;>
+          simp [g, ThashC.Th.toGU, blk, when, Stmt.when, Stmt.block, call, callTo, rv, fx, rf,
+            Amcc.Gen.set, lv, sub, add, Thash.slot, stmtMentions, exprMentions, lvalMentions,
+            FieldCtx.rpf, FieldCtx.pf])
+    (by
+      intro ld hld
+      simp only [ls, List.mem_cons, List.not_mem_nil, or_false] at hld
+      rcases hld with rfl | rfl | rfl <;> first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩)
+    (vs := [.ptr q]) rfl
+  change buildFrame m (Thash.insertMaybeNuDef t.c t.key) (argsV t.c o ++ [.ptr q]) = _ at hfr
+  generalize hloc : frameOfV t.c o [("row", t.c.eT)] [.ptr q] ls = loc0 at hfr
+  have hpar : loc0.get? "parent" = some (.ptr o) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  have hrow : loc0.get? "row" = some (.ptr q) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  have hret0 : loc0.get? "_ret" = some (.bool false) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  have hidx0 : loc0.get? "_idx" = some (.u32 0) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, boolL, LocalDef.zeroed, Thash.bucketsL]
+  simp only [callAt, hlkI, hfr, bind, Except.bind] at hc
+  cases hex : execStmt p (d + 2) (Thash.insertMaybeNuDef t.c t.key).body (m.toStore loc0) with
+  | error _ => rw [hex] at hc; cases hc
+  | ok res =>
+    rw [hex] at hc
+    obtain ⟨σf, outf⟩ := res
+    have hmf : σf.toMem = m' := by
+      cases outf <;> (simp only [Except.ok.injEq, Prod.mk.injEq] at hc; exact hc.1)
+    rw [← hmf]
+    change execAt p (execStmt p (d + 1))
+      (.seq (Amcc.Gen.set (lv "_ret") (bl true))
+        (.seq (when (lnot (rf "row" (Thash.inF t.c)))
+          (callTo "_idx" (t.c.fn "Hash") [rf "row" t.key] ::
+           Amcc.Gen.set (fx "row" (Thash.hashF t.c)) (rv "_idx") ::
+           call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]) ::
+           [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
+           , Amcc.Gen.set (lv "_b") (t.c.rpf "buckets_elems")
+           , Amcc.Gen.set (fx "row" (Thash.nextF t.c)) (.rd (Thash.slot "_b" "_idx"))
+           , Amcc.Gen.set (Thash.slot "_b" "_idx") (rv "row")
+           , Amcc.Gen.set (fx "row" (Thash.inF t.c)) (bl true)
+           , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ]))
+          (ret (rv "_ret")))) (m.toStore loc0) = .ok (σf, outf) at hex
+    rw [execAt_seq'] at hex
+    have hx1 : execAt p (execStmt p (d + 1)) (Amcc.Gen.set (lv "_ret") (bl true)) (m.toStore loc0) =
+        .ok (m.toStore (loc0.set "_ret" (.bool true)), .normal) :=
+      x_set_var (p := p) (c := execStmt p (d + 1)) hret0 rfl
+    rw [hx1] at hex; simp only [bind, Except.bind] at hex
+    generalize hl1 : loc0.set "_ret" (.bool true) = loc1 at hex
+    have h1 : ∀ y, y ≠ "_ret" → loc1.get? y = loc0.get? y := fun y hy => by rw [← hl1, Env.get?_set_ne _ hy]
+    have h1row : loc1.get? "row" = some (.ptr q) := by rw [h1 _ (by decide)]; exact hrow
+    have h1par : loc1.get? "parent" = some (.ptr o) := by rw [h1 _ (by decide)]; exact hpar
+    have h1idx : loc1.get? "_idx" = some (.u32 0) := by rw [h1 _ (by decide)]; exact hidx0
+    rw [execAt_seq'] at hex
+    obtain ⟨⟨σw, outw⟩, hxw, hexRet⟩ := bindOk hex
+    have hflag : evalExpr (m.toStore loc1) (lnot (rf "row" (Thash.inF t.c))) = .ok (.bool true) :=
+      ev_lnot (ev_pq h1row hinl)
+    simp only [when, Stmt.when, execAt, hflag, bind, Except.bind] at hxw
+    change execAt p (execStmt p (d + 1))
+      (.seq (callTo "_idx" (t.c.fn "Hash") [rf "row" t.key])
+        (.seq (Amcc.Gen.set (fx "row" (Thash.hashF t.c)) (rv "_idx"))
+          (.seq (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]))
+            (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
+                 , Amcc.Gen.set (lv "_b") (t.c.rpf "buckets_elems")
+                 , Amcc.Gen.set (fx "row" (Thash.nextF t.c)) (.rd (Thash.slot "_b" "_idx"))
+                 , Amcc.Gen.set (Thash.slot "_b" "_idx") (rv "row")
+                 , Amcc.Gen.set (fx "row" (Thash.inF t.c)) (bl true)
+                 , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ]))))
+      (m.toStore loc1) = .ok (σw, outw) at hxw
+    rw [execAt_seq'] at hxw
+    obtain ⟨hkv, hhev, hhcall⟩ := (t.hashCodeU false hlkH).hash (m := m) (d + 1) h1row hkq
+    have hx2 : execAt p (execStmt p (d + 1)) (callTo "_idx" (t.c.fn "Hash") [rf "row" t.key]) (m.toStore loc1) =
+        .ok (m.toStore (loc1.set "_idx" (.u32 (g.kr.hash kq))), .normal) :=
+      x_call_some (p := p) (d := d + 1) (m := m) (loc := loc1) (x := "_idx") h1idx
+        (args1 hhev) hhcall
+    rw [hx2] at hxw; simp only [bind, Except.bind] at hxw
+    generalize hl2 : loc1.set "_idx" (.u32 (g.kr.hash kq)) = loc2 at hxw
+    have h2 : ∀ y, y ≠ "_idx" → loc2.get? y = loc1.get? y := fun y hy => by rw [← hl2, Env.get?_set_ne _ hy]
+    have h2idx : loc2.get? "_idx" = some (.u32 (g.kr.hash kq)) := by rw [← hl2, Env.get?_set_self, h1idx]; rfl
+    have h2row : loc2.get? "row" = some (.ptr q) := by rw [h2 _ (by decide)]; exact h1row
+    have h2par : loc2.get? "parent" = some (.ptr o) := by rw [h2 _ (by decide)]; exact h1par
+    rw [execAt_seq'] at hxw
+    obtain ⟨hv0, hhv0⟩ := Option.isSome_iff_exists.mp hhvS
+    have hx3 : execAt p (execStmt p (d + 1)) (Amcc.Gen.set (fx "row" (Thash.hashF t.c)) (rv "_idx")) (m.toStore loc2) =
+        .ok ((wrP m q g.hv (.u32 (g.kr.hash kq))).toStore loc2, .normal) :=
+      x_set_pq (p := p) (c := execStmt p (d + 1)) h2row hhv0 (ev_var h2idx)
+    rw [hx3] at hxw; simp only [bind, Except.bind] at hxw
+    generalize hm1 : wrP m q g.hv (.u32 (g.kr.hash kq)) = m1 at hxw
+    have hqbk : ∀ b, rdP m o g.bE = some (.ptr ⟨.blk b, []⟩) → q.root ≠ .blk b := fun b hb => by
+      obtain ⟨vs, hvs, hpv⟩ := g.rep_blk hr hb
+      exact fld_not_ptrarr hvs hpv (show (readMem m (fldPath q g.hv)).isSome by
+        rw [show readMem m (fldPath q g.hv) = rdP m q g.hv from rfl, hhv0]; rfl)
+    have hr1 : g.Rep m1 o rs := g.rep_frame hr (fun r hfp => by
+      rw [← hm1]
+      refine readMem_wrP_of ?_
+      rcases hfp with ⟨f, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | ⟨b, hb, rfl⟩
+      · refine ThashC.fld_nov hSoq.symm (fun _ e => ?_)
+        subst e; simp [ThashC.G.parFields] at hf
+        rcases hf with h | h | h
+        · exact hd.bE_hv h.symm
+        · exact hd.bN_hv h.symm
+        · exact hd.cnt_hv h.symm
+      · exact ThashC.fld_nov (hSq x hx) (fun e => absurd e.symm (hqne x hx))
+      · rw [overlaps_symm]; exact ThashC.root_nov (hqbk b hb))
+    have hfresh1 : m1.Fresh := by rw [← hm1]; exact ThashC.wrP_fresh hfresh _ _ _
+    have hbN1 : rdP m1 o g.bN = some (.u32 nb) := by
+      rw [← hm1, ThashC.G.rdP_wrP_sep' hSoq.symm (fun _ e => hd.bN_hv e)]
+      exact hbN
+    have h1al : m1.al = m.al := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q g.hv _).1
+    have h1ah : m1.ah = m.ah := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q g.hv _).2
+    have h1nx : m1.next = m.next := by rw [← hm1]; exact wrP_next_eq m q g.hv _
+    have hres := g.reserve_spec hv hlkR hlkA hown hr1 hfresh1 1 (by simp; omega) d
+    rcases hres with ⟨_, _, _, _, hbad⟩ | ⟨m2, hcR, -, -, -, -, hsame⟩
+    · exact absurd (hbad nb hbN1) (by simp; omega)
+    have hm2 : m2 = m1 := hsame nb hbN1 (by simp; omega)
+    rw [hm2] at hcR
+    have hargsR : (t.c.args ++ [u32l 1]).mapM (evalExpr (m1.toStore loc2)) = .ok (argsV t.c o ++ [.u32 1]) := by
+      unfold FieldCtx.args argsV
+      cases t.c.glob with
+      | none => exact mapM_evalExpr_cons (ev_var h2par) (mapM_evalExpr_cons rfl rfl)
+      | some _ => exact mapM_evalExpr_cons rfl rfl
+    rw [execAt_seq'] at hxw
+    have hx4 : execAt p (execStmt p (d + 1)) (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])) (m1.toStore loc2) =
+        .ok (m1.toStore loc2, .normal) := x_call_none hargsR hcR
+    rw [hx4] at hxw; simp only [bind, Except.bind] at hxw
+    have hnoTail : stmtNoAF (fun _ => false)
+        (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
+             , Amcc.Gen.set (lv "_b") (t.c.rpf "buckets_elems")
+             , Amcc.Gen.set (fx "row" (Thash.nextF t.c)) (.rd (Thash.slot "_b" "_idx"))
+             , Amcc.Gen.set (Thash.slot "_b" "_idx") (rv "row")
+             , Amcc.Gen.set (fx "row" (Thash.inF t.c)) (bl true)
+             , Amcc.Gen.set (t.c.pf "n") (add (t.c.rpf "n") (u32l 1)) ]) = true := by
+      simp [blk, Stmt.block, Amcc.Gen.set, stmtNoAF]
+    have hwa := execAt_noAF (fun _ _ h => by cases h) hnoTail hxw
+    have hwa' : σw.al = m.al ∧ σw.ah = m.ah ∧ σw.next = m.next :=
+      ⟨hwa.1.trans h1al, hwa.2.1.trans h1ah, hwa.2.2.trans h1nx⟩
+    cases outw with
+    | normal =>
+      have hretNo : stmtNoAF (fun _ => false) (ret (rv "_ret")) = true := rfl
+      have hra := execAt_noAF (fun _ _ h => by cases h) hretNo hexRet
+      exact ⟨hra.1.trans hwa'.1, hra.2.1.trans hwa'.2.1, hra.2.2.trans hwa'.2.2⟩
+    | ret _ => cases hexRet; exact hwa'
+
+/-- When `Bheap` already has `len + 1 ≤ max`, `Insert` preserves `(al, ah, next)`. -/
+theorem bheap_insert_noAF {t : BheapC.Bh}
+    (hv : t.Valid)
+    (hlkI : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
+    (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
+    {m m' : Mem} {o q : Path} {rs : List Path} {r : Option Value} {d : Nat}
+    (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh)
+    (hrdy : t.Ready m q) (hcap : rs.length + 3 < 2 ^ 29)
+    {mx : UInt32} (hmX : rdP m o t.mX = some (.u32 mx)) (hroom : rs.length + 1 ≤ mx.toNat)
+    (hc : callAt p (d + 1) m (t.c.fn "Insert") (argsV t.c o ++ [.ptr q]) = .ok (m', r)) :
+    m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next := by
+  obtain ⟨hin, -, -⟩ := hrdy
+  have hg : ∀ g, t.c.glob = some g → ∃ v, Env.get? m.glb g = some v := by
+    obtain ⟨_, _, hnN, -⟩ := hr
+    intro g hg'; have h := hown; unfold OwnerAt at h; rw [hg'] at h; subst h; exact glob_of_rdP hnN
+  let ls : List LocalDef := [u32L "_n", u32L "_ni", Bheap.arrL t.c "_a"]
+  have hfr := frame_fnPV (c := t.c) (m := m) hown hg (op := "Insert") (ps := [("row", t.c.eT)])
+    (r := none) (ls := ls)
+    (body := [when (lnot (rf "row" (Bheap.inF t.c))) t.insSS])
+    (by unfold BheapC.Bh.insSS FieldCtx.args; cases t.c.glob <;> rfl)
+    (by
+      intro ld hld
+      simp only [ls, List.mem_cons, List.not_mem_nil, or_false] at hld
+      rcases hld with rfl | rfl | rfl <;> first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩)
+    (vs := [.ptr q]) rfl
+  change buildFrame m (Bheap.insertDef t.c) (argsV t.c o ++ [.ptr q]) = _ at hfr
+  generalize hloc : frameOfV t.c o [("row", t.c.eT)] [.ptr q] ls = loc0 at hfr
+  have hpar : loc0.get? "parent" = some (.ptr o) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, LocalDef.zeroed, Bheap.arrL]
+  have hrow : loc0.get? "row" = some (.ptr q) := by
+    rw [← hloc]; simp only [ls]; revert hown; unfold OwnerAt frameOfV
+    cases t.c.glob <;> intro hh <;> (try subst hh) <;>
+      simp [Env.get?, bp, nlv, initV, u32L, LocalDef.zeroed, Bheap.arrL]
+  simp only [callAt, hlkI, hfr, bind, Except.bind] at hc
+  cases hex : execStmt p (d + 1) (Bheap.insertDef t.c).body (m.toStore loc0) with
+  | error _ => rw [hex] at hc; cases hc
+  | ok res =>
+    rw [hex] at hc
+    obtain ⟨σf, outf⟩ := res
+    have hmf : σf.toMem = m' := by
+      cases outf <;> (simp only [Except.ok.injEq, Prod.mk.injEq] at hc; exact hc.1)
+    rw [← hmf]
+    have hguard : evalExpr (m.toStore loc0) (lnot (rf "row" (Bheap.inF t.c))) = .ok (.bool true) :=
+      ev_lnot (ev_pq hrow hin)
+    change execAt p (execStmt p d) (when (lnot (rf "row" (Bheap.inF t.c))) t.insSS) (m.toStore loc0) =
+      .ok (σf, outf) at hex
+    simp only [when, Stmt.when, execAt, hguard, bind, Except.bind] at hex
+    change execAt p (execStmt p d)
+      (.seq (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]))
+        (blk [ Amcc.Gen.set (lv "_n") (t.c.rpf "n")
+             , Amcc.Gen.set (t.c.pf "n") (add (rv "_n") (u32l 1))
+             , callTo "_ni" (t.c.fn "Upheap") (t.c.args ++ [rv "row", rv "_n"])
+             , Amcc.Gen.set (fx "row" (Bheap.idxF t.c)) (rv "_ni")
+             , Amcc.Gen.set (fx "row" (Bheap.inF t.c)) (bl true)
+             , Amcc.Gen.set (lv "_a") (t.c.rpf "elems")
+             , Amcc.Gen.set (Bheap.at_ "_a" "_ni") (rv "row") ])) (m.toStore loc0) = .ok (σf, outf) at hex
+    rw [execAt_seq'] at hex
+    have hres := t.reserve_spec hv hlkR hown hr hfresh 1 (by omega) d
+    rcases hres with ⟨_, _, _, _, hbad⟩ | ⟨m1, hcR, -, -, -, -, -, hsame⟩
+    · exact absurd (hbad mx hmX) (by omega)
+    have hm1 : m1 = m := hsame mx hmX (by omega)
+    rw [hm1] at hcR
+    have hargsR : (t.c.args ++ [u32l 1]).mapM (evalExpr (m.toStore loc0)) =
+        .ok (argsV t.c o ++ [.u32 (UInt32.ofNat 1)]) := by
+      unfold FieldCtx.args argsV
+      cases t.c.glob with
+      | none => exact mapM_evalExpr_cons (ev_var hpar) (mapM_evalExpr_cons rfl rfl)
+      | some _ => exact mapM_evalExpr_cons rfl rfl
+    have hxR : execAt p (execStmt p d) (call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])) (m.toStore loc0) =
+        .ok (m.toStore loc0, .normal) := x_call_none hargsR hcR
+    rw [hxR] at hex; simp only [bind, Except.bind] at hex
+    have hnoTail : stmtNoAF (fun nm => nm == t.c.fn "Upheap")
+        (blk [ Amcc.Gen.set (lv "_n") (t.c.rpf "n")
+             , Amcc.Gen.set (t.c.pf "n") (add (rv "_n") (u32l 1))
+             , callTo "_ni" (t.c.fn "Upheap") (t.c.args ++ [rv "row", rv "_n"])
+             , Amcc.Gen.set (fx "row" (Bheap.idxF t.c)) (rv "_ni")
+             , Amcc.Gen.set (fx "row" (Bheap.inF t.c)) (bl true)
+             , Amcc.Gen.set (lv "_a") (t.c.rpf "elems")
+             , Amcc.Gen.set (Bheap.at_ "_a" "_ni") (rv "row") ]) = true := by
+      simp [blk, Stmt.block, callTo, Amcc.Gen.set, stmtNoAF]
+    have hupNo : stmtNoAF (fun _ => false) (Bheap.upheapDef t.c t.key).body = true := by
+      simp [Bheap.upheapDef, FieldCtx.fnP, blk, Stmt.block, ifte, loopW, Amcc.Gen.set, ret, stmtNoAF]
+    exact execAt_noAF (okCall := fun nm => nm == t.c.fn "Upheap")
+      (fun f fd hf hlk σ σ' out hx => by
+        have heq : f = t.c.fn "Upheap" := eq_of_beq hf
+        subst heq; rw [hlkU] at hlk; cases hlk
+        cases d with
+        | zero => exact execAt_noAF (fun _ _ h => by cases h) hupNo hx
+        | succ _ => exact execAt_noAF (fun _ _ h => by cases h) hupNo hx)
+      hnoTail hex
+
 /-! ### Capability bundles for generic `VIx` and `Rbtree` operations -/
 
 /-- Per-index proof bundle for generic `ixInsert`, `ixRemove`, and `ixN`. -/
@@ -318,11 +1016,34 @@ structure IxOps (V : VSch p) (k : Fin V.ni) where
   cntField : Ident
   hcnt : (V.ix k).cntF = some cntField
 
-/-- Source of capacity for `ixCap`: either a constant (`roomC`, e.g. `Llist`/`Rbtree`)
-or a `u32` owner field (`roomF`, e.g. `Bheap`). -/
+/-- Source of capacity for `ixCap`:
+- `const c`: constant room (`Llist`, `Rbtree`);
+- `field f`: direct `u32` owner field matching `(V.ix k).room m o` (`Bheap`, `Thash`, `ThashNu`);
+- `halfField f`: `u32` owner field whose half (`f >> 1`) equals `(V.ix k).room m o` (`Ohash`). -/
 inductive IxCapSource (V : VSch p) (k : Fin V.ni) where
   | const (c : Nat) (h : (V.ix k).roomC = some c)
-  | field (f : Ident) (h : (V.ix k).roomF = some f)
+  | field (f : Ident)
+      (h : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) →
+        rdP m o f = some (.u32 (UInt32.ofNat ((V.ix k).room m o))))
+  | halfField (f : Ident)
+      (h : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) →
+        ∃ S : UInt32, rdP m o f = some (.u32 S) ∧ (V.ix k).room m o = S.toNat / 2)
+
+/-- Build `IxCapSource.field` directly from `(V.ix k).roomF = some f` (e.g. `Bheap`). -/
+def IxCapSource.ofRoomF {V : VSch p} {k : Fin V.ni} (f : Ident) (h : (V.ix k).roomF = some f) :
+    IxCapSource V k :=
+  .field f (fun key m o v hr => (V.ix k).roomRead key m o v f h hr)
+
+/-- Capability bundle for hash key lookup `hashFind` (instantiated for `Ohash` and unique `Thash`). -/
+structure HasHashFind (V : VSch p) (k : Fin V.ni) where
+  kt : ScalarTy
+  hkt : kt ≠ .bool
+  cntField : Ident
+  hcnt : (V.ix k).cntF = some cntField
+  find_callAt : ∀ m db o key kv d,
+    V.Abs m db → V.Owner db k o → RbtreeC.decKey kt (some kv) = some key →
+    callAt p (d + 1) m ((V.ixc k).fn "Find") (argsV (V.ixc k) o.path ++ [kv]) =
+      .ok (m, some (encR ((db.ix k o).find? (fun b => V.key db k (rowP b) == key))))
 
 /-- Capability bundle for `ixFirst` (instantiated for `Rbtree` and `Llist`). -/
 structure HasFirst (V : VSch p) (k : Fin V.ni) where
@@ -473,6 +1194,406 @@ def hasNext_llist {k : Fin V.ni} (hN : V.NamesOk)
     HasNext V k where
   dNext := 0
   next_callAt _ _ _ _ d hA ho hb := llist_next_callAt hN ho (d + 0) hR hlk hb hA
+
+/-- Helper: `Rbtree.SepOn o.path (rowP b :: (db.ix k o).map rowP)` from `V.AbsF` + `V.NamesOk`. -/
+private theorem sepOn_of_absF {m : Mem} {db : View.State V.np V.ni} {F : Fin V.np → List Nat}
+    {k : Fin V.ni} {o : Obj} {b : Nat}
+    (hN : V.NamesOk) (hAF : V.AbsF m db F) (hown : V.Owner db k o) (hb : b ∈ db.live (V.elem k)) :
+    Rbtree.SepOn o.path (rowP b :: (db.ix k o).map rowP) := by
+  have hS : ∀ x, (x = o.path ∨ x ∈ rowP b :: (db.ix k o).map rowP) →
+      x = o.path ∨ ∃ a ∈ db.live (V.elem k), x = rowP a := by
+    intro x hx
+    rcases hx with rfl | hx
+    · exact Or.inl rfl
+    · rcases List.mem_cons.mp hx with rfl | hx
+      · exact Or.inr ⟨b, hb, rfl⟩
+      · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+        exact Or.inr ⟨a, hAF.live k o a ha, rfl⟩
+  intro x y hx hy
+  rcases hS x hx with rfl | ⟨a, ha, rfl⟩ <;> rcases hS y hy with rfl | ⟨c, hc, rfl⟩
+  · exact Sep.refl _
+  · exact V.owner_sep hN hAF hown hc
+  · exact (V.owner_sep hN hAF hown ha).symm
+  · exact sep_rowP a c
+
+private theorem list_find?_congr {α : Type} {f g : α → Bool} :
+    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.find? f = l.find? g
+  | [], _ => rfl
+  | a :: rest, h => by
+    simp only [List.find?_cons, h a (List.mem_cons_self ..)]
+    cases g a with
+    | false => exact list_find?_congr (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    | true => rfl
+
+/-- Any scalar type with `decKey kt (some (zval kt)) = some 0` is not `.bool`. -/
+theorem kt_ne_bool_of_hkz {kt : ScalarTy} (hkz : RbtreeC.decKey kt (some (zval kt)) = some 0) :
+    kt ≠ .bool := by
+  intro h; subst h; simp [RbtreeC.decKey] at hkz
+
+private theorem vix_eq_ohash_props {c0 : FieldCtx} {ix0 : VIx p c0} {t : OhashC.Oh}
+    (hc : c0 = t.c) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ohash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Ohash.absReserveDef t.c))
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Ohash.removeDef t.c))
+    (hix : ix0 = hc ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
+    (∀ key, (ix0.S key).insOp = "InsertMaybe") ∧
+    (∀ key, (ix0.S key).insRet = some (.bool true)) ∧
+    (∀ key, (ix0.S key).uniqKey = some t.key) ∧
+    (∀ key m o v, (ix0.S key).Rep m o (ix0.tv key v) → t.Rep m o v) ∧
+    (∀ key m q, ix0.RReady key m q → t.Ready m q) ∧
+    (∀ key m o v q, (ix0.S key).Fit m o (ix0.tv key v) q ↔
+      ∀ r ∈ v, RbtreeC.decKey t.kt (rdP m r t.key) ≠ RbtreeC.decKey t.kt (rdP m q t.key)) ∧
+    ix0.cntF = some t.cnt ∧
+    ix0.noGrow = false ∧
+    ix0.kIns = 2 ∧
+    (∀ m o, ix0.room m o = match rdP m o t.sN with | some (.u32 S) => S.toNat / 2 | _ => 0) := by
+  subst hc; subst hix
+  exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ h => h, fun _ _ _ h => h,
+    fun _ _ _ _ _ => Iff.rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+
+/-- Build `IxOps` for any `Ohash` index whose `V.ix k` is `ohashV`. -/
+def ixOps_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hkf : V.keyF k = some t.key)
+    (hkn : ∀ v, V.keyN k v = natOfV v)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ohash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Ohash.absReserveDef t.c))
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Ohash.removeDef t.c))
+    (hix : V.ix k = hc ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
+    IxOps V k :=
+  let hpr := vix_eq_ohash_props hc hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD hix
+  { insOp := "InsertMaybe"
+    insHasRet := true
+    insOp_eq := hpr.1
+    insRet_eq := hpr.2.1
+    insNoAF := fun m db o b m' r d hA hown hlive hout hbound hcall => by
+      obtain ⟨F, hAF⟩ := hA
+      obtain ⟨hlen, _, hcapOf⟩ := okBoundB_sound V hbound
+      have hcap : (db.ix k o).length + 1 ≤ db.cap k o := hcapOf hpr.2.2.2.2.2.2.2.1
+      have hrep : t.Rep m o.path ((db.ix k o).map rowP) := hpr.2.2.2.1 _ _ _ _ (hAF.rep k o hown)
+      have hrdy : t.Ready m (rowP b) := hpr.2.2.2.2.1 _ _ _ (hAF.ready k b hlive hout)
+      have hsep := sepOn_of_absF V hN hAF hown hlive
+      have hroomEq : (V.ix k).room m o.path = db.cap k o := hAF.room k o hown
+      rw [hpr.2.2.2.2.2.2.2.2.2] at hroomEq
+      have ⟨S, hsN⟩ : ∃ S, rdP m o.path t.sN = some (.u32 (UInt32.ofNat S)) := by
+        obtain ⟨S, _, hsN, -⟩ := hrep; exact ⟨S, hsN⟩
+      rw [hsN] at hroomEq; dsimp only at hroomEq
+      have hq : rowP b ∉ (db.ix k o).map rowP := by
+        intro hm; obtain ⟨a, ha, heq⟩ := List.mem_map.mp hm
+        have hba : a = b := by injection heq with h1; injection h1
+        exact hout o (hba ▸ ha)
+      have hownAt : OwnerAt t.c o.path := hc ▸ V.ownerAt hN hown
+      have hcall' : callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o.path ++ [.ptr (rowP b)]) = .ok (m', r) := by
+        rw [hpr.2.2.2.2.2.2.2.2.1] at hcall
+        simpa only [hc] using hcall
+      exact ohash_insert_noAF hv hz hlkI hlkH hlkR hlkA hownAt hrep hAF.fresh hq hrdy hsep
+        (by simpa using hlen) hsN
+        (by
+          have hdiv : (db.ix k o).length + 1 ≤ (UInt32.ofNat S).toNat / 2 := hroomEq.symm ▸ hcap
+          have hmul := (Nat.le_div_iff_mul_le (by decide : 0 < 2)).mp hdiv
+          simp only [List.length_map]; omega)
+        hcall'
+    remNoAF := fun _ _ _ _ _ _ _ _ _ hcall => by
+      have hfn : (V.ixc k).fn "Remove" = t.c.fn "Remove" := congrArg (·.fn "Remove") hc
+      rw [hfn] at hcall
+      exact ohash_remove_noAF hlkD hcall
+    fitSound := fitSound_of_uniqKey V hkf hkn hkv (fun db => hpr.2.2.1 (V.key db k))
+      (fun m db o b => hpr.2.2.2.2.2.1 (V.key db k) m o.path ((db.ix k o).map rowP) (rowP b))
+      (fun m db b hrdy => by
+        obtain ⟨-, -, kv, hkv', hdq⟩ := hpr.2.2.2.2.1 _ _ _ hrdy
+        rw [hkv']; exact hdq)
+    cntField := t.cnt
+    hcnt := hpr.2.2.2.2.2.2.1 }
+
+/-- Build `HasHashFind` for any `Ohash` index. -/
+def hasHashFind_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hkf : V.keyF k = some t.key)
+    (hkn : ∀ v, V.keyN k v = natOfV v)
+    (hkt : t.kt ≠ .bool)
+    (hcnt : (V.ix k).cntF = some t.cnt)
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt)) :
+    HasHashFind V k where
+  kt := t.kt
+  hkt := hkt
+  cntField := t.cnt
+  hcnt := hcnt
+  find_callAt m db o key kv d hA ho hdec := by
+    rw [hc]
+    have h1 := ohash_find_callAt hN ho d hc hR hkv hlkF hlkH hdec hA
+    rw [h1]
+    congr 4
+    refine list_find?_congr fun b hb => ?_
+    obtain ⟨F, hAF⟩ := hA
+    have hrep := hR _ _ _ _ (hAF.rep k o ho)
+    obtain ⟨-, -, -, -, -, hrows, -⟩ := hrep
+    obtain ⟨-, kv', hkv', hd', -⟩ := hrows (rowP b) (List.mem_map_of_mem hb)
+    have hrd : rdP m (rowP b) t.key = some (db.val (.row b) t.key) :=
+      hAF.val (.row b) t.key ⟨V.elem k, hAF.live k o b hb, hkv⟩
+    rw [hrd] at hkv'
+    cases hkv'
+    obtain ⟨kb, hkb⟩ := Option.isSome_iff_exists.mp hd'
+    have hnat : kb = natOfV (db.val (.row b) t.key) := decKey_eq_natOfV hkb
+    have hkey : V.key db k (rowP b) = natOfV (db.val (.row b) t.key) := by
+      simp [VSch.key, hkf, hkn]
+    rw [hkb, hnat, ← hkey]
+    simp
+
+private theorem vix_eq_thash_props {c0 : FieldCtx} {ix0 : VIx p c0} {t : ThashC.Th}
+    (hc : c0 = t.c) (hv : t.Valid)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
+    (hix : ix0 = hc ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
+    (∀ key, (ix0.S key).insOp = "InsertMaybe") ∧
+    (∀ key, (ix0.S key).insRet = some (.bool true)) ∧
+    (∀ key, (ix0.S key).uniqKey = some t.key) ∧
+    (∀ key m o v, (ix0.S key).Rep m o (ix0.tv key v) → t.Rep m o v) ∧
+    (∀ key m q, ix0.RReady key m q → t.Ready m q) ∧
+    (∀ key m o v q, (ix0.S key).Fit m o (ix0.tv key v) q ↔
+      ∀ r ∈ v, RbtreeC.decKey t.kt (rdP m r t.key) ≠ RbtreeC.decKey t.kt (rdP m q t.key)) ∧
+    ix0.cntF = some t.cnt ∧
+    ix0.noGrow = false ∧
+    ix0.kIns = 2 ∧
+    (∀ m o, ix0.room m o = match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0) := by
+  subst hc; subst hix
+  exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ h => h, fun _ _ _ h => h,
+    fun _ _ _ _ _ => Iff.rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+
+/-- Build `IxOps` for any unique chained `Thash` index whose `V.ix k` is `thashV`. -/
+def ixOps_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hkf : V.keyF k = some t.key)
+    (hkn : ∀ v, V.keyN k v = natOfV v)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
+    (hix : V.ix k = hc ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
+    IxOps V k :=
+  let hpr := vix_eq_thash_props hc hv hkz hlkI hlkH hlkR hlkA hlkF hlkD hix
+  { insOp := "InsertMaybe"
+    insHasRet := true
+    insOp_eq := hpr.1
+    insRet_eq := hpr.2.1
+    insNoAF := fun m db o b m' r d hA hown hlive hout hbound hcall => by
+      obtain ⟨F, hAF⟩ := hA
+      obtain ⟨hlen, _, hcapOf⟩ := okBoundB_sound V hbound
+      have hcap : (db.ix k o).length + 1 ≤ db.cap k o := hcapOf hpr.2.2.2.2.2.2.2.1
+      have hrep : t.Rep m o.path ((db.ix k o).map rowP) := hpr.2.2.2.1 _ _ _ _ (hAF.rep k o hown)
+      have hrdy : t.Ready m (rowP b) := hpr.2.2.2.2.1 _ _ _ (hAF.ready k b hlive hout)
+      have hsep := sepOn_of_absF V hN hAF hown hlive
+      have hroomEq : (V.ix k).room m o.path = db.cap k o := hAF.room k o hown
+      rw [hpr.2.2.2.2.2.2.2.2.2] at hroomEq
+      have ⟨nb, hbN⟩ : ∃ nb, rdP m o.path t.bN = some (.u32 (UInt32.ofNat nb)) := by
+        obtain ⟨nb, _, hbN, -⟩ := hrep; exact ⟨nb, hbN⟩
+      rw [hbN] at hroomEq; dsimp only at hroomEq
+      have hq : rowP b ∉ (db.ix k o).map rowP := by
+        intro hm; obtain ⟨a, ha, heq⟩ := List.mem_map.mp hm
+        have hba : a = b := by injection heq with h1; injection h1
+        exact hout o (hba ▸ ha)
+      have hownAt : OwnerAt t.c o.path := hc ▸ V.ownerAt hN hown
+      have hcall' : callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o.path ++ [.ptr (rowP b)]) = .ok (m', r) := by
+        rw [hpr.2.2.2.2.2.2.2.2.1] at hcall
+        simpa only [hc] using hcall
+      exact thash_insert_noAF hv hlkI hlkH hlkR hlkA hownAt hrep hAF.fresh hq hrdy hsep
+        (by simpa using hlen) hbN (by simp only [List.length_map]; omega) hcall'
+    remNoAF := fun _ _ _ _ _ _ _ _ _ hcall => by
+      have hfn : (V.ixc k).fn "Remove" = t.c.fn "Remove" := congrArg (·.fn "Remove") hc
+      rw [hfn] at hcall
+      exact thash_remove_noAF hlkD hcall
+    fitSound := fitSound_of_uniqKey V hkf hkn hkv (fun db => hpr.2.2.1 (V.key db k))
+      (fun m db o b => hpr.2.2.2.2.2.1 (V.key db k) m o.path ((db.ix k o).map rowP) (rowP b))
+      (fun m db b hrdy => by
+        obtain ⟨-, -, -, kv, hkv', hdq⟩ := hpr.2.2.2.2.1 _ _ _ hrdy
+        rw [hkv']; exact hdq)
+    cntField := t.cnt
+    hcnt := hpr.2.2.2.2.2.2.1 }
+
+/-- Build `HasHashFind` for any unique chained `Thash` index. -/
+def hasHashFind_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hkf : V.keyF k = some t.key)
+    (hkn : ∀ v, V.keyN k v = natOfV v)
+    (hkt : t.kt ≠ .bool)
+    (hcnt : (V.ix k).cntF = some t.cnt)
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt)) :
+    HasHashFind V k where
+  kt := t.kt
+  hkt := hkt
+  cntField := t.cnt
+  hcnt := hcnt
+  find_callAt m db o key kv d hA ho hdec := by
+    rw [hc]
+    have h1 := thash_find_callAt hN ho d hc hR hkv hlkF hlkH hdec hA
+    rw [h1]
+    congr 4
+    refine list_find?_congr fun b hb => ?_
+    obtain ⟨F, hAF⟩ := hA
+    have hrepG := t.rep_iff.mp (hR _ _ _ _ (hAF.rep k o ho))
+    have hkeySome := t.toG.rep_key hrepG (rowP b) (List.mem_map_of_mem hb)
+    have hrd : rdP m (rowP b) t.key = some (db.val (.row b) t.key) :=
+      hAF.val (.row b) t.key ⟨V.elem k, hAF.live k o b hb, hkv⟩
+    change (RbtreeC.decKey t.kt (rdP m (rowP b) t.key)).isSome = true at hkeySome
+    rw [hrd] at hkeySome
+    obtain ⟨kb, hkb⟩ := Option.isSome_iff_exists.mp hkeySome
+    have hnat : kb = natOfV (db.val (.row b) t.key) := decKey_eq_natOfV hkb
+    have hkey : V.key db k (rowP b) = natOfV (db.val (.row b) t.key) := by
+      simp [VSch.key, hkf, hkn]
+    rw [hkb, hnat, ← hkey]
+    simp
+
+private theorem vix_eq_thashNu_props {c0 : FieldCtx} {ix0 : VIx p c0} {t : ThashC.Th}
+    (hc : c0 = t.c) (hv : (t.toGU false).Valid)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
+    (hix : ix0 = hc ▸ thashNuV t p hv hkz hlkI hlkH hlkR hlkA hlkD) :
+    (∀ key, (ix0.S key).insOp = "InsertMaybe") ∧
+    (∀ key, (ix0.S key).insRet = some (.bool true)) ∧
+    (∀ key, (ix0.S key).uniqKey = none) ∧
+    (∀ key, (ix0.S key).getChk = false) ∧
+    (∀ key m o v, (ix0.S key).Rep m o (ix0.tv key v) → (t.toGU false).Rep m o v) ∧
+    (∀ key m q, ix0.RReady key m q → (t.toGU false).Ready m q) ∧
+    ix0.cntF = some t.cnt ∧
+    ix0.noGrow = false ∧
+    ix0.kIns = 2 ∧
+    (∀ m o, ix0.room m o = match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0) := by
+  subst hc; subst hix
+  exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ h => h, fun _ _ _ h => h,
+    rfl, rfl, rfl, fun _ _ => rfl⟩
+
+/-- Build `IxOps` for any non-unique chained `ThashNu` index whose `V.ix k` is `thashNuV`. -/
+def ixOps_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hv : (t.toGU false).Valid) (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
+    (hix : V.ix k = hc ▸ thashNuV t p hv hkz hlkI hlkH hlkR hlkA hlkD) :
+    IxOps V k :=
+  let hpr := vix_eq_thashNu_props hc hv hkz hlkI hlkH hlkR hlkA hlkD hix
+  { insOp := "InsertMaybe"
+    insHasRet := true
+    insOp_eq := hpr.1
+    insRet_eq := hpr.2.1
+    insNoAF := fun m db o b m' r d hA hown hlive hout hbound hcall => by
+      obtain ⟨F, hAF⟩ := hA
+      obtain ⟨hlen, _, hcapOf⟩ := okBoundB_sound V hbound
+      have hcap : (db.ix k o).length + 1 ≤ db.cap k o := hcapOf hpr.2.2.2.2.2.2.2.1
+      have hrep : (t.toGU false).Rep m o.path ((db.ix k o).map rowP) :=
+        hpr.2.2.2.2.1 _ _ _ _ (hAF.rep k o hown)
+      have hrdy : (t.toGU false).Ready m (rowP b) := hpr.2.2.2.2.2.1 _ _ _ (hAF.ready k b hlive hout)
+      have hsep := sepOn_of_absF V hN hAF hown hlive
+      have hroomEq : (V.ix k).room m o.path = db.cap k o := hAF.room k o hown
+      rw [hpr.2.2.2.2.2.2.2.2.2] at hroomEq
+      have ⟨nb, hbN⟩ : ∃ nb, rdP m o.path t.bN = some (.u32 (UInt32.ofNat nb)) := by
+        obtain ⟨nb, _, hbN, -⟩ := hrep; exact ⟨nb, hbN⟩
+      rw [hbN] at hroomEq; dsimp only at hroomEq
+      have hq : rowP b ∉ (db.ix k o).map rowP := by
+        intro hm; obtain ⟨a, ha, heq⟩ := List.mem_map.mp hm
+        have hba : a = b := by injection heq with h1; injection h1
+        exact hout o (hba ▸ ha)
+      have hownAt : OwnerAt t.c o.path := hc ▸ V.ownerAt hN hown
+      have hcall' : callAt p (d + 2) m (t.c.fn "InsertMaybe") (argsV t.c o.path ++ [.ptr (rowP b)]) = .ok (m', r) := by
+        rw [hpr.2.2.2.2.2.2.2.2.1] at hcall
+        simpa only [hc] using hcall
+      exact thashNu_insert_noAF hv hlkI hlkH hlkR hlkA hownAt hrep hAF.fresh hq hrdy hsep
+        (by simpa using hlen) hbN (by simp only [List.length_map]; omega) hcall'
+    remNoAF := fun _ _ _ _ _ _ _ _ _ hcall => by
+      have hfn : (V.ixc k).fn "Remove" = t.c.fn "Remove" := congrArg (·.fn "Remove") hc
+      rw [hfn] at hcall
+      exact thash_remove_noAF hlkD hcall
+    fitSound := fitSound_of_triv V (fun db => hpr.2.2.1 (V.key db k)) (fun db => hpr.2.2.2.1 (V.key db k))
+    cntField := t.cnt
+    hcnt := hpr.2.2.2.2.2.2.1 }
+
+private theorem vix_eq_bheap_props {c0 : FieldCtx} {ix0 : VIx p c0} {t : BheapC.Bh}
+    (hc : c0 = t.c) (hv : t.Valid)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
+    (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
+    (hlkD : lookupFun p (t.c.fn "Downheap") = .ok (Bheap.downheapDef t.c t.key))
+    (hlkM : lookupFun p (t.c.fn "Remove") = .ok (Bheap.removeDef t.c))
+    (hix : ix0 = hc ▸ bheapV t p hv hkz hlkI hlkR hlkU hlkD hlkM) :
+    (∀ key, (ix0.S key).insOp = "Insert") ∧
+    (∀ key, (ix0.S key).insRet = none) ∧
+    (∀ key, (ix0.S key).uniqKey = none) ∧
+    (∀ key, (ix0.S key).getChk = false) ∧
+    (∀ key m o v, (ix0.S key).Rep m o (ix0.tv key v) → t.Rep m o v) ∧
+    (∀ key m q, ix0.RReady key m q → t.Ready m q) ∧
+    ix0.cntF = some t.nN ∧
+    ix0.noGrow = false ∧
+    ix0.kIns = 1 ∧
+    (∀ m o, ix0.room m o = match rdP m o t.mX with | some (.u32 x) => x.toNat | _ => 0) := by
+  subst hc; subst hix
+  exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ h => h, fun _ _ _ h => h,
+    rfl, rfl, rfl, fun _ _ => rfl⟩
+
+/-- Build `IxOps` for any `Bheap` index whose `V.ix k` is `bheapV`. -/
+def ixOps_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
+    (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
+    (hlkD : lookupFun p (t.c.fn "Downheap") = .ok (Bheap.downheapDef t.c t.key))
+    (hlkM : lookupFun p (t.c.fn "Remove") = .ok (Bheap.removeDef t.c))
+    (hix : V.ix k = hc ▸ bheapV t p hv hkz hlkI hlkR hlkU hlkD hlkM) :
+    IxOps V k :=
+  let hpr := vix_eq_bheap_props hc hv hkz hlkI hlkR hlkU hlkD hlkM hix
+  { insOp := "Insert"
+    insHasRet := false
+    insOp_eq := hpr.1
+    insRet_eq := hpr.2.1
+    insNoAF := fun m db o b m' r d hA hown hlive hout hbound hcall => by
+      obtain ⟨F, hAF⟩ := hA
+      obtain ⟨hlen, _, hcapOf⟩ := okBoundB_sound V hbound
+      have hcap : (db.ix k o).length + 1 ≤ db.cap k o := hcapOf hpr.2.2.2.2.2.2.2.1
+      have hrep : t.Rep m o.path ((db.ix k o).map rowP) := hpr.2.2.2.2.1 _ _ _ _ (hAF.rep k o hown)
+      have hrdy : t.Ready m (rowP b) := hpr.2.2.2.2.2.1 _ _ _ (hAF.ready k b hlive hout)
+      have hroomEq : (V.ix k).room m o.path = db.cap k o := hAF.room k o hown
+      rw [hpr.2.2.2.2.2.2.2.2.2] at hroomEq
+      have ⟨mx, hmX⟩ : ∃ mx, rdP m o.path t.mX = some (.u32 (UInt32.ofNat mx)) := by
+        obtain ⟨_, mx, _, hmX, -⟩ := hrep; exact ⟨mx, hmX⟩
+      rw [hmX] at hroomEq; dsimp only at hroomEq
+      have hownAt : OwnerAt t.c o.path := hc ▸ V.ownerAt hN hown
+      have hcall' : callAt p (d + 1) m (t.c.fn "Insert") (argsV t.c o.path ++ [.ptr (rowP b)]) = .ok (m', r) := by
+        rw [hpr.2.2.2.2.2.2.2.2.1] at hcall
+        simpa only [hc] using hcall
+      exact bheap_insert_noAF hv hlkI hlkR hlkU hownAt hrep hAF.fresh hrdy
+        (by simpa using hlen) hmX (by simp only [List.length_map]; omega) hcall'
+    remNoAF := fun _ _ _ _ _ _ _ _ _ hcall => by
+      have hfn : (V.ixc k).fn "Remove" = t.c.fn "Remove" := congrArg (·.fn "Remove") hc
+      rw [hfn] at hcall
+      exact bheap_remove_noAF hlkM hlkU hlkD hcall
+    fitSound := fitSound_of_triv V (fun db => hpr.2.2.1 (V.key db k)) (fun db => hpr.2.2.2.1 (V.key db k))
+    cntField := t.nN
+    hcnt := hpr.2.2.2.2.2.2.1 }
 
 end IxHelpers
 
@@ -925,8 +2046,9 @@ def ixCapShim (instTy : Ty) (k : Fin V.ni) (src : IxCapSource V k) : FunDef :=
     ret    := some (.scalar .u64)
     locals := ownLocals V w
     body   := match src with
-      | .const c _ => .ret (some (.lit (.u64 (UInt64.ofNat c))))
-      | .field f _ => .ret (some (.cast .u64 (.rd (ownFieldLVal V w f)))) }
+      | .const c _     => .ret (some (.lit (.u64 (UInt64.ofNat c))))
+      | .field f _     => .ret (some (.cast .u64 (.rd (ownFieldLVal V w f))))
+      | .halfField f _ => .ret (some (.cast .u64 (.bin .shr (.rd (ownFieldLVal V w f)) (.lit (.u32 1))))) }
 
 theorem ixCapShim_c17Ok (instTy : Ty) (k : Fin V.ni) (src : IxCapSource V k) :
     shimC17Ok (ixCapShim V instTy k src) = true := by
@@ -936,6 +2058,10 @@ theorem ixCapShim_c17Ok (instTy : Ty) (k : Fin V.ni) (src : IxCapSource V k) :
       ownLocals_idxOk, stmtLoopOk, stmtIdxOk]
     rfl
   | field f _ =>
+    simp only [shimC17Ok, ixCapShim, funHasSpan, List.any_cons, ownParams_noSpan, ownLocals_noSpan,
+      ownLocals_idxOk, stmtLoopOk, stmtIdxOk, exprIdxOk, ownFieldLVal_idxOk]
+    rfl
+  | halfField f _ =>
     simp only [shimC17Ok, ixCapShim, funHasSpan, List.any_cons, ownParams_noSpan, ownLocals_noSpan,
       ownLocals_idxOk, stmtLoopOk, stmtIdxOk, exprIdxOk, ownFieldLVal_idxOk]
     rfl
@@ -1000,7 +2126,7 @@ theorem ixCap_shim_callAt {q : Program} {instTy : Ty}
       rw [hbody]
       cases d <;> simp [execStmt, execAt, evalExpr, bind, Except.bind]
     | field f hrf =>
-      have hrd := (V.ix k).roomRead (V.key st.db k) m o.path _ f hrf (hAF.rep k o hown)
+      have hrd := hrf (V.key st.db k) m o.path _ (hAF.rep k o hown)
       rw [hroom] at hrd
       have hevRd := eval_ownFieldLVal V (instV := instV) (extraE := []) (extraInit := []) ho rfl hrd
       rw [List.append_nil] at hevRd
@@ -1013,6 +2139,35 @@ theorem ixCap_shim_callAt {q : Program} {instTy : Ty}
       simp only [ixCap_run, ho, callAt, hlkS, hfr, List.append_nil, bind, Except.bind]
       have hbody : (ixCapShim V instTy k (.field f hrf)).body =
           .ret (some (.cast .u64 (.rd (ownFieldLVal V (V.own k) f)))) := rfl
+      rw [hbody]
+      cases d <;> simp [execStmt, execAt, hev, bind, Except.bind]
+    | halfField f hhf =>
+      obtain ⟨S, hrd, hrm⟩ := hhf (V.key st.db k) m o.path _ (hAF.rep k o hown)
+      have hcapEq : st.db.cap k o = S.toNat / 2 := hroom.symm.trans hrm
+      have hevRd := eval_ownFieldLVal V (instV := instV) (extraE := []) (extraInit := []) ho rfl hrd
+      rw [List.append_nil] at hevRd
+      have hshrToNat : (S >>> (1 : UInt32)).toNat = S.toNat / 2 := by
+        rw [UInt32.toNat_shiftRight]
+        change S.toNat >>> (1 % 32) = S.toNat / 2
+        rw [Nat.mod_eq_of_lt (by decide), Nat.shiftRight_eq_div_pow]
+      have hev : evalExpr (m.toStore baseLoc)
+          (.cast .u64 (.bin .shr (.rd (ownFieldLVal V (V.own k) f)) (.lit (.u32 1)))) =
+          .ok (.u64 (UInt64.ofNat (st.db.cap k o))) := by
+        change (evalExpr _ (.bin .shr (.rd (ownFieldLVal V (V.own k) f)) (.lit (.u32 1))) >>= evalCast .u64) = _
+        have hbin : evalExpr (m.toStore baseLoc)
+            (.bin .shr (.rd (ownFieldLVal V (V.own k) f)) (.lit (.u32 1))) =
+            .ok (.u32 (S >>> 1)) := by
+          change (evalExpr _ (.rd (ownFieldLVal V (V.own k) f)) >>= fun v1 =>
+            evalExpr _ (.lit (.u32 1)) >>= fun v2 => evalBin .shr v1 v2) = _
+          rw [hevRd]
+          simp only [evalExpr, evalBin, evalShr, bind, Except.bind]
+          rfl
+        rw [hbin]
+        simp only [bind, Except.bind, evalCast]
+        rw [u32_toUInt64_ofNat, hshrToNat, hcapEq]
+      simp only [ixCap_run, ho, callAt, hlkS, hfr, List.append_nil, bind, Except.bind]
+      have hbody : (ixCapShim V instTy k (.halfField f hhf)).body =
+          .ret (some (.cast .u64 (.bin .shr (.rd (ownFieldLVal V (V.own k) f)) (.lit (.u32 1))))) := rfl
       rw [hbody]
       cases d <;> simp [execStmt, execAt, hev, bind, Except.bind]
 
@@ -1670,5 +2825,71 @@ theorem rbLastLt_shim_callAt {q : Program} {instTy : Ty}
       exact rbtree_lastLt_callAt hN hown d rb.hc rb.hR rb.hv rb.hok rb.hlkLastLt hdec hA.1
 
 end RbtreeReads
+
+/-! ## 7. Operation 25: `hashFind` (`Ohash` / unique `Thash` key lookup) -/
+
+section HashFind
+
+variable {p : Program} (V : VSch p)
+
+def hashFindShimName (k : Fin V.ni) : Ident := s!"gs_{(V.ixc k).fn "Find"}"
+
+def hashFindShim (instTy : Ty) (k : Fin V.ni) (kt : ScalarTy) : FunDef :=
+  rbKeySearchShim V instTy k kt (hashFindShimName V k) "Find"
+
+theorem hashFindShim_c17Ok (instTy : Ty) (k : Fin V.ni) (kt : ScalarTy) :
+    shimC17Ok (hashFindShim V instTy k kt) = true :=
+  rbKeySearchShim_c17Ok V instTy k kt _ _
+
+def hashFind_pre (k : Fin V.ni) (kt : ScalarTy) (db : View.State V.np V.ni)
+    (oa : OwnArg) (key : Nat) : Bool :=
+  match ownObj V (V.own k) oa with
+  | some o => isOwnerB V db (V.own k) o && fitsScalarB kt key
+  | none   => false
+
+def hashFind_run (k : Fin V.ni) (st : GState V) (oa : OwnArg) (key : Nat) : Option Nat :=
+  match ownObj V (V.own k) oa with
+  | some o => (st.db.ix k o).find? (fun b => V.key st.db k (rowP b) == key)
+  | none   => none
+
+def hashFind_spec (k : Fin V.ni) (db db' : View.State V.np V.ni)
+    (oa : OwnArg) (key : Nat) (res : Option Nat) : Prop :=
+  db' = db ∧ ∃ o, ownObj V (V.own k) oa = some o ∧
+    res = (db.ix k o).find? (fun b => V.key db k (rowP b) == key)
+
+def hashFind_fp : Slot V → Prop := fun _ => False
+
+theorem hashFind_spec_holds (k : Fin V.ni) (kt : ScalarTy) (st : GState V) {oa : OwnArg} {key : Nat}
+    (hpre : hashFind_pre V k kt st.db oa key = true) :
+    hashFind_spec V k st.db st.db oa key (hashFind_run V k st oa key) := by
+  unfold hashFind_pre at hpre; unfold hashFind_run hashFind_spec
+  cases ho : ownObj V (V.own k) oa with
+  | none => simp [ho] at hpre
+  | some o => exact ⟨rfl, o, rfl, rfl⟩
+
+theorem hashFind_frame (st : GState V) : SameOutside V (hashFind_fp V) st st := SameOutside.refl _ _
+
+theorem hashFind_shim_callAt {q : Program} {instTy : Ty}
+    {k : Fin V.ni} (hh : HasHashFind V k) {m : Mem} {st : GState V}
+    {oa : OwnArg} {key : Nat} {instV : Value}
+    (hE : ExtOf p q) (hA : GAbs V m st)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hlkS : lookupFun q (hashFindShimName V k) = .ok (hashFindShim V instTy k hh.kt))
+    (hpre : hashFind_pre V k hh.kt st.db oa key = true) (d : Nat) :
+    callAt q (d + 2) m (hashFindShimName V k)
+        (instV :: ownArgVals V (V.own k) oa ++ [.u64 (UInt64.ofNat key)]) =
+      .ok (m, some (encR (hashFind_run V k st oa key))) := by
+  unfold hashFind_pre at hpre
+  cases ho : ownObj V (V.own k) oa with
+  | none => simp [ho] at hpre
+  | some o =>
+    simp only [ho, Bool.and_eq_true, isOwnerB_iff] at hpre
+    obtain ⟨hok, hfit⟩ := hpre
+    have hown : V.Owner st.db k o := (owner_eq_ownerK V st.db k o).mpr hok
+    simp only [hashFind_run, ho]
+    exact rbKeySearchShim_callAt V hE hA.1 hh.hcnt hgl hh.hkt hfit ho hown hlkS fun kv hdec =>
+      hh.find_callAt m st.db o key kv d hA.1 hown hdec
+
+end HashFind
 
 end Amcc.View.GStore

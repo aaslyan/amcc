@@ -1748,6 +1748,128 @@ theorem aryRemoveAll_shim_callAt {q : Program} {instTy : Ty}
     rw [hbody, execStmt, x_call_none hargs hcQ]
     rfl
 
+/-! ### `aryRelease` -/
+
+def aryReleaseShimName (ai : Fin V.tarys.length) : Ident :=
+  s!"gs_{(taryCtx V ai).fn "Release"}"
+
+def aryReleaseShim (instTy : Ty) (ai : Fin V.tarys.length) : FunDef :=
+  let c := taryCtx V ai
+  let w := taryOwn V ai
+  { name   := aryReleaseShimName V ai
+    params := ("_inst", .ptr instTy) :: ownParams V w
+    ret    := none
+    locals := ownLocals V w
+    body   := .call none (c.fn "Release") (ownCallExprs V w) }
+
+theorem aryReleaseShim_c17Ok (instTy : Ty) (ai : Fin V.tarys.length) :
+    shimC17Ok (aryReleaseShim V instTy ai) = true := by
+  simp only [shimC17Ok, aryReleaseShim, funHasSpan, List.any_cons,
+    ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk, ownCallExprs_idxOk]
+  rfl
+
+def aryRelease_pre (ai : Fin V.tarys.length) (db : View.State V.np V.ni) (oa : OwnArg) : Bool :=
+  match ownObj V (taryOwn V ai) oa with
+  | some o => isOwnerB V db (taryOwn V ai) o
+  | none   => false
+
+def aryRelease_run (ai : Fin V.tarys.length) (st : GState V) (oa : OwnArg) : GState V :=
+  let c := taryCtx V ai
+  match ownObj V (taryOwn V ai) oa with
+  | some o =>
+    { st with
+      db := V.tupd st.db c o [] none 0
+      ah := (st.db.ablk c o).elim st.ah (fun ob => .free ob :: st.ah) }
+  | none => st
+
+def aryRelease_spec (ai : Fin V.tarys.length) (db db' : View.State V.np V.ni) (oa : OwnArg) : Prop :=
+  let c := taryCtx V ai
+  ∃ o, ownObj V (taryOwn V ai) oa = some o ∧
+    db' = V.tupd db c o [] none 0
+
+theorem aryRelease_spec_holds (ai : Fin V.tarys.length) (st : GState V) {oa : OwnArg}
+    (hpre : aryRelease_pre V ai st.db oa = true) :
+    aryRelease_spec V ai st.db (aryRelease_run V ai st oa).db oa := by
+  unfold aryRelease_pre at hpre; unfold aryRelease_run aryRelease_spec
+  cases ho : ownObj V (taryOwn V ai) oa with
+  | none => simp [ho] at hpre
+  | some o => exact ⟨o, rfl, rfl⟩
+
+theorem aryRelease_run_gWf (ai : Fin V.tarys.length) {st : GState V} {oa : OwnArg}
+    (hwf : GWf V st) (hpre : aryRelease_pre V ai st.db oa = true) :
+    GWf V (aryRelease_run V ai st oa) := by
+  unfold aryRelease_pre at hpre; unfold aryRelease_run
+  cases ho : ownObj V (taryOwn V ai) oa with
+  | none => simp [ho] at hpre
+  | some o =>
+    simp only [ho, isOwnerB_iff] at hpre
+    refine ⟨dbInv_tupd V hwf.dbInv (tary_mem V ai) hpre
+      (fun _ => ⟨rfl, rfl⟩) (fun _ h => by cases h) (Nat.le_refl 0), hwf.ltNext⟩
+
+/-- Footprint of `aryRelease`: `{.ary (taryCtx V ai) o, .alloc}`. -/
+def aryRelease_fp (ai : Fin V.tarys.length) (oa : OwnArg) (sl : Slot V) : Prop :=
+  match ownObj V (taryOwn V ai) oa with
+  | some o => sl = .ary (taryCtx V ai) o ∨ sl = .alloc
+  | none   => sl = .alloc
+
+theorem aryRelease_frame (ai : Fin V.tarys.length) (st : GState V) (oa : OwnArg) :
+    SameOutside V (aryRelease_fp V ai oa) st (aryRelease_run V ai st oa) := by
+  unfold aryRelease_run aryRelease_fp
+  cases ho : ownObj V (taryOwn V ai) oa with
+  | none =>
+    intro sl hnot
+    cases sl with
+    | alloc => exact absurd rfl hnot
+    | pool _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+  | some o =>
+    intro sl hnot
+    cases sl with
+    | ary c' o' =>
+      have hne : ¬ (c' = taryCtx V ai ∧ o' = o) := by
+        rintro ⟨rfl, rfl⟩; exact hnot (Or.inl rfl)
+      simp [read, VSch.tupd, hne]
+    | alloc => exact absurd (Or.inr rfl) hnot
+    | pool _ | val _ _ | ix _ _ | oracle => rfl
+
+theorem aryRelease_shim_callAt {q : Program} {instTy : Ty}
+    {ai : Fin V.tarys.length} {m : Mem} {st : GState V} {oa : OwnArg} {instV : Value}
+    (hE : ExtOf p q) (hN : V.NamesOk) (hA : GAbs V m st)
+    (hgl : ownGlobOk V (taryCtx V ai) (taryOwn V ai) = true)
+    (hlkRel : lookupFun p ((taryCtx V ai).fn "Release") = .ok (Tary.releaseDef (taryCtx V ai)))
+    (hlkS : lookupFun q (aryReleaseShimName V ai) = .ok (aryReleaseShim V instTy ai))
+    (hpre : aryRelease_pre V ai st.db oa = true) (d : Nat) :
+    ∃ m', callAt q (d + 1) m (aryReleaseShimName V ai) (instV :: ownArgVals V (taryOwn V ai) oa) =
+        .ok (m', none) ∧
+      GAbs V m' (aryRelease_run V ai st oa) := by
+  unfold aryRelease_pre at hpre
+  cases ho : ownObj V (taryOwn V ai) oa with
+  | none => simp [ho] at hpre
+  | some o =>
+    simp only [ho, isOwnerB_iff] at hpre
+    obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
+    have hownAt := ownGlobOk_ownerAt V hgl ho
+    obtain ⟨m', hcP, hAbs', hal', hnx', hah'⟩ :=
+      ary_release_exact hN hAbs (tary_mem V ai) hpre hownAt hlkRel d
+    have hcQ := callAt_extOf hE hcP
+    let baseLoc : Env := ("_inst", instV) :: ownEnv V (taryOwn V ai) oa ++ [] ++ ownLocEnv V (taryOwn V ai) oa
+    have hfr : buildFrame m (aryReleaseShim V instTy ai) (instV :: ownArgVals V (taryOwn V ai) oa) =
+        .ok (baseLoc ++ []) := by
+      have h := buildFrame_own_shim V (m := m) (instTy := instTy) ho instV
+        (nm := aryReleaseShimName V ai) (ret := none) (body := (aryReleaseShim V instTy ai).body)
+        (extraP := []) (extraV := []) (extraE := []) rfl
+        (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
+      simpa [aryReleaseShim, baseLoc] using h
+    have hargs := eval_ownCallExprs_gen V (instV := instV) (extraE := []) (extraInit := [])
+      hgl ho rfl (tary_inl_readable V hAbs ho hpre)
+    simp only [aryRelease_run, ho]
+    refine ⟨m', ?_, hAbs', hal'.trans hal, hah'.trans (by rw [hah]), hnx'.trans hnx,
+      aryEmpty_tupd V (tary_mem V ai) hpre hae _ _ _⟩
+    simp only [callAt, hlkS, hfr, bind, Except.bind]
+    have hbody : (aryReleaseShim V instTy ai).body =
+        .call none ((taryCtx V ai).fn "Release") (ownCallExprs V (taryOwn V ai)) := rfl
+    rw [hbody, execStmt, x_call_none hargs hcQ]
+    rfl
+
 end AryRemove
 
 end Amcc.View.GStore

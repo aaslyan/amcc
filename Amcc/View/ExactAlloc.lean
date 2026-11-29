@@ -681,6 +681,493 @@ theorem pool_delete_noUnxref_exact (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.Abs 
     (beq_self_eq_true _) hc
   exact ⟨m', hc, ⟨_, hAF'⟩, halloc⟩
 
+/-! ### Exact `Tpool.Reserve(n)` simulation and `V.Abs` theorem -/
+
+/-- The `k` fresh row ids pushed onto the free list by `Tpool.Reserve` starting from `next`,
+in free-list head-first order (`next + k - 1 :: ... :: next :: []`). -/
+def freshRows (next k : Nat) : List Nat :=
+  (List.range k).reverse.map (next + ·)
+
+@[simp] theorem freshRows_zero (next : Nat) : freshRows next 0 = [] := rfl
+
+theorem freshRows_succ (next k : Nat) :
+    freshRows next (k + 1) = (next + k) :: freshRows next k := by
+  simp [freshRows, List.range_succ]
+
+theorem freshRows_length (next k : Nat) : (freshRows next k).length = k := by
+  simp [freshRows]
+
+theorem mem_freshRows_iff {next k b : Nat} :
+    b ∈ freshRows next k ↔ next ≤ b ∧ b < next + k := by
+  simp only [freshRows, List.mem_map, List.mem_reverse, List.mem_range]
+  constructor
+  · rintro ⟨i, hi, rfl⟩; omega
+  · rintro ⟨h1, h2⟩; exact ⟨b - next, by omega, by omega⟩
+
+theorem freshRows_nodup (next k : Nat) : (freshRows next k).Nodup := by
+  induction k with
+  | zero => simp [freshRows]
+  | succ k ih =>
+    rw [freshRows_succ, List.nodup_cons]
+    refine ⟨fun h => ?_, ih⟩
+    have := mem_freshRows_iff.mp h
+    omega
+
+theorem freshRows_eq_newRows (m : Mem) (k : Nat) :
+    freshRows m.next k = Tpool.newRows m k := rfl
+
+/-- Exact deterministic simulation of `Tpool.Reserve(n)` on allocator state `(al, ah, next)`:
+returns `(k, ah', next')` where `k ≤ n` new rows (`freshRows next k`) are pushed onto the
+free list, stopping at the first allocator refusal (if any). -/
+def poolReserveSim (al : Alloc) (e : Ident) : Nat → List AllocEv → Nat → (Nat × List AllocEv × Nat)
+  | 0, ah, next => (0, ah, next)
+  | n + 1, ah, next =>
+    let req : AllocReq := ⟨.strct e, none⟩
+    if al.grant ah req then
+      let r := poolReserveSim al e n (.alloc req next :: ah) (next + 1)
+      (r.1 + 1, r.2.1, r.2.2)
+    else
+      (0, .refuse req :: ah, next)
+
+theorem poolReserveSim_le (al : Alloc) (e : Ident) :
+    ∀ n ah next, (poolReserveSim al e n ah next).1 ≤ n
+  | 0, _, _ => Nat.le_refl 0
+  | n + 1, ah, next => by
+    simp only [poolReserveSim]
+    split
+    · have ih := poolReserveSim_le al e n (.alloc ⟨.strct e, none⟩ next :: ah) (next + 1)
+      omega
+    · omega
+
+theorem poolReserveSim_next (al : Alloc) (e : Ident) :
+    ∀ n ah next, (poolReserveSim al e n ah next).2.2 = next + (poolReserveSim al e n ah next).1
+  | 0, _, _ => rfl
+  | n + 1, ah, next => by
+    simp only [poolReserveSim]
+    split
+    · have ih := poolReserveSim_next al e n (.alloc ⟨.strct e, none⟩ next :: ah) (next + 1)
+      dsimp only at ih ⊢
+      omega
+    · simp
+
+/-- Database view after prepending `fresh` rows to pool `t`'s free list. -/
+def poolReserveDb {p : Program} (V : VSch p) (s : View.State V.np V.ni)
+    (t : Fin V.np) (fresh : List Nat) : View.State V.np V.ni :=
+  { s with free := fun t' => if t' == t then fresh ++ s.free t else s.free t' }
+
+/-- Exact `Tpool.Reserve(n)` on `PoolRep`: reproduces `(k, ah', next') = poolReserveSim m.al c.elem n.toNat m.ah m.next`. -/
+theorem tpool_reserve_exact {c : FieldCtx} {structs : List StructDef}
+    (hlk : lookupFun p (c.fn "Reserve") = .ok (Tpool.reserveDef c))
+    (hz : ZOk c structs p) (hn : NextIn c structs)
+    {m : Mem} {o : Path} {F L : List Nat}
+    (hown : OwnerAt c o) (hr : PoolRep c structs m o F L) (n : UInt32) (d : Nat) :
+    let res := poolReserveSim m.al c.elem n.toNat m.ah m.next
+    ∃ m', callAt p d m (c.fn "Reserve") (argsV c o ++ [.u32 n]) =
+        .ok (m', some (.u32 (UInt32.ofNat res.1))) ∧
+      PoolRep c structs m' o (freshRows m.next res.1 ++ F) L ∧
+      PWrites (Tpool.ReserveW c o m) m m' ∧
+      m'.al = m.al ∧ m'.ah = res.2.1 ∧ m'.next = res.2.2 := by
+  obtain ⟨z, hz0, -⟩ := hz.zero
+  have hfr := Tpool.reserve_frame (m := m) hown (hr.glob hown) n
+  generalize hloc : frameOfV c o [("n", .scalar .u32)] [.u32 n] [ptrL "_r" c.elem, u32L "_i", u32L "_k", boolL "_stop"] = loc0 at hfr
+  have hpar0 : loc0.get? "parent" = some (.ptr o) := by rw [← hloc]; frame_get hown
+  have hn0 : loc0.get? "n" = some (.u32 n) := by rw [← hloc]; frame_get hown
+  have hr0 : loc0.get? "_r" = some .null := by rw [← hloc]; frame_get hown
+  have hi0 : loc0.get? "_i" = some (.u32 0) := by rw [← hloc]; frame_get hown
+  have hk0 : loc0.get? "_k" = some (.u32 0) := by rw [← hloc]; frame_get hown
+  have hs0 : loc0.get? "_stop" = some (.bool false) := by rw [← hloc]; frame_get hown
+  let res0 := poolReserveSim m.al c.elem n.toNat m.ah m.next
+  let Locs (loc : Env) (k : Nat) (st : Bool) : Prop :=
+    loc.get? "parent" = some (.ptr o) ∧ loc.get? "_k" = some (.u32 (UInt32.ofNat k)) ∧
+      loc.get? "_stop" = some (.bool st) ∧ (loc.get? "_r").isSome ∧ (loc.get? "_i").isSome
+  let SimRel (i k : Nat) (st : Bool) (mi : Mem) : Prop :=
+    if st then
+      k = res0.1 ∧ mi.ah = res0.2.1 ∧ mi.next = res0.2.2
+    else
+      k = i ∧
+      let r := poolReserveSim m.al c.elem (n.toNat - i) mi.ah mi.next
+      res0 = (i + r.1, r.2.1, r.2.2)
+  let St (i k : Nat) (st : Bool) (mi : Mem) : Prop :=
+    PoolRep c structs mi o (freshRows m.next k ++ F) L ∧ mi.al = m.al ∧ mi.next = m.next + k ∧
+      PWrites (Tpool.ReserveW c o m) m mi ∧ SimRel i k st mi
+  let I (i : Nat) (σ : CSubset.Store) : Prop :=
+    ∃ k st mi loc, σ = mi.toStore loc ∧ Locs loc k st ∧ St i k st mi
+  let E (σ : CSubset.Store) : Prop :=
+    ∃ mi loc, σ = mi.toStore loc ∧ loc.get? "_k" = some (.u32 (UInt32.ofNat res0.1)) ∧
+      PoolRep c structs mi o (freshRows m.next res0.1 ++ F) L ∧
+      PWrites (Tpool.ReserveW c o m) m mi ∧
+      mi.al = m.al ∧ mi.ah = res0.2.1 ∧ mi.next = res0.2.2
+  have hLi : ∀ loc k st (w : Value), Locs loc k st → Locs (loc.set "_i" w) k st := by
+    intro loc k st w ⟨h1, h2, h3, h4, h5⟩
+    exact ⟨by rw [Env.get?_set_ne _ (by decide), h1], by rw [Env.get?_set_ne _ (by decide), h2],
+      by rw [Env.get?_set_ne _ (by decide), h3], by rw [Env.get?_set_ne _ (by decide)]; exact h4,
+      by rw [Env.isSome_get?_set]; exact h5⟩
+  have hfinal : ∀ σ', E σ' → Ex p (cl p d) [ret (rv "_k")] σ'
+      (fun σ out => ∃ v, outV out = some v ∧
+        (fun m' w => w = .u32 (UInt32.ofNat res0.1) ∧
+          PoolRep c structs m' o (freshRows m.next res0.1 ++ F) L ∧
+          PWrites (Tpool.ReserveW c o m) m m' ∧
+          m'.al = m.al ∧ m'.ah = res0.2.1 ∧ m'.next = res0.2.2) σ.toMem v) := by
+    rintro σ' ⟨mi, loc, rfl, hk, hp, hw, hal', hah', hnx'⟩
+    exact ex_ret (x_ret_some (ev_var hk)) ⟨_, rfl, rfl, hp, hw, hal', hah', hnx'⟩
+  obtain ⟨m', w, hcall, rfl, hp', hw', hal', hah', hnx'⟩ := callAt_some (d := d)
+      (P := fun m' w => w = .u32 (UInt32.ofNat res0.1) ∧
+          PoolRep c structs m' o (freshRows m.next res0.1 ++ F) L ∧
+          PWrites (Tpool.ReserveW c o m) m m' ∧
+          m'.al = m.al ∧ m'.ah = res0.2.1 ∧ m'.next = res0.2.2)
+      hlk hfr (Tpool.reserve_body (c := c)) (by
+    refine ex_forW_inv (n := n.toNat) (by simp [evalIndex, Store.getLocal, Mem.toStore, hn0]) I E ?_ ?_ ?_ hfinal
+    · -- one iteration
+      rintro i σ hi ⟨k, st, mi, loc, rfl, hL, ⟨hP, hal, hnx, hW, hSim⟩⟩
+      rw [toStore_setLocal]
+      have hL1 := hLi loc k st (.u32 (UInt32.ofNat i)) hL
+      obtain ⟨hpar1, hk1, hs1, hr1, hi1⟩ := hL1
+      have hg : evalExpr (mi.toStore (loc.set "_i" (.u32 (UInt32.ofNat i)))) (lnot (rv "_stop")) = .ok (.bool (!st)) :=
+        ev_lnot (ev_var hs1)
+      cases st with
+      | true =>
+        simp only [SimRel, if_true] at hSim
+        obtain ⟨rfl, hah, hnx0⟩ := hSim
+        exact Or.inl ⟨hg, mi, _, rfl, hk1, hP, hW, hal, hah, hnx0⟩
+      | false =>
+        simp only [SimRel, Bool.false_eq_true, if_false] at hSim
+        obtain ⟨rfl, hResEq⟩ := hSim
+        refine Or.inr ⟨hg, ?_⟩
+        obtain ⟨rv0, hrv0⟩ := Option.isSome_iff_exists.mp hr1
+        have hreq : allocReq p (mi.toStore (loc.set "_i" (.u32 (UInt32.ofNat k)))) (.strct c.elem) none =
+            .ok (⟨.strct c.elem, none⟩, z) := by simp [allocReq, hz0]
+        let loc1 := loc.set "_i" (.u32 (UInt32.ofNat k))
+        have hsub : n.toNat - k = (n.toNat - (k + 1)) + 1 := by omega
+        rw [hsub] at hResEq
+        simp only [poolReserveSim] at hResEq
+        cases hgr : mi.al.grant mi.ah ⟨.strct c.elem, none⟩ with
+        | false =>
+          have hgr' : m.al.grant mi.ah ⟨.strct c.elem, none⟩ = false := by rw [← hal]; exact hgr
+          simp only [hgr', Bool.false_eq_true, if_false] at hResEq
+          refine ex_cons (x_alloc_none hrv0 hreq hgr) ?_
+          have hrn : (loc1.set "_r" .null).get? "_r" = some .null := by rw [Env.get?_set_self, hrv0]; rfl
+          refine ex_if (ev_eq_null hrn _ |>.trans rfl) ?_
+          simp only [if_true]
+          refine s_var (by rw [Env.isSome_get?_set]; simp [hs1]) (ev_lit_bool true) ?_
+          refine ex_nil ⟨rfl, k, true, Tpool.refuseRow mi c.elem, _, rfl, ⟨?_, ?_, ?_, ?_, ?_⟩,
+            ⟨hP.refuse _, hal, hnx, ?_, ?_⟩⟩
+          · rw [Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact hpar1
+          · rw [Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact hk1
+          · rw [Env.get?_set_self, Env.get?_set_ne _ (by decide), hs1]; rfl
+          · rw [Env.get?_set_ne _ (by decide), hrn]; rfl
+          · rw [Env.isSome_get?_set, Env.isSome_get?_set]; exact hi1
+          · exact ⟨hW.1, fun r hr' hrs => by rw [Tpool.readMem_refuseRow]; exact hW.2 r hr' hrs⟩
+          · simp only [SimRel, if_true, Tpool.refuseRow]
+            rw [hResEq]; simp
+        | true =>
+          have hgr' : m.al.grant mi.ah ⟨.strct c.elem, none⟩ = true := by rw [← hal]; exact hgr
+          simp only [hgr', if_true] at hResEq
+          refine ex_cons (x_alloc_some hrv0 hreq hgr) ?_
+          have hrn : (loc1.set "_r" (.ptr ⟨.blk mi.next, []⟩)).get? "_r" = some (.ptr (rowP mi.next)) := by
+            rw [Env.get?_set_self, hrv0]; rfl
+          refine ex_if (ev_eq_null hrn _ |>.trans rfl) ?_
+          simp only [Bool.false_eq_true, if_false, List.cons_append, List.nil_append]
+          have hpar2 : (loc1.set "_r" (.ptr ⟨.blk mi.next, []⟩)).get? "parent" = some (.ptr o) := by
+            rw [Env.get?_set_ne _ (by decide)]; exact hpar1
+          have hP1 := hP.add z c.elem
+          let mAdd := Tpool.addRow mi z c.elem
+          let loc2 := loc1.set "_r" (.ptr ⟨.blk mi.next, []⟩)
+          have hpushEx : Ex p (cl p d)
+              ([set (fx "_r" (Tpool.nextF c)) (c.rpf "free"), set (c.pf "free") (rv "_r")] ++ [])
+              (mAdd.toStore loc2)
+              (fun σ out => out = .normal ∧ ∃ m3, σ = m3.toStore loc2 ∧
+                PoolRep c structs m3 o (mi.next :: (freshRows m.next k ++ F)) ((mi.next :: L).erase mi.next) ∧
+                PWrites (fun r => r = fldPath (rowP mi.next) (Tpool.nextF c) ∨ r = fldPath o (Tpool.freeF c)) mAdd m3 ∧
+                m3.next = mAdd.next) :=
+            Tpool.ex_push (as := []) hz hn hpar2 hrn hP1 (by simp)
+              (Tpool.clearable_addRow hz mi hz0) (fun m3 hP3 hW3 hN3 => ex_nil ⟨rfl, m3, rfl, hP3, hW3, hN3⟩)
+          obtain ⟨σp, outp, hexp, rfl, m3, hσp, hP3, hW3, hN3⟩ := hpushEx
+          have hnoPush : stmtNoAF (fun _ => false)
+              (Stmt.block ([set (fx "_r" (Tpool.nextF c)) (c.rpf "free"), set (c.pf "free") (rv "_r")] ++ [])) = true := rfl
+          have h3meta := execAt_noAF (fun _ _ h => by cases h) hnoPush hexp
+          rw [hσp] at h3meta hexp
+          have h3al : m3.al = m.al := h3meta.1.trans hal
+          have h3ah : m3.ah = .alloc ⟨.strct c.elem, none⟩ mi.next :: mi.ah := h3meta.2.1
+          have h3nx : m3.next = m.next + (k + 1) := by rw [hN3]; simp [mAdd, Tpool.addRow, hnx]; omega
+          have h3nx' : m3.next = mi.next + 1 := by rw [hN3]; rfl
+          have hk2 : loc2.get? "_k" = some (.u32 (UInt32.ofNat k)) := by
+            rw [Env.get?_set_ne _ (by decide)]; exact hk1
+          -- Step through the 2 push statements + `_k = _k + 1`
+          have hStepPush : Ex p (cl p d)
+              ([set (fx "_r" (Tpool.nextF c)) (c.rpf "free"), set (c.pf "free") (rv "_r"),
+                set (lv "_k") (add (rv "_k") (u32l 1))]) (mAdd.toStore loc2)
+              (fun σ out => out = .normal ∧ I (k + 1) σ) := by
+            have hstepK : Ex p (cl p d) [set (lv "_k") (add (rv "_k") (u32l 1))] (m3.toStore loc2)
+                (fun σ out => out = .normal ∧ I (k + 1) σ) := by
+              refine s_var (by rw [hk2]; rfl)
+                (ev_bin_ok (by decide) (by decide) (ev_var hk2) (ev_lit_u32 1) rfl) ?_
+              refine ex_nil ⟨rfl, k + 1, false, m3, _, rfl, ⟨?_, ?_, ?_, ?_, ?_⟩,
+                ⟨?_, h3al, h3nx, ?_, ?_⟩⟩
+              · rw [Env.get?_set_ne _ (by decide)]; exact hpar2
+              · rw [Env.get?_set_self, hk2]; simp [UInt32.ofNat_add]
+              · rw [Env.get?_set_ne _ (by decide), Env.get?_set_ne _ (by decide)]; exact hs1
+              · rw [Env.get?_set_ne _ (by decide), hrn]; rfl
+              · rw [Env.isSome_get?_set, Env.isSome_get?_set]; exact hi1
+              · rw [freshRows_succ, ← hnx]
+                simpa [List.erase_cons_head] using hP3
+              · refine hW.trans (PWrites.trans ⟨by simp [Tpool.addRow],
+                  fun r _ hrs => Tpool.readMem_addRow (Tpool.root_ne_next hP.fresh hrs)⟩
+                  (hW3.mono fun r hr' => ?_))
+                rcases hr' with rfl | rfl
+                · exact Or.inr ⟨mi.next, by omega, rfl⟩
+                · exact Or.inl rfl
+              · simp only [SimRel, Bool.false_eq_true, if_false, true_and]
+                rw [h3ah, h3nx', hResEq]
+                simp [Nat.add_assoc, Nat.add_comm]
+            obtain ⟨σk, outk, hexk, hqk⟩ := hstepK
+            refine ⟨σk, outk, ?_, hqk⟩
+            have hseq : Stmt.block [set (fx "_r" (Tpool.nextF c)) (c.rpf "free"), set (c.pf "free") (rv "_r"),
+                set (lv "_k") (add (rv "_k") (u32l 1))] =
+                .seq (set (fx "_r" (Tpool.nextF c)) (c.rpf "free"))
+                  (.seq (set (c.pf "free") (rv "_r")) (set (lv "_k") (add (rv "_k") (u32l 1)))) := rfl
+            have hseq2 : Stmt.block ([set (fx "_r" (Tpool.nextF c)) (c.rpf "free"), set (c.pf "free") (rv "_r")] ++ []) =
+                .seq (set (fx "_r" (Tpool.nextF c)) (c.rpf "free")) (set (c.pf "free") (rv "_r")) := rfl
+            rw [hseq2, execAt_seq'] at hexp
+            cases hs1 : execAt p (cl p d) (set (fx "_r" (Tpool.nextF c)) (c.rpf "free")) (mAdd.toStore loc2) with
+            | error e => rw [hs1] at hexp; cases hexp
+            | ok r1 =>
+              rw [hs1] at hexp
+              obtain ⟨σ1, o1⟩ := r1
+              cases o1 with
+              | ret _ => simp [bind, Except.bind] at hexp
+              | normal =>
+                simp only [bind, Except.bind] at hexp
+                rw [hseq, execAt_seq', hs1]
+                simp only [bind, Except.bind, execAt_seq', hexp]
+                exact hexk
+          exact hStepPush
+    · -- out of iterations
+      rintro σ ⟨k, st, mi, loc, rfl, hL, ⟨hP, hal, hnx, hW, hSim⟩⟩
+      rw [toStore_setLocal]
+      cases st with
+      | true =>
+        simp only [SimRel, if_true] at hSim
+        obtain ⟨hkEq, hah, hnx0⟩ := hSim
+        rw [hkEq] at hL hP
+        exact ⟨mi, _, rfl, by rw [Env.get?_set_ne _ (by decide)]; exact hL.2.1, hP, hW, hal, hah, hnx0⟩
+      | false =>
+        simp only [SimRel, Bool.false_eq_true, if_false] at hSim
+        obtain ⟨hkEq, hResEq⟩ := hSim
+        simp only [Nat.sub_self, poolReserveSim, Nat.add_zero] at hResEq
+        have h1 : k = res0.1 := by rw [hkEq, hResEq]
+        have h2 : mi.ah = res0.2.1 := by rw [hResEq]
+        have h3 : mi.next = res0.2.2 := by rw [hResEq]
+        rw [h1] at hL hP
+        exact ⟨mi, _, rfl, by rw [Env.get?_set_ne _ (by decide)]; exact hL.2.1, hP, hW, hal, h2, h3⟩
+    · -- base case `i = 0`
+      exact ⟨0, false, m, loc0, rfl, ⟨hpar0, hk0, hs0, by rw [hr0]; rfl, by rw [hi0]; rfl⟩,
+        ⟨hr, rfl, rfl, PWrites.refl _ _, by simp [SimRel, res0]⟩⟩)
+  exact ⟨m', hcall, hp', hw', hal', hah', hnx'⟩
+
+/-- Prepending a list `xs` to one branch `t ∈ l` of a nodup `flatMap` permutes with prepending `xs` to the whole `flatMap`. -/
+theorem flatMap_prepend_perm {α β : Type} [DecidableEq α] {f : α → List β} {t : α}
+    {l : List α} (hnd : l.Nodup) (ht : t ∈ l) :
+    ∀ xs : List β,
+      (l.flatMap fun a => if a == t then xs ++ f a else f a).Perm (xs ++ l.flatMap f)
+  | [] => by
+    have hEq : (l.flatMap fun a => if a == t then [] ++ f a else f a) = l.flatMap f := by
+      congr 1; funext a; cases (a == t) <;> rfl
+    rw [hEq]; exact List.Perm.refl _
+  | x :: xs => by
+    have ih := flatMap_prepend_perm (f := f) hnd ht xs
+    have hstep := flatMap_insert_perm (f := fun a => if a == t then xs ++ f a else f a) (x := x) hnd ht
+    have hfun : (fun a => if a = t then x :: (if a == t then xs ++ f a else f a)
+        else (if a == t then xs ++ f a else f a)) =
+        (fun a => if a == t then (x :: xs) ++ f a else f a) := by
+      funext a
+      by_cases he : a = t
+      · subst he; simp
+      · simp [he]
+    rw [hfun] at hstep
+    exact hstep.trans (ih.cons x)
+
+/-- **Exact `Tpool.Reserve(n)` on `V.Abs`**: puts `k` fresh rows (`freshRows m.next k`)
+onto pool `t`'s free list, updates `(ah, next)` identically to `poolReserveSim`, and preserves
+`V.Abs` on `poolReserveDb V s t (freshRows m.next k)`. -/
+theorem pool_reserve_exact (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.Abs m s)
+    {t : Fin V.np} (hn : NextIn (V.pool t) V.structs) (hz : ZOk (V.pool t) V.structs p)
+    (hlkR : lookupFun p ((V.pool t).fn "Reserve") = .ok (Tpool.reserveDef (V.pool t)))
+    (n : UInt32) (d : Nat) :
+    let res := poolReserveSim m.al (V.pool t).elem n.toNat m.ah m.next
+    ∃ m', callAt p d m ((V.pool t).fn "Reserve") [.u32 n] = .ok (m', some (.u32 (UInt32.ofNat res.1))) ∧
+      V.Abs m' (poolReserveDb V s t (freshRows m.next res.1)) ∧
+      m'.al = m.al ∧ m'.ah = res.2.1 ∧ m'.next = res.2.2 := by
+  obtain ⟨F, hAF⟩ := hA
+  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
+  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root t]
+  obtain ⟨m', hc, hpool', hpw, hal', hah', hnx'⟩ :=
+    tpool_reserve_exact hlkR hz hn hown (hAF.pool t) n d
+  rw [hargs, List.nil_append] at hc
+  let res := poolReserveSim m.al (V.pool t).elem n.toNat m.ah m.next
+  let fresh := freshRows m.next res.1
+  let s' := poolReserveDb V s t fresh
+  let F' : Fin V.np → List Nat := fun t' => if t' == t then fresh ++ F t else F t'
+  have hf' : m'.Fresh := hpool'.fresh
+  -- Every readable path in `m` not overlapping `fldPath V.gP (freeF (V.pool t))` is preserved.
+  have ag : ∀ r, (readMem m r).isSome →
+      (fldPath V.gP (Tpool.freeF (V.pool t))).overlaps r = false → readMem m' r = readMem m r := by
+    intro r hrs hno
+    refine hpw.2 r (fun w hw => ?_) hrs
+    rcases hw with rfl | ⟨b, hb, hroot⟩
+    · exact hno
+    · apply overlaps_of_root_ne
+      intro heq
+      rw [hroot] at heq
+      have hlt : b < m.next := readMem_root_lt hAF.fresh heq.symm hrs
+      omega
+  have agBlk : ∀ b st, (readMem m ⟨.blk b, st⟩).isSome → readMem m' ⟨.blk b, st⟩ = readMem m ⟨.blk b, st⟩ :=
+    fun b st hrs => ag _ hrs (overlaps_of_root_ne (by simp [fldPath, VSch.gP]))
+  have agGlob : ∀ f, f ≠ Tpool.freeF (V.pool t) → (rdP m V.gP f).isSome → rdP m' V.gP f = rdP m V.gP f :=
+    fun f hne hrs => ag _ hrs (by simp [Path.overlaps, fldPath, VSch.gP, List.isPrefixOf, hne, hne.symm])
+  have ownR : ∀ k o, V.Owner s k o → ∀ f ∈ (V.spec s k).on, rdP m' o.path f = rdP m o.path f := by
+    intro k o ho f hf
+    have hnf : f ≠ Tpool.freeF (V.pool t) := by
+      intro e; rw [e, (V.ix k).on_eq] at hf; exact hN.free k t hf
+    have hrs := (V.spec s k).repReadable (hAF.rep k o ho) _ (Or.inl ⟨o.path, f, rfl, hf, rfl⟩)
+    cases o with
+    | glob g =>
+      by_cases hg : g = V.g
+      · subst hg; exact agGlob f hnf hrs
+      · exact ag _ hrs (overlaps_of_root_ne (by simp [fldPath, Obj.path, VSch.gP]; exact fun e => hg e.symm))
+    | row b => exact agBlk b _ hrs
+    | inl rt a i =>
+      cases rt with
+      | blk b => exact agBlk b _ hrs
+      | glob _ | ro _ =>
+        unfold VSch.Owner at ho
+        cases hw : V.own k <;> simp [hw] at ho
+    | elem b i => exact agBlk b _ hrs
+  have auxS : ∀ k o, V.Owner s k o → ∀ w, (V.ix k).aux m' o.path w ↔ (V.ix k).aux m o.path w := by
+    intro k o ho w
+    have := (V.spec s k).auxReads (m := m) (m' := m') (o := o.path)
+      (fun r ⟨x, f, hx, hf, e⟩ => by subst hx; subst e; exact ownR k o ho f hf) w
+    rw [(V.ix k).aux_eq] at this; exact this
+  have hlt : ∀ t' x, x ∈ F t' ++ s.live t' → x < m.next := fun t' x hx => (hAF.pool t').lt x hx
+  have hnd' : ((List.finRange V.np).flatMap fun t' => F' t' ++ s'.live t').Nodup := by
+    have hEq : ((List.finRange V.np).flatMap fun t' => F' t' ++ s'.live t') =
+        ((List.finRange V.np).flatMap fun t' => if t' == t then fresh ++ (F t' ++ s.live t') else F t' ++ s.live t') := by
+      congr 1; funext t'
+      by_cases he : t' = t
+      · subst he; simp [F', s', poolReserveDb, List.append_assoc]
+      · simp [F', s', poolReserveDb, he]
+    have hperm : ((List.finRange V.np).flatMap fun t' => F' t' ++ s'.live t').Perm
+        (fresh ++ (List.finRange V.np).flatMap fun t' => F t' ++ s.live t') := by
+      rw [hEq]
+      exact flatMap_prepend_perm (finRange_nodup V.np) (List.mem_finRange t) fresh
+    rw [hperm.nodup_iff, List.nodup_append]
+    refine ⟨freshRows_nodup m.next res.1, hAF.nodup, fun a ha b hb heq => ?_⟩
+    subst heq
+    have ha1 := (mem_freshRows_iff.mp ha).1
+    obtain ⟨t', -, hb'⟩ := List.mem_flatMap.mp hb
+    have hb1 := hlt t' a hb'
+    omega
+  refine ⟨m', hc, ⟨F', ?_⟩, hal', hah', hnx'⟩
+  refine
+    { fresh := hf'
+      pool := fun t' => by
+        by_cases he : t' = t
+        · subst he; simpa [F', s', poolReserveDb] using hpool'
+        · simp only [F', poolReserveDb, beq_eq_false_iff_ne.mpr he, Bool.false_eq_true, if_false]
+          refine pool_keepW (hAF.pool t') hpw hf' (fun w hw => ?_) (fun w hw b hb => ?_)
+          · rcases hw with rfl | ⟨b, hb, hroot⟩
+            · simp [Path.overlaps, fldPath, VSch.gP, List.isPrefixOf, hZ.free t t' (Ne.symm he), hZ.free t' t he]
+            · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, hroot])
+          · rcases hw with rfl | ⟨b', hb', hroot⟩
+            · simp [fldPath, VSch.gP]
+            · have := (hAF.pool t').lt b (List.mem_append_left _ hb)
+              rw [hroot]
+              intro e; cases e; omega
+      freeN := fun t' => by
+        by_cases he : t' = t
+        · subst he; simp [F', poolReserveDb, hAF.freeN t', fresh, res]
+        · simp [F', poolReserveDb, he, hAF.freeN t']
+      clear := fun t' hflat b hb z hz' => by
+        have hcl := hAF.clear t' hflat b hb z hz'
+        change (readMem m' ⟨.blk b, z.1⟩).isSome = true
+        rw [agBlk b z.1 hcl]; exact hcl
+      nodup := hnd'
+      val := fun y f hy => by
+        have hval := hAF.val y f hy
+        have hrs : (rdP m y.path f).isSome := by rw [hval]; rfl
+        cases y with
+        | glob g =>
+          obtain ⟨rfl, hrv⟩ := hy
+          have hne : f ≠ Tpool.freeF (V.pool t) := fun e => hN.freeV t (e ▸ hrv)
+          exact (agGlob f hne hrs).trans hval
+        | row b => exact (agBlk b _ hrs).trans hval
+        | inl rt a i =>
+          cases rt with
+          | blk b => exact (agBlk b _ hrs).trans hval
+          | glob _ | ro _ => cases hy
+        | elem _ _ => cases hy
+      rep := fun k o ho => (V.spec s k).repReads (hAF.rep k o ho) (fun r hr => by
+        rcases hr with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | hx
+        · exact ownR k o ho f hf
+        · obtain ⟨b, _, rfl⟩ := List.mem_map.mp (((V.ix k).rows_tv _ _ _).mp hx)
+          exact agBlk b _ ((V.spec s k).repReadable (hAF.rep k o ho) _ (Or.inr ⟨rowP b, f, hx, hf, rfl⟩))
+        · obtain ⟨b, vs, rfl, hvs, -⟩ := (V.spec s k).auxPtr (hAF.rep k o ho) _ hx
+          exact agBlk b _ (by rw [hvs]; rfl))
+      empty := hAF.empty
+      live := hAF.live
+      uniq := hAF.uniq
+      ready := fun k b hb hno => (V.ix k).rready_reads _ m m' _ (hAF.ready k b hb hno) (fun r ⟨x, f, hx, hf, e⟩ => by
+        subst hx; subst e
+        exact agBlk b _ ((V.spec s k).readyReadable (((V.ix k).ready_tv _ _ (rowP b) [] _).mpr (hAF.ready k b hb hno)) _
+          ⟨rowP b, f, rfl, hf, rfl⟩))
+      room := fun k o ho => by
+        rw [(V.ix k).room_reads m m' o.path (fun f hf => ownR k o ho f (by rw [(V.ix k).on_eq]; exact hf))]
+        exact hAF.room k o ho
+      ary := fun c w hcw o ho => by
+        refine ary_keep (hAF.ary c w hcw o ho) hpw (fun w0 hw0 => ⟨fun f hf => ?_, fun b hB i hi => ⟨?_, fun z hz' => ?_⟩⟩)
+        · rcases hw0 with rfl | ⟨b, hb, hroot⟩
+          · cases o with
+            | glob g =>
+              by_cases hg : g = V.g
+              · subst hg
+                have hne : f ≠ Tpool.freeF (V.pool t) := (hN.tnames c w hcw f hf).2.2.2.2 t
+                simp [Path.overlaps, fldPath, VSch.gP, Obj.path, List.isPrefixOf, hne, hne.symm]
+              · exact overlaps_of_root_ne (by simp [fldPath, Obj.path, VSch.gP]; exact fun e => hg e.symm)
+            | row b => exact overlaps_of_root_ne (by simp [fldPath, Obj.path, VSch.gP])
+            | inl rt a j =>
+              cases rt with
+              | blk b => exact overlaps_of_root_ne (by simp [fldPath, Obj.path, VSch.gP])
+              | glob _ | ro _ =>
+                cases w <;> simp [VSch.OwnerK] at ho
+            | elem b j => exact overlaps_of_root_ne (by simp [fldPath, Obj.path, VSch.gP])
+          · apply overlaps_of_root_ne
+            have hT := hAF.ary c w hcw o ho
+            have hltO : o.path.root ≠ .blk b := by
+              have hrd : (rdP m o.path (Tary.nF c)).isSome := by rw [hT.n]; rfl
+              intro heq
+              have := readMem_root_lt hAF.fresh (P := fldPath o.path (Tary.nF c)) heq hrd
+              omega
+            simpa [fldPath, hroot] using Ne.symm hltO
+        · rcases hw0 with rfl | ⟨b', hb', hroot⟩
+          · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, Tary.elemP])
+          · apply overlaps_of_root_ne
+            have hT := hAF.ary c w hcw o ho
+            have hrd : (readMem m (Tary.elemP b i)).isSome := ((hT.arr b hB).1 i hi).1
+            have hltB := readMem_root_lt hAF.fresh (P := Tary.elemP b i) rfl hrd
+            simp only [Tary.elemP, hroot]
+            intro e; cases e; omega
+        · rcases hw0 with rfl | ⟨b', hb', hroot⟩
+          · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP, pathApp, Tary.elemP])
+          · apply overlaps_of_root_ne
+            have hT := hAF.ary c w hcw o ho
+            have hrd : (readMem m (pathApp (Tary.elemP b i) z.1)).isSome := ((hT.arr b hB).1 i hi).2 z hz'
+            have hltB := readMem_root_lt hAF.fresh (P := pathApp (Tary.elemP b i) z.1) rfl hrd
+            simp only [pathApp, Tary.elemP, hroot]
+            intro e; cases e; omega
+      apos := hAF.apos
+      aapart := hAF.aapart
+      apart := fun k o k' o' ho ho' hne w a1 a2 =>
+        hAF.apart k o k' o' ho ho' hne w ((auxS k o ho w).mp a1) ((auxS k' o' ho' w).mp a2) }
+
 end PoolExact
 
 /-! ## 4. Exact `Tary.AbsReserveMaybe` and `Tary` operations on `V.Abs` -/
@@ -1161,6 +1648,25 @@ theorem ary_alloc_room_exact (hN : V.NamesOk) (hA : V.Abs m s)
         rw [stmtNoAF_blk, List.all_append, List.all_append, Bool.and_eq_true, Bool.and_eq_true]
         exact ⟨⟨rfl, zeroAtF_noAF (fun _ => false) V.structs _ _ _⟩, rfl⟩
       exact execAt_noAF (fun _ _ h => by cases h) hnoRest hex
+
+/-- **Exact `Tary.Release()` on `V.Abs`**: frees the backing array block if allocated
+(`s.ablk c o = some ob`), resets `ary := []`, `ablk := none`, `amax := 0`, preserves
+`(al, next)`, and records `.free ob` on `ah` iff `s.ablk c o = some ob`. -/
+theorem ary_release_exact (hN : V.NamesOk) (hA : V.Abs m s)
+    {c : FieldCtx} {w : Own V.np} (hcw : (c, w) ∈ V.tarys) {o : Obj} (ho : V.OwnerK s w o)
+    (hown : OwnerAt c o.path)
+    (hlk : lookupFun p (c.fn "Release") = .ok (Tary.releaseDef c)) (d : Nat) :
+    ∃ m', callAt p d m (c.fn "Release") (argsV c o.path) = .ok (m', none) ∧
+      V.Abs m' (V.tupd s c o [] none 0) ∧
+      m'.al = m.al ∧ m'.next = m.next ∧
+      m'.ah = (s.ablk c o).elim m.ah (fun ob => .free ob :: m.ah) := by
+  obtain ⟨F, hAF⟩ := hA
+  obtain ⟨m', hc, hT', hpw, hf', hal', hnx', hah'⟩ :=
+    Tary.release_spec hlk hown (hAF.ary c w hcw o ho) hAF.fresh
+      (fun ob hob => hAF.apos c w hcw o ob ho hob) d
+  have hAF' := ary_op hN hAF hcw ho hT' hpw hf'
+    (Or.inr fun _ h => by cases h) (fun _ h => by cases h)
+  exact ⟨m', hc, ⟨F, hAF'⟩, hal', hnx', hah'⟩
 
 end TaryExact
 

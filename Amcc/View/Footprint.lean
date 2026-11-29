@@ -1163,6 +1163,37 @@ theorem dbInv_setIx_remove {db : View.State V.np V.ni} (h : DbInv V db)
     simp only [State.setIx, State.setIxC, and_self, if_true, h.ixEmpty k' o' hno, List.erase_nil]
   · simp only [State.setIx, State.setIxC, heq, if_false]; exact h.ixEmpty k' o' hno
 
+/-- `DbInv` preservation for `poolReserveDb`: prepending fresh, nodup row ids disjoint from
+all existing free/live rows preserves `DbInv`. -/
+theorem dbInv_poolReserve {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {fresh : List Nat}
+    (hndF : fresh.Nodup)
+    (hfresh : ∀ b ∈ fresh, ∀ t', b ∉ db.free t' ∧ b ∉ db.live t') :
+    DbInv V (ExactAlloc.poolReserveDb V db t fresh) := by
+  have hnd' : ((List.finRange V.np).flatMap fun t' =>
+      (ExactAlloc.poolReserveDb V db t fresh).free t' ++ (ExactAlloc.poolReserveDb V db t fresh).live t').Nodup := by
+    have hEq : ((List.finRange V.np).flatMap fun t' =>
+          (ExactAlloc.poolReserveDb V db t fresh).free t' ++ (ExactAlloc.poolReserveDb V db t fresh).live t') =
+        ((List.finRange V.np).flatMap fun t' =>
+          if t' == t then fresh ++ (db.free t' ++ db.live t') else db.free t' ++ db.live t') := by
+      congr 1; funext t'
+      by_cases he : t' = t
+      · subst he; simp [ExactAlloc.poolReserveDb, List.append_assoc]
+      · simp [ExactAlloc.poolReserveDb, he]
+    have hperm : ((List.finRange V.np).flatMap fun t' =>
+          (ExactAlloc.poolReserveDb V db t fresh).free t' ++ (ExactAlloc.poolReserveDb V db t fresh).live t').Perm
+        (fresh ++ (List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
+      rw [hEq]
+      exact ExactAlloc.flatMap_prepend_perm (finRange_nodup V.np) (List.mem_finRange t) fresh
+    rw [hperm.nodup_iff, List.nodup_append]
+    refine ⟨hndF, h.nodup, fun a ha b hb heq => ?_⟩
+    subst heq
+    obtain ⟨t', -, hmem⟩ := List.mem_flatMap.mp hb
+    rcases List.mem_append.mp hmem with hf | hl
+    · exact (hfresh a ha t').1 hf
+    · exact (hfresh a ha t').2 hl
+  exact ⟨hnd', h.ixLive, h.ixUniq, h.ixEmpty, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+
 end PreHelpers
 
 end Amcc.View.GStore

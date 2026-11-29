@@ -3,25 +3,27 @@ import Amcc.View.GStoreIx
 /-!
 # Generic Store — Unified Multi-Operation Store (`Amcc.View.GStore`)
 
-Combines all 22 Phase-1 operations (`GStoreBase`, `GStoreAry`, `GStoreIx`) into
+Combines all 25 operations (`GStoreBase`, `GStoreAry`, `GStoreIx`) into
 one schema-generic verified store parameterized by `(V : VSch p)` and pure
 configuration data `(cfg : StoreCfg V)`:
 
 * `GTy np`, `GVal np`, `GVal.ty`, `GVal.ok`, `GVal.toAbi`: VLang-independent
   value/type ABI mirroring `VLang.Ty (Fin np)` / `VLang.Val (Fin np)`.
 * `StoreCfg V`: pure, `Repr`-friendly configuration of exposed pools, fields,
-  `Tary` arrays/element fields, and registered `VIx`/`Rbtree` indexes.
-* `GOp V cfg`: finite inductive of all 22 operations (derives `DecidableEq`, `Repr`).
+  `Tary` arrays/element fields, and registered `VIx`/`Rbtree`/hash indexes.
+* `GOp V cfg`: finite inductive of all 25 operations (derives `DecidableEq`, `Repr`).
 * `GStore.pre`, `GStore.spec`, `GStore.run`, `GStore.fp`:
   - `run` operates on `WfState V := { st : GState V // GWf V st }`, preserving
     `GWf` by construction;
   - `GStore.law` is **unconditional** on `WfState V` (including freshness of
-    `poolAllocMaybe` and uniqueness of `ixNext`/`rbPrev`);
+    `poolAllocMaybe`/`poolReserve` and uniqueness of `ixNext`/`rbPrev`);
   - `GStore.frame` proves `SameOutside V (fp ...) s.1 (run s op vs).1.1`;
   - `WfState.dbInv` exports `∀ s : WfState V, DbInv V s.view`.
 * `allShims V cfg` and `storeProg V cfg := withShims p (allShims V cfg)`:
   - `allShims_c17Ok` and `c17Ok_storeProg`: universal `C17Ok` preservation;
-  - `StoreProofs V cfg`: per-schema proof bundle (only for ops enabled in `cfg`);
+  - `StoreProofs V cfg`: per-schema proof bundle (only for ops enabled in `cfg`),
+    with builders for all 6 `VIx` index kinds (`Llist`, `Rbtree`, `Ohash`,
+    `Thash`, `ThashNu`, `Bheap`);
   - `op_shim_callAt`: single unified trap-free `callAt` soundness theorem at
     uniform depth `d + storeK V`, lifted along any `ExtOf (storeProg V cfg) q`,
     ready to plug directly into `VLang.Compile.Iface.opSpec` (`Or.inl`).
@@ -233,15 +235,23 @@ theorem parseNatVal_toAbi {np : Nat} {v : GVal np} {n : Nat}
 
 /-! ## 2. Configuration (`StoreCfg`), operations (`GOp`), and shim program (`storeProg`) -/
 
+/-- Pure capacity-source metadata for `ixCap`. -/
+inductive IxCapCfg where
+  | const     (c : Nat)
+  | field     (f : Ident)
+  | halfField (f : Ident)
+  deriving DecidableEq, Repr
+
 /-- Pure metadata for one registered index `k : Fin V.ni` in `StoreCfg`. -/
 structure IxMeta where
   insOp     : Ident := "Insert"
   insHasRet : Bool  := false
   cntField  : Ident
-  capSrc    : Option (Sum Nat Ident) := none
+  capSrc    : Option IxCapCfg := none
   hasFirst  : Bool  := false
   hasNext   : Bool  := false
   rbKeyTy   : Option ScalarTy := none
+  hashKeyTy : Option ScalarTy := none
   deriving DecidableEq, Repr
 
 /-- Convenience `IxMeta` for a standard `Rbtree` index with context `t : RbtreeC.Tr`. -/
@@ -249,20 +259,66 @@ def IxMeta.rbtree (t : RbtreeC.Tr) : IxMeta where
   insOp     := "Insert"
   insHasRet := false
   cntField  := t.cnt
-  capSrc    := some (.inl (2 ^ 29))
+  capSrc    := some (.const (2 ^ 29))
   hasFirst  := true
   hasNext   := true
   rbKeyTy   := some t.kt
+  hashKeyTy := none
 
 /-- Convenience `IxMeta` for a standard `Llist` index with context `c : FieldCtx`. -/
 def IxMeta.llist (c : FieldCtx) : IxMeta where
   insOp     := "Insert"
   insHasRet := false
   cntField  := c.pfN "n"
-  capSrc    := some (.inl (2 ^ 29))
+  capSrc    := some (.const (2 ^ 29))
   hasFirst  := true
   hasNext   := true
   rbKeyTy   := none
+  hashKeyTy := none
+
+/-- Convenience `IxMeta` for an open-addressed `Ohash` index with context `t : OhashC.Oh`. -/
+def IxMeta.ohash (t : OhashC.Oh) : IxMeta where
+  insOp     := "InsertMaybe"
+  insHasRet := true
+  cntField  := t.cnt
+  capSrc    := some (.halfField t.sN)
+  hasFirst  := false
+  hasNext   := false
+  rbKeyTy   := none
+  hashKeyTy := some t.kt
+
+/-- Convenience `IxMeta` for a unique chained `Thash` index with context `t : ThashC.Th`. -/
+def IxMeta.thash (t : ThashC.Th) : IxMeta where
+  insOp     := "InsertMaybe"
+  insHasRet := true
+  cntField  := t.cnt
+  capSrc    := some (.field t.bN)
+  hasFirst  := false
+  hasNext   := false
+  rbKeyTy   := none
+  hashKeyTy := some t.kt
+
+/-- Convenience `IxMeta` for a non-unique chained `ThashNu` index with context `t : ThashC.Th`. -/
+def IxMeta.thashNu (t : ThashC.Th) : IxMeta where
+  insOp     := "InsertMaybe"
+  insHasRet := true
+  cntField  := t.cnt
+  capSrc    := some (.field t.bN)
+  hasFirst  := false
+  hasNext   := false
+  rbKeyTy   := none
+  hashKeyTy := none
+
+/-- Convenience `IxMeta` for a `Bheap` index with context `t : BheapC.Bh`. -/
+def IxMeta.bheap (t : BheapC.Bh) : IxMeta where
+  insOp     := "Insert"
+  insHasRet := false
+  cntField  := t.nN
+  capSrc    := some (.field t.mX)
+  hasFirst  := false
+  hasNext   := false
+  rbKeyTy   := none
+  hashKeyTy := none
 
 /-- Pure configuration of the generic store for a schema view `V : VSch p`.
 Only enabled pools/arrays/indexes/fields generate shims and require proofs in `StoreProofs`. -/
@@ -270,6 +326,7 @@ structure StoreCfg {p : Program} (V : VSch p) where
   instTy      : Ty
   poolAllocOk : Fin V.np → Bool := fun _ => true
   poolDelOk   : Fin V.np → Bool := V.flatB
+  poolRsvOk   : Fin V.np → Bool := fun _ => false
   fields      : List (FTgt V.np × Ident × FieldTy V.np) := []
   aryOk       : Fin V.tarys.length → Bool := fun _ => true
   aryFields   : List (Fin V.tarys.length × Ident × ScalarTy) := []
@@ -285,10 +342,11 @@ def StoreCfg.getAryField {p : Program} {V : VSch p} (cfg : StoreCfg V) (i : Fin 
     Fin V.tarys.length × Ident × ScalarTy :=
   cfg.aryFields.get i
 
-/-- Unified operation type for the generic store (all 22 Phase-1 operations). -/
+/-- Unified operation type for the generic store (all 25 operations). -/
 inductive GOp {p : Program} (V : VSch p) (cfg : StoreCfg V) where
   | poolAllocMaybe  (t : Fin V.np)
   | poolDelete      (t : Fin V.np)
+  | poolReserve     (t : Fin V.np)
   | fieldGet        (i : Fin cfg.fields.length)
   | fieldSet        (i : Fin cfg.fields.length)
   | aryReserveMaybe (ai : Fin V.tarys.length)
@@ -298,6 +356,7 @@ inductive GOp {p : Program} (V : VSch p) (cfg : StoreCfg V) where
   | arySetField     (i : Fin cfg.aryFields.length)
   | aryRemoveLast   (ai : Fin V.tarys.length)
   | aryRemoveAll    (ai : Fin V.tarys.length)
+  | aryRelease      (ai : Fin V.tarys.length)
   | ixInsert        (k : Fin V.ni)
   | ixRemove        (k : Fin V.ni)
   | ixN             (k : Fin V.ni)
@@ -309,6 +368,7 @@ inductive GOp {p : Program} (V : VSch p) (cfg : StoreCfg V) where
   | rbFind          (k : Fin V.ni)
   | rbFirstGe       (k : Fin V.ni)
   | rbLastLt        (k : Fin V.ni)
+  | hashFind        (k : Fin V.ni)
   deriving DecidableEq, Repr
 
 section StoreDefs
@@ -319,6 +379,7 @@ variable {p : Program} (V : VSch p) (cfg : StoreCfg V)
 def GOp.args : GOp V cfg → List (GTy V.np)
   | .poolAllocMaybe _  => []
   | .poolDelete t      => [.h t]
+  | .poolReserve _     => [.int]
   | .fieldGet i =>
     match (cfg.getField i).1 with
     | .root  => []
@@ -335,6 +396,7 @@ def GOp.args : GOp V cfg → List (GTy V.np)
     ownArgTys (taryOwn V ai) ++ [.int, (FieldTy.scalar (np := V.np) st).toGTy]
   | .aryRemoveLast ai   => ownArgTys (taryOwn V ai)
   | .aryRemoveAll ai    => ownArgTys (taryOwn V ai)
+  | .aryRelease ai      => ownArgTys (taryOwn V ai)
   | .ixInsert k         => ownArgTys (V.own k) ++ [.h (V.elem k)]
   | .ixRemove k         => ownArgTys (V.own k) ++ [.h (V.elem k)]
   | .ixN k              => ownArgTys (V.own k)
@@ -346,11 +408,13 @@ def GOp.args : GOp V cfg → List (GTy V.np)
   | .rbFind k           => ownArgTys (V.own k) ++ [.int]
   | .rbFirstGe k        => ownArgTys (V.own k) ++ [.int]
   | .rbLastLt k         => ownArgTys (V.own k) ++ [.int]
+  | .hashFind k         => ownArgTys (V.own k) ++ [.int]
 
 /-- Declared result type of every operation. -/
 def GOp.res : GOp V cfg → Option (GTy V.np)
   | .poolAllocMaybe t  => some (.h t)
   | .poolDelete _      => none
+  | .poolReserve _     => some .int
   | .fieldGet i        => some (cfg.getField i).2.2.toGTy
   | .fieldSet _        => none
   | .aryReserveMaybe _ => some .bool
@@ -360,6 +424,7 @@ def GOp.res : GOp V cfg → Option (GTy V.np)
   | .arySetField _     => none
   | .aryRemoveLast _   => none
   | .aryRemoveAll _    => none
+  | .aryRelease _      => none
   | .ixInsert _        => none
   | .ixRemove _        => none
   | .ixN _             => some .int
@@ -371,11 +436,13 @@ def GOp.res : GOp V cfg → Option (GTy V.np)
   | .rbFind k          => some (.h (V.elem k))
   | .rbFirstGe k       => some (.h (V.elem k))
   | .rbLastLt k        => some (.h (V.elem k))
+  | .hashFind k        => some (.h (V.elem k))
 
 /-- Shim C function name for every operation. -/
 def GOp.shimName : GOp V cfg → Ident
   | .poolAllocMaybe t   => poolAllocMaybeShimName V t
   | .poolDelete t       => poolDeleteShimName V t
+  | .poolReserve t      => poolReserveShimName V t
   | .fieldGet i         => let (tgt, f, _) := cfg.getField i; fieldGetShimName V tgt f
   | .fieldSet i         => let (tgt, f, _) := cfg.getField i; fieldSetShimName V tgt f
   | .aryReserveMaybe ai => aryReserveMaybeShimName V ai
@@ -385,6 +452,7 @@ def GOp.shimName : GOp V cfg → Ident
   | .arySetField i      => let (ai, f, _) := cfg.getAryField i; arySetFieldShimName V ai f
   | .aryRemoveLast ai   => aryRemoveLastShimName V ai
   | .aryRemoveAll ai    => aryRemoveAllShimName V ai
+  | .aryRelease ai      => aryReleaseShimName V ai
   | .ixInsert k         => ixInsertShimName V k
   | .ixRemove k         => ixRemoveShimName V k
   | .ixN k              => ixNShimName V k
@@ -396,35 +464,48 @@ def GOp.shimName : GOp V cfg → Ident
   | .rbFind k           => rbFindShimName V k
   | .rbFirstGe k        => rbFirstGeShimName V k
   | .rbLastLt k         => rbLastLtShimName V k
+  | .hashFind k         => hashFindShimName V k
 
-/-- Pure cap-shim generator from `Option (Sum Nat Ident)` metadata (no `Prop` proof needed). -/
-def ixCapShimOfMeta (k : Fin V.ni) (src : Sum Nat Ident) : FunDef :=
+/-- Pure cap-shim generator from `IxCapCfg` metadata (no `Prop` proof needed). -/
+def ixCapShimOfMeta (k : Fin V.ni) (src : IxCapCfg) : FunDef :=
   let w := V.own k
   { name   := ixCapShimName V k
     params := ("_inst", .ptr cfg.instTy) :: ownParams V w
     ret    := some (.scalar .u64)
     locals := ownLocals V w
     body   := match src with
-      | .inl c => .ret (some (.lit (.u64 (UInt64.ofNat c))))
-      | .inr f => .ret (some (.cast .u64 (.rd (ownFieldLVal V w f)))) }
+      | .const c     => .ret (some (.lit (.u64 (UInt64.ofNat c))))
+      | .field f     => .ret (some (.cast .u64 (.rd (ownFieldLVal V w f))))
+      | .halfField f => .ret (some (.cast .u64 (.bin .shr (.rd (ownFieldLVal V w f)) (.lit (.u32 1))))) }
 
-theorem ixCapShimOfMeta_c17Ok (k : Fin V.ni) (src : Sum Nat Ident) :
+theorem ixCapShimOfMeta_c17Ok (k : Fin V.ni) (src : IxCapCfg) :
     shimC17Ok (ixCapShimOfMeta V cfg k src) = true := by
   cases src with
-  | inl c =>
+  | const c =>
     simp only [shimC17Ok, ixCapShimOfMeta, funHasSpan, List.any_cons, ownParams_noSpan,
       ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk]
     rfl
-  | inr f =>
+  | field f =>
+    simp only [shimC17Ok, ixCapShimOfMeta, funHasSpan, List.any_cons, ownParams_noSpan,
+      ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk, exprIdxOk, ownFieldLVal_idxOk]
+    rfl
+  | halfField f =>
     simp only [shimC17Ok, ixCapShimOfMeta, funHasSpan, List.any_cons, ownParams_noSpan,
       ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk, exprIdxOk, ownFieldLVal_idxOk]
     rfl
 
 theorem ixCapShimOfMeta_eq_const (k : Fin V.ni) (c : Nat) (h : (V.ix k).roomC = some c) :
-    ixCapShimOfMeta V cfg k (.inl c) = ixCapShim V cfg.instTy k (.const c h) := rfl
+    ixCapShimOfMeta V cfg k (.const c) = ixCapShim V cfg.instTy k (.const c h) := rfl
 
-theorem ixCapShimOfMeta_eq_field (k : Fin V.ni) (f : Ident) (h : (V.ix k).roomF = some f) :
-    ixCapShimOfMeta V cfg k (.inr f) = ixCapShim V cfg.instTy k (.field f h) := rfl
+theorem ixCapShimOfMeta_eq_field (k : Fin V.ni) (f : Ident)
+    (h : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) →
+      rdP m o f = some (.u32 (UInt32.ofNat ((V.ix k).room m o)))) :
+    ixCapShimOfMeta V cfg k (.field f) = ixCapShim V cfg.instTy k (.field f h) := rfl
+
+theorem ixCapShimOfMeta_eq_halfField (k : Fin V.ni) (f : Ident)
+    (h : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) →
+      ∃ S : UInt32, rdP m o f = some (.u32 S) ∧ (V.ix k).room m o = S.toNat / 2) :
+    ixCapShimOfMeta V cfg k (.halfField f) = ixCapShim V cfg.instTy k (.halfField f h) := rfl
 
 /-- Optional shim `FunDef` for an operation (`none` when the op is disabled in `cfg`). -/
 def GOp.shim? : GOp V cfg → Option FunDef
@@ -432,6 +513,8 @@ def GOp.shim? : GOp V cfg → Option FunDef
     if cfg.poolAllocOk t then some (poolAllocMaybeShim V cfg.instTy t) else none
   | .poolDelete t =>
     if cfg.poolDelOk t then some (poolDeleteShim V cfg.instTy t) else none
+  | .poolReserve t =>
+    if cfg.poolRsvOk t then some (poolReserveShim V cfg.instTy t) else none
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
     some (fieldGetShim V cfg.instTy tgt f ft)
@@ -454,6 +537,8 @@ def GOp.shim? : GOp V cfg → Option FunDef
     if cfg.aryOk ai then some (aryRemoveLastShim V cfg.instTy ai) else none
   | .aryRemoveAll ai =>
     if cfg.aryOk ai then some (aryRemoveAllShim V cfg.instTy ai) else none
+  | .aryRelease ai =>
+    if cfg.aryOk ai then some (aryReleaseShim V cfg.instTy ai) else none
   | .ixInsert k =>
     match cfg.ixMeta k with
     | some im => some (ixInsertShim V cfg.instTy k im.insOp im.insHasRet)
@@ -498,11 +583,16 @@ def GOp.shim? : GOp V cfg → Option FunDef
     match cfg.ixMeta k with
     | some im => im.rbKeyTy.map (rbLastLtShim V cfg.instTy k)
     | none    => none
+  | .hashFind k =>
+    match cfg.ixMeta k with
+    | some im => im.hashKeyTy.map (hashFindShim V cfg.instTy k)
+    | none    => none
 
 /-- Finite enumeration of all operations in `GOp V cfg`. -/
 def allOps : List (GOp V cfg) :=
   (List.finRange V.np).map .poolAllocMaybe ++
   (List.finRange V.np).map .poolDelete ++
+  (List.finRange V.np).map .poolReserve ++
   (List.finRange cfg.fields.length).map .fieldGet ++
   (List.finRange cfg.fields.length).map .fieldSet ++
   (List.finRange V.tarys.length).map .aryReserveMaybe ++
@@ -512,6 +602,7 @@ def allOps : List (GOp V cfg) :=
   (List.finRange cfg.aryFields.length).map .arySetField ++
   (List.finRange V.tarys.length).map .aryRemoveLast ++
   (List.finRange V.tarys.length).map .aryRemoveAll ++
+  (List.finRange V.tarys.length).map .aryRelease ++
   (List.finRange V.ni).map .ixInsert ++
   (List.finRange V.ni).map .ixRemove ++
   (List.finRange V.ni).map .ixN ++
@@ -522,7 +613,8 @@ def allOps : List (GOp V cfg) :=
   (List.finRange V.ni).map .rbPrev ++
   (List.finRange V.ni).map .rbFind ++
   (List.finRange V.ni).map .rbFirstGe ++
-  (List.finRange V.ni).map .rbLastLt
+  (List.finRange V.ni).map .rbLastLt ++
+  (List.finRange V.ni).map .hashFind
 
 theorem mem_allOps (op : GOp V cfg) : op ∈ allOps V cfg := by
   cases op <;> simp [allOps]
@@ -542,6 +634,9 @@ theorem shim?_name {op : GOp V cfg} {fd : FunDef} (h : op.shim? V cfg = some fd)
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     split at h <;> cases h; rfl
   | poolDelete t =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    split at h <;> cases h; rfl
+  | poolReserve t =>
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     split at h <;> cases h; rfl
   | fieldGet i =>
@@ -569,6 +664,9 @@ theorem shim?_name {op : GOp V cfg} {fd : FunDef} (h : op.shim? V cfg = some fd)
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     split at h <;> cases h; rfl
   | aryRemoveAll ai =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    split at h <;> cases h; rfl
+  | aryRelease ai =>
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     split at h <;> cases h; rfl
   | ixInsert k =>
@@ -642,6 +740,15 @@ theorem shim?_name {op : GOp V cfg} {fd : FunDef} (h : op.shim? V cfg = some fd)
       cases hk : im.rbKeyTy with
       | none => simp [hk] at h
       | some kt => simp only [hk, Option.map_some, Option.some.injEq] at h; subst h; rfl
+  | hashFind k =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at h
+    | some im =>
+      simp only [hm] at h
+      cases hk : im.hashKeyTy with
+      | none => simp [hk] at h
+      | some kt => simp only [hk, Option.map_some, Option.some.injEq] at h; subst h; rfl
 
 /-- Every generated shim in `allShims V cfg` is `shimC17Ok`. -/
 theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
@@ -655,6 +762,9 @@ theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
   | poolDelete t =>
     simp only [GOp.shim?] at hsh; split at hsh <;> cases hsh
     exact poolDeleteShim_c17Ok V cfg.instTy t
+  | poolReserve t =>
+    simp only [GOp.shim?] at hsh; split at hsh <;> cases hsh
+    exact poolReserveShim_c17Ok V cfg.instTy t
   | fieldGet i =>
     simp only [GOp.shim?] at hsh; cases hsh
     exact fieldGetShim_c17Ok V cfg.instTy _ _ _
@@ -682,6 +792,9 @@ theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
   | aryRemoveAll ai =>
     simp only [GOp.shim?] at hsh; split at hsh <;> cases hsh
     exact aryRemoveAllShim_c17Ok V cfg.instTy ai
+  | aryRelease ai =>
+    simp only [GOp.shim?] at hsh; split at hsh <;> cases hsh
+    exact aryReleaseShim_c17Ok V cfg.instTy ai
   | ixInsert k =>
     simp only [GOp.shim?] at hsh
     cases hm : cfg.ixMeta k with
@@ -761,6 +874,17 @@ theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
       | some kt =>
         simp only [hk, Option.map_some, Option.some.injEq] at hsh; subst hsh
         exact rbLastLtShim_c17Ok V cfg.instTy k kt
+  | hashFind k =>
+    simp only [GOp.shim?] at hsh
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at hsh
+    | some im =>
+      simp only [hm] at hsh
+      cases hk : im.hashKeyTy with
+      | none => simp [hk] at hsh
+      | some kt =>
+        simp only [hk, Option.map_some, Option.some.injEq] at hsh; subst hsh
+        exact hashFindShim_c17Ok V cfg.instTy k kt
 
 /-- **Universal `C17Ok` preservation for `storeProg V cfg`**. -/
 theorem c17Ok_storeProg (hc : C17Ok p = true) (hwf : (storeProg V cfg).wf = true) :
@@ -821,6 +945,11 @@ def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : B
       match vs with
       | [v] => match parseHandleVal t v with | some mb => poolDelete_pre V t db mb | none => false
       | _ => false
+  | .poolReserve t =>
+    cfg.poolRsvOk t &&
+      match vs with
+      | [vn] => match parseNatVal vn with | some n => poolReserve_pre n | none => false
+      | _ => false
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
     match parseTgtArg tgt vs with
@@ -875,6 +1004,11 @@ def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : B
     cfg.aryOk ai &&
       match parseOwnArg (taryOwn V ai) vs with
       | some (oa, []) => aryRemoveAll_pre V ai db oa
+      | _ => false
+  | .aryRelease ai =>
+    cfg.aryOk ai &&
+      match parseOwnArg (taryOwn V ai) vs with
+      | some (oa, []) => aryRelease_pre V ai db oa
       | _ => false
   | .ixInsert k =>
     (cfg.ixMeta k).isSome &&
@@ -966,6 +1100,17 @@ def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : B
         | _ => false
       | none => false
     | none => false
+  | .hashFind k =>
+    match cfg.ixMeta k with
+    | some im =>
+      match im.hashKeyTy with
+      | some kt =>
+        match parseOwnArg (V.own k) vs with
+        | some (oa, [vk]) =>
+          match parseNatVal vk with | some key => hashFind_pre V k kt db oa key | none => false
+        | _ => false
+      | none => false
+    | none => false
 
 /-- Unified deterministic execution on raw `GState V` (returns new state + optional `GVal`). -/
 def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
@@ -981,6 +1126,13 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
       | some mb => (poolDelete_run V t st mb, none)
       | none    => (st, none)
     | _ => (st, none)
+  | .poolReserve t =>
+    match vs with
+    | [vn] =>
+      match parseNatVal vn with
+      | some n => let r := poolReserve_run V t st n; (r.1, some (.int (Int.ofNat r.2)))
+      | none   => (st, some (.int 0))
+    | _ => (st, some (.int 0))
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
     match parseTgtArg tgt vs with
@@ -1032,6 +1184,10 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
   | .aryRemoveAll ai =>
     match parseOwnArg (taryOwn V ai) vs with
     | some (oa, []) => (aryRemoveAll_run V ai st oa, none)
+    | _ => (st, none)
+  | .aryRelease ai =>
+    match parseOwnArg (taryOwn V ai) vs with
+    | some (oa, []) => (aryRelease_run V ai st oa, none)
     | _ => (st, none)
   | .ixInsert k =>
     match parseOwnArg (V.own k) vs with
@@ -1098,6 +1254,13 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
       | some key => (st, some (.h (V.elem k) (rbLastLt_run V k st oa key)))
       | none     => (st, some (.h (V.elem k) none))
     | _ => (st, some (.h (V.elem k) none))
+  | .hashFind k =>
+    match parseOwnArg (V.own k) vs with
+    | some (oa, [vk]) =>
+      match parseNatVal vk with
+      | some key => (st, some (.h (V.elem k) (hashFind_run V k st oa key)))
+      | none     => (st, some (.h (V.elem k) none))
+    | _ => (st, some (.h (V.elem k) none))
 
 /-- `runRaw` preserves `GWf V` whenever `pre` holds. -/
 theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List (GVal V.np))
@@ -1119,6 +1282,18 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
           simp only [hp] at hpre
           simp only [runRaw, hp]
           exact poolDelete_run_gWf V t hwf hpre.2
+  | poolReserve t =>
+    simp only [runRaw]
+    cases vs with
+    | nil => exact hwf
+    | cons vn tl =>
+      cases tl with
+      | cons _ _ => exact hwf
+      | nil =>
+        dsimp only
+        cases parseNatVal vn with
+        | none => exact hwf
+        | some n => exact poolReserve_run_gWf V t hwf n
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [runRaw, hfld]
@@ -1240,6 +1415,18 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
         simp only [hp] at hpre
         simp only [runRaw, hp]
         exact aryRemoveAll_run_gWf V ai hwf hpre.2
+  | aryRelease ai =>
+    simp only [pre, Bool.and_eq_true] at hpre
+    cases hp : parseOwnArg (taryOwn V ai) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | cons _ _ => simp [hp] at hpre
+      | nil =>
+        simp only [hp] at hpre
+        simp only [runRaw, hp]
+        exact aryRelease_run_gWf V ai hwf hpre.2
   | ixInsert k =>
     simp only [pre, Bool.and_eq_true] at hpre
     cases hp : parseOwnArg (V.own k) vs with
@@ -1287,7 +1474,7 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
       cases tl with
       | cons _ _ => exact hwf
       | nil => dsimp only; cases parseHandleVal (V.elem k) vb <;> exact hwf
-  | rbFind k | rbFirstGe k | rbLastLt k =>
+  | rbFind k | rbFirstGe k | rbLastLt k | hashFind k =>
     simp only [runRaw]
     cases parseOwnArg (V.own k) vs with
     | none => exact hwf
@@ -1318,6 +1505,9 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
     ∃ mb, res = some (.h t mb) ∧ poolAllocMaybe_spec V t db db' mb
   | .poolDelete t =>
     res = none ∧ ∃ v mb, vs = [v] ∧ parseHandleVal t v = some mb ∧ poolDelete_spec V t db db' mb
+  | .poolReserve t =>
+    ∃ vn n k, vs = [vn] ∧ parseNatVal vn = some n ∧ res = some (.int (Int.ofNat k)) ∧
+      poolReserve_spec V t db db' n k
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
     ∃ arg fv, parseTgtArg tgt vs = some (arg, []) ∧
@@ -1351,6 +1541,9 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
   | .aryRemoveAll ai =>
     res = none ∧ ∃ oa, parseOwnArg (taryOwn V ai) vs = some (oa, []) ∧
       aryRemoveAll_spec V ai db db' oa
+  | .aryRelease ai =>
+    res = none ∧ ∃ oa, parseOwnArg (taryOwn V ai) vs = some (oa, []) ∧
+      aryRelease_spec V ai db db' oa
   | .ixInsert k =>
     res = none ∧ ∃ oa vb mb, parseOwnArg (V.own k) vs = some (oa, [vb]) ∧
       parseHandleVal (V.elem k) vb = some mb ∧ ixInsert_spec V k db db' oa mb
@@ -1384,6 +1577,9 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
   | .rbLastLt k =>
     ∃ oa vk key r, parseOwnArg (V.own k) vs = some (oa, [vk]) ∧
       parseNatVal vk = some key ∧ res = some (.h (V.elem k) r) ∧ rbLastLt_spec V k db db' oa key r
+  | .hashFind k =>
+    ∃ oa vk key r, parseOwnArg (V.own k) vs = some (oa, [vk]) ∧
+      parseNatVal vk = some key ∧ res = some (.h (V.elem k) r) ∧ hashFind_spec V k db db' oa key r
 
 /-- **Unconditional `Store.law` on `WfState V`**: for every well-formed store state
 `s : WfState V`, every operation `op`, and every runtime argument list `vs` meeting
@@ -1411,6 +1607,20 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
           simp only [hp] at hpre
           simp only [runRaw, spec, hp]
           exact ⟨trivial, v, mb, rfl, hp, poolDelete_spec_holds V t s.1 hpre.2⟩
+  | poolReserve t =>
+    simp only [pre, Bool.and_eq_true] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vn tl =>
+      cases tl with
+      | cons _ _ => simp at hpre
+      | nil =>
+        cases hn : parseNatVal vn with
+        | none => simp [hn] at hpre
+        | some n =>
+          simp only [hn] at hpre
+          simp only [runRaw, spec, hn]
+          exact ⟨vn, n, (poolReserve_run V t s.1 n).2, rfl, hn, rfl, poolReserve_spec_holds V t s.2 n⟩
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
@@ -1556,6 +1766,18 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
         simp only [hp] at hpre
         simp only [runRaw, spec, hp]
         exact ⟨trivial, oa, rfl, aryRemoveAll_spec_holds V ai s.1 hpre.2⟩
+  | aryRelease ai =>
+    simp only [pre, Bool.and_eq_true] at hpre
+    cases hp : parseOwnArg (taryOwn V ai) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | cons _ _ => simp [hp] at hpre
+      | nil =>
+        simp only [hp] at hpre
+        simp only [runRaw, spec, hp]
+        exact ⟨trivial, oa, rfl, aryRelease_spec_holds V ai s.1 hpre.2⟩
   | ixInsert k =>
     simp only [pre, Bool.and_eq_true] at hpre
     cases hp : parseOwnArg (V.own k) vs with
@@ -1769,12 +1991,40 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
                 simp only [runRaw, spec, hp, hk]
                 exact ⟨oa, vk, key, rbLastLt_run V k s.1 oa key, rfl, hk, rfl,
                   rbLastLt_spec_holds V k kt s.1 hpre⟩
+  | hashFind k =>
+    simp only [pre] at hpre
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at hpre
+    | some im =>
+      simp only [hm] at hpre
+      cases hkt : im.hashKeyTy with
+      | none => simp [hkt] at hpre
+      | some kt =>
+        simp only [hkt] at hpre
+        cases hp : parseOwnArg (V.own k) vs with
+        | none => simp [hp] at hpre
+        | some r =>
+          obtain ⟨oa, rest⟩ := r
+          cases rest with
+          | nil => simp [hp] at hpre
+          | cons vk tl =>
+            cases tl with
+            | cons _ _ => simp [hp] at hpre
+            | nil =>
+              cases hk : parseNatVal vk with
+              | none => simp [hp, hk] at hpre
+              | some key =>
+                simp only [hp, hk] at hpre
+                simp only [runRaw, spec, hp, hk]
+                exact ⟨oa, vk, key, hashFind_run V k s.1 oa key, rfl, hk, rfl,
+                  hashFind_spec_holds V k kt s.1 hpre⟩
 
 /-- Unified footprint predicate per operation (in terms of `Slot V`). -/
 def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Prop :=
   match op with
   | .poolAllocMaybe t => poolAllocMaybe_fp V t (poolAllocMaybe_run V t st).2
   | .poolDelete t     => poolDelete_fp V t
+  | .poolReserve t    => poolReserve_fp V t
   | .fieldSet i =>
     let (tgt, f, _) := cfg.getField i
     match parseTgtArg tgt vs with
@@ -1788,6 +2038,10 @@ def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Pro
     match parseOwnArg (taryOwn V ai) vs with
     | some (oa, []) => aryOnly_fp V ai oa
     | _ => fun _ => False
+  | .aryRelease ai =>
+    match parseOwnArg (taryOwn V ai) vs with
+    | some (oa, []) => aryRelease_fp V ai oa
+    | _ => fun _ => False
   | .arySetField i =>
     let (ai, _, _) := cfg.getAryField i
     match parseOwnArg (taryOwn V ai) vs with
@@ -1798,7 +2052,7 @@ def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Pro
     | some (oa, [_]) => ixOnly_fp V k oa
     | _ => fun _ => False
   | .fieldGet _ | .aryN _ | .aryGetField _ | .ixN _ | .ixCap _
-  | .ixFirst _ | .ixNext _ | .rbLast _ | .rbPrev _ | .rbFind _ | .rbFirstGe _ | .rbLastLt _ =>
+  | .ixFirst _ | .ixNext _ | .rbLast _ | .rbPrev _ | .rbFind _ | .rbFirstGe _ | .rbLastLt _ | .hashFind _ =>
     fun _ => False
 
 /-- **Unified frame law**: every operation preserves every slot outside `fp V cfg s.1 op vs`. -/
@@ -1820,6 +2074,18 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
           cases parseHandleVal t v with
           | none => exact SameOutside.refl _ _
           | some mb => exact poolDelete_frame V t s.1 mb
+    | poolReserve t =>
+      simp only [runRaw, fp]
+      cases vs with
+      | nil => exact SameOutside.refl _ _
+      | cons vn tl =>
+        cases tl with
+        | cons _ _ => exact SameOutside.refl _ _
+        | nil =>
+          dsimp only
+          cases parseNatVal vn with
+          | none => exact SameOutside.refl _ _
+          | some n => exact poolReserve_frame V t s.1 n
     | fieldGet i =>
       rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
       simp only [runRaw, hfld]
@@ -1915,6 +2181,11 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
       cases parseOwnArg (taryOwn V ai) vs with
       | none => exact SameOutside.refl _ _
       | some r => obtain ⟨oa, rest⟩ := r; cases rest with | nil => exact aryRemoveAll_frame V ai s.1 oa | cons _ _ => exact SameOutside.refl _ _
+    | aryRelease ai =>
+      simp only [runRaw, fp]
+      cases parseOwnArg (taryOwn V ai) vs with
+      | none => exact SameOutside.refl _ _
+      | some r => obtain ⟨oa, rest⟩ := r; cases rest with | nil => exact aryRelease_frame V ai s.1 oa | cons _ _ => exact SameOutside.refl _ _
     | ixInsert k =>
       simp only [runRaw, fp]
       cases parseOwnArg (V.own k) vs with
@@ -1960,7 +2231,7 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
         cases tl with
         | cons _ _ => exact SameOutside.refl _ _
         | nil => dsimp only; cases parseHandleVal (V.elem k) vb <;> exact SameOutside.refl _ _
-    | rbFind k | rbFirstGe k | rbLastLt k =>
+    | rbFind k | rbFirstGe k | rbLastLt k | hashFind k =>
       simp only [runRaw]
       cases parseOwnArg (V.own k) vs with
       | none => exact SameOutside.refl _ _
@@ -2030,29 +2301,36 @@ inductive PoolDelProof (t : Fin V.np) where
 
 /-- Proof obligations for an enabled `Tary` array `ai`. -/
 structure AryProof (ai : Fin V.tarys.length) where
-  hgl   : ownGlobOk V (taryCtx V ai) (taryOwn V ai) = true
-  hz    : Tpool.ZOk (taryCtx V ai) V.structs p
-  hlkAM : lookupFun p ((taryCtx V ai).fn "AbsReserveMaybe") = .ok (Tary.absReserveMaybeDef (taryCtx V ai) V.structs)
-  hlkN  : lookupFun p ((taryCtx V ai).fn "N")               = .ok (Tary.nDef (taryCtx V ai))
-  hlkA  : lookupFun p ((taryCtx V ai).fn "Alloc")           = .ok (Tary.allocDef (taryCtx V ai) V.structs)
-  hlkR  : lookupFun p ((taryCtx V ai).fn "Reserve")         = .ok (Tary.reserveDef (taryCtx V ai))
-  hlkAR : lookupFun p ((taryCtx V ai).fn "AbsReserve")      = .ok (Tary.absReserveDef (taryCtx V ai) V.structs)
-  hlkQF : lookupFun p ((taryCtx V ai).fn "qFind")           = .ok (Tary.qFindDef (taryCtx V ai))
-  hlkRL : lookupFun p ((taryCtx V ai).fn "RemoveLast")      = .ok (Tary.removeLastDef (taryCtx V ai))
-  hlkRA : lookupFun p ((taryCtx V ai).fn "RemoveAll")       = .ok (Tary.removeAllDef (taryCtx V ai))
+  hgl    : ownGlobOk V (taryCtx V ai) (taryOwn V ai) = true
+  hz     : Tpool.ZOk (taryCtx V ai) V.structs p
+  hlkAM  : lookupFun p ((taryCtx V ai).fn "AbsReserveMaybe") = .ok (Tary.absReserveMaybeDef (taryCtx V ai) V.structs)
+  hlkN   : lookupFun p ((taryCtx V ai).fn "N")               = .ok (Tary.nDef (taryCtx V ai))
+  hlkA   : lookupFun p ((taryCtx V ai).fn "Alloc")           = .ok (Tary.allocDef (taryCtx V ai) V.structs)
+  hlkR   : lookupFun p ((taryCtx V ai).fn "Reserve")         = .ok (Tary.reserveDef (taryCtx V ai))
+  hlkAR  : lookupFun p ((taryCtx V ai).fn "AbsReserve")      = .ok (Tary.absReserveDef (taryCtx V ai) V.structs)
+  hlkQF  : lookupFun p ((taryCtx V ai).fn "qFind")           = .ok (Tary.qFindDef (taryCtx V ai))
+  hlkRL  : lookupFun p ((taryCtx V ai).fn "RemoveLast")      = .ok (Tary.removeLastDef (taryCtx V ai))
+  hlkRA  : lookupFun p ((taryCtx V ai).fn "RemoveAll")       = .ok (Tary.removeAllDef (taryCtx V ai))
+  hlkRel : lookupFun p ((taryCtx V ai).fn "Release")         = .ok (Tary.releaseDef (taryCtx V ai))
 
 /-- Proof obligations for a registered index `k` matching metadata `im : IxMeta`. -/
 structure IxProof (k : Fin V.ni) (im : IxMeta) where
-  hgl      : ownGlobOk V (V.ixc k) (V.own k) = true
-  ops      : IxOps V k
-  hinsOp   : ops.insOp = im.insOp
-  hinsRet  : ops.insHasRet = im.insHasRet
-  hcntF    : ops.cntField = im.cntField
-  capConst : ∀ c, im.capSrc = some (.inl c) → (V.ix k).roomC = some c
-  capField : ∀ f, im.capSrc = some (.inr f) → (V.ix k).roomF = some f
-  first?   : im.hasFirst = true → Σ' (hf : HasFirst V k), hf.dFirst + 1 ≤ storeK V
-  next?    : im.hasNext = true → Σ' (hn : HasNext V k), hn.dNext + 1 ≤ storeK V
-  rbtree?  : ∀ kt, im.rbKeyTy = some kt → Σ' (rb : IsRbtree V k), rb.t.kt = kt
+  hgl          : ownGlobOk V (V.ixc k) (V.own k) = true
+  ops          : IxOps V k
+  hinsOp       : ops.insOp = im.insOp
+  hinsRet      : ops.insHasRet = im.insHasRet
+  hcntF        : ops.cntField = im.cntField
+  capConst     : ∀ c, im.capSrc = some (.const c) → (V.ix k).roomC = some c
+  capField     : ∀ f, im.capSrc = some (.field f) →
+    ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) →
+      rdP m o f = some (.u32 (UInt32.ofNat ((V.ix k).room m o)))
+  capHalfField : ∀ f, im.capSrc = some (.halfField f) →
+    ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) →
+      ∃ S : UInt32, rdP m o f = some (.u32 S) ∧ (V.ix k).room m o = S.toNat / 2
+  first?       : im.hasFirst = true → Σ' (hf : HasFirst V k), hf.dFirst + 1 ≤ storeK V
+  next?        : im.hasNext = true → Σ' (hn : HasNext V k), hn.dNext + 1 ≤ storeK V
+  rbtree?      : ∀ kt, im.rbKeyTy = some kt → Σ' (rb : IsRbtree V k), rb.t.kt = kt
+  hash?        : ∀ kt, im.hashKeyTy = some kt → Σ' (hh : HasHashFind V k), hh.kt = kt
 
 /-- Per-schema proof bundle connecting `storeProg V cfg` to `V.Abs`. -/
 structure StoreProofs where
@@ -2064,6 +2342,10 @@ structure StoreProofs where
     Tpool.ZOk (V.pool t) V.structs p ∧
     lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs)
   poolDel   : ∀ t, cfg.poolDelOk t = true → PoolDelProof V t
+  poolRsv   : ∀ t, cfg.poolRsvOk t = true →
+    Tpool.NextIn (V.pool t) V.structs ∧
+    Tpool.ZOk (V.pool t) V.structs p ∧
+    lookupFun p ((V.pool t).fn "Reserve") = .ok (Tpool.reserveDef (V.pool t))
   ary       : ∀ ai, cfg.aryOk ai = true → AryProof V ai
   ix        : ∀ k im, cfg.ixMeta k = some im → IxProof V k im
 
@@ -2087,16 +2369,234 @@ def ixProof_rbtree {k : Fin V.ni} (hN : V.NamesOk) (rb : IsRbtree V k)
   hinsRet := rfl
   hcntF := rfl
   capConst c hc := by
-    simp only [IxMeta.rbtree, Option.some.injEq, Sum.inl.injEq] at hc
+    simp only [IxMeta.rbtree, Option.some.injEq, IxCapCfg.const.injEq] at hc
     subst hc; rw [hix, roomC_eq_of_eqRec rb.hc]; rfl
-  capField f hf := by simp [IxMeta.rbtree] at hf
+  capField _ hf := by simp [IxMeta.rbtree] at hf
+  capHalfField _ hf := by simp [IxMeta.rbtree] at hf
   first? _ := ⟨rb.hasFirst V hN, Nat.le_trans (by decide : 0 + 1 ≤ 5) (storeK_ge_5 V)⟩
   next? _ := ⟨rb.hasNext V hN, Nat.le_trans (by decide : 0 + 1 ≤ 5) (storeK_ge_5 V)⟩
   rbtree? kt hkt := by
     simp only [IxMeta.rbtree, Option.some.injEq] at hkt
     exact ⟨rb, hkt⟩
+  hash? _ hkt := by simp [IxMeta.rbtree] at hkt
 
-/-- **Unified trap-free `Iface` theorem for all 22 operations of the generic store**,
+/-- Build `IxProof` for any `Llist` index with metadata `IxMeta.llist c`. -/
+def ixProof_llist {k : Fin V.ni} {c : FieldCtx} (hN : V.NamesOk) (hc : V.ixc k = c)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hv : Llist.Valid c)
+    (hlkI : lookupFun p (c.fn "Insert") = .ok (Llist.insertDef c))
+    (hlkR : lookupFun p (c.fn "Remove") = .ok (Llist.removeDef c))
+    (hlkF : lookupFun p (c.fn "First") = .ok (Llist.firstDef c))
+    (hlkN : lookupFun p (c.fn "Next") = .ok (Llist.nextDef c))
+    (hix : V.ix k = hc ▸ llistV c p hv hlkI hlkR) :
+    IxProof V k (IxMeta.llist c) :=
+  let ops := ixOps_llist V hc hv hlkI hlkR hix
+  have hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → Llist.Rep (V.ixc k) m o v := by
+    intro key m o v hr
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
+        ix0 = e ▸ llistV c p hv hlkI hlkR →
+        (ix0.S key).Rep m o (ix0.tv key v) → Llist.Rep c0 m o v := by
+      intro c0 ix0 e hix' hr'; subst e; subst hix'; exact hr'
+    exact haux hc hix hr
+  have hcnt' : (V.ix k).cntF = some ((V.ixc k).pfN "n") :=
+    ops.hcnt.trans (congrArg (fun x => some (x.pfN "n")) hc.symm)
+  have hlkF' : lookupFun p ((V.ixc k).fn "First") = .ok (Llist.firstDef (V.ixc k)) := by rw [hc]; exact hlkF
+  have hlkN' : lookupFun p ((V.ixc k).fn "Next") = .ok (Llist.nextDef (V.ixc k)) := by rw [hc]; exact hlkN
+  { hgl := hgl
+    ops := ops
+    hinsOp := rfl
+    hinsRet := rfl
+    hcntF := rfl
+    capConst cap hcap := by
+      simp only [IxMeta.llist, Option.some.injEq, IxCapCfg.const.injEq] at hcap
+      subst hcap; rw [hix, roomC_eq_of_eqRec hc]; rfl
+    capField _ hf := by simp [IxMeta.llist] at hf
+    capHalfField _ hf := by simp [IxMeta.llist] at hf
+    first? _ := ⟨hasFirst_llist V hN hR hcnt' hlkF', Nat.le_trans (by decide : 0 + 1 ≤ 5) (storeK_ge_5 V)⟩
+    next? _ := ⟨hasNext_llist V hN hR hlkN', Nat.le_trans (by decide : 0 + 1 ≤ 5) (storeK_ge_5 V)⟩
+    rbtree? _ hkt := by simp [IxMeta.llist] at hkt
+    hash? _ hkt := by simp [IxMeta.llist] at hkt }
+
+/-- Build `IxProof` for any `Ohash` index with metadata `IxMeta.ohash t`. -/
+def ixProof_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hkf : V.keyF k = some t.key)
+    (hkn : ∀ v, V.keyN k v = natOfV v)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ohash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Ohash.absReserveDef t.c))
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Ohash.removeDef t.c))
+    (hix : V.ix k = hc ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
+    IxProof V k (IxMeta.ohash t) :=
+  let ops := ixOps_ohash V hN hc hv hsa hz hkz hkv hkf hkn hlkI hlkH hlkR hlkA hlkF hlkD hix
+  have hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v := by
+    intro key m o v hr
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+        ix0 = e ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD →
+        (ix0.S key).Rep m o (ix0.tv key v) → t.Rep m o v := by
+      intro c0 ix0 e hix' hr'; subst e; subst hix'; exact hr'
+    exact haux hc hix hr
+  have hroom : ∀ m o, (V.ix k).room m o = match rdP m o t.sN with | some (.u32 S) => S.toNat / 2 | _ => 0 := by
+    intro m o
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+        ix0 = e ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD →
+        ix0.room m o = match rdP m o t.sN with | some (.u32 S) => S.toNat / 2 | _ => 0 := by
+      intro c0 ix0 e hix'; subst e; subst hix'; rfl
+    exact haux hc hix
+  { hgl := hgl
+    ops := ops
+    hinsOp := rfl
+    hinsRet := rfl
+    hcntF := rfl
+    capConst _ h := by simp [IxMeta.ohash] at h
+    capField _ h := by simp [IxMeta.ohash] at h
+    capHalfField f hf key m o v hr := by
+      simp only [IxMeta.ohash, Option.some.injEq, IxCapCfg.halfField.injEq] at hf
+      subst hf
+      obtain ⟨S, _, hsN, -⟩ := hR key m o v hr
+      exact ⟨UInt32.ofNat S, hsN, by rw [hroom, hsN]⟩
+    first? h := by cases h
+    next? h := by cases h
+    rbtree? _ h := by simp [IxMeta.ohash] at h
+    hash? kt hkt := by
+      simp only [IxMeta.ohash, Option.some.injEq] at hkt
+      exact ⟨hasHashFind_ohash V hN hc hR hkv hkf hkn (kt_ne_bool_of_hkz hkz) ops.hcnt hlkF hlkH, hkt⟩ }
+
+/-- Build `IxProof` for any unique chained `Thash` index with metadata `IxMeta.thash t`. -/
+def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hv : t.Valid)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hkf : V.keyF k = some t.key)
+    (hkn : ∀ v, V.keyN k v = natOfV v)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkF : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
+    (hix : V.ix k = hc ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
+    IxProof V k (IxMeta.thash t) :=
+  let ops := ixOps_thash V hN hc hv hkz hkv hkf hkn hlkI hlkH hlkR hlkA hlkF hlkD hix
+  have hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v := by
+    intro key m o v hr
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+        ix0 = e ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD →
+        (ix0.S key).Rep m o (ix0.tv key v) → t.Rep m o v := by
+      intro c0 ix0 e hix' hr'; subst e; subst hix'; exact hr'
+    exact haux hc hix hr
+  have hroom : ∀ m o, (V.ix k).room m o = match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+    intro m o
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+        ix0 = e ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD →
+        ix0.room m o = match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+      intro c0 ix0 e hix'; subst e; subst hix'; rfl
+    exact haux hc hix
+  { hgl := hgl
+    ops := ops
+    hinsOp := rfl
+    hinsRet := rfl
+    hcntF := rfl
+    capConst _ h := by simp [IxMeta.thash] at h
+    capField f hf key m o v hr := by
+      simp only [IxMeta.thash, Option.some.injEq, IxCapCfg.field.injEq] at hf
+      subst hf
+      obtain ⟨nb, _, hbN, -⟩ := hR key m o v hr
+      rw [hroom, hbN]; simp only [UInt32.ofNat_toNat]
+    capHalfField _ h := by simp [IxMeta.thash] at h
+    first? h := by cases h
+    next? h := by cases h
+    rbtree? _ h := by simp [IxMeta.thash] at h
+    hash? kt hkt := by
+      simp only [IxMeta.thash, Option.some.injEq] at hkt
+      exact ⟨hasHashFind_thash V hN hc hR hkv hkf hkn (kt_ne_bool_of_hkz hkz) ops.hcnt hlkF hlkH, hkt⟩ }
+
+/-- Build `IxProof` for any non-unique chained `ThashNu` index with metadata `IxMeta.thashNu t`. -/
+def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hv : (t.toGU false).Valid)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuDef t.c t.key))
+    (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
+    (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
+    (hix : V.ix k = hc ▸ thashNuV t p hv hkz hlkI hlkH hlkR hlkA hlkD) :
+    IxProof V k (IxMeta.thashNu t) :=
+  let ops := ixOps_thashNu V hN hc hv hkz hlkI hlkH hlkR hlkA hlkD hix
+  have hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → (t.toGU false).Rep m o v := by
+    intro key m o v hr
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+        ix0 = e ▸ thashNuV t p hv hkz hlkI hlkH hlkR hlkA hlkD →
+        (ix0.S key).Rep m o (ix0.tv key v) → (t.toGU false).Rep m o v := by
+      intro c0 ix0 e hix' hr'; subst e; subst hix'; exact hr'
+    exact haux hc hix hr
+  have hroom : ∀ m o, (V.ix k).room m o = match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+    intro m o
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+        ix0 = e ▸ thashNuV t p hv hkz hlkI hlkH hlkR hlkA hlkD →
+        ix0.room m o = match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+      intro c0 ix0 e hix'; subst e; subst hix'; rfl
+    exact haux hc hix
+  { hgl := hgl
+    ops := ops
+    hinsOp := rfl
+    hinsRet := rfl
+    hcntF := rfl
+    capConst _ h := by simp [IxMeta.thashNu] at h
+    capField f hf key m o v hr := by
+      simp only [IxMeta.thashNu, Option.some.injEq, IxCapCfg.field.injEq] at hf
+      subst hf
+      obtain ⟨nb, _, hbN, -⟩ := hR key m o v hr
+      change rdP m o t.bN = some (.u32 (UInt32.ofNat nb)) at hbN
+      rw [hroom, hbN]; simp only [UInt32.ofNat_toNat]
+    capHalfField _ h := by simp [IxMeta.thashNu] at h
+    first? h := by cases h
+    next? h := by cases h
+    rbtree? _ h := by simp [IxMeta.thashNu] at h
+    hash? _ h := by simp [IxMeta.thashNu] at h }
+
+/-- Build `IxProof` for any `Bheap` index with metadata `IxMeta.bheap t`. -/
+def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k = t.c)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hv : t.Valid)
+    (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
+    (hlkI : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
+    (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
+    (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
+    (hlkD : lookupFun p (t.c.fn "Downheap") = .ok (Bheap.downheapDef t.c t.key))
+    (hlkM : lookupFun p (t.c.fn "Remove") = .ok (Bheap.removeDef t.c))
+    (hix : V.ix k = hc ▸ bheapV t p hv hkz hlkI hlkR hlkU hlkD hlkM) :
+    IxProof V k (IxMeta.bheap t) :=
+  let ops := ixOps_bheap V hN hc hv hkz hlkI hlkR hlkU hlkD hlkM hix
+  have hrf : (V.ix k).roomF = some t.mX := by
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+        ix0 = e ▸ bheapV t p hv hkz hlkI hlkR hlkU hlkD hlkM → ix0.roomF = some t.mX := by
+      intro c0 ix0 e hix'; subst e; subst hix'; rfl
+    exact haux hc hix
+  { hgl := hgl
+    ops := ops
+    hinsOp := rfl
+    hinsRet := rfl
+    hcntF := rfl
+    capConst _ h := by simp [IxMeta.bheap] at h
+    capField f hf key m o v hr := by
+      simp only [IxMeta.bheap, Option.some.injEq, IxCapCfg.field.injEq] at hf
+      subst hf
+      exact (V.ix k).roomRead key m o v t.mX hrf hr
+    capHalfField _ h := by simp [IxMeta.bheap] at h
+    first? h := by cases h
+    next? h := by cases h
+    rbtree? _ h := by simp [IxMeta.bheap] at h
+    hash? _ h := by simp [IxMeta.bheap] at h }
+
+/-- **Unified trap-free `Iface` theorem for all 25 operations of the generic store**,
 lifted along any `ExtOf (storeProg V cfg) q` (so compiled VLang/app code can be
 linked on top of `storeProg V cfg`). Directly supplies the `Or.inl` (trap-free)
 branch of `VLang.Compile.Iface.opSpec`. -/
@@ -2152,6 +2652,34 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
               hlkD hlkS hpre1 (d + (storeK V - 1))
             rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
             exact ⟨m', hc, hA', trivial⟩
+  | poolReserve t =>
+    simp only [pre, Bool.and_eq_true] at hpre
+    obtain ⟨hok, hpre1⟩ := hpre
+    cases vs with
+    | nil => simp at hpre1
+    | cons vn tl =>
+      cases tl with
+      | cons _ _ => simp at hpre1
+      | nil =>
+        cases hn : parseNatVal vn with
+        | none => simp [hn] at hpre1
+        | some n =>
+          simp only [hn] at hpre1
+          have hvn := parseNatVal_toAbi hn
+          obtain ⟨hnx, hz, hlkR⟩ := pr.poolRsv t hok
+          have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .poolReserve t)
+            (by simp [GOp.shim?, hok]; rfl)
+          obtain ⟨m', hc, hA'⟩ := poolReserve_shim_callAt V hE0 pr.hN pr.hZ hA hnx hz hlkR hlkS
+            hpre1 (instV := instV) (d + (storeK V - 1))
+          rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+          have hlt64 : (poolReserve_run V t s.1 n).2 < 2 ^ 64 := by
+            simp only [poolReserve_pre, decide_eq_true_eq] at hpre1
+            have hle := poolReserveSim_le s.1.al (V.pool t).elem n s.1.ah s.1.next
+            change (poolReserveSim s.1.al (V.pool t).elem n s.1.ah s.1.next).1 < 2 ^ 64
+            omega
+          simp only [List.map_cons, List.map_nil, hvn]
+          simp only [runRaw, hn, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+          exact ⟨m', hc, hA', rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
@@ -2396,6 +2924,27 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
         rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
         simp only [runRaw, hp, hAbi, Option.map_none, GOp.res, gResOk]
         exact ⟨m', hc, hA', trivial⟩
+  | aryRelease ai =>
+    simp only [pre, Bool.and_eq_true] at hpre
+    obtain ⟨hok, hpre1⟩ := hpre
+    cases hp : parseOwnArg (taryOwn V ai) vs with
+    | none => simp [hp] at hpre1
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | cons _ _ => simp [hp] at hpre1
+      | nil =>
+        simp only [hp] at hpre1
+        have hAbi := parseOwnArg_toAbi V hp
+        simp only [List.map_nil, List.append_nil] at hAbi
+        have ap := pr.ary ai hok
+        have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .aryRelease ai)
+          (by simp [GOp.shim?, hok]; rfl)
+        obtain ⟨m', hc, hA'⟩ := aryRelease_shim_callAt V hE0 pr.hN hA ap.hgl ap.hlkRel hlkS
+          hpre1 (instV := instV) (d + (storeK V - 1))
+        rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+        simp only [runRaw, hp, hAbi, Option.map_none, GOp.res, gResOk]
+        exact ⟨m', hc, hA', trivial⟩
   | ixInsert k =>
     simp only [pre, Bool.and_eq_true] at hpre
     obtain ⟨hmSome, hpre1⟩ := hpre
@@ -2510,15 +3059,21 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
             | none => simp [ho] at hpre1
             | some o => simp only [ho, Bool.and_eq_true, decide_eq_true_eq] at hpre1; dsimp only; omega
           cases srcMeta with
-          | inl c =>
+          | const c =>
             rw [ixCapShimOfMeta_eq_const V cfg k c (ip.capConst c hsrc)] at hlkS
             have hc := ixCap_shim_callAt V (.const c (ip.capConst c hsrc)) hA hlkS hpre1
               (instV := instV) (d + storeK V)
             simp only [runRaw, hp, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
             exact ⟨m, hc, hA, rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
-          | inr f =>
+          | field f =>
             rw [ixCapShimOfMeta_eq_field V cfg k f (ip.capField f hsrc)] at hlkS
             have hc := ixCap_shim_callAt V (.field f (ip.capField f hsrc)) hA hlkS hpre1
+              (instV := instV) (d + storeK V)
+            simp only [runRaw, hp, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+            exact ⟨m, hc, hA, rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
+          | halfField f =>
+            rw [ixCapShimOfMeta_eq_halfField V cfg k f (ip.capHalfField f hsrc)] at hlkS
+            have hc := ixCap_shim_callAt V (.halfField f (ip.capHalfField f hsrc)) hA hlkS hpre1
               (instV := instV) (d + storeK V)
             simp only [runRaw, hp, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
             exact ⟨m, hc, hA, rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
@@ -2739,6 +3294,43 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
                   (by simp [GOp.shim?, hm, hkt]; rfl)
                 rw [← hktEq] at hlkS hpre
                 have hc := rbLastLt_shim_callAt V rb hE0 pr.hN hA ip.hgl hlkS hpre
+                  (instV := instV) (d + (storeK V - 2))
+                rw [show d + (storeK V - 2) + 2 = d + storeK V by omega] at hc
+                simp only [runRaw, hp, hk, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+                exact ⟨m, hc, hA, rfl, trivial⟩
+  | hashFind k =>
+    simp only [pre] at hpre
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at hpre
+    | some im =>
+      simp only [hm] at hpre
+      cases hkt : im.hashKeyTy with
+      | none => simp [hkt] at hpre
+      | some kt =>
+        simp only [hkt] at hpre
+        cases hp : parseOwnArg (V.own k) vs with
+        | none => simp [hp] at hpre
+        | some r =>
+          obtain ⟨oa, rest⟩ := r
+          cases rest with
+          | nil => simp [hp] at hpre
+          | cons vk tl =>
+            cases tl with
+            | cons _ _ => simp [hp] at hpre
+            | nil =>
+              cases hk : parseNatVal vk with
+              | none => simp [hp, hk] at hpre
+              | some key =>
+                simp only [hp, hk] at hpre
+                have hvk := parseNatVal_toAbi hk
+                have hAbi := parseOwnArg_toAbi V hp
+                simp only [List.map_cons, List.map_nil, hvk] at hAbi
+                have ip := pr.ix k im hm
+                obtain ⟨hh, hktEq⟩ := ip.hash? kt hkt
+                have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .hashFind k)
+                  (by simp [GOp.shim?, hm, hkt]; rfl)
+                rw [← hktEq] at hlkS hpre
+                have hc := hashFind_shim_callAt V hh hE0 hA ip.hgl hlkS hpre
                   (instV := instV) (d + (storeK V - 2))
                 rw [show d + (storeK V - 2) + 2 = d + storeK V by omega] at hc
                 simp only [runRaw, hp, hk, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
