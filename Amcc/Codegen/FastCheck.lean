@@ -2977,6 +2977,21 @@ theorem program2_print_normU8Band_roundtrip_fast {p : Program}
       (Parse.implBody (normU8Band p).structs (Codegen.impl p)) = some (normU8Band p) :=
   program2_print_normU8Band_roundtrip hwf (printableOk_of_fast (normU8Band_wf hwf) hpr)
 
+/-- One-shot fast kernel print-parse round-trip theorem modulo `normSeq`
+(re-associating left-nested `.seq (.seq a b) c` to the right, e.g., for VLang-compiled handlers). -/
+theorem program2_print_normSeq_roundtrip_fast {p : Program}
+    (hwf : p.wf = true) (hpr : PrintableOkFast (normSeq p) = true) :
+    Parse.program2 (normSeq p).hosts (Parse.headerBody (Codegen.header p))
+      (Parse.implBody (normSeq p).structs (Codegen.impl p)) = some (normSeq p) :=
+  program2_print_normSeq_roundtrip hwf (printableOk_of_fast (normSeq_wf hwf) hpr)
+
+/-- One-shot fast kernel print-parse round-trip theorem modulo `normPrint := normSeq ∘ normU8Band`. -/
+theorem program2_print_normPrint_roundtrip_fast {p : Program}
+    (hwf : p.wf = true) (hpr : PrintableOkFast (normPrint p) = true) :
+    Parse.program2 (normPrint p).hosts (Parse.headerBody (Codegen.header p))
+      (Parse.implBody (normPrint p).structs (Codegen.impl p)) = some (normPrint p) :=
+  program2_print_normPrint_roundtrip hwf (printableOk_of_fast (normPrint_wf hwf) hpr)
+
 /-- Unified direct witness for per-schema kernel readback modules: `p` itself reads back
 from its printed C header/source with `wf`, `C17Ok`, and identity semantics. -/
 theorem program2_print_roundtrip_any_direct {p : Program}

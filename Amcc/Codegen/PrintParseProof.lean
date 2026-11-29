@@ -9310,5 +9310,744 @@ theorem spanDemo_readback :
       (Parse.implBody p.structs (Codegen.impl p)) = some p :=
   program2_print_roundtrip (by decide) (by decide)
 
+/-! ### 6D. Semantic-Preserving `normSeq` Normalization & Composition with `normU8Band`
+
+`Codegen.Parse.pStmts` parses a sequence of C statements right-associated
+(`.seq s1 (.seq s2 ...)`), whereas code generators (such as VLang's compiler)
+can emit left-nested sequences `.seq (.seq a b) c`. `normSeq` re-associates every
+`.seq` to the right (recursing into `.cond`, `.forN`, `.forW`) while preserving:
+1. Exact `CSubset` semantics (`normSeq_execStmt`, `normSeq_callAt`, `normSeq_callFun`),
+2. Byte-identical printed C (`normSeq_printStmt`, `normSeq_funDef`, `normSeq_printProgram`,
+   `normSeq_printHeader`, `normSeq_printImpl`, `normSeq_splitFiles`,
+   `normSeq_headerBody`, `normSeq_implBody`),
+3. Well-formedness and C17 safety (`normSeq_wf`, `normSeq_c17Ok`),
+4. `Parse.program2` round-trip (`program2_print_normSeq_roundtrip`),
+5. Exact commutativity and composition with `normU8Band` (`normSeq_normU8Band_comm`,
+   `normPrint`, `program2_print_normPrint_roundtrip`). -/
+
+/-- Append `c` onto the rightmost spine of `a`, re-associating any left-nested `.seq`. -/
+def normSeqAppend : Stmt → Stmt → Stmt
+  | .seq a b, c => normSeqAppend a (normSeqAppend b c)
+  | a, c        => .seq a c
+
+/-- Re-associate every `.seq` to the right, recursing into `.cond`, `.forN`, and `.forW`. -/
+def normSeqStmt : Stmt → Stmt
+  | .seq a b         => normSeqAppend (normSeqStmt a) (normSeqStmt b)
+  | .cond c a b      => .cond c (normSeqStmt a) (normSeqStmt b)
+  | .forN x b body   => .forN x b (normSeqStmt body)
+  | .forW x b g body => .forW x b g (normSeqStmt body)
+  | s                => s
+
+def normSeqFun (fd : FunDef) : FunDef :=
+  { fd with body := normSeqStmt fd.body }
+
+def normSeq (p : Program) : Program :=
+  { p with funs := p.funs.map normSeqFun }
+
+theorem normSeqAppend_ne_skip (a c : Stmt) : normSeqAppend a c ≠ .skip := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 _ => exact ih1 _
+  | _ => intro h; cases h
+
+theorem normSeqStmt_eq_skip_iff (s : Stmt) : normSeqStmt s = .skip ↔ s = .skip := by
+  cases s with
+  | skip => simp [normSeqStmt]
+  | seq a b =>
+    simp only [normSeqStmt]
+    exact ⟨fun h => absurd h (normSeqAppend_ne_skip _ _), fun h => by cases h⟩
+  | _ => simp [normSeqStmt]
+
+-- Semantics preservation under `normSeq`
+
+theorem normSeq_buildFrame (m : Mem) (fd : FunDef) (vs : List Value) :
+    buildFrame m (normSeqFun fd) vs = buildFrame m fd vs :=
+  rfl
+
+theorem normSeq_lookupFun (p : Program) (f : Ident) :
+    lookupFun (normSeq p) f =
+      match lookupFun p f with | .ok fd => .ok (normSeqFun fd) | .error e => .error e := by
+  unfold lookupFun normSeq; dsimp only
+  have hfind : ∀ (fs : List FunDef),
+      (fs.map normSeqFun).find? (fun fd => fd.name == f) =
+      (fs.find? (fun fd => fd.name == f)).map normSeqFun := by
+    intro fs; induction fs with
+    | nil => rfl
+    | cons fd rest ih =>
+      simp only [List.map_cons, List.find?_cons, normSeqFun]
+      cases (fd.name == f) <;> simp [ih, normSeqFun]
+  rw [hfind]
+  cases p.funs.find? (fun fd => fd.name == f) <;> rfl
+
+private theorem execAt_seq_assoc (p : Program)
+    (c : Stmt → Store → Except Err (Store × Outcome)) (a b d : Stmt) (σ : Store) :
+    execAt p c (.seq (.seq a b) d) σ = execAt p c (.seq a (.seq b d)) σ := by
+  simp only [execAt, bind, Except.bind]
+  cases execAt p c a σ with
+  | error _ => rfl
+  | ok r1 =>
+    cases r1 with
+    | mk σ1 o1 =>
+      cases o1 with
+      | ret _ => rfl
+      | normal =>
+        cases execAt p c b σ1 with
+        | error _ => rfl
+        | ok r2 =>
+          cases r2 with
+          | mk σ2 o2 =>
+            cases o2 <;> rfl
+
+theorem execAt_normSeqAppend (p : Program)
+    (c : Stmt → Store → Except Err (Store × Outcome)) (a b : Stmt) (σ : Store) :
+    execAt p c (normSeqAppend a b) σ = execAt p c (.seq a b) σ := by
+  induction a generalizing b σ with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend]
+    rw [ih1 (normSeqAppend a2 b) σ, execAt_seq_assoc]
+    simp only [execAt, bind, Except.bind]
+    cases execAt p c a1 σ with
+    | error _ => rfl
+    | ok r1 =>
+      cases r1 with
+      | mk σ1 o1 =>
+        cases o1 with
+        | ret _ => rfl
+        | normal => exact ih2 b σ1
+  | _ => rfl
+
+private theorem normSeq_forLoopW {f1 f2 : Store → Except Err (Store × Outcome)}
+    (hf : ∀ σ, f1 σ = f2 σ) (g : Expr) (x : Ident) :
+    ∀ i rem σ, forLoopW f1 g x i rem σ = forLoopW f2 g x i rem σ
+  | i, 0, σ => rfl
+  | i, rem + 1, σ => by
+    simp only [forLoopW, bind, Except.bind]
+    cases evalExpr (σ.setLocal x (.u32 (UInt32.ofNat i))) g with
+    | error _ => rfl
+    | ok v =>
+      cases v with
+      | bool b =>
+        cases b with
+        | false => rfl
+        | true =>
+          rw [hf]
+          cases f2 (σ.setLocal x (.u32 (UInt32.ofNat i))) with
+          | error _ => rfl
+          | ok r =>
+            cases r with
+            | mk σ₁ out =>
+              cases out with
+              | normal => exact normSeq_forLoopW hf g x (i + 1) rem σ₁
+              | ret _ => rfl
+      | _ => rfl
+
+theorem normSeq_execAt (p : Program) {c1 c2 : Stmt → Store → Except Err (Store × Outcome)}
+    (hc : ∀ s σ, c1 (normSeqStmt s) σ = c2 s σ) :
+    ∀ s σ, execAt (normSeq p) c1 (normSeqStmt s) σ = execAt p c2 s σ
+  | .skip, _ | .assign _ _, _ | .ret none, _ | .ret (some _), _ | .trap _, _
+  | .free _ _, _ | .host _ _ _, _ => rfl
+  | .alloc x t o, σ => by simp [normSeqStmt, execAt, allocReq, normSeq]
+  | .seq a b, σ => by
+    simp only [normSeqStmt]
+    rw [execAt_normSeqAppend]
+    simp only [execAt, bind, Except.bind, normSeq_execAt p hc a σ]
+    cases execAt p c2 a σ with
+    | error _ => rfl
+    | ok r =>
+      cases r with
+      | mk σ₁ out =>
+        cases out with
+        | normal => exact normSeq_execAt p hc b σ₁
+        | ret _ => rfl
+  | .cond e a b, σ => by
+    simp only [normSeqStmt, execAt, bind, Except.bind]
+    cases evalExpr σ e with
+    | error _ => rfl
+    | ok v =>
+      cases v with
+      | bool bv =>
+        cases bv
+        · exact normSeq_execAt p hc b σ
+        · exact normSeq_execAt p hc a σ
+      | _ => rfl
+  | .forN x b body, σ => by
+    simp only [normSeqStmt, execAt, bind, Except.bind]
+    cases evalIndex σ b with
+    | error _ => rfl
+    | ok n => exact normU8Band_forLoop (normSeq_execAt p hc body) x 0 n σ
+  | .forW x b g body, σ => by
+    simp only [normSeqStmt, execAt, bind, Except.bind]
+    cases evalIndex σ b with
+    | error _ => rfl
+    | ok n => exact normSeq_forLoopW (normSeq_execAt p hc body) g x 0 n σ
+  | .call d f args, σ => by
+    simp only [normSeqStmt, execAt, bind, Except.bind, normSeq_lookupFun]
+    cases lookupFun p f with
+    | error _ => rfl
+    | ok fd =>
+      dsimp only
+      cases args.mapM (evalExpr σ) with
+      | error _ => rfl
+      | ok vs =>
+        dsimp only
+        rw [normSeq_buildFrame]
+        cases buildFrame σ.toMem fd vs with
+        | error _ => rfl
+        | ok frame =>
+          dsimp only [normSeqFun]
+          rw [hc fd.body (σ.toMem.toStore frame)]
+
+theorem normSeq_execStmt (p : Program) :
+    ∀ d s σ, execStmt (normSeq p) d (normSeqStmt s) σ = execStmt p d s σ
+  | 0, s, σ => normSeq_execAt p (fun _ _ => rfl) s σ
+  | d + 1, s, σ => normSeq_execAt p (normSeq_execStmt p d) s σ
+
+theorem normSeq_callAt (p : Program) (d : Nat) (m : Mem) (f : Ident) (args : List Value) :
+    Amcc.Logic.callAt (normSeq p) d m f args = Amcc.Logic.callAt p d m f args := by
+  unfold Amcc.Logic.callAt
+  simp only [bind, Except.bind, normSeq_lookupFun]
+  cases lookupFun p f with
+  | error _ => rfl
+  | ok fd =>
+    simp only [normSeq_buildFrame]
+    cases buildFrame m fd args with
+    | error _ => rfl
+    | ok frame =>
+      dsimp only [normSeqFun]
+      rw [normSeq_execStmt]
+
+theorem normSeq_callFun (p : Program) (m : Mem) (f : Ident) (args : List Value) :
+    callFun (normSeq p) m f args = callFun p m f args := by
+  have hlen : (normSeq p).funs.length = p.funs.length := by simp [normSeq]
+  simpa [Amcc.Logic.callFun_eq_callAt, hlen] using normSeq_callAt p p.funs.length m f args
+
+-- Exact printed-C equality under `normSeq`
+
+theorem normSeqAppend_printStmt (env : Print.Env) (ind : Nat) (a c : Stmt) :
+    Print.stmt env ind (normSeqAppend a c) = Print.stmt env ind a ++ Print.stmt env ind c := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Print.stmt]
+    rw [ih1 (normSeqAppend a2 c), ih2 c, String.append_assoc]
+  | _ => rfl
+
+theorem normSeq_printStmt (env : Print.Env) :
+    ∀ (ind : Nat) (s : Stmt), Print.stmt env ind (normSeqStmt s) = Print.stmt env ind s
+  | ind, .skip | ind, .assign _ _ | ind, .ret _ | ind, .trap _ | ind, .alloc _ _ _
+  | ind, .free _ _ | ind, .call _ _ _ | ind, .host _ _ _ => rfl
+  | ind, .seq a b => by
+    simp only [normSeqStmt, normSeqAppend_printStmt, Print.stmt, normSeq_printStmt env ind a,
+      normSeq_printStmt env ind b]
+  | ind, .cond c a b => by
+    by_cases hbs : b = .skip
+    · subst hbs
+      simp [normSeqStmt, Print.stmt, normSeq_printStmt env (ind + 1) a]
+    · have hne : normSeqStmt b ≠ .skip := fun h => hbs ((normSeqStmt_eq_skip_iff b).mp h)
+      have hps : ∀ (e : Expr) (a' b' : Stmt), b' ≠ .skip →
+          Print.stmt env ind (.cond e a' b') =
+            s!"{Print.indent ind}if ({Print.condExpr env e}) \{\n" ++ Print.stmt env (ind + 1) a'
+              ++ s!"{Print.indent ind}} else \{\n" ++ Print.stmt env (ind + 1) b'
+              ++ s!"{Print.indent ind}}\n" := by
+        intro e a' b' hb'; cases b' with | skip => exact absurd rfl hb' | _ => rfl
+      change Print.stmt env ind (.cond c (normSeqStmt a) (normSeqStmt b)) = _
+      rw [hps c (normSeqStmt a) (normSeqStmt b) hne, hps c a b hbs,
+        normSeq_printStmt env (ind + 1) a, normSeq_printStmt env (ind + 1) b]
+  | ind, .forN x b body => by simp [normSeqStmt, Print.stmt, normSeq_printStmt env (ind + 1) body]
+  | ind, .forW x b g body => by simp [normSeqStmt, Print.stmt, normSeq_printStmt env (ind + 1) body]
+
+theorem normSeqAppend_hasTrap (a c : Stmt) :
+    Print.Stmt.hasTrap (normSeqAppend a c) = (Print.Stmt.hasTrap a || Print.Stmt.hasTrap c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Print.Stmt.hasTrap]
+    rw [ih1, ih2, Bool.or_assoc]
+  | _ => rfl
+
+theorem normSeq_hasTrap (s : Stmt) : Print.Stmt.hasTrap (normSeqStmt s) = Print.Stmt.hasTrap s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_hasTrap, Print.Stmt.hasTrap, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, Print.Stmt.hasTrap, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih => simp [normSeqStmt, Print.Stmt.hasTrap, ih]
+  | _ => rfl
+
+theorem normSeqAppend_hasAlloc (a c : Stmt) :
+    Print.Stmt.hasAlloc (normSeqAppend a c) = (Print.Stmt.hasAlloc a || Print.Stmt.hasAlloc c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Print.Stmt.hasAlloc]
+    rw [ih1, ih2, Bool.or_assoc]
+  | _ => rfl
+
+theorem normSeq_hasAlloc (s : Stmt) : Print.Stmt.hasAlloc (normSeqStmt s) = Print.Stmt.hasAlloc s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_hasAlloc, Print.Stmt.hasAlloc, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, Print.Stmt.hasAlloc, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih => simp [normSeqStmt, Print.Stmt.hasAlloc, ih]
+  | _ => rfl
+
+theorem normSeqAppend_spanTy (a c : Stmt) :
+    Print.Stmt.spanTy (normSeqAppend a c) = (Print.Stmt.spanTy a || Print.Stmt.spanTy c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Print.Stmt.spanTy]
+    rw [ih1, ih2, Bool.or_assoc]
+  | _ => rfl
+
+theorem normSeq_spanTy (s : Stmt) : Print.Stmt.spanTy (normSeqStmt s) = Print.Stmt.spanTy s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_spanTy, Print.Stmt.spanTy, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, Print.Stmt.spanTy, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih => simp [normSeqStmt, Print.Stmt.spanTy, ih]
+  | _ => rfl
+
+theorem normSeqAppend_anyExprS (q : Expr → Bool) (a c : Stmt) :
+    Print.anyExprS q (normSeqAppend a c) = (Print.anyExprS q a || Print.anyExprS q c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Print.anyExprS]
+    rw [ih1, ih2, Bool.or_assoc]
+  | _ => rfl
+
+theorem normSeq_anyExprS (q : Expr → Bool) (s : Stmt) :
+    Print.anyExprS q (normSeqStmt s) = Print.anyExprS q s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_anyExprS, Print.anyExprS, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, Print.anyExprS, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih => simp [normSeqStmt, Print.anyExprS, ih]
+  | _ => rfl
+
+theorem normSeq_allocInclude (p : Program) :
+    Print.allocInclude (normSeq p) = Print.allocInclude p := by
+  unfold Print.allocInclude
+  simp [normSeq, List.any_map, Function.comp_def, normSeqFun, normSeq_hasAlloc]
+
+theorem normSeq_trapProto (p : Program) :
+    Print.trapProto (normSeq p) = Print.trapProto p := by
+  unfold Print.trapProto
+  simp [normSeq, List.any_map, Function.comp_def, normSeqFun, normSeq_hasTrap]
+
+theorem normSeq_spanHeader (p : Program) :
+    Print.spanHeader (normSeq p) = Print.spanHeader p := by
+  unfold Print.spanHeader
+  have hus : Print.usesSpan (normSeq p) = Print.usesSpan p := by
+    simp only [Print.usesSpan, normSeq]
+    have hfa : (p.funs.map normSeqFun).any Print.funUsesSpan = p.funs.any Print.funUsesSpan := by
+      simp only [List.any_map, Function.comp_def]
+      congr 1; funext fd
+      simp [Print.funUsesSpan, Print.anyExprF, normSeqFun, normSeq_anyExprS, normSeq_spanTy]
+    rw [hfa]
+  rw [hus]
+
+theorem normSeq_funDef (env : Print.Env) (fd : FunDef) :
+    Print.funDef env (normSeqFun fd) = Print.funDef env fd := by
+  unfold Print.funDef
+  have hforFun : env.forFun (normSeqFun fd) = env.forFun fd := rfl
+  rw [hforFun]
+  dsimp only [normSeqFun]
+  rw [normSeq_printStmt]
+  rfl
+
+theorem normSeq_printProgram (p : Program) :
+    Print.program (normSeq p) = Print.program p := by
+  unfold Print.program
+  rw [normSeq_allocInclude p, normSeq_spanHeader p, normSeq_trapProto p]
+  have henv : Print.Env.ofProgram (normSeq p) = Print.Env.ofProgram p := rfl
+  have hhp : Print.hostProtos (normSeq p) = Print.hostProtos p := rfl
+  rw [henv, hhp]
+  simp only [normSeq, List.map_map, Function.comp_def, normSeq_funDef]
+
+theorem normSeq_header (p : Program) :
+    Codegen.header (normSeq p) = normSeq (Codegen.header p) :=
+  rfl
+
+theorem normSeq_impl (p : Program) :
+    Codegen.impl (normSeq p) = normSeq (Codegen.impl p) :=
+  rfl
+
+theorem normSeq_printHeader (name : String) (p : Program) :
+    Print.header name (Codegen.header (normSeq p)) = Print.header name (Codegen.header p) := by
+  rw [normSeq_header]
+  unfold Print.header
+  rw [normSeq_allocInclude, normSeq_spanHeader, normSeq_trapProto]
+  have hfp : ((Codegen.header p).funs.map normSeqFun).map Print.funProto =
+      (Codegen.header p).funs.map Print.funProto := by
+    simp [List.map_map, Function.comp_def, Print.funProto, Print.funSig, normSeqFun]
+  simp only [normSeq, hfp]
+
+theorem normSeq_printImpl (name : String) (ss : List StructDef) (p : Program) :
+    Print.impl name ss (Codegen.impl (normSeq p)) = Print.impl name ss (Codegen.impl p) := by
+  rw [normSeq_impl]
+  unfold Print.impl
+  simp only [normSeq, List.map_map, Function.comp_def]
+  congr 2
+  apply List.map_congr_left
+  intro fd _
+  have hnm : (normSeqFun fd).name = fd.name := rfl
+  rw [hnm, normSeq_funDef]
+
+theorem normSeq_splitFiles (name : String) (p : Program) :
+    Print.splitFiles name (normSeq p) = Print.splitFiles name p := by
+  unfold Print.splitFiles
+  rw [normSeq_printHeader, normSeq_printImpl]
+  rfl
+
+theorem normSeq_headerBody (p : Program) :
+    Parse.headerBody (Codegen.header (normSeq p)) = Parse.headerBody (Codegen.header p) := by
+  rw [normSeq_header]
+  unfold Parse.headerBody
+  rw [normSeq_allocInclude, normSeq_spanHeader, normSeq_trapProto]
+  have hfp : ((Codegen.header p).funs.map normSeqFun).map Print.funProto =
+      (Codegen.header p).funs.map Print.funProto := by
+    simp [List.map_map, Function.comp_def, Print.funProto, Print.funSig, normSeqFun]
+  simp only [normSeq, hfp]
+
+theorem normSeq_implBody (ss : List StructDef) (p : Program) :
+    Parse.implBody ss (Codegen.impl (normSeq p)) = Parse.implBody ss (Codegen.impl p) := by
+  rw [normSeq_impl]
+  unfold Parse.implBody
+  simp only [normSeq, List.map_map, Function.comp_def]
+  congr 2
+  apply List.map_congr_left
+  intro fd _
+  have hnm : (normSeqFun fd).name = fd.name := rfl
+  rw [hnm, normSeq_funDef]
+
+-- `Wf` and `C17Ok` preservation under `normSeq`
+
+theorem normSeqAppend_assigns (a c : Stmt) :
+    Wf.Stmt.assigns (normSeqAppend a c) = Wf.Stmt.assigns a ++ Wf.Stmt.assigns c := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Wf.Stmt.assigns]
+    rw [ih1, ih2, List.append_assoc]
+  | _ => rfl
+
+theorem normSeq_assigns (s : Stmt) : Wf.Stmt.assigns (normSeqStmt s) = Wf.Stmt.assigns s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_assigns, Wf.Stmt.assigns, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, Wf.Stmt.assigns, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih => simp [normSeqStmt, Wf.Stmt.assigns, ih]
+  | _ => rfl
+
+theorem normSeqAppend_alwaysReturns (a c : Stmt) :
+    Wf.Stmt.alwaysReturns (normSeqAppend a c) = (Wf.Stmt.alwaysReturns a || Wf.Stmt.alwaysReturns c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Wf.Stmt.alwaysReturns]
+    rw [ih1, ih2, Bool.or_assoc]
+  | _ => rfl
+
+theorem normSeq_alwaysReturns (s : Stmt) :
+    Wf.Stmt.alwaysReturns (normSeqStmt s) = Wf.Stmt.alwaysReturns s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_alwaysReturns, Wf.Stmt.alwaysReturns, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, Wf.Stmt.alwaysReturns, iha, ihb]
+  | forN _ _ _ _ | forW _ _ _ _ _ => rfl
+  | _ => rfl
+
+theorem normSeqAppend_checkStmt (w : Wf.Ctx) (ret : Option ValTy) (a c : Stmt) :
+    Wf.checkStmt w ret (normSeqAppend a c) = Wf.checkStmt w ret a ++ Wf.checkStmt w ret c := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, Wf.checkStmt]
+    rw [ih1, ih2, List.append_assoc]
+  | _ => rfl
+
+theorem normSeq_checkStmt {w1 w2 : Wf.Ctx}
+    (hs : w1.structs = w2.structs) (hg : w1.globals = w2.globals)
+    (hl : w1.locals = w2.locals) (hro : w1.ro = w2.ro) (hh : w1.hosts = w2.hosts)
+    (hf : w1.funs = w2.funs.map normSeqFun) (ret : Option ValTy) (s : Stmt) :
+    Wf.checkStmt w1 ret (normSeqStmt s) = Wf.checkStmt w2 ret s := by
+  have ⟨hlvEq, hctx, hroEq⟩ := inferExpr_funs_irrel hs hg hl hro
+  have hlocEq : ∀ x, w1.local? x = w2.local? x := fun x => by simp [Wf.Ctx.local?, hl]
+  have hidxEq : ∀ i, Wf.indexOk w1 i = Wf.indexOk w2 i := fun i => by cases i <;> simp [Wf.indexOk, hlocEq]
+  have hrootRo : ∀ l, Wf.rootIsRo w1 l = Wf.rootIsRo w2 l := by
+    intro l; induction l with
+    | var _ => rfl
+    | glob _ => simp [Wf.rootIsRo, hg, hro]
+    | deref _ => simp [Wf.rootIsRo, hl]
+    | fld _ _ ih | idx _ _ ih => exact ih
+  have hlCptr : ∀ l, Wf.lvalIsCptr w1 l = Wf.lvalIsCptr w2 l := fun l => by
+    cases l <;> simp [Wf.lvalIsCptr, hl]
+  have hhostEq : ∀ f, w1.host? f = w2.host? f := fun f => by simp [Wf.Ctx.host?, hh]
+  have hfunEq : ∀ f, w1.fun? f = (w2.fun? f).map normSeqFun := fun f => by
+    unfold Wf.Ctx.fun?; rw [hf]
+    have hmap : ∀ fs : List FunDef,
+        (fs.map normSeqFun).find? (fun fd => fd.name == f) =
+        (fs.find? (fun fd => fd.name == f)).map normSeqFun := by
+      intro fs; induction fs with
+      | nil => rfl
+      | cons fd rest ih => simp only [List.map_cons, List.find?_cons, normSeqFun]; cases (fd.name == f) <;> simp [ih, normSeqFun]
+    exact hmap w2.funs
+  induction s with
+  | skip | trap _ => rfl
+  | assign l e =>
+    simp only [normSeqStmt, Wf.checkStmt, hlvEq, hctx, hrootRo, hroEq, hlCptr]
+  | seq a b iha ihb =>
+    simp only [normSeqStmt, normSeqAppend_checkStmt, Wf.checkStmt, iha, ihb]
+  | cond c a b iha ihb =>
+    simp only [normSeqStmt, Wf.checkStmt, hctx, iha, ihb]
+  | forN x b body ih =>
+    simp only [normSeqStmt, Wf.checkStmt, hlocEq, hidxEq, normSeq_assigns, ih]
+  | forW x b g body ih =>
+    simp only [normSeqStmt, Wf.checkStmt, hlocEq, hidxEq, normSeq_assigns, hctx, ih]
+  | ret o =>
+    cases o with
+    | none => rfl
+    | some e => simp only [normSeqStmt, Wf.checkStmt, hctx, hroEq]
+  | alloc x t o => simp only [normSeqStmt, Wf.checkStmt, hlocEq, hidxEq, hs]
+  | free x t => simp only [normSeqStmt, Wf.checkStmt, hlocEq]
+  | call dst f args =>
+    simp only [normSeqStmt, Wf.checkStmt, hfunEq]
+    cases w2.fun? f with
+    | none => rfl
+    | some fd =>
+      simp only [Option.map_some, normSeqFun, hlocEq]
+      have hzip : ∀ (as : List Expr) (ps : List (Ident × ValTy)),
+          (List.zip as ps).flatMap (fun ap =>
+            if Wf.inferExpr w1 ap.1 == some ap.2.2.toTy && (!Wf.exprIsRoPtr w1 ap.1 || ap.2.2.isCptr) then []
+            else [s!"call to {f}: argument type mismatch"]) =
+          (List.zip as ps).flatMap (fun ap =>
+            if Wf.inferExpr w2 ap.1 == some ap.2.2.toTy && (!Wf.exprIsRoPtr w2 ap.1 || ap.2.2.isCptr) then []
+            else [s!"call to {f}: argument type mismatch"]) := by
+        intro as; induction as with
+        | nil => intro ps; cases ps <;> rfl
+        | cons a as ih =>
+          intro ps; cases ps with
+          | nil => rfl
+          | cons p ps =>
+            simp only [List.zip_cons_cons, List.flatMap_cons]
+            dsimp only
+            rw [hctx, hroEq, ih ps]
+      rw [hzip]
+  | host dst f args =>
+    simp only [normSeqStmt, Wf.checkStmt, hhostEq]
+    cases w2.host? f with
+    | none => rfl
+    | some hd =>
+      simp only [hlocEq]
+      have hzip : ∀ (as : List Expr) (ps : List ValTy),
+          (List.zip as ps).flatMap (fun ap =>
+            if Wf.inferExpr w1 ap.1 == some ap.2.toTy && (!Wf.exprIsRoPtr w1 ap.1 || ap.2.isCptr) then []
+            else [s!"host call to {f}: argument type mismatch"]) =
+          (List.zip as ps).flatMap (fun ap =>
+            if Wf.inferExpr w2 ap.1 == some ap.2.toTy && (!Wf.exprIsRoPtr w2 ap.1 || ap.2.isCptr) then []
+            else [s!"host call to {f}: argument type mismatch"]) := by
+        intro as; induction as with
+        | nil => intro ps; cases ps <;> rfl
+        | cons a as ih =>
+          intro ps; cases ps with
+          | nil => rfl
+          | cons p ps =>
+            simp only [List.zip_cons_cons, List.flatMap_cons]
+            dsimp only
+            rw [hctx, hroEq, ih ps]
+      rw [hzip]
+
+theorem normSeq_wf {p : Program} (hwf : p.wf = true) : (normSeq p).wf = true := by
+  have hchk : Wf.check p = [] := List.isEmpty_iff.mp hwf
+  apply List.isEmpty_iff.mpr
+  unfold Wf.check at hchk ⊢
+  simp only [normSeq, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at hchk ⊢
+  have hnames : (p.funs.map normSeqFun).map FunDef.name = p.funs.map FunDef.name := by
+    simp [List.map_map, Function.comp_def, normSeqFun]
+  refine ⟨⟨⟨hchk.1.1.1, hchk.1.1.2⟩, by rw [hnames]; exact hchk.1.2⟩, ?_⟩
+  intro pair hmem
+  obtain ⟨k, hk, hpair⟩ := List.mem_iff_getElem.mp hmem
+  simp only [List.length_zipIdx, List.length_map] at hk
+  have hpairEq : pair = (normSeqFun p.funs[k], k) := by
+    rw [← hpair]; simp [List.getElem_zipIdx]
+  subst hpairEq
+  have horig := hchk.2 (p.funs[k], k) (by rw [List.mem_iff_getElem]; exact ⟨k, by simp [hk], by simp⟩)
+  unfold Wf.checkFun at horig ⊢; dsimp only [normSeqFun] at horig ⊢
+  simp only [List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at horig ⊢
+  refine ⟨⟨⟨horig.1.1.1, ?_⟩, ?_⟩, ?_⟩
+  · intro lpair hlmem
+    obtain ⟨j, hj, hlpair⟩ := List.mem_iff_getElem.mp hlmem
+    simp only [List.length_zipIdx] at hj
+    have hlEq : lpair = (p.funs[k].locals[j], j) := by
+      rw [← hlpair]; simp [List.getElem_zipIdx]
+    subst hlEq
+    have hlorig := horig.1.1.2 (p.funs[k].locals[j], j) (by rw [List.mem_iff_getElem]; exact ⟨j, by simp [hj], by simp⟩)
+    dsimp only at hlorig ⊢
+    have ⟨_, hctxE, hroE⟩ := inferExpr_funs_irrel
+      (w1 := { structs := p.structs, globals := p.globals, funs := (p.funs.map normSeqFun).take k,
+               locals := p.funs[k].params ++ (p.funs[k].locals.take j).map (fun l => (l.name, l.ty)),
+               hosts := p.hosts, ro := p.ro })
+      (w2 := { structs := p.structs, globals := p.globals, funs := p.funs.take k,
+               locals := p.funs[k].params ++ (p.funs[k].locals.take j).map (fun l => (l.name, l.ty)),
+               hosts := p.hosts, ro := p.ro })
+      rfl rfl rfl rfl
+    rw [hctxE, hroE]
+    exact hlorig
+  · have hcs := normSeq_checkStmt
+      (w1 := { structs := p.structs, globals := p.globals, funs := (p.funs.map normSeqFun).take k,
+               locals := p.funs[k].params ++ p.funs[k].locals.map (fun l => (l.name, l.ty)),
+               hosts := p.hosts, ro := p.ro })
+      (w2 := { structs := p.structs, globals := p.globals, funs := p.funs.take k,
+               locals := p.funs[k].params ++ p.funs[k].locals.map (fun l => (l.name, l.ty)),
+               hosts := p.hosts, ro := p.ro })
+      rfl rfl rfl rfl rfl (by rw [List.map_take]) p.funs[k].ret p.funs[k].body
+    rw [hcs]
+    exact horig.1.2
+  · rw [normSeq_alwaysReturns]; exact horig.2
+
+theorem normSeqAppend_stmtIdxOk (a c : Stmt) :
+    CCompileProof.stmtIdxOk (normSeqAppend a c) =
+      (CCompileProof.stmtIdxOk a && CCompileProof.stmtIdxOk c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, CCompileProof.stmtIdxOk]
+    rw [ih1, ih2, Bool.and_assoc]
+  | _ => rfl
+
+theorem normSeq_stmtIdxOk (s : Stmt) :
+    CCompileProof.stmtIdxOk (normSeqStmt s) = CCompileProof.stmtIdxOk s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_stmtIdxOk, CCompileProof.stmtIdxOk, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, CCompileProof.stmtIdxOk, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih => simp [normSeqStmt, CCompileProof.stmtIdxOk, ih]
+  | _ => rfl
+
+theorem normSeqAppend_stmtLoopOk (a c : Stmt) :
+    CCompileProof.stmtLoopOk (normSeqAppend a c) =
+      (CCompileProof.stmtLoopOk a && CCompileProof.stmtLoopOk c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, CCompileProof.stmtLoopOk]
+    rw [ih1, ih2, Bool.and_assoc]
+  | _ => rfl
+
+theorem normSeq_stmtLoopOk (s : Stmt) :
+    CCompileProof.stmtLoopOk (normSeqStmt s) = CCompileProof.stmtLoopOk s := by
+  induction s with
+  | seq _ _ iha ihb => simp [normSeqStmt, normSeqAppend_stmtLoopOk, CCompileProof.stmtLoopOk, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, CCompileProof.stmtLoopOk, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih =>
+    simp [normSeqStmt, CCompileProof.stmtLoopOk, normSeq_assigns, ih]
+  | _ => rfl
+
+theorem normSeqAppend_stmtMayFreeU8 (u8tbl ftbl : List (Ident × Bool)) (a c : Stmt) :
+    CCompileProof.stmtMayFreeU8 u8tbl ftbl (normSeqAppend a c) =
+      (CCompileProof.stmtMayFreeU8 u8tbl ftbl a || CCompileProof.stmtMayFreeU8 u8tbl ftbl c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normSeqAppend, CCompileProof.stmtMayFreeU8]
+    rw [ih1, ih2, Bool.or_assoc]
+  | _ => rfl
+
+theorem normSeq_stmtMayFreeU8 (u8tbl ftbl : List (Ident × Bool)) (s : Stmt) :
+    CCompileProof.stmtMayFreeU8 u8tbl ftbl (normSeqStmt s) =
+      CCompileProof.stmtMayFreeU8 u8tbl ftbl s := by
+  induction s with
+  | seq _ _ iha ihb =>
+    simp [normSeqStmt, normSeqAppend_stmtMayFreeU8, CCompileProof.stmtMayFreeU8, iha, ihb]
+  | cond _ _ _ iha ihb => simp [normSeqStmt, CCompileProof.stmtMayFreeU8, iha, ihb]
+  | forN _ _ _ ih | forW _ _ _ _ ih => exact ih
+  | _ => rfl
+
+theorem normSeq_c17Ok {p : Program} (hok : CCompileProof.C17Ok p = true) :
+    CCompileProof.C17Ok (normSeq p) = true := by
+  unfold CCompileProof.C17Ok at hok ⊢
+  simp only [Bool.and_eq_true] at hok ⊢
+  have hwf' := normSeq_wf hok.1.1
+  have hftbl : CCompileProof.buildFreeU8Tbl (normSeq p) = CCompileProof.buildFreeU8Tbl p := by
+    unfold CCompileProof.buildFreeU8Tbl normSeq; dsimp only
+    have hfold : ∀ (fs : List FunDef) (acc : List (Ident × Bool)),
+        (fs.map normSeqFun).foldl
+          (fun ftbl fd => ftbl ++ [(fd.name, CCompileProof.stmtMayFreeU8 (CCompileProof.buildU8ArrTbl p.structs) ftbl fd.body)]) acc =
+        fs.foldl
+          (fun ftbl fd => ftbl ++ [(fd.name, CCompileProof.stmtMayFreeU8 (CCompileProof.buildU8ArrTbl p.structs) ftbl fd.body)]) acc := by
+      intro fs; induction fs with
+      | nil => intro _; rfl
+      | cons fd rest ih =>
+        intro acc; simp only [List.map_cons, List.foldl_cons, normSeqFun, normSeq_stmtMayFreeU8]
+        exact ih _
+    exact hfold p.funs []
+  have hfs : CCompileProof.freeSpanSafe (normSeq p) = CCompileProof.freeSpanSafe p := by
+    unfold CCompileProof.freeSpanSafe
+    rw [hftbl]
+    simp only [normSeq, List.all_map, Function.comp_def]
+    rfl
+  refine ⟨⟨hwf', by rw [hfs]; exact hok.1.2⟩, ?_⟩
+  simp only [normSeq, List.all_map, Function.comp_def, normSeqFun,
+             normSeq_stmtLoopOk, normSeq_stmtIdxOk]
+  exact hok.2
+
+/-- **NORMALIZED ROUND-TRIP COROLLARY (`normSeq`)**: the printed C of `p` is byte-identical
+to the printed C of `normSeq p`, parses back to `some (normSeq p)`, and `normSeq p` has
+identical `CSubset` semantics (`normSeq_callAt`, `normSeq_callFun`), `wf`, and `C17Ok` to `p`. -/
+theorem program2_print_normSeq_roundtrip {p : Program}
+    (hwf : p.wf = true) (hpr : PrintableOk (normSeq p) = true) :
+    Parse.program2 p.hosts (Parse.headerBody (Codegen.header p))
+      (Parse.implBody p.structs (Codegen.impl p)) = some (normSeq p) := by
+  rw [← normSeq_headerBody p, ← normSeq_implBody p.structs p]
+  exact program2_print_roundtrip (p := normSeq p) (normSeq_wf hwf) hpr
+
+-- Composition with `normU8Band`
+
+theorem normSeqAppend_normU8Band (a c : Stmt) :
+    normSeqAppend (normU8BandStmt a) (normU8BandStmt c) = normU8BandStmt (normSeqAppend a c) := by
+  induction a generalizing c with
+  | seq a1 a2 ih1 ih2 =>
+    simp only [normU8BandStmt, normSeqAppend]
+    rw [ih2, ih1]
+  | ret o => cases o <;> rfl
+  | _ => rfl
+
+theorem normSeqStmt_normU8Band_comm (s : Stmt) :
+    normSeqStmt (normU8BandStmt s) = normU8BandStmt (normSeqStmt s) := by
+  induction s with
+  | seq a b iha ihb =>
+    simp only [normU8BandStmt, normSeqStmt, iha, ihb, normSeqAppend_normU8Band]
+  | cond c a b iha ihb => simp [normU8BandStmt, normSeqStmt, iha, ihb]
+  | forN x b body ih => simp [normU8BandStmt, normSeqStmt, ih]
+  | forW x b g body ih => simp [normU8BandStmt, normSeqStmt, ih]
+  | ret o => cases o <;> rfl
+  | _ => rfl
+
+theorem normSeqFun_normU8Band_comm (fd : FunDef) :
+    normSeqFun (normU8BandFun fd) = normU8BandFun (normSeqFun fd) := by
+  simp only [normSeqFun, normU8BandFun, normSeqStmt_normU8Band_comm]
+
+/-- `normSeq` and `normU8Band` commute on any program. -/
+theorem normSeq_normU8Band_comm (p : Program) :
+    normSeq (normU8Band p) = normU8Band (normSeq p) := by
+  simp only [normSeq, normU8Band, List.map_map, Function.comp_def, normSeqFun_normU8Band_comm]
+
+/-- Combined print-parse normal form: right-associates `.seq` and normalizes `u8` band casts. -/
+def normPrint (p : Program) : Program :=
+  normSeq (normU8Band p)
+
+theorem normPrint_callAt (p : Program) (d : Nat) (m : Mem) (f : Ident) (args : List Value) :
+    Amcc.Logic.callAt (normPrint p) d m f args = Amcc.Logic.callAt p d m f args := by
+  rw [normPrint, normSeq_callAt, normU8Band_callAt]
+
+theorem normPrint_callFun (p : Program) (m : Mem) (f : Ident) (args : List Value) :
+    callFun (normPrint p) m f args = callFun p m f args := by
+  rw [normPrint, normSeq_callFun, normU8Band_callFun]
+
+theorem normPrint_wf {p : Program} (hwf : p.wf = true) : (normPrint p).wf = true :=
+  normSeq_wf (normU8Band_wf hwf)
+
+theorem normPrint_c17Ok {p : Program} (hok : CCompileProof.C17Ok p = true) :
+    CCompileProof.C17Ok (normPrint p) = true :=
+  normSeq_c17Ok (normU8Band_c17Ok hok)
+
+theorem normPrint_headerBody (p : Program) :
+    Parse.headerBody (Codegen.header (normPrint p)) = Parse.headerBody (Codegen.header p) := by
+  rw [normPrint, normSeq_headerBody, normU8Band_headerBody]
+
+theorem normPrint_implBody (ss : List StructDef) (p : Program) :
+    Parse.implBody ss (Codegen.impl (normPrint p)) = Parse.implBody ss (Codegen.impl p) := by
+  rw [normPrint, normSeq_implBody, normU8Band_implBody]
+
+/-- **COMBINED NORMALIZED ROUND-TRIP COROLLARY (`normPrint := normSeq ∘ normU8Band`)**. -/
+theorem program2_print_normPrint_roundtrip {p : Program}
+    (hwf : p.wf = true) (hpr : PrintableOk (normPrint p) = true) :
+    Parse.program2 p.hosts (Parse.headerBody (Codegen.header p))
+      (Parse.implBody p.structs (Codegen.impl p)) = some (normPrint p) := by
+  rw [← normPrint_headerBody p, ← normPrint_implBody p.structs p]
+  exact program2_print_roundtrip (p := normPrint p) (normPrint_wf hwf) hpr
+
 end PrintParseProof
 end Codegen
