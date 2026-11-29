@@ -12,6 +12,7 @@ import Amcc.View.ExactAlloc
 import Amcc.View.Footprint
 import Amcc.View.GStoreBase
 import Amcc.View.GStoreAry
+import Amcc.View.GStoreIx
 import Amcc.Generated.Round1View
 import Amcc.Generated.WideView
 import Amcc.Generated.ManyView
