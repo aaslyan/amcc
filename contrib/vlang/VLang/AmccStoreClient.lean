@@ -1,33 +1,44 @@
 import VLang.AmccStore
-import Generated.CommitterView
+import Generated.CommitterStore
 import Amcc.Gen.C17Safety
 
 /-!
-# First End-to-End Generic-Store VLang Client (`reserve_append_index` on `committer.ssim`)
+# First End-to-End Generic-Store VLang Client on `committer.ssim`
 
-Exercises the full stack on the real `committer.ssim` schema (`Generated.committer`):
+Exercises the full stack using the **auto-generated** `Generated.CommitterStore`
+(`storeCfg`, `storeProofs`, `storeProg_wf`, `storeProg_c17Ok`, and named pool,
+`Tary`, field, array-field, and index aliases — zero hand-written `StoreCfg` or
+`StoreProofs` boilerplate):
 
 1. **`committer_all_pools_flat`** — mechanically verifies `view.flatB t = true` on all 6
    pools of `committer.ssim` (`replica_pool`, `seg_pool`, `six_pool`, `chunk_pool`,
    `boundary_pool`, `pin_pool`).
-2. **`committerCfg` & `committerProofs`** — configures `Amcc.View.GStore` for
-   `seg_pool`, `Seg.base`, `Seg.hdr` (`epoch`, `stream_id`, `payload_len`), and
-   `Replica.tr_seg` (`Rbtree`), discharging `StoreProofs view committerCfg` once.
-3. **`clientProg` (`reserve_append_index`)** — a VLang program that allocates a fresh `Seg`
-   from `seg_pool`, reserves 1 entry in `Seg.hdr`, appends a header, writes `epoch`,
-   `stream_id`, `payload_len`, and `Seg.base`, and inserts the segment into `Replica.tr_seg`.
-4. **`reserve_append_index_spec`** — pure VLang-level functional contract proved solely from
-   `VLang.Store.law` and `amccStore_dbInv` (never mentioning memory or allocator):
-   - refusal returns `null` with clean view state;
-   - success returns a **fresh** segment `b` (`∀ t', b ∉ db.live t'`), live in `seg_pool`,
-     with `Seg.base = base`, 1 `Seg.hdr` entry with the written fields, sorted insertion
-     into `Replica.tr_seg`, and full frame outside `seg_pool`, `b`, and `(r, tr_seg)`.
-5. **Compilation, linking, `Iface.liftExt`, `C17Ok`, `WfFast`, `PrintableOkFast`, and
-   `reserve_append_index_c17`** — compiles `clientProg` to CSubset, links it onto
-   `storeProg view committerCfg`, lifts `amccIface` via `liftExt`, proves `wf`, `C17Ok`
-   (via `c17Ok_storeProg` + `c17Ok_withShims`), and `PrintableOkFast` in the Lean kernel,
-   and transfers `reserve_append_index_spec` all the way to the printed ISO C17 program
-   (`CSem.CCallFun`) with zero C17 undefined behavior.
+2. **`reserveAppendIndexFn` (`reserve_append_index`)** — allocates a fresh `Seg` from
+   `seg_pool`, reserves 1 entry in `Seg.hdr`, **deletes the fresh `Seg` via `poolDelete p_Seg`
+   if the array reserve is refused** (leaving no live row leaked), otherwise appends a header,
+   writes `epoch`, `stream_id`, `payload_len`, and `Seg.base`, and inserts the segment into
+   `Replica.tr_seg`.
+3. **`releaseAndDeleteSegFn` (`release_and_delete_seg`)** — releases a `Seg`'s `Seg.hdr`
+   `Tary` block via `aryRelease a_Seg_hdr` and deletes the segment via `poolDelete p_Seg`,
+   demonstrating how `aryRelease` establishes `ownedTarysUnallocB` for row deletion.
+4. **`reserve_append_index_spec` & `release_and_delete_seg_spec`** — pure VLang-level
+   functional contracts proved solely from `VLang.Store.law` and `amccStore_dbInv` (never
+   mentioning C memory or allocator):
+   - on `reserve_append_index` refusal, returns `null` with `db'.live = db.live`,
+     `db'.ix = db.ix`, and every live row's fields and arrays unchanged (zero leaked rows);
+   - on `reserve_append_index` grant, returns a **fresh** segment `b` (`∀ t', b ∉ db.live t'`),
+     live in `seg_pool`, with `Seg.base = base`, 1 `Seg.hdr` entry with the written fields,
+     sorted insertion into `Replica.tr_seg`, and full frame outside `seg_pool`, `b`, and
+     `(r, tr_seg)`;
+   - on `release_and_delete_seg`, releases `Seg.hdr` and removes `seg` from `seg_pool` with
+     full frame.
+5. **Compilation, linking, `Iface.liftExt`, `C17Ok`, `WfFast`, `PrintableOkFast ∘ normPrint`,
+   and end-to-end ISO C17 transfer (`reserve_append_index_c17`, `release_and_delete_seg_c17`)** —
+   compiles `clientProg` to CSubset, links it onto `storeProg view storeCfg`, lifts `amccIface`
+   via `liftExt`, proves `wf`, `C17Ok` (reusing `storeProg_c17Ok` + `c17Ok_withShims`), and
+   `PrintableOkFast (normPrint linkedProg)` in the Lean kernel, and transfers both specs all
+   the way to the printed ISO C17 program (`CSem.CCallFun`) via `compile_correct_c17_normPrint`
+   with zero C17 undefined behavior.
 -/
 
 set_option maxRecDepth 100000
@@ -39,108 +50,31 @@ open Amcc.Logic Amcc.View Amcc.View.GStore VLang VLang.Compile VLang.AmccStore
   Generated.committer Codegen Codegen.CSem Codegen.CRep Codegen.CCompileProof
   Codegen.FastCheck
 
-/-! ## 1. Schema Verification & Store Instantiation on `committer.ssim` -/
+/-! ## 1. Schema Verification & Generated Store Aliases (`Generated.CommitterStore`) -/
 
 /-- Every one of the 6 pools in `committer.ssim` satisfies `view.flatB t = true`. -/
 theorem committer_all_pools_flat : ∀ t : Fin view.np, view.flatB t = true := by
   decide
 
-/-- `Tary` index for `Seg.hdr` (`0` in `view.tarys`). -/
-def a_Seg_hdr : Fin view.tarys.length := ⟨0, by decide⟩
-
-/-- Store configuration for the `reserve_append_index` client on `committer.ssim`. -/
-def committerCfg : StoreCfg view where
-  instTy      := .strct "CommitterDb"
-  poolAllocOk := fun t => t == p_Seg
-  poolDelOk   := fun _ => false
-  fields      := [(.row p_Seg, "base", .scalar .u64)]
-  aryOk       := fun ai => ai.val == 0
-  aryFields   := [(a_Seg_hdr, "epoch", .u64),
-                  (a_Seg_hdr, "stream_id", .u64),
-                  (a_Seg_hdr, "payload_len", .u32)]
-  ixMeta      := fun k => if k == i_Replica_tr_seg then some (IxMeta.rbtree tr_Replica_tr_seg) else none
-
-abbrev CSig := amccSig view committerCfg
-
-/-- Convenience operation indices in `committerCfg`. -/
-def f_Seg_base       : Fin committerCfg.fields.length    := ⟨0, by decide⟩
-def af_Hdr_epoch     : Fin committerCfg.aryFields.length := ⟨0, by decide⟩
-def af_Hdr_streamId  : Fin committerCfg.aryFields.length := ⟨1, by decide⟩
-def af_Hdr_payLen    : Fin committerCfg.aryFields.length := ⟨2, by decide⟩
+abbrev CSig := amccSig view storeCfg
 
 def op_allocSeg     : CSig.Op := .poolAllocMaybe p_Seg
+def op_delSeg       : CSig.Op := .poolDelete p_Seg
 def op_resHdr       : CSig.Op := .aryReserveMaybe a_Seg_hdr
 def op_allocHdr     : CSig.Op := .aryAllocRoom a_Seg_hdr
-def op_setEpoch     : CSig.Op := .arySetField af_Hdr_epoch
-def op_setStreamId  : CSig.Op := .arySetField af_Hdr_streamId
-def op_setPayLen    : CSig.Op := .arySetField af_Hdr_payLen
+def op_relHdr       : CSig.Op := .aryRelease a_Seg_hdr
+def op_setEpoch     : CSig.Op := .arySetField af_Seg_hdr_epoch
+def op_setStreamId  : CSig.Op := .arySetField af_Seg_hdr_stream_id
+def op_setPayLen    : CSig.Op := .arySetField af_Seg_hdr_payload_len
 def op_setBase      : CSig.Op := .fieldSet f_Seg_base
 def op_insSeg       : CSig.Op := .ixInsert i_Replica_tr_seg
 
-/-- `IsRbtree` witness for `Replica.tr_seg`. -/
-def isRbtree_tr_seg : IsRbtree view i_Replica_tr_seg where
-  t          := tr_Replica_tr_seg
-  hc         := rfl
-  hR         := fun _ _ _ _ h => h
-  hv         := Replica_tr_seg_valid
-  hok        := Replica_tr_seg_names
-  hkt        := by decide
-  hcnt       := rfl
-  hlkFirst   := Replica_tr_seg_lk_First
-  hlkLast    := Replica_tr_seg_lk_Last
-  hlkNext    := Replica_tr_seg_lk_Next
-  hlkPrev    := Replica_tr_seg_lk_Prev
-  hlkFind    := Replica_tr_seg_lk_Find
-  hlkFirstGe := Replica_tr_seg_lk_FirstGe
-  hlkLastLt  := Replica_tr_seg_lk_LastLt
-
-theorem storeProg_wf : (storeProg view committerCfg).wf = true :=
-  wf_of_wfFast (by decide)
-
-/-- `StoreProofs` bundle for `committer.ssim` under `committerCfg`. -/
-def committerProofs : StoreProofs view committerCfg where
-  hN  := view_names
-  hZ  := view_zero
-  hkn := fun _ _ => rfl
-  hnd := (wf_unpack storeProg_wf).2.2.1
-  poolAlloc t ht := by
-    match t with
-    | ⟨1, _⟩ => exact ⟨CommitterDb_seg_pool_zok, CommitterDb_seg_pool_lk_AllocMaybe⟩
-    | ⟨0, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ =>
-      simp [committerCfg, p_Seg, Fin.ext_iff] at ht
-  poolDel t ht := by simp [committerCfg] at ht
-  ary ai hai := by
-    match ai with
-    | ⟨0, _⟩ =>
-      exact {
-        hgl   := rfl
-        hz    := Seg_hdr_zok
-        hlkAM := Seg_hdr_lk_AbsReserveMaybe
-        hlkN  := Seg_hdr_lk_N
-        hlkA  := Seg_hdr_lk_Alloc
-        hlkR  := Seg_hdr_lk_Reserve
-        hlkAR := Seg_hdr_lk_AbsReserve
-        hlkQF := Seg_hdr_lk_qFind
-        hlkRL := Seg_hdr_lk_RemoveLast
-        hlkRA := Seg_hdr_lk_RemoveAll }
-    | ⟨1, _⟩ => simp [committerCfg] at hai
-  ix k im hm := by
-    match k with
-    | ⟨1, _⟩ =>
-      simp only [committerCfg, i_Replica_tr_seg, beq_self_eq_true, ↓reduceIte,
-        Option.some.injEq] at hm
-      subst hm
-      exact ixProof_rbtree view view_names isRbtree_tr_seg rfl (by decide)
-        Replica_tr_seg_lk_InsertImpl Replica_tr_seg_lk_Insert
-        Replica_tr_seg_lk_RemoveImpl Replica_tr_seg_lk_Remove rfl
-    | ⟨0, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ =>
-      simp [committerCfg, i_Replica_tr_seg, Fin.ext_iff] at hm
-
-/-! ## 2. The VLang Client `reserve_append_index` -/
+/-! ## 2. VLang Clients (`reserve_append_index` & `release_and_delete_seg`) -/
 
 /-- VLang function `reserve_append_index`:
 1. Allocates a fresh `Seg` from `seg_pool` (returns `null` if refused).
-2. Reserves 1 slot in `Seg.hdr` (returns `null` if refused).
+2. Reserves 1 slot in `Seg.hdr`; if refused, **deletes `seg` via `poolDelete p_Seg`**
+   and returns `null` so no live row is leaked.
 3. Appends a header slot and populates `epoch`, `stream_id`, `payload_len`.
 4. Sets `Seg.base := base`.
 5. Inserts the new `Seg` into `Replica.tr_seg`.
@@ -155,7 +89,9 @@ def reserveAppendIndexFn : VLang.FunDef CSig where
     .op (some "seg") op_allocSeg [],
     .ite (.isNull (.var "seg")) (.ret (.null p_Seg)) .skip,
     .op (some "ok") op_resHdr [.var "seg", .lit 1],
-    .ite (.not (.var "ok")) (.ret (.null p_Seg)) .skip,
+    .ite (.not (.var "ok"))
+      (VLang.Stmt.block [.op none op_delSeg [.var "seg"], .ret (.null p_Seg)])
+      .skip,
     .op (some "idx") op_allocHdr [.var "seg"],
     .op none op_setEpoch [.var "seg", .var "idx", .var "epoch"],
     .op none op_setStreamId [.var "seg", .var "idx", .var "stream_id"],
@@ -165,17 +101,38 @@ def reserveAppendIndexFn : VLang.FunDef CSig where
     .ret (.var "seg")
   ]
 
-def clientProg : VLang.Program CSig := ⟨[reserveAppendIndexFn]⟩
+/-- VLang function `release_and_delete_seg`:
+releases a `Seg`'s `Seg.hdr` dynamic array block via `aryRelease` and deletes the
+row from `seg_pool` via `poolDelete`. -/
+def releaseAndDeleteSegFn : VLang.FunDef CSig where
+  name   := "release_and_delete_seg"
+  params := [("seg", .h p_Seg)]
+  locals := []
+  ret    := .bool
+  body   := VLang.Stmt.block [
+    .op none op_relHdr [.var "seg"],
+    .op none op_delSeg [.var "seg"],
+    .ret (.blit true)
+  ]
 
-/-! ## 3. Pure VLang-Level Functional Specification (Allocator- & Memory-Free) -/
+def clientProg : VLang.Program CSig := ⟨[reserveAppendIndexFn, releaseAndDeleteSegFn]⟩
+
+/-! ## 3. Pure VLang-Level Functional Specifications (Allocator- & Memory-Free) -/
 
 /-- Postcondition of `reserve_append_index` purely on `Amcc.View.State`. -/
 def ReserveAppendIndexPost (db : Amcc.View.State view.np view.ni)
     (r base epoch stream_id payload_len : Nat)
     (v : VLang.Val (Fin view.np)) (db' : Amcc.View.State view.np view.ni) : Prop :=
-  -- Refusal: either seg_pool refused (view unchanged) or Seg.hdr reserve refused (only fresh seg allocated)
+  -- Refusal: either seg_pool refused (view unchanged) or Seg.hdr reserve refused and the
+  -- fresh segment was deleted back to seg_pool — ZERO live rows leaked, every live slot unchanged.
   (v = .h p_Seg none ∧
-    (db' = db ∨ ∃ b, (∀ t', b ∉ db.live t') ∧ db' = view.alloc db p_Seg b)) ∨
+    (db' = db ∨
+      ∃ b, (∀ t', b ∉ db.live t') ∧ db' = view.dealloc (view.alloc db p_Seg b) p_Seg b) ∧
+    db'.live = db.live ∧
+    db'.ix = db.ix ∧
+    (∀ o f, (∀ b, (∀ t', b ∉ db.live t') → ¬ OfRow b o) → db'.val o f = db.val o f) ∧
+    (∀ c o, (∀ b, (∀ t', b ∉ db.live t') → ¬ OfRow b o) →
+      db'.ary c o = db.ary c o ∧ db'.ablk c o = db.ablk c o ∧ db'.amax c o = db.amax c o)) ∨
   -- Grant: fresh segment b with populated header, base field, sorted tree insertion, and full frame
   (∃ b, v = .h p_Seg (some b) ∧
     (∀ t', b ∉ db.live t') ∧
@@ -199,6 +156,20 @@ def ReserveAppendIndexPost (db : Amcc.View.State view.np view.ni)
     (∀ o f, ¬ OfRow b o → db'.val o f = db.val o f) ∧
     (∀ c o, ¬ OfRow b o → db'.ary c o = db.ary c o))
 
+/-- Postcondition of `release_and_delete_seg` purely on `Amcc.View.State`. -/
+def ReleaseAndDeleteSegPost (db : Amcc.View.State view.np view.ni) (b : Nat)
+    (v : VLang.Val (Fin view.np)) (db' : Amcc.View.State view.np view.ni) : Prop :=
+  v = .bool true ∧
+  db' = view.dealloc (view.tupd db ctx_Seg_hdr (.row b) [] none 0) p_Seg b ∧
+  b ∉ db'.live p_Seg ∧
+  db'.ablk ctx_Seg_hdr (.row b) = none ∧
+  db'.ary ctx_Seg_hdr (.row b) = [] ∧
+  (∀ t', t' ≠ p_Seg → db'.live t' = db.live t') ∧
+  db'.ix = db.ix ∧
+  db'.val = db.val ∧
+  (∀ c o, (c ≠ ctx_Seg_hdr ∨ o ≠ .row b) →
+    db'.ary c o = db.ary c o ∧ db'.ablk c o = db.ablk c o ∧ db'.amax c o = db.amax c o)
+
 private theorem notInIxB_of_forall {db : Amcc.View.State view.np view.ni} {k : Fin view.ni} {b : Nat}
     (h : ∀ o, b ∉ db.ix k o) :
     notInIxB view db k b = true := by
@@ -208,12 +179,41 @@ private theorem notInIxB_of_forall {db : Amcc.View.State view.np view.ni} {k : F
   | false => rfl
   | true => exact False.elim (h o (List.contains_iff_mem.mp hc))
 
+private theorem notInAnyIxB_of_forall {db : Amcc.View.State view.np view.ni} {b : Nat}
+    (h : ∀ k o, b ∉ db.ix k o) :
+    notInAnyIxB view db b = true := by
+  simp only [notInAnyIxB, List.all_eq_true]
+  intro k _
+  exact notInIxB_of_forall (h k)
+
 private theorem writeKeyOkB_of_not_in_any {db : Amcc.View.State view.np view.ni} {f : CSubset.Ident}
     {b : Nat} (h : ∀ k o, b ∉ db.ix k o) :
     writeKeyOkB view db f b = true := by
   simp only [writeKeyOkB, List.all_eq_true, Bool.or_eq_true]
   intro k _
   exact Or.inr (notInIxB_of_forall (h k))
+
+/-- `Seg` owns no indexes in `committer.ssim`, so `ownedIxsEmptyB view db p_Seg b` holds for all `db, b`. -/
+private theorem ownedIxsEmptyB_seg (db : Amcc.View.State view.np view.ni) (b : Nat) :
+    ownedIxsEmptyB view db p_Seg b = true := by
+  simp only [ownedIxsEmptyB, List.all_eq_true]
+  intro k _
+  match k with
+  | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ =>
+    simp [view, ownedObjsOfRow, p_Seg]
+
+/-- `Seg` owns only `Seg.hdr` in `view.tarys`, so `ownedTarysUnallocB` reduces to `ablk ctx_Seg_hdr (.row b) = none`. -/
+private theorem ownedTarysUnallocB_seg {db : Amcc.View.State view.np view.ni} {b : Nat}
+    (h : db.ablk ctx_Seg_hdr (.row b) = none) :
+    ownedTarysUnallocB view db p_Seg b = true := by
+  simp [ownedTarysUnallocB, view, ownedObjsOfRow, p_Seg, h]
+
+private theorem dealloc_alloc_live {db : Amcc.View.State view.np view.ni} {t : Fin view.np} {b : Nat} :
+    (view.dealloc (view.alloc db t b) t b).live = db.live := by
+  funext t'
+  by_cases ht : t' = t
+  · subst ht; simp [VSch.dealloc, VSch.alloc]
+  · simp [VSch.dealloc, VSch.alloc, ht]
 
 private theorem ary_set_zrow_leaves (epoch stream_id payload_len : Nat) :
     let r0 := Amcc.Gen.Tary.zrow ctx_Seg_hdr view.structs
@@ -225,21 +225,22 @@ private theorem ary_set_zrow_leaves (epoch stream_id payload_len : Nat) :
     leafOf ctx_Seg_hdr view.structs r3 "payload_len" = some (.u32 (UInt32.ofNat payload_len)) := by
   refine ⟨?_, ?_, ?_⟩ <;> rfl
 
-private theorem aryOk_hdr : committerCfg.aryOk a_Seg_hdr = true := rfl
+private theorem poolDelOk_seg : storeCfg.poolDelOk p_Seg = true := rfl
+private theorem aryOk_hdr : storeCfg.aryOk a_Seg_hdr = true := rfl
 private theorem ixMeta_tr_seg :
-    committerCfg.ixMeta i_Replica_tr_seg = some (IxMeta.rbtree tr_Replica_tr_seg) := rfl
+    storeCfg.ixMeta i_Replica_tr_seg = some (IxMeta.rbtree tr_Replica_tr_seg) := rfl
 private theorem taryCtx_hdr : taryCtx view a_Seg_hdr = ctx_Seg_hdr := rfl
 private theorem taryOwn_hdr : taryOwn view a_Seg_hdr = .rows p_Seg := rfl
 private theorem own_tr_seg : view.own i_Replica_tr_seg = .rows p_Replica := rfl
 private theorem elem_tr_seg : view.elem i_Replica_tr_seg = p_Seg := rfl
 private theorem getField_base :
-    committerCfg.getField f_Seg_base = (.row p_Seg, "base", .scalar .u64) := rfl
+    storeCfg.getField f_Seg_base = (.row p_Seg, "base", .scalar .u64) := rfl
 private theorem getAry_epoch :
-    committerCfg.getAryField af_Hdr_epoch = (a_Seg_hdr, "epoch", .u64) := rfl
+    storeCfg.getAryField af_Seg_hdr_epoch = (a_Seg_hdr, "epoch", .u64) := rfl
 private theorem getAry_stream :
-    committerCfg.getAryField af_Hdr_streamId = (a_Seg_hdr, "stream_id", .u64) := rfl
+    storeCfg.getAryField af_Seg_hdr_stream_id = (a_Seg_hdr, "stream_id", .u64) := rfl
 private theorem getAry_pay :
-    committerCfg.getAryField af_Hdr_payLen = (a_Seg_hdr, "payload_len", .u32) := rfl
+    storeCfg.getAryField af_Seg_hdr_payload_len = (a_Seg_hdr, "payload_len", .u32) := rfl
 
 private theorem runOp_ok {s s' : WfState view} {op : CSig.Op}
     {vs : List (VLang.Val (Fin view.np))} {res : Option (VLang.Val (Fin view.np))}
@@ -250,13 +251,15 @@ private theorem runOp_ok {s s' : WfState view} {op : CSig.Op}
       | none, none => True | some t, some v => v.ty = t | _, _ => False) :
     VLang.runOp (G := CSig) s op vs = .ok (s', res) := by
   have hpre' : Store.pre (Store.view (G := CSig) s) op vs = true := hpre
-  have h1 : (run view committerCfg s op (vs.map toGVal)).1 = s' := congrArg Prod.fst hrun
-  have h2 : (run view committerCfg s op (vs.map toGVal)).2.map ofGVal = res := congrArg Prod.snd hrun
+  have h1 : (run view storeCfg s op (vs.map toGVal)).1 = s' := congrArg Prod.fst hrun
+  have h2 : (run view storeCfg s op (vs.map toGVal)).2.map ofGVal = res := congrArg Prod.snd hrun
   simp only [VLang.runOp, htm, bind, Except.bind, hpre', ↓reduceIte, h1, h2]
   cases hrt : CSig.res op <;> cases res <;> simp_all
 
-/-- **Pure VLang-level functional correctness of `reserve_append_index`** on `amccStore view committerCfg`.
-Proved strictly through `VLang.Store.law` and `amccStore_dbInv` — no C memory or allocator reasoning. -/
+/-- **Pure VLang-level functional correctness of `reserve_append_index`** on `amccStore view storeCfg`.
+Proved strictly through `VLang.Store.law` and `amccStore_dbInv` — no C memory or allocator reasoning.
+On `Seg.hdr` reserve refusal, deletes the freshly allocated `Seg` via `poolDelete p_Seg` so zero
+live rows are leaked. -/
 theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id payload_len : Nat)
     (hr : r ∈ s.view.live p_Replica)
     (hroom : (s.view.ix i_Replica_tr_seg (.row r)).length + 3 < 2 ^ 29)
@@ -266,10 +269,10 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
       VLang.runEntry clientProg 20 "reserve_append_index"
         [.h p_Replica (some r), .int base, .int epoch, .int stream_id, .int payload_len] s = .ok (v, s') ∧
       ReserveAppendIndexPost s.view r base epoch stream_id payload_len v s'.view := by
-  have hInv0 : DbInv view s.view := amccStore_dbInv view committerCfg s
+  have hInv0 : DbInv view s.view := amccStore_dbInv view storeCfg s
   -- Step 1: poolAllocMaybe p_Seg
   have hpre1 : Store.pre (G := CSig) (S := WfState view) s.view op_allocSeg [] = true := by
-    simp [Store.pre, GStore.pre, op_allocSeg, committerCfg]
+    simp [Store.pre, GStore.pre, op_allocSeg, storeCfg]
   have hlaw1 := Store.law (G := CSig) s op_allocSeg [] hpre1
   cases hr1 : Store.run (G := CSig) s op_allocSeg [] with
   | mk s1 res1 =>
@@ -291,7 +294,8 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
       cases mb with
       | none =>
         obtain ⟨hs1_eq, _⟩ := hspec1
-        refine ⟨.h p_Seg none, s1, ?_, Or.inl ⟨rfl, Or.inl hs1_eq⟩⟩
+        refine ⟨.h p_Seg none, s1, ?_, Or.inl ⟨rfl, Or.inl hs1_eq, by rw [hs1_eq], by rw [hs1_eq],
+          fun _ _ _ => by rw [hs1_eq], fun _ _ _ => by rw [hs1_eq]; exact ⟨rfl, rfl, rfl⟩⟩⟩
         simp [VLang.runEntry, clientProg, VLang.lookupFun, reserveAppendIndexFn, VLang.bindParams,
           Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt, VLang.evalExpr, VLang.lookupVar,
           hrunOp1, VLang.bindResult, VLang.setVar, VLang.asBool, bind, Except.bind,
@@ -337,12 +341,52 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
             | false =>
               obtain ⟨o2, _, ⟨habs, _⟩ | ⟨_, hs2_eq, _⟩⟩ := hspec2
               · cases habs
-              refine ⟨.h p_Seg none, s2, ?_, Or.inl ⟨rfl, Or.inr ⟨b, hfresh, hs2_eq.trans hs1_eq⟩⟩⟩
-              simp [VLang.runEntry, clientProg, VLang.lookupFun, reserveAppendIndexFn,
-                VLang.bindParams, Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt,
-                VLang.evalExpr, VLang.lookupVar, VLang.ranged, VLang.leI, amccSig, hrunOp1,
-                hrunOp2, VLang.bindResult, VLang.setVar, VLang.asBool, bind, Except.bind,
-                Functor.map, Except.map]
+              -- Step 2b (refusal cleanup): poolDelete p_Seg seg
+              have hs2_alloc : s2.view = view.alloc s.view p_Seg b := hs2_eq.trans hs1_eq
+              have hb_live2 : b ∈ s2.view.live p_Seg := hs2_eq ▸ hb_live1
+              have hb_not_ix2 : ∀ k o, b ∉ s2.view.ix k o := by
+                intro k o hmem
+                rw [hs2_alloc] at hmem
+                exact hfresh (view.elem k) (hInv0.ixLive k o b hmem)
+              have habl2 : s2.view.ablk ctx_Seg_hdr (.row b) = none := by
+                rw [hs2_alloc]; simp [VSch.alloc]
+              have hpreDel : Store.pre (G := CSig) (S := WfState view) s2.view op_delSeg
+                  [.h p_Seg (some b)] = true := by
+                have hni := notInAnyIxB_of_forall hb_not_ix2
+                have hoi := ownedIxsEmptyB_seg s2.view b
+                have hot := ownedTarysUnallocB_seg habl2
+                simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal, parseHandleVal,
+                  poolDelete_pre, hb_live2, hni, hoi, hot]
+              have hlawDel := Store.law (G := CSig) s2 op_delSeg [.h p_Seg (some b)] hpreDel
+              cases hrDel : Store.run (G := CSig) s2 op_delSeg [.h p_Seg (some b)] with
+              | mk sDel resDel =>
+                rw [hrDel] at hlawDel; dsimp only [Store.view, amccStore] at hlawDel
+                obtain ⟨hresDel_none, vDel, mbDel, hvDel, hmbDel, hspecDel⟩ := hlawDel
+                have hresDel : resDel = none := by cases resDel <;> simp at hresDel_none ⊢
+                simp only [List.map_cons, List.map_nil, toGVal, List.cons.injEq, and_true] at hvDel
+                subst hvDel
+                simp only [parseHandleVal, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hmbDel
+                subst hmbDel
+                have hsDel_eq : sDel.view = view.dealloc (view.alloc s.view p_Seg b) p_Seg b := by
+                  simpa [poolDelete_spec, hs2_alloc] using hspecDel
+                have hrunOpDel : VLang.runOp (G := CSig) s2 op_delSeg [.h p_Seg (some b)] =
+                    .ok (sDel, none) :=
+                  runOp_ok rfl hpreDel (hresDel ▸ hrDel) trivial
+                refine ⟨.h p_Seg none, sDel, ?_,
+                  Or.inl ⟨rfl, Or.inr ⟨b, hfresh, hsDel_eq⟩, ?_, ?_, ?_, ?_⟩⟩
+                · simp [VLang.runEntry, clientProg, VLang.lookupFun, reserveAppendIndexFn,
+                    VLang.bindParams, Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt,
+                    VLang.evalExpr, VLang.lookupVar, VLang.ranged, VLang.leI, amccSig,
+                    hrunOp1, hrunOp2, hrunOpDel, VLang.bindResult, VLang.setVar, VLang.asBool,
+                    bind, Except.bind, Functor.map, Except.map]
+                · rw [hsDel_eq]; exact dealloc_alloc_live
+                · rw [hsDel_eq]; rfl
+                · intro o f ho
+                  rw [hsDel_eq]; simp only [VSch.dealloc]
+                  exact val_alloc_other (ho b hfresh) f
+                · intro c o ho
+                  rw [hsDel_eq]; simp only [VSch.dealloc]
+                  exact ary_alloc_other (ho b hfresh) c
             | true =>
               obtain ⟨o2, ho2, ⟨_, B2, mx2, hs2_eq, hmx2_ge, _⟩ | ⟨habs, _⟩⟩ := hspec2
               · simp only [taryOwn_hdr, ownObj, Option.some.injEq] at ho2; subst ho2
@@ -657,74 +701,166 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                                 exact (ary_alloc_other ho c).1
               · cases habs
 
-/-! ## 4. Compilation, `Iface.liftExt`, `C17Ok`, `FastCheck`, and End-to-End ISO C17 Transfer -/
+/-- **Pure VLang-level functional correctness of `release_and_delete_seg`** on `amccStore view storeCfg`:
+releasing `Seg.hdr` via `aryRelease` establishes `ownedTarysUnallocB`, enabling `poolDelete p_Seg`
+even on a segment whose `Seg.hdr` `Tary` block was allocated. -/
+theorem release_and_delete_seg_spec (s : WfState view) (b : Nat)
+    (hb : b ∈ s.view.live p_Seg)
+    (hout : ∀ k o, b ∉ s.view.ix k o) :
+    ∃ v s',
+      VLang.runEntry clientProg 20 "release_and_delete_seg" [.h p_Seg (some b)] s = .ok (v, s') ∧
+      ReleaseAndDeleteSegPost s.view b v s'.view := by
+  have hInv0 : DbInv view s.view := amccStore_dbInv view storeCfg s
+  have hnodupSeg : (s.view.live p_Seg).Nodup := DbInv.live_nodup view hInv0 p_Seg
+  -- Step 1: aryRelease a_Seg_hdr (seg)
+  have hpre1 : Store.pre (G := CSig) (S := WfState view) s.view op_relHdr
+      [.h p_Seg (some b)] = true := by
+    simp [Store.pre, GStore.pre, op_relHdr, aryOk_hdr, taryOwn_hdr, toGVal,
+      parseOwnArg, aryRelease_pre, ownObj, isOwnerB, hb]
+  have hlaw1 := Store.law (G := CSig) s op_relHdr [.h p_Seg (some b)] hpre1
+  cases hr1 : Store.run (G := CSig) s op_relHdr [.h p_Seg (some b)] with
+  | mk s1 res1 =>
+    rw [hr1] at hlaw1; dsimp only [Store.view, amccStore] at hlaw1
+    obtain ⟨hres1_none, oa1, hoa1, hspec1⟩ := hlaw1
+    have hres1 : res1 = none := by cases res1 <;> simp at hres1_none ⊢
+    simp only [List.map_cons, List.map_nil, toGVal, taryOwn_hdr, parseOwnArg,
+      beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, and_true] at hoa1
+    subst hoa1
+    obtain ⟨o1, ho1, hs1_eq⟩ := hspec1
+    simp only [taryOwn_hdr, ownObj, Option.some.injEq] at ho1; subst ho1
+    simp only [taryCtx_hdr] at hs1_eq
+    have hrunOp1 : VLang.runOp (G := CSig) s op_relHdr [.h p_Seg (some b)] = .ok (s1, none) :=
+      runOp_ok rfl hpre1 (hres1 ▸ hr1) trivial
+    have hb_live1 : b ∈ s1.view.live p_Seg := by rw [hs1_eq]; exact hb
+    have habl1 : s1.view.ablk ctx_Seg_hdr (.row b) = none := by rw [hs1_eq]; simp [VSch.tupd]
+    have hb_not_ix1 : ∀ k o, b ∉ s1.view.ix k o := by rw [hs1_eq]; exact hout
+    -- Step 2: poolDelete p_Seg (seg)
+    have hpre2 : Store.pre (G := CSig) (S := WfState view) s1.view op_delSeg
+        [.h p_Seg (some b)] = true := by
+      have hni := notInAnyIxB_of_forall hb_not_ix1
+      have hoi := ownedIxsEmptyB_seg s1.view b
+      have hot := ownedTarysUnallocB_seg habl1
+      simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal, parseHandleVal,
+        poolDelete_pre, hb_live1, hni, hoi, hot]
+    have hlaw2 := Store.law (G := CSig) s1 op_delSeg [.h p_Seg (some b)] hpre2
+    cases hr2 : Store.run (G := CSig) s1 op_delSeg [.h p_Seg (some b)] with
+    | mk s2 res2 =>
+      rw [hr2] at hlaw2; dsimp only [Store.view, amccStore] at hlaw2
+      obtain ⟨hres2_none, v2, mb2, hv2, hmb2, hspec2⟩ := hlaw2
+      have hres2 : res2 = none := by cases res2 <;> simp at hres2_none ⊢
+      simp only [List.map_cons, List.map_nil, toGVal, List.cons.injEq, and_true] at hv2
+      subst hv2
+      simp only [parseHandleVal, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hmb2
+      subst hmb2
+      have hs2_eq : s2.view = view.dealloc (view.tupd s.view ctx_Seg_hdr (.row b) [] none 0) p_Seg b := by
+        simpa [poolDelete_spec, hs1_eq] using hspec2
+      have hrunOp2 : VLang.runOp (G := CSig) s1 op_delSeg [.h p_Seg (some b)] = .ok (s2, none) :=
+        runOp_ok rfl hpre2 (hres2 ▸ hr2) trivial
+      refine ⟨.bool true, s2, ?_, rfl, hs2_eq, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · simp [VLang.runEntry, clientProg, VLang.lookupFun, releaseAndDeleteSegFn,
+          reserveAppendIndexFn, VLang.bindParams, Val.ty, Ty.default, VLang.Stmt.block,
+          VLang.execStmt, VLang.evalExpr, VLang.lookupVar, hrunOp1, hrunOp2, VLang.bindResult,
+          bind, Except.bind, Functor.map, Except.map]
+      · rw [hs2_eq]; simp only [VSch.dealloc, VSch.tupd, ↓reduceIte]
+        exact List.Nodup.not_mem_erase hnodupSeg
+      · rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd]
+      · rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd]
+      · intro t' ht'; rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd, ht']
+      · rw [hs2_eq]; rfl
+      · rw [hs2_eq]; rfl
+      · intro c o hco
+        have hne : ¬ (c = ctx_Seg_hdr ∧ o = .row b) := by
+          rintro ⟨rfl, rfl⟩; rcases hco with h | h <;> exact h rfl
+        rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd, hne]
+
+/-! ## 4. Compilation, `Iface.liftExt`, `C17Ok`, `FastCheck` (`normPrint`), and ISO C17 Transfer -/
 
 /-- Compiled CSubset function for `reserve_append_index`. -/
-def compiledFun : CSubset.FunDef :=
-  (cFun (amccTarget view committerCfg) (progSigs clientProg) reserveAppendIndexFn).get
+def compiledReserveFun : CSubset.FunDef :=
+  (cFun (amccTarget view storeCfg) (progSigs clientProg) reserveAppendIndexFn).get
+    (by decide)
+
+/-- Compiled CSubset function for `release_and_delete_seg`. -/
+def compiledReleaseFun : CSubset.FunDef :=
+  (cFun (amccTarget view storeCfg) (progSigs clientProg) releaseAndDeleteSegFn).get
     (by decide)
 
 theorem cFun_reserveAppendIndex :
-    cFun (amccTarget view committerCfg) (progSigs clientProg) reserveAppendIndexFn =
-      some compiledFun := by
+    cFun (amccTarget view storeCfg) (progSigs clientProg) reserveAppendIndexFn =
+      some compiledReserveFun := by
   decide
 
-/-- Full linked CSubset program: `committer.ssim` + generic-store shims + `vl_reserve_append_index`. -/
-def linkedProg : CSubset.Program :=
-  linkProg (storeProg view committerCfg) [compiledFun]
+theorem cFun_releaseAndDeleteSeg :
+    cFun (amccTarget view storeCfg) (progSigs clientProg) releaseAndDeleteSegFn =
+      some compiledReleaseFun := by
+  decide
 
-theorem linkedProg_ext : ExtOf (storeProg view committerCfg) linkedProg :=
-  extOf_linkProg (storeProg view committerCfg) [compiledFun]
+/-- Full linked CSubset program: `committer.ssim` + generated generic-store shims +
+`vl_reserve_append_index` + `vl_release_and_delete_seg`. -/
+def linkedProg : CSubset.Program :=
+  linkProg (storeProg view storeCfg) [compiledReserveFun, compiledReleaseFun]
+
+theorem linkedProg_ext : ExtOf (storeProg view storeCfg) linkedProg :=
+  extOf_linkProg (storeProg view storeCfg) [compiledReserveFun, compiledReleaseFun]
 
 /-- Store interface lifted into `linkedProg` via generic `VLang.AmccStore.liftExt`. -/
 def linkedIface (instV : CSubset.Value) :
-    VLang.Compile.Iface (amccEnc view committerCfg) (amccTarget view committerCfg) linkedProg
+    VLang.Compile.Iface (amccEnc view storeCfg) (amccTarget view storeCfg) linkedProg
       (WfState view) :=
   liftExt linkedProg_ext
-    (amccIface view committerCfg committerProofs ⟨rfl, fun _ _ h => h⟩ instV)
+    (amccIface view storeCfg storeProofs ⟨rfl, fun _ _ h => h⟩ instV)
 
 theorem linkedProg_wf : linkedProg.wf = true :=
   wf_of_wfFast (by decide)
 
-theorem linkedProg_lk_entry :
-    CSubset.lookupFun linkedProg "vl_reserve_append_index" = .ok compiledFun := by
+theorem linkedProg_lk_reserve :
+    CSubset.lookupFun linkedProg "vl_reserve_append_index" = .ok compiledReserveFun := by
   have hpw := (wf_unpack linkedProg_wf).2.2.1
-  have hnm : compiledFun.name = "vl_reserve_append_index" := by decide
+  have hnm : compiledReserveFun.name = "vl_reserve_append_index" := by decide
   rw [← hnm]
-  exact lookupFun_withShims_mem (p := storeProg view committerCfg)
-    (shims := [compiledFun]) hpw (List.mem_singleton.mpr rfl)
+  exact lookupFun_withShims_mem (p := storeProg view storeCfg)
+    (shims := [compiledReserveFun, compiledReleaseFun]) hpw (by simp)
+
+theorem linkedProg_lk_release :
+    CSubset.lookupFun linkedProg "vl_release_and_delete_seg" = .ok compiledReleaseFun := by
+  have hpw := (wf_unpack linkedProg_wf).2.2.1
+  have hnm : compiledReleaseFun.name = "vl_release_and_delete_seg" := by decide
+  rw [← hnm]
+  exact lookupFun_withShims_mem (p := storeProg view storeCfg)
+    (shims := [compiledReserveFun, compiledReleaseFun]) hpw (by simp)
 
 theorem linkedProg_progLinked :
-    ProgLinked (amccTarget view committerCfg) clientProg linkedProg := by
+    ProgLinked (amccTarget view storeCfg) clientProg linkedProg := by
   intro fd hmem
-  simp only [clientProg, List.mem_singleton] at hmem
-  subst hmem
-  exact ⟨compiledFun, cFun_reserveAppendIndex, linkedProg_lk_entry⟩
+  simp only [clientProg, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl
+  · exact ⟨compiledReserveFun, cFun_reserveAppendIndex, linkedProg_lk_reserve⟩
+  · exact ⟨compiledReleaseFun, cFun_releaseAndDeleteSeg, linkedProg_lk_release⟩
 
-theorem committer_c17Ok : C17Ok program = true :=
-  c17Ok_of_wf_and_extra (wf_of_wfFast (by decide)) (by decide)
+theorem compiledReserveFun_c17Ok : shimC17Ok compiledReserveFun = true := by
+  decide
 
-theorem storeProg_c17Ok : C17Ok (storeProg view committerCfg) = true :=
-  c17Ok_storeProg view committerCfg committer_c17Ok storeProg_wf
-
-theorem compiledFun_c17Ok : shimC17Ok compiledFun = true := by
+theorem compiledReleaseFun_c17Ok : shimC17Ok compiledReleaseFun = true := by
   decide
 
 theorem linkedProg_c17Ok : C17Ok linkedProg = true :=
   c17Ok_withShims storeProg_c17Ok linkedProg_wf (by
     intro fd hmem
-    simp only [List.mem_singleton] at hmem; subst hmem
-    exact compiledFun_c17Ok)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl
+    · exact compiledReserveFun_c17Ok
+    · exact compiledReleaseFun_c17Ok)
 
-theorem linkedProg_printable : PrintableOkFast linkedProg = true := by
+theorem linkedProg_printable_normPrint :
+    PrintableOkFast (Codegen.PrintParseProof.normPrint linkedProg) = true := by
   decide
 
 /-- **End-to-end ISO C17 theorem for `vl_reserve_append_index` on `committer.ssim`**:
 from any initial ISO C17 memory `cm` coupled to a well-formed `committer.ssim` store state `s`,
 parsing the printed C header & implementation of `linkedProg` succeeds and executing
 `vl_reserve_append_index` under ISO C17 semantics (`CSem.CCallFun`) has **zero C17 UB**
-and ends in a state satisfying `ReserveAppendIndexPost` (including freshness, sorted
-insertion, and frame) — or a non-compiler `Soft` trap. -/
+and ends in a state satisfying `ReserveAppendIndexPost` (zero leaked live rows on refusal,
+freshness + sorted insertion + full frame on grant) — or a non-compiler `Soft` trap. -/
 theorem reserve_append_index_c17
     (instV : CSubset.Value) (s : WfState view) (m : CSubset.Mem)
     (r base epoch stream_id payload_len : Nat)
@@ -738,12 +874,12 @@ theorem reserve_append_index_c17
     (hmr : MemRep cm m) (hmt : MemTyped linkedProg ht m) (has : AllSizesOk linkedProg ht)
     (hrargs : Forall₂ ValRep cargs
       (instV :: ([.h p_Replica (some r), .int base, .int epoch, .int stream_id, .int payload_len] :
-        List (VLang.Val (Fin view.np))).map (encV (amccEnc view committerCfg))))
-    (htyargs : Forall₂ (fun v vt => ValHasTy linkedProg ht v vt.toTy ∧
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg))))
+    (htyargs : Forall₂ (fun v vt => CRep.ValHasTy linkedProg ht v vt.toTy ∧
         (vt = .span → CSubset.SpanIn (m.toStore []) v))
       (instV :: ([.h p_Replica (some r), .int base, .int epoch, .int stream_id, .int payload_len] :
-        List (VLang.Val (Fin view.np))).map (encV (amccEnc view committerCfg)))
-      (compiledFun.params.map Prod.snd)) :
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg)))
+      (compiledReserveFun.params.map Prod.snd)) :
     ∃ cp, parseC linkedProg.hosts
         (Parse.headerBody (Codegen.header linkedProg))
         (Parse.implBody linkedProg.structs (Codegen.impl linkedProg)) = some cp ∧
@@ -752,7 +888,7 @@ theorem reserve_append_index_c17
         ((∃ m' cm' cr ht',
             CCallFun cp cm "vl_reserve_append_index" cargs (.ok cm' cr) ∧
             HtLe ht ht' ∧ MemRep cm' m' ∧
-            OptValRep cr (some (encV (amccEnc view committerCfg) v)) ∧
+            OptValRep cr (some (encV (amccEnc view storeCfg) v)) ∧
             MemTyped linkedProg ht' m' ∧ AllSizesOk linkedProg ht' ∧
             GAbs view m' s'.1 ∧ VOk (G := CSig) v) ∨
          (∃ k, CCallFun cp cm "vl_reserve_append_index" cargs (.trap k) ∧ Soft k)) := by
@@ -774,10 +910,57 @@ theorem reserve_append_index_c17
            ("stream_id", .int stream_id), ("payload_len", .int payload_len)] := by
     rfl
   obtain ⟨cp, hpc, hres⟩ :=
-    compile_correct_c17 view committerCfg committerProofs linkedProg_ext instV "vl_"
-      linkedProg_wf linkedProg_c17Ok linkedProg_printable linkedProg_progLinked
+    compile_correct_c17_normPrint view storeCfg storeProofs linkedProg_ext instV "vl_"
+      linkedProg_wf linkedProg_c17Ok linkedProg_printable_normPrint linkedProg_progLinked
       (fname := "reserve_append_index") (fd := reserveAppendIndexFn) (by rfl)
-      hargs hbp hA (c := 0) (d := 0) (Or.inr (by decide)) hrun linkedProg_lk_entry
+      hargs hbp hA (c := 0) (d := 0) (Or.inr (by decide)) hrun linkedProg_lk_reserve
+      hht hmr hmt has hrargs htyargs
+  exact ⟨cp, hpc, v, s', hpost, hres⟩
+
+/-- **End-to-end ISO C17 theorem for `vl_release_and_delete_seg` on `committer.ssim`**:
+executes `aryRelease a_Seg_hdr` followed by `poolDelete p_Seg` under ISO C17 semantics
+with zero undefined behavior, releasing any allocated `Seg.hdr` block and deleting `seg`
+from `seg_pool`. -/
+theorem release_and_delete_seg_c17
+    (instV : CSubset.Value) (s : WfState view) (m : CSubset.Mem) (b : Nat)
+    (hA : GAbs view m s.1)
+    (hb : b ∈ s.view.live p_Seg)
+    (hout : ∀ k o, b ∉ s.view.ix k o)
+    {ht : HeapTypes} {cm : CMem} {cargs : List CSem.Val}
+    (hht : HostTyped linkedProg m.host)
+    (hmr : MemRep cm m) (hmt : MemTyped linkedProg ht m) (has : AllSizesOk linkedProg ht)
+    (hrargs : Forall₂ ValRep cargs
+      (instV :: ([.h p_Seg (some b)] :
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg))))
+    (htyargs : Forall₂ (fun v vt => CRep.ValHasTy linkedProg ht v vt.toTy ∧
+        (vt = .span → CSubset.SpanIn (m.toStore []) v))
+      (instV :: ([.h p_Seg (some b)] :
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg)))
+      (compiledReleaseFun.params.map Prod.snd)) :
+    ∃ cp, parseC linkedProg.hosts
+        (Parse.headerBody (Codegen.header linkedProg))
+        (Parse.implBody linkedProg.structs (Codegen.impl linkedProg)) = some cp ∧
+      ∃ (v : VLang.Val (Fin view.np)) (s' : WfState view),
+        ReleaseAndDeleteSegPost s.view b v s'.view ∧
+        ((∃ m' cm' cr ht',
+            CCallFun cp cm "vl_release_and_delete_seg" cargs (.ok cm' cr) ∧
+            HtLe ht ht' ∧ MemRep cm' m' ∧
+            OptValRep cr (some (encV (amccEnc view storeCfg) v)) ∧
+            MemTyped linkedProg ht' m' ∧ AllSizesOk linkedProg ht' ∧
+            GAbs view m' s'.1 ∧ VOk (G := CSig) v) ∨
+         (∃ k, CCallFun cp cm "vl_release_and_delete_seg" cargs (.trap k) ∧ Soft k)) := by
+  obtain ⟨v, s', hrun, hpost⟩ := release_and_delete_seg_spec s b hb hout
+  have hargs : ∀ x ∈ ([.h p_Seg (some b)] : List (VLang.Val (Fin view.np))), VOk (G := CSig) x := by
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    subst hx; trivial
+  have hbp : VLang.bindParams releaseAndDeleteSegFn.params [.h p_Seg (some b)] =
+      .ok [("seg", .h p_Seg (some b))] := rfl
+  obtain ⟨cp, hpc, hres⟩ :=
+    compile_correct_c17_normPrint view storeCfg storeProofs linkedProg_ext instV "vl_"
+      linkedProg_wf linkedProg_c17Ok linkedProg_printable_normPrint linkedProg_progLinked
+      (fname := "release_and_delete_seg") (fd := releaseAndDeleteSegFn) (by rfl)
+      hargs hbp hA (c := 0) (d := 0) (Or.inr (by decide)) hrun linkedProg_lk_release
       hht hmr hmt has hrargs htyargs
   exact ⟨cp, hpc, v, s', hpost, hres⟩
 

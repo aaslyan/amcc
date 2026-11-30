@@ -20,9 +20,11 @@ Bridges AMCC's schema-generic verified store (`Amcc.View.GStore`) to `VLang`:
    valid in any program `q` extending `storeProg V cfg` (`ExtOf (storeProg V cfg) q`).
 4. **`liftExt`** — generic lifting of any `VLang.Compile.Iface` along `ExtOf p q`
    (handling both `.ok` and `.error (.trap k)`).
-5. **`compile_correct_c17`** — end-to-end VLang → AMCC CSubset → printed ISO C17
-   transfer via `VLang.Compile.compile_correct`, `FastCheck.program2_print_roundtrip_fast`,
-   and `Codegen.CCompileProof.printed_c_refines_callAt`.
+5. **`compile_correct_c17` & `compile_correct_c17_normPrint`** — end-to-end
+   VLang → AMCC CSubset → printed ISO C17 transfer via
+   `VLang.Compile.compile_correct`, `FastCheck.program2_print_roundtrip_fast` /
+   `program2_print_normPrint_roundtrip_fast`, and
+   `Codegen.CCompileProof.printed_c_refines_callAt`.
 -/
 
 namespace VLang.AmccStore
@@ -447,5 +449,185 @@ theorem compile_correct_c17 {p q : CSubset.Program}
   · obtain ⟨cm', cr, ht', hcc17, htle, hmr', hvr', hmt', has'⟩ := hokRef m' _ hcall
     exact Or.inl ⟨m', cm', cr, ht', hcc17, htle, hmr', hvr', hmt', has', hA', hvok⟩
   · exact Or.inr ⟨k, htrapRef k htrap, hsoft⟩
+
+private theorem pathTy_same_layout {p₁ p₂ : CSubset.Program} {ht : HeapTypes}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro)
+    (q : CSubset.Path) :
+    pathTy p₁ ht q = pathTy p₂ ht q := by
+  unfold pathTy rootTy
+  cases q.root <;> simp [hs, hg, hr]
+
+private theorem forall₂_imp {α β : Type} {P Q : α → β → Prop}
+    (hPQ : ∀ a b, P a b → Q a b) : ∀ {xs ys}, Forall₂ P xs ys → Forall₂ Q xs ys
+  | _, _, .nil => .nil
+  | _, _, .cons h tl => .cons (hPQ _ _ h) (forall₂_imp hPQ tl)
+
+mutual
+private theorem valHasTy_same_layout {p₁ p₂ : CSubset.Program} {ht : HeapTypes}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro) :
+    ∀ (v : CSubset.Value) (t : CSubset.Ty), ValHasTy p₁ ht v t → ValHasTy p₂ ht v t
+  | .u8 _, .scalar .u8, h => h
+  | .u32 _, .scalar .u32, h => h
+  | .u64 _, .scalar .u64, h => h
+  | .bool _, .scalar .bool, h => h
+  | .null, .ptr _, h => h
+  | .ptr q, .ptr t, h => by simpa [CRep.ValHasTy, pathTy_same_layout hs hg hr] using h
+  | .span q _ _, .span, h => by simpa [CRep.ValHasTy, pathTy_same_layout hs hg hr] using h
+  | .strct fs, .strct nm, h => by
+    obtain ⟨sd, hsd, hfs⟩ := h
+    exact ⟨sd, hs ▸ hsd, valFieldsHasTy_same_layout hs hg hr fs sd.fields hfs⟩
+  | .arr vs, .arr elem _, h => valListHasTy_same_layout hs hg hr vs elem h
+  | .u8 _, .scalar .u32, h | .u8 _, .scalar .u64, h | .u8 _, .scalar .bool, h
+  | .u8 _, .ptr _, h | .u8 _, .strct _, h | .u8 _, .arr _ _, h | .u8 _, .span, h
+  | .u32 _, .scalar .u8, h | .u32 _, .scalar .u64, h | .u32 _, .scalar .bool, h
+  | .u32 _, .ptr _, h | .u32 _, .strct _, h | .u32 _, .arr _ _, h | .u32 _, .span, h
+  | .u64 _, .scalar .u8, h | .u64 _, .scalar .u32, h | .u64 _, .scalar .bool, h
+  | .u64 _, .ptr _, h | .u64 _, .strct _, h | .u64 _, .arr _ _, h | .u64 _, .span, h
+  | .bool _, .scalar .u8, h | .bool _, .scalar .u32, h | .bool _, .scalar .u64, h
+  | .bool _, .ptr _, h | .bool _, .strct _, h | .bool _, .arr _ _, h | .bool _, .span, h
+  | .null, .scalar _, h | .null, .strct _, h | .null, .arr _ _, h | .null, .span, h
+  | .ptr _, .scalar _, h | .ptr _, .strct _, h | .ptr _, .arr _ _, h | .ptr _, .span, h
+  | .span _ _ _, .scalar _, h | .span _ _ _, .ptr _, h | .span _ _ _, .strct _, h | .span _ _ _, .arr _ _, h
+  | .strct _, .scalar _, h | .strct _, .ptr _, h | .strct _, .arr _ _, h | .strct _, .span, h
+  | .arr _, .scalar _, h | .arr _, .ptr _, h | .arr _, .strct _, h | .arr _, .span, h =>
+    False.elim h
+
+private theorem valFieldsHasTy_same_layout {p₁ p₂ : CSubset.Program} {ht : HeapTypes}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro) :
+    ∀ (fs : List (CSubset.Ident × CSubset.Value)) (fts : List (CSubset.Ident × CSubset.Ty)),
+      ValFieldsHasTy p₁ ht fs fts → ValFieldsHasTy p₂ ht fs fts
+  | [], [], _ => trivial
+  | (_, v) :: r₁, (_, t) :: r₂, ⟨hk, hv, hr'⟩ =>
+    ⟨hk, valHasTy_same_layout hs hg hr v t hv, valFieldsHasTy_same_layout hs hg hr r₁ r₂ hr'⟩
+  | [], _ :: _, h | _ :: _, [], h => False.elim h
+
+private theorem valListHasTy_same_layout {p₁ p₂ : CSubset.Program} {ht : HeapTypes}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro) :
+    ∀ (vs : List CSubset.Value) (t : CSubset.Ty),
+      ValListHasTy p₁ ht vs t → ValListHasTy p₂ ht vs t
+  | [], _, _ => trivial
+  | v :: rest, t, ⟨hv, hr'⟩ =>
+    ⟨valHasTy_same_layout hs hg hr v t hv, valListHasTy_same_layout hs hg hr rest t hr'⟩
+end
+
+private theorem envTyped_same_layout {p₁ p₂ : CSubset.Program} {ht : HeapTypes}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro)
+    {e : CSubset.Env} {ds : List (CSubset.Ident × CSubset.Ty)}
+    (h : EnvTyped p₁ ht e ds) : EnvTyped p₂ ht e ds :=
+  forall₂_imp (fun _ _ hkv => ⟨hkv.1, valHasTy_same_layout hs hg hr _ _ hkv.2⟩) h
+
+private theorem memTyped_same_layout {p₁ p₂ : CSubset.Program} {ht : HeapTypes} {m : CSubset.Mem}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro)
+    (h : MemTyped p₁ ht m) : MemTyped p₂ ht m where
+  glb := by
+    rw [← hg]
+    exact envTyped_same_layout hs hg hr h.glb
+  ro := by
+    rw [← hr]
+    exact envTyped_same_layout hs hg hr h.ro
+  hp := fun b v hbv => by
+    obtain ⟨tb, htb, hvt⟩ := h.hp b v hbv
+    exact ⟨tb, htb, valHasTy_same_layout hs hg hr v tb hvt⟩
+  fresh := h.fresh
+
+private theorem allSizesOk_same_layout {p₁ p₂ : CSubset.Program} {ht : HeapTypes}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro)
+    (h : AllSizesOk p₁ ht) : AllSizesOk p₂ ht where
+  structs := hs ▸ h.structs
+  globals := hs ▸ hg ▸ hr ▸ h.globals
+  hp := h.hp
+
+private theorem hostTyped_same_layout {p₁ p₂ : CSubset.Program} {h : CSubset.Host}
+    (hs : p₁.structs = p₂.structs) (hg : p₁.globals = p₂.globals) (hr : p₁.ro = p₂.ro)
+    (hh : p₁.hosts = p₂.hosts)
+    (hht : HostTyped p₁ h) : HostTyped p₂ h := by
+  intro ht σ hd vs v rt hmt has hfind hret hrep
+  obtain ⟨hv, hsp⟩ := hht ht σ hd vs v rt
+    (memTyped_same_layout hs.symm hg.symm hr.symm hmt)
+    (allSizesOk_same_layout hs.symm hg.symm hr.symm has)
+    (hh ▸ hfind) hret hrep
+  exact ⟨valHasTy_same_layout hs hg hr v rt.toTy hv, hsp⟩
+
+/-- **End-to-end VLang → AMCC → printed ISO C17 theorem modulo `normPrint`**
+(`normSeq ∘ normU8Band`). Use this whenever a compiled VLang function contains
+left-nested `.seq` or `u8` band casts so `PrintableOkFast (normPrint q) = true`
+holds while the printed C text is byte-for-byte identical to `q`. -/
+theorem compile_correct_c17_normPrint {p q : CSubset.Program}
+    (V : VSch p) (cfg : StoreCfg V) (pr : StoreProofs V cfg)
+    (hE : ExtOf (storeProg V cfg) q) (instV : CSubset.Value) (pfx : String := "vl_")
+    (hwf : q.wf = true) (hc17 : C17Ok q = true)
+    (hpr : PrintableOkFast (Codegen.PrintParseProof.normPrint q) = true)
+    {P : VLang.Program (amccSig V cfg)}
+    (hL : ProgLinked (amccTarget V cfg pfx) P q)
+    {fname : VLang.Ident} {fd : VLang.FunDef (amccSig V cfg)}
+    (hl : VLang.lookupFun P fname = .ok fd)
+    {args : List (VLang.Val (Fin V.np))} (hargs : ∀ v ∈ args, VOk (G := amccSig V cfg) v)
+    {penv : List (VLang.Ident × VLang.Val (Fin V.np))}
+    (hp : VLang.bindParams fd.params args = .ok penv)
+    {s s' : WfState V} {v : VLang.Val (Fin V.np)}
+    {m : CSubset.Mem} (hA : GAbs V m s.1)
+    {f c d : Nat} (hD : DepthOk P c f fd.body)
+    (hrun : VLang.runEntry P f fname args s = .ok (v, s'))
+    {ht : HeapTypes} {cm : CMem} {cargs : List CSem.Val} {cfd : CSubset.FunDef}
+    (hlk : CSubset.lookupFun q (pfx ++ fname) = .ok cfd)
+    (hht : HostTyped q m.host)
+    (hmr : MemRep cm m) (hmt : MemTyped q ht m) (has : AllSizesOk q ht)
+    (hrargs : Forall₂ ValRep cargs (instV :: args.map (encV (amccEnc V cfg))))
+    (htyargs : Forall₂ (fun v vt => ValHasTy q ht v vt.toTy ∧ (vt = .span → CSubset.SpanIn (m.toStore []) v))
+      (instV :: args.map (encV (amccEnc V cfg))) (cfd.params.map Prod.snd)) :
+    ∃ cp, parseC q.hosts (Parse.headerBody (Codegen.header q)) (Parse.implBody q.structs (Codegen.impl q)) = some cp ∧
+      ((∃ m' cm' cr ht',
+          CCallFun cp cm (pfx ++ fname) cargs (.ok cm' cr) ∧
+          HtLe ht ht' ∧ MemRep cm' m' ∧
+          OptValRep cr (some (encV (amccEnc V cfg) v)) ∧
+          MemTyped q ht' m' ∧ AllSizesOk q ht' ∧
+          GAbs V m' s'.1 ∧ VOk (G := amccSig V cfg) v) ∨
+       (∃ k, CCallFun cp cm (pfx ++ fname) cargs (.trap k) ∧ Soft k)) := by
+  let qn := Codegen.PrintParseProof.normPrint q
+  have hst : q.structs = qn.structs := rfl
+  have hgl : q.globals = qn.globals := rfl
+  have hro : q.ro = qn.ro := rfl
+  have hho : q.hosts = qn.hosts := rfl
+  have hhb : Parse.headerBody (Codegen.header qn) = Parse.headerBody (Codegen.header q) :=
+    Codegen.PrintParseProof.normPrint_headerBody q
+  have hib : Parse.implBody qn.structs (Codegen.impl qn) =
+      Parse.implBody q.structs (Codegen.impl q) :=
+    Codegen.PrintParseProof.normPrint_implBody q.structs q
+  have hparse : Parse.program2 qn.hosts (Parse.headerBody (Codegen.header qn))
+      (Parse.implBody qn.structs (Codegen.impl qn)) = some qn := by
+    rw [hhb, hib]
+    exact program2_print_normPrint_roundtrip_fast hwf hpr
+  have hc17n : C17Ok qn = true := Codegen.PrintParseProof.normPrint_c17Ok hc17
+  have hlkn : CSubset.lookupFun qn (pfx ++ fname) =
+      .ok (Codegen.PrintParseProof.normSeqFun (Codegen.PrintParseProof.normU8BandFun cfd)) := by
+    simp only [qn, Codegen.PrintParseProof.normPrint, Codegen.PrintParseProof.normSeq_lookupFun,
+      Codegen.PrintParseProof.normU8Band_lookupFun, hlk]
+  have htyargsn : Forall₂ (fun v vt => ValHasTy qn ht v vt.toTy ∧ (vt = .span → CSubset.SpanIn (m.toStore []) v))
+      (instV :: args.map (encV (amccEnc V cfg)))
+      ((Codegen.PrintParseProof.normSeqFun (Codegen.PrintParseProof.normU8BandFun cfd)).params.map Prod.snd) :=
+    forall₂_imp (fun v vt h => ⟨valHasTy_same_layout hst hgl hro v vt.toTy h.1, h.2⟩) htyargs
+  let I := amccIface V cfg pr hE instV pfx
+  have hcc := VLang.Compile.compile_correct I rfl rfl hL hl hargs hp hA f c d hD
+  rw [hrun] at hcc
+  simp only [EntryRel] at hcc
+  obtain ⟨cp, hpc, hokRef, htrapRef⟩ :=
+    printed_c_refines_callAt (p := qn) (d := d + I.K + c + 1) hparse hc17n hlkn
+      (hostTyped_same_layout hst hgl hro hho hht) hmr
+      (memTyped_same_layout hst hgl hro hmt) (allSizesOk_same_layout hst hgl hro has)
+      hrargs htyargsn
+  rw [hhb, hib] at hpc
+  refine ⟨cp, hpc, ?_⟩
+  rcases hcc with ⟨m', hcall, hA', hvok⟩ | ⟨k, htrap, hsoft⟩
+  · have hcalln : Amcc.Logic.callAt qn (d + I.K + c + 1) m (pfx ++ fname)
+        (instV :: args.map (encV (amccEnc V cfg))) = .ok (m', some (encV (amccEnc V cfg) v)) := by
+      rw [Codegen.PrintParseProof.normPrint_callAt]; exact hcall
+    obtain ⟨cm', cr, ht', hcc17, htle, hmr', hvr', hmt', has'⟩ := hokRef m' _ hcalln
+    exact Or.inl ⟨m', cm', cr, ht', hcc17, htle, hmr', hvr',
+      memTyped_same_layout hst.symm hgl.symm hro.symm hmt',
+      allSizesOk_same_layout hst.symm hgl.symm hro.symm has', hA', hvok⟩
+  · have htrapn : Amcc.Logic.callAt qn (d + I.K + c + 1) m (pfx ++ fname)
+        (instV :: args.map (encV (amccEnc V cfg))) = .error (.trap k) := by
+      rw [Codegen.PrintParseProof.normPrint_callAt]; exact htrap
+    exact Or.inr ⟨k, htrapRef k htrapn, hsoft⟩
 
 end VLang.AmccStore
