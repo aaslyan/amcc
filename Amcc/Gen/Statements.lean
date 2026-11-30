@@ -1945,6 +1945,35 @@ def ctypeOf (d : Dmmeta.Db) (n : CSubset.Ident) : Option Dmmeta.Ctype :=
 /-- A string list as a Lean term. -/
 def strs (l : List String) : String := s!"[{", ".intercalate (l.map String.quote)}]"
 
+/-- Split a list into non-empty chunks of size at most `k` (`k ≥ 1`). -/
+private def chunkList {α : Type} (k : Nat) (xs : List α) : List (List α) :=
+  let step := max k 1
+  let rec go : Nat → List α → List (List α)
+    | 0, _ => []
+    | _, [] => []
+    | fuel + 1, ys =>
+      ys.take step :: go fuel (ys.drop step)
+  go (xs.length + 1) xs
+
+/-- Emit a right-associated list-append chain of `items` (each a Lean term of type `List {ty}`)
+in bounded-depth named chunks (`≤ 8` operands per `def`) so large generated modules elaborate
+within the default OS thread stack on Linux. Returns `(helperDefs, finalExpr)`. -/
+private def emitChunkedAppend (base ty : String) (items : List String) : String × String :=
+  let rec go (fuel lvl : Nat) (cur : List String) (acc : String) : String × String :=
+    match fuel with
+    | 0 => (acc, " ++\n      ".intercalate cur)
+    | fuel' + 1 =>
+      if cur.isEmpty then (acc, "[]")
+      else if cur.length ≤ 8 then (acc, " ++\n      ".intercalate cur)
+      else
+        let groups := chunkList 8 cur
+        let (defsStr, names) := groups.zipIdx.foldl (fun (ds, ns) (grp, i) =>
+          let nm := s!"{base}_{lvl}_{i}"
+          let body := " ++\n    ".intercalate grp
+          (ds ++ s!"def {nm} : List {ty} :=\n    {body}\n\n", ns ++ [nm])) ("", [])
+        go fuel' (lvl + 1) names (acc ++ defsStr)
+  go (items.length + 1) 0 items ""
+
 /-- A function on `Fin n` by its values, as a match on the index. -/
 def finFun (vals : List String) (dflt : String) : String :=
   "fun t => match t.val with" ++ String.join ((vals.zipIdx).map (fun (v, i) => s!" | {i} => {v}")) ++ s!" | _ => {dflt}"
@@ -3567,8 +3596,12 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
   let wheels := wheelsOf d ixs   -- card `wheel`
   let rangemaps := rangemapsOf d ixs   -- card `rangemap`
   let libNames := (p.funs.map (·.name)).filter isLibFun
+  let xfunDecls := String.join (xfuns.zipIdx.map (fun (fd, i) =>
+    s!"def xfun_{i} : FunDef := {pr fd}\n\n"))
+  let xfunTerms := (chunkList 8 (xfuns.zipIdx.map (fun (_, i) => s!"xfun_{i}"))).map (fun grp =>
+    s!"[{", ".intercalate grp}]")
   let funText := (if libNames.isEmpty then [] else [s!"[{", ".intercalate (libNames.map libConst)}]"])
-    ++ rest.filterMap (emitTerm d unxrefOf) ++ [s!"[{",\n      ".intercalate (xfuns.map pr)}]"]
+    ++ rest.filterMap (emitTerm d unxrefOf) ++ xfunTerms
     ++ pools.filterMap (emitTerm d unxrefOf)
     ++ (let cs := cascdelIxs d ixs   -- card `cascdel`
         if cs.isEmpty then [] else [s!"[{", ".intercalate (cs.map (fun (ix, del) => cascdelTerm ix del))}]"])
@@ -3738,6 +3771,26 @@ def emit (stem specText : String) (d0 : Dmmeta.Db) (p : Program) (pre : String :
       |>.orElse (fun _ => wmcov.findSome? (fun (_, _, cfg, k) => if ((Winmm.funs cfg).map (·.name)).contains f then some k else none))
       |>.orElse (fun _ => whcov.findSome? (fun (_, _, cfg, k) => if ((Wheel.funs cfg).map (·.name)).contains f then some k else none))
       |>.orElse (fun _ => rmcov.findSome? (fun (_, cfg, k) => if ((Rangemap.funs cfg).map (·.name)).contains f then some k else none))
+  let (structDecls, structExpr) :=
+    if p.structs.length ≤ 4 then ("", pr p.structs)
+    else
+      let groups := chunkList 4 p.structs
+      let (leafDefs, leafNames) := groups.zipIdx.foldl (fun (ds, ns) (grp, i) =>
+        let nm := s!"structs_b_{i}"
+        (ds ++ s!"def {nm} : List StructDef := {pr grp}\n\n", ns ++ [nm])) ("", [])
+      let (combDefs, expr) := emitChunkedAppend "structs_c" "StructDef" leafNames
+      (leafDefs ++ combDefs, expr)
+  let (funChunkDecls, funsExpr) := emitChunkedAppend "funs" "FunDef" funText
+  let (constDecls, constsField) :=
+    if p.consts.isEmpty then ("", "")
+    else if p.consts.length ≤ 16 then ("", s!"\n  , consts := {pr p.consts}")
+    else
+      let groups := chunkList 8 p.consts
+      let (leafDefs, leafNames) := groups.zipIdx.foldl (fun (ds, ns) (grp, i) =>
+        let nm := s!"consts_b_{i}"
+        (ds ++ s!"def {nm} : List ConstDef := {pr grp}\n\n", ns ++ [nm])) ("", [])
+      let (combDefs, expr) := emitChunkedAppend "consts_c" "ConstDef" leafNames
+      (leafDefs ++ combDefs, s!"\n  , consts := {expr}")
   let defs := s!"import Amcc.Ssim.Schema
 import Amcc.Gen.Schema
 import Amcc.Gen.LlistProof
@@ -3785,17 +3838,20 @@ def spec : String := {specText.quote}
 def schema : Dmmeta.Db := (Ssim.readDb spec).toOption.getD default
 
 " ++ decls ++ xdecls ++ sdecls ++ kdecls ++ fdecls ++ String.join ((t5bItems d).map (·.decl)) ++ mdecls ++ ldecls ++ extDecls ++
+structDecls ++
 s!"/-- The structs, with the fields every emitter adds. -/
-def structs : List StructDef := {pr p.structs}
+def structs : List StructDef :=
+      {structExpr}
 
-/-- The program the C was printed from: each field's functions are its
+" ++ xfunDecls ++ funChunkDecls ++ constDecls ++
+s!"/-- The program the C was printed from: each field's functions are its
 reftype's emitter applied to the field, in the generator's order; the
 cross-references' are written out. -/
 def program : Program :=
   \{ structs := structs
   , globals := {pr p.globals}
   , funs :=
-      {" ++\n      ".intercalate funText}{if p.consts.isEmpty then "" else s!"\n  , consts := {pr p.consts}"} }
+      {funsExpr}{constsField} }
 
 /-! ## Every generated function
 
