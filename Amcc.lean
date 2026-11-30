@@ -18,6 +18,10 @@ import Amcc.Generated.Round1View
 import Amcc.Generated.WideView
 import Amcc.Generated.ManyView
 import Amcc.Generated.ShopView
+import Amcc.Generated.Round1Store
+import Amcc.Generated.WideStore
+import Amcc.Generated.ManyStore
+import Amcc.Generated.ShopStore
 import Amcc.Generated.Round1Model
 import Amcc.Generated.WideModel
 import Amcc.Generated.ManyModel

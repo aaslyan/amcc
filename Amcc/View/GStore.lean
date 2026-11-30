@@ -2282,6 +2282,27 @@ theorem storeK_ge_kRem (k : Fin V.ni) : (V.ix k).kRem + 1 ≤ storeK V := by
     (foldl_max_ge_mem (fun k => max ((V.ix k).kIns + 1) ((V.ix k).kRem + 1))
       (List.finRange V.ni) 5 (List.mem_finRange k))
 
+/-- Decidable helper for `PoolDelProof.withUnxref`'s `hxs` obligation. -/
+theorem xrefs_in_vixs_of_allB {V : VSch p} {t : Fin V.np} {xs : List XrefIx}
+    (h : xs.all (fun x => (List.finRange V.ni).any
+      (fun k => decide (V.ixc k = x.ix.ctx ∧ V.elem k = t))) = true) :
+    ∀ x ∈ xs, ∃ k, V.ixc k = x.ix.ctx ∧ V.elem k = t := by
+  intro x hx
+  have h1 := List.all_eq_true.mp h x hx
+  simp only [List.any_eq_true, decide_eq_true_eq] at h1
+  obtain ⟨k, _, hk⟩ := h1
+  exact ⟨k, hk⟩
+
+/-- Decidable helper for `PoolDelProof.withUnxref`'s `hvs` obligation. -/
+theorem via_mem_of_allB {V : VSch p} {t : Fin V.np} {xs : List XrefIx}
+    (h : xs.all (fun x => match x.via with
+      | none => true | some v => (V.rowVals t).contains v) = true) :
+    ∀ x ∈ xs, ∀ v, x.via = some v → v ∈ V.rowVals t := by
+  intro x hx v hv
+  have h1 := List.all_eq_true.mp h x hx
+  rw [hv] at h1
+  simpa [List.contains_eq_mem] using h1
+
 /-- Proof obligations for `poolDelete` on pool `t` (with or without `Unxref`). -/
 inductive PoolDelProof (t : Fin V.np) where
   | withUnxref

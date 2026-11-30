@@ -37,6 +37,7 @@ axioms_check() {
   cat > "$tmp/Axioms.lean" <<EOF
 import Lean
 import Amcc.Generated.${mod}Specs
+import Amcc.Generated.${mod}Store
 import Amcc.Generated.${mod}C17
 open Lean Elab Command
 elab "#axioms_of" : command => do
@@ -114,7 +115,7 @@ check() {
   else
     cp "$c17tmp" "$c17f"; placed+=("$c17f")
   fi
-  lake build "Amcc.Generated.${mod}Specs" "Amcc.Generated.${mod}C17" >/dev/null || { echo "schema-proofs: $stem: the generated Lean or kernel C17/readback proofs do not build"; exit 1; }
+  lake build "Amcc.Generated.${mod}Specs" "Amcc.Generated.${mod}Store" "Amcc.Generated.${mod}C17" >/dev/null || { echo "schema-proofs: $stem: the generated Lean, Store, or kernel C17/readback proofs do not build"; exit 1; }
   local ax
   ax="$(axioms_check "$mod" "$stem")" || { echo "$ax"; echo "schema-proofs: $stem: the axiom check failed"; exit 1; }
   if echo "$ax" | grep -q '^AXIOM'; then echo "$ax" | grep '^AXIOM'; echo "schema-proofs: $stem: non-standard axioms"; exit 1; fi

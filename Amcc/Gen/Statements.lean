@@ -2034,7 +2034,7 @@ def view : VSch program where
   ixc := vixc
   ix := vixv
   own := {finFun (vixs.map (fun ix => s!"({(ownOf ix).getD ".root"} : Own {np})")) s!"(.root : Own {np})"}
-  elem := {finFun (vixs.map (fun ix => s!"(⟨{(poolOf ix.ctx.elem).getD 0}, by decide⟩ : Fin {np})")) s!"(⟨0, by decide⟩ : Fin {np})"}
+  elem := {if vixs.isEmpty then "fun k => k.elim0" else finFun (vixs.map (fun ix => s!"(⟨{(poolOf ix.ctx.elem).getD 0}, by decide⟩ : Fin {np})")) s!"(⟨0, by decide⟩ : Fin {np})"}
   keyF := {finFun (vixs.map keyOf) "none"}
   keyN := fun _ => natOfV
   rootVals := {strs ((root.map (valFields d)).getD [])}
@@ -2057,6 +2057,308 @@ theorem view_zero : view.ZeroOk := view.zeroOk_of (by decide)
   for (ix, k) in vixs.zipIdx do
     out := out ++ s!"/-- The index `{ix.ownerName}.{ix.field.name}` (`{ix.field.reftype.name}`). -/\ndef i_{tag ix} : Fin view.ni := ⟨{k}, by decide⟩\n"
   out := out ++ s!"\nend Generated.{stem}\n"
+  return out
+
+/-- Pure mirror of `Tpool.Zw` leaf paths (no proof imports needed in `Statements`). -/
+private def zwLeafPaths (structs : List StructDef) : Nat → Ty → List (List PathStep)
+  | 0, _ => []
+  | _ + 1, .scalar _ => [[]]
+  | _ + 1, .ptr _ => [[]]
+  | n + 1, .strct s =>
+    match structs.find? (fun d => d.name == s) with
+    | some sd => sd.fields.flatMap (fun (f, t) => (zwLeafPaths structs n t).map (fun q => .fld f :: q))
+    | none => []
+  | n + 1, .arr t k =>
+    (List.range k).flatMap (fun i => (zwLeafPaths structs n t).map (fun q => .idx i :: q))
+  | _ + 1, .span => []
+
+/-- **The schema's generic-store file**: `storeCfg`, `storeProofs`, `storeProg_wf`,
+`storeProg_c17Ok`, and named aliases for every pool, `Tary`, scalar/pool-upptr field,
+`Tary` leaf field, and `VIx` index (`Amcc.View.GStore`). -/
+def storeFile (stem pre : String) (d : Dmmeta.Db) (p : Program) (ixs : List Indexed) : String := Id.run do
+  let M := modName stem
+  let root := d.root.bind (fun r => d.find? r)
+  let g := match d.root with | some r => rootGlobal r | none => ""
+  let pools := ixs.filter (fun ix => ix.field.reftype == .Tpool && ix.ctx.glob.isSome)
+  let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
+  let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
+  let ownOf (ix : Indexed) : Option String :=
+    if ix.ctx.glob.isSome then some ".root"
+    else match poolOf ix.ctx.owner with
+      | some i => some s!".rows ⟨{i}, by decide⟩"
+      | none => inlaries.findSome? (fun j =>
+          if j.ctx.elem == ix.ctx.owner then
+            match poolOf j.ctx.owner, inlaryBound d j with
+            | some i, some n => some s!".inl ⟨{i}, by decide⟩ {j.ctx.fld.quote} {n}"
+            | _, _ => none
+          else none)
+  let vixs := ixs.filter (fun ix => hasIxSpec d ix && (ownOf ix).isSome && (poolOf ix.ctx.elem).isSome)
+  let taries := ixs.filter (fun ix => ix.field.reftype == .Tary && (ownOf ix).isSome)
+  let valsOf (e : CSubset.Ident) : List CSubset.Ident := ((ctypeOf d e).map (valFields d)).getD []
+  let inlsOf (e : CSubset.Ident) : List (CSubset.Ident × Nat × CSubset.Ident) :=
+    inlaries.filterMap (fun j => if j.ctx.owner == e then (inlaryBound d j).map (fun n => (j.ctx.fld, n, j.ctx.elem)) else none)
+  let xrefs := (xrefsByElem d ixs).toOption.getD []
+  let xcovElems := (xrefs.filter (fun (_, xs) => xrefCovered xs)).map (·.1)
+  let structFieldTy (sn fn : CSubset.Ident) : Option Ty :=
+    (p.structs.find? (·.name == sn)).bind fun sd => (sd.fields.find? (·.1 == fn)).map (·.2)
+  let isFlatPool (q : Indexed) : Bool :=
+    let inls := (inlsOf q.ctx.elem).map (fun (a, n, _) => (a, n))
+    let leafOk : List PathStep → Bool
+      | [.fld f] => !inls.any (fun a => a.1 == f)
+      | [.fld a, .idx i, .fld _] => inls.any (fun x => x.1 == a && decide (i < x.2))
+      | _ => false
+    (zwLeafPaths p.structs (2 * p.structs.length + 2) (.strct q.ctx.elem)).all leafOk
+  -- Per-pool deletion eligibility: `0` = disabled, `1` = noUnxref, `2` = withUnxref
+  let poolDelKind (q : Indexed) : Nat :=
+    if !isFlatPool q then 0
+    else match xrefs.find? (fun x => x.1 == q.ctx.elem) with
+      | none => 1
+      | some (_, xs) =>
+        let okCov := xcovElems.contains q.ctx.elem
+        let okVix := xs.all (fun x => vixs.any (fun v => v.ctx == x.ix.ctx && v.ctx.elem == q.ctx.elem))
+        let okVia := xs.all (fun x => match x.via with | none => true | some v => (valsOf q.ctx.elem).contains v)
+        if okCov && okVix && okVia then 2 else 0
+  let instTyStr : String :=
+    match d.root with
+    | some r =>
+      let rn := Dmmeta.mangle r
+      if p.structs.any (·.name == rn) then s!".strct {rn.quote}" else ".scalar .u64"
+    | none => ".scalar .u64"
+  -- Registered scalar/pool-upptr fields: `(aliasName, tgtExpr, fld, fieldTyExpr)`
+  let mut regFields : List (String × String × CSubset.Ident × String) := []
+  let mut seenFieldShims : List String := []
+  if let some rc := root then
+    let rsn := Dmmeta.mangle rc.name
+    if p.globals.any (·.name == g) then
+      for f in rc.fields do
+        let fn := Dmmeta.mangle f.name
+        let shimKey := s!"root_{fn}"
+        if !seenFieldShims.contains shimKey then
+          if f.reftype == .Val || f.reftype == .Pkey then
+            if let some st := (d.find? f.arg).bind Dmmeta.Ctype.scalar then
+              if structFieldTy rsn fn == some (.scalar st) then
+                regFields := regFields ++ [(s!"f_root_{fn}", ".root", fn, s!".scalar {pr st}")]
+                seenFieldShims := shimKey :: seenFieldShims
+          else if f.reftype == .Upptr || f.reftype == .Ptr then
+            let tgt := Dmmeta.mangle f.arg
+            if let some pt := poolOf tgt then
+              if structFieldTy rsn fn == some (.ptr (.strct tgt)) then
+                regFields := regFields ++ [(s!"f_root_{fn}", ".root", fn, s!".upptr ⟨{pt}, by decide⟩")]
+                seenFieldShims := shimKey :: seenFieldShims
+  for (q, ti) in pools.zipIdx do
+    let esn := q.ctx.elem
+    if let some ec := ctypeOf d esn then
+      for f in ec.fields do
+        let fn := Dmmeta.mangle f.name
+        let shimKey := s!"{esn}_{fn}"
+        if !seenFieldShims.contains shimKey then
+          if f.reftype == .Val || f.reftype == .Pkey then
+            if let some st := (d.find? f.arg).bind Dmmeta.Ctype.scalar then
+              if structFieldTy esn fn == some (.scalar st) then
+                regFields := regFields ++ [(s!"f_{esn}_{fn}", s!".row ⟨{ti}, by decide⟩", fn, s!".scalar {pr st}")]
+                seenFieldShims := shimKey :: seenFieldShims
+          else if f.reftype == .Upptr || f.reftype == .Ptr then
+            let tgt := Dmmeta.mangle f.arg
+            if let some pt := poolOf tgt then
+              if structFieldTy esn fn == some (.ptr (.strct tgt)) then
+                regFields := regFields ++ [(s!"f_{esn}_{fn}", s!".row ⟨{ti}, by decide⟩", fn, s!".upptr ⟨{pt}, by decide⟩")]
+                seenFieldShims := shimKey :: seenFieldShims
+  -- Registered Tary leaf fields: `(aliasName, ai, fld, scalarTyExpr)`
+  let mut regAryFields : List (String × Nat × CSubset.Ident × String) := []
+  let mut seenAryShims : List String := []
+  for (ix, ai) in taries.zipIdx do
+    let esn := ix.ctx.elem
+    let leafPaths := zwLeafPaths p.structs (2 * p.structs.length + 2) (.strct esn)
+    if let some ec := ctypeOf d esn then
+      for f in ec.fields do
+        let fn := Dmmeta.mangle f.name
+        let shimKey := s!"{tag ix}_{fn}"
+        if !seenAryShims.contains shimKey && (f.reftype == .Val || f.reftype == .Pkey) then
+          if let some st := (d.find? f.arg).bind Dmmeta.Ctype.scalar then
+            if structFieldTy esn fn == some (.scalar st) && leafPaths.any (fun q => q == [.fld fn]) then
+              regAryFields := regAryFields ++ [(s!"af_{tag ix}_{fn}", ai, fn, pr st)]
+              seenAryShims := shimKey :: seenAryShims
+  -- Per-index metadata: `none` only if a unique hash key isn't in `rowVals`
+  let ixMetaTerm (ix : Indexed) : Option String :=
+    let t := tag ix
+    if ix.field.reftype == .Rbtree then
+      some s!"IxMeta.rbtree tr_{t}"
+    else if ix.field.reftype == .Bheap then
+      some s!"IxMeta.bheap bh_{t}"
+    else if ix.field.reftype == .Thash && ix.openHash then
+      if (valsOf ix.ctx.elem).contains (hashKey d ix).1 then some s!"IxMeta.ohash oh_{t}" else none
+    else if ix.field.reftype == .Thash && isNuHash d ix then
+      some s!"IxMeta.thashNu thg_{t}"
+    else if ix.field.reftype == .Thash then
+      if (valsOf ix.ctx.elem).contains (hashKey d ix).1 then some s!"IxMeta.thash th_{t}" else none
+    else
+      some s!"IxMeta.llist ctx_{t}"
+  let mut out := s!"import {pre}.{M}View
+import Amcc.View.GStore
+import Amcc.Codegen.FastCheck
+
+/-!
+# `{stem}`: generic-store configuration and proof bundle
+
+Generated by AMCC. Do not edit.
+
+Exposes `storeCfg : StoreCfg view`, `storeProofs : StoreProofs view storeCfg`,
+`storeProg_wf`, `storeProg_c17Ok`, and named aliases for every pool, `Tary`,
+scalar/upptr field, `Tary` element field, and `VIx` index in `{stem}.ssim`.
+-/
+
+set_option maxRecDepth 100000
+set_option maxHeartbeats 1600000
+set_option linter.unusedVariables false
+
+namespace Generated.{stem}
+
+open CSubset Amcc.Gen Amcc.Logic Amcc.View Amcc.View.GStore
+
+"
+  -- Named Tary aliases
+  for (ix, ai) in taries.zipIdx do
+    out := out ++ s!"/-- The `Tary` `{ix.ownerName}.{ix.field.name}`. -/\ndef a_{tag ix} : Fin view.tarys.length := ⟨{ai}, by decide⟩\n"
+  if !taries.isEmpty then out := out ++ "\n"
+  -- StoreCfg
+  let delMatch :=
+    if pools.isEmpty then "fun _ => false"
+    else finFun (pools.map (fun q => if poolDelKind q > 0 then "true" else "false")) "false"
+  let fieldsList :=
+    if regFields.isEmpty then "[]"
+    else "[\n    " ++ ",\n    ".intercalate (regFields.map fun (_, tgt, fn, fty) =>
+      s!"({tgt}, {fn.quote}, {fty})") ++ "\n  ]"
+  let aryFieldsList :=
+    if regAryFields.isEmpty then "[]"
+    else "[\n    " ++ ",\n    ".intercalate (regAryFields.map fun (_, ai, fn, sty) =>
+      s!"(⟨{ai}, by decide⟩, {fn.quote}, {sty})") ++ "\n  ]"
+  let ixMetaFun :=
+    if vixs.isEmpty then "fun _ => none"
+    else finFun (vixs.map (fun ix => match ixMetaTerm ix with | some tm => s!"some ({tm})" | none => "none")) "none"
+  out := out ++ s!"/-- Full generic-store configuration for `{stem}`. -/
+def storeCfg : StoreCfg view where
+  instTy      := {instTyStr}
+  poolAllocOk := fun _ => true
+  poolDelOk   := {delMatch}
+  poolRsvOk   := fun _ => true
+  fields      := {fieldsList}
+  aryOk       := fun _ => true
+  aryFields   := {aryFieldsList}
+  ixMeta      := {ixMetaFun}
+
+"
+  -- Named field and array-field aliases
+  for ((nm, _, _, _), idx) in regFields.zipIdx do
+    out := out ++ s!"def {nm} : Fin storeCfg.fields.length := ⟨{idx}, by decide⟩\n"
+  if !regFields.isEmpty then out := out ++ "\n"
+  for ((nm, _, _, _), idx) in regAryFields.zipIdx do
+    out := out ++ s!"def {nm} : Fin storeCfg.aryFields.length := ⟨{idx}, by decide⟩\n"
+  if !regAryFields.isEmpty then out := out ++ "\n"
+  -- IsRbtree witnesses for Rbtree indexes
+  for ix in vixs do
+    if ix.field.reftype == .Rbtree then
+      let t := tag ix
+      out := out ++ s!"/-- `IsRbtree` witness for `{ix.ownerName}.{ix.field.name}`. -/
+def isRbtree_{t} : IsRbtree view i_{t} where
+  t          := tr_{t}
+  hc         := rfl
+  hR         := fun _ _ _ _ h => h
+  hv         := {t}_valid
+  hok        := {t}_names
+  hkt        := by decide
+  hcnt       := rfl
+  hlkFirst   := {t}_lk_First
+  hlkLast    := {t}_lk_Last
+  hlkNext    := {t}_lk_Next
+  hlkPrev    := {t}_lk_Prev
+  hlkFind    := {t}_lk_Find
+  hlkFirstGe := {t}_lk_FirstGe
+  hlkLastLt  := {t}_lk_LastLt
+
+"
+  -- Well-formedness and C17Ok
+  out := out ++ s!"theorem storeBase_wf : program.wf = true :=
+  Codegen.FastCheck.wf_of_wfFast (by decide)
+
+theorem storeBase_c17Ok : Codegen.CCompileProof.C17Ok program = true :=
+  Codegen.FastCheck.c17Ok_of_wf_and_extra storeBase_wf (by decide)
+
+theorem storeProg_wf : (storeProg view storeCfg).wf = true :=
+  Codegen.FastCheck.wf_of_wfFast (by decide)
+
+theorem storeProg_c17Ok : Codegen.CCompileProof.C17Ok (storeProg view storeCfg) = true :=
+  c17Ok_storeProg view storeCfg storeBase_c17Ok storeProg_wf
+
+"
+  -- StoreProofs fields
+  let poolAllocBody : String :=
+    if pools.isEmpty then "    exact t.elim0\n"
+    else
+      "    match t with\n" ++ String.join (pools.zipIdx.map fun (q, i) =>
+        let t := tag q
+        s!"    | ⟨{i}, _⟩ => exact ⟨{t}_zok, {t}_lk_AllocMaybe⟩\n")
+  let poolDelBody : String :=
+    if pools.isEmpty then "    exact t.elim0\n"
+    else
+      "    match t with\n" ++ String.join (pools.zipIdx.map fun (q, i) =>
+        let t := tag q
+        let elem := q.ctx.elem
+        match poolDelKind q with
+        | 1 => s!"    | ⟨{i}, _⟩ => change PoolDelProof view ⟨{i}, by decide⟩; exact PoolDelProof.noUnxref (by decide) {t}_nextIn {t}_zok {t}_lk_Delete\n"
+        | 2 => s!"    | ⟨{i}, _⟩ => change PoolDelProof view ⟨{i}, by decide⟩; exact PoolDelProof.withUnxref (by decide) {t}_nextIn {t}_zok {elem.quote} xs_{elem} {elem}_lk_Unxref {t}_lk_Delete (xrefs_in_vixs_of_allB (by decide)) (via_mem_of_allB (by decide))\n"
+        | _ => s!"    | ⟨{i}, _⟩ => simp [storeCfg] at ht\n")
+  let poolRsvBody : String :=
+    if pools.isEmpty then "    exact t.elim0\n"
+    else
+      "    match t with\n" ++ String.join (pools.zipIdx.map fun (q, i) =>
+        let t := tag q
+        s!"    | ⟨{i}, _⟩ => exact ⟨{t}_nextIn, {t}_zok, {t}_lk_Reserve⟩\n")
+  let aryBody : String :=
+    if taries.isEmpty then "    exact ai.elim0\n"
+    else
+      "    match ai with\n" ++ String.join (taries.zipIdx.map fun (ix, ai) =>
+        let t := tag ix
+        s!"    | ⟨{ai}, _⟩ => exact \{ hgl := rfl, hz := {t}_zok, hlkAM := {t}_lk_AbsReserveMaybe, hlkN := {t}_lk_N, hlkA := {t}_lk_Alloc, hlkR := {t}_lk_Reserve, hlkAR := {t}_lk_AbsReserve, hlkQF := {t}_lk_qFind, hlkRL := {t}_lk_RemoveLast, hlkRA := {t}_lk_RemoveAll, hlkRel := {t}_lk_Release }\n")
+  let ixBody : String :=
+    if vixs.isEmpty then "    exact k.elim0\n"
+    else
+      "    match k with\n" ++ String.join (vixs.zipIdx.map fun (ix, k) =>
+        let t := tag ix
+        match ixMetaTerm ix with
+        | none => s!"    | ⟨{k}, _⟩ => simp [storeCfg] at hm\n"
+        | some _ =>
+          let prf :=
+            if ix.field.reftype == .Rbtree then
+              s!"ixProof_rbtree view view_names isRbtree_{t} rfl (by decide) {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove rfl"
+            else if ix.field.reftype == .Bheap then
+              s!"ixProof_bheap view view_names rfl rfl {t}_valid (by decide) {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove rfl"
+            else if ix.field.reftype == .Thash && ix.openHash then
+              s!"ixProof_ohash view view_names rfl rfl {t}_valid {t}_slotApart {t}_slotZero (by decide) (by decide) rfl (fun _ => rfl) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove rfl"
+            else if ix.field.reftype == .Thash && isNuHash d ix then
+              s!"ixProof_thashNu view view_names rfl rfl {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove rfl"
+            else if ix.field.reftype == .Thash then
+              s!"ixProof_thash view view_names rfl rfl {t}_valid (by decide) (by decide) rfl (fun _ => rfl) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove rfl"
+            else
+              s!"ixProof_llist view view_names rfl rfl {t}_valid {t}_lk_Insert {t}_lk_Remove {t}_lk_First {t}_lk_Next rfl"
+          s!"    | ⟨{k}, _⟩ =>\n      change IxProof view ⟨{k}, by decide⟩ im\n      simp only [storeCfg, Option.some.injEq] at hm\n      subst hm\n      exact {prf}\n")
+  out := out ++ s!"/-- Complete `StoreProofs` bundle for `{stem}` under `storeCfg`. -/
+def storeProofs : StoreProofs view storeCfg where
+  hN  := view_names
+  hZ  := view_zero
+  hkn := fun _ _ => rfl
+  hnd := (Codegen.CCompileProof.wf_unpack storeProg_wf).2.2.1
+  poolAlloc t ht := by
+{poolAllocBody}
+  poolDel t ht := by
+{poolDelBody}
+  poolRsv t ht := by
+{poolRsvBody}
+  ary ai hai := by
+{aryBody}
+  ix k im hm := by
+{ixBody}
+end Generated.{stem}
+"
   return out
 
 /-- Typed value fields of a ctype: `(fieldName, leanType, encodeFn, decodeFn)`. -/
@@ -3849,6 +4151,7 @@ open CSubset Amcc.Gen Amcc.Logic
 /-! # `{stem}`: every call specification (generated by AMCC; do not edit) -/
 "
   [(s!"{M}.lean", defs)] ++ specs ++ xspecs ++ sspecs ++ cspecs ++ kspecs ++ fspecs ++ tspecs ++ ispecs ++ mspecs ++ kfspecs ++ lspecs ++ fkspecs ++ lruspecs ++ wmspecs ++ whspecs ++ rmspecs ++ [(s!"{M}Specs.lean", index), (s!"{M}Check.lean", emitCheck stem p pre),
-    (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Model.lean", modelFile stem pre d ixs)]
+    (s!"{M}View.lean", viewFile stem pre d ixs), (s!"{M}Store.lean", storeFile stem pre d p ixs),
+    (s!"{M}Model.lean", modelFile stem pre d ixs)]
 
 end Amcc.Gen.Statements
