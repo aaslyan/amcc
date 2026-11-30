@@ -1,0 +1,50 @@
+# AMCC
+
+AMCC is a verified reimplementation of OpenACR's `amc` schema-to-C data-structure
+generator in Lean 4 (pinned in `lean-toolchain`: `leanprover/lean4:v4.26.0`).
+Given a `.ssim` schema, `amcc` emits C17 headers/sources (`<stem>_gen.h`,
+`<stem>_gen.c`) together with machine-checked Lean 4 call specifications,
+database views (`<Stem>View.lean`), generic-store bundles (`<Stem>Store.lean`),
+and kernel-checked ISO C17 refinement and print/parse readback guarantees.
+
+See `docs/GOALS.md`, `docs/DIVERGENCE.md`, `docs/API.md`, and
+`docs/GENERIC-STORE.md` for architecture, API, and `amc` divergence details.
+
+## Prerequisites
+
+- Lean 4 toolchain pinned in `lean-toolchain` (`leanprover/lean4:v4.26.0`).
+- **Sibling `../verified-alloc` checkout**: `lakefile.toml` requires
+  `valloc` at `path = "../verified-alloc"` (tag `v0.1.0`). Both `lake build`
+  and the acceptance gate `./scripts/schema-proofs.sh` require
+  `../verified-alloc` to sit beside the `amcc` clone.
+
+## Build and Verification Gates
+
+```bash
+# Build the Lean library, proofs, and `amcc` executable
+lake build
+
+# Run the acceptance gate across all schemas in scripts/ssim/
+# (requires ../verified-alloc beside this clone)
+./scripts/schema-proofs.sh
+
+# Check specific external schemas
+./scripts/schema-proofs.sh /path/to/schema.ssim
+
+# Generate C and Lean proof modules from a schema
+lake exe amcc --ssim scripts/ssim/round1.ssim --out /tmp/out
+
+# Run the C differential smoke test
+bash scripts/smoke.sh
+```
+
+## Checked-in Generated Schemas (`Amcc/Generated/`)
+
+`Amcc/Generated/` tracks generated Lean modules for five reference schemas
+(`Many`, `Round1`, `Shop`, `Wide`, and `Library`). `Amcc.lean` imports the
+buildable modules for `Many`, `Round1`, `Shop`, and `Wide`. `Library.lean`,
+`LibrarySpecs.lean`, `LibraryView.lean`, and `LibraryStore.lean` are tracked
+and build cleanly from a fresh checkout; `LibraryModel.lean` is kept as a
+generated reference copy and is not imported by `Amcc.lean` because
+`scripts/ssim/library.ssim` defines a field named `open` (a Lean 4 keyword in
+generated record syntax).

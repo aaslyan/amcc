@@ -728,8 +728,13 @@ removals) is not generated.
 `AllocMaybe` pops a row and clears it, else asks the allocator; `Alloc` traps
 where `amc`'s exits; `Delete` unxrefs and pushes; `Reserve(n)` puts up to `n`
 new rows on the list. Different: each row is its own block (`amc` carves rows
-from chunks it reserves), and the free link is a field `$xfname_next` (`amc`
-overlays it on the row's memory, which the subset cannot express).
+from chunks it reserves), the free link is a field `$xfname_next` (`amc`
+overlays it on the row's memory, which the subset cannot express), and
+**`Delete` does not free a row's owned `Tary` blocks**: `amc` invokes the row's
+destructor (`Uninit`) on `Delete`, freeing any `Tary` heap array owned by the
+row, whereas AMCC runs no destructors on `Delete` and `AllocMaybe` zeroes a
+reused row's fields (which would orphan an unreleased block). Callers must call
+the `Tary`'s `Release` function first (§4.18).
 
 ### 4.7a A reused row is cleared, inline arrays included
 `AllocMaybe` clears a row taken off the free list field by field
@@ -919,8 +924,14 @@ one probe, which stops at the key or at the first empty slot.
   `amc`'s; growth is `Reserve`'s (§4.6).
 * **The position check comes first**: `AllocNAt`/`AllocAt` trap (code 6) on
   `at > n` before reserving; `amc` reserves, then exits.
-* **No destructors**: `Remove`, `RemoveLast` move and drop elements (a
-  `Tary` element has no xrefs; `amc` refuses them).
+* **No destructors — `Release` is an AMCC addition**: `Remove`, `RemoveLast`
+  move and drop elements (a `Tary` element has no xrefs; `amc` refuses them).
+  Because AMCC does not generate `Uninit` or run destructors inside
+  `Tpool.Delete` (§4.7), whereas `amc` frees a row's owned `Tary` blocks on
+  `Delete`, AMCC emits `<owner>_<field>_Release` (`Tary.releaseDef`), which
+  frees the backing array block (when non-null) and resets `elems = NULL`,
+  `n = 0`, `max = 0`. Callers that delete a row owning a `Tary` must call
+  `Release` before `Delete` (enforced by `ownedTarysUnallocB` in `GStore`).
 * `AllocNVal` with `val` inside the array is not specified (`amc`'s
   reallocation may free it; here a growth frees it and the copy is an error
   of the semantics); the theorem asks for `val` apart from the array.

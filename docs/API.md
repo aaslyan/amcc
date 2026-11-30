@@ -109,7 +109,7 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
 | `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)`, `Getary(row)`, `SetStrptr(row, s)`, `AddStrptr(row, s)` | the string of at most `N` bytes; `Add` appends when there is room; the copies clip at `N` | proved: `Amcc.Gen.Smallstr.*`, below |
 | `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N`; `EmptyQ`, `RemoveAll`, `Reheap`, `ReheapFirst`, `Set`, `SetIfBetter`, `Dealloc`, `ElemLt`, `ElemLtval` (card `bheap-rest`) | the multiset with its minimum by the sort field | phase 3 |
-| `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)` | the list of elements, in index order | phase 3 |
+| `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)`, `AbsReserveMaybe(n)`, `Release` *(AMCC addition)* | the list of elements, in index order | proved: `Amcc.Gen.Tary.*`, below |
 | `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree`/`Bheap`/`Thash` (any key, either uniqueness) |
 
 ## `Llist` (`Amcc.Gen.Llist`, `Amcc/Gen/LlistProof.lean`)

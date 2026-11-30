@@ -9,7 +9,11 @@ without its `.git` and `.lake`. `spec/lakefile.toml` requires it with
 
 This repository is now AMCC's working copy, not a vendored snapshot inside the
 exchange: the exchange will take amc's generated code from it (`docs/PLAN.md`,
-round 1). The list below records what differs from upstream.
+round 1). Building and running the acceptance gate (`lake build` and
+`./scripts/schema-proofs.sh`) require a sibling `../verified-alloc` checkout
+(tag `v0.1.0`, matching `lakefile.toml`'s `path = "../verified-alloc"`) beside
+the clone. See `README.md` for build commands and `Amcc/Generated/` notes.
+The list below records what differs from upstream.
 
 ## Local changes
 
