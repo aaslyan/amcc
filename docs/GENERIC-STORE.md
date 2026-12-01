@@ -189,3 +189,137 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
   - **Generated `<Stem>Store.lean`**: `amcc --ssim` emits `<Stem>Store.lean` alongside `<Stem>View.lean`, defining `storeCfg : StoreCfg view`, `storeProofs : StoreProofs view storeCfg`, `storeProg_wf`, `storeProg_c17Ok`, and named index/array/field aliases for every pool, `Tary`, scalar/pool-upptr field, `Tary` leaf field, and `VIx` index — eliminating hand-written `match t with | ⟨1, _⟩` boilerplate in clients.
 - **Program extension (`Amcc.Logic.ProgExt`)**: every `callAt` theorem in `GStore` (`op_shim_callAt`) is stated over any `q` with `ExtOf (storeProg V cfg) q` via `callAt_extOf` and `extOf_trans`; the `VLang` wrapper provides `Iface.liftExt` for linking compiled VLang/app code.
 - **First client (`reserve_append_index` & `release_and_delete_seg`)**: written as a VLang program over `committer.ssim` using generated `CommitterStore` (`p_Seg`, `a_Seg_hdr`, `i_Replica_tr_seg`), deleting the fresh `Seg` row via `poolDelete p_Seg` on `aryReserveMaybe` refusal so live rows are never leaked (and exercising `aryRelease a_Seg_hdr` + `poolDelete p_Seg` in `release_and_delete_seg`), compiled via `VLang.Compile.compile_correct` through `contrib/vlang/VLang/AmccStore.lean` + `Iface.liftExt`, and transferred to ISO C17 via `compile_correct_c17_normPrint`.
+
+## 10. Design for Row-Owned Pools and Embedded/Root-Inline Owners (Gaps 1 & 2)
+
+This section specifies how `Amcc.View` and `Amcc.View.GStore` generalize from root-only pools and row/row-inline owners to:
+- **Gap 1**: `Tpool` fields owned by a row (or any `Own` object), such as `Partition.{order,level,frame,symbol,book,asset,account,balance,hold}` in `exchange.ssim`.
+- **Gap 2**: indexes, arrays, and pools owned by an inline array element of the root (`Book.side` in `book.ssim`, `Root.group` in `round1.ssim`) or by a struct value embedded by `reftype:Val` in a row or in the root (`Partition.call`, `Partition.call.{cascade,prclass,uncross}` in `exchange.ssim`).
+
+The guiding principle is **root is just one more owner**: a root pool has `poolOwn t = .root`, so its runtime ABI, C shim signature, and zero-argument owner prefix stay unchanged.
+
+### 10.1 Objects (`Obj`), owners (`Own`), and schema metadata (`VSch`)
+
+1. **`Obj` (`Amcc/View/Obj.lean`)**: `Obj.inl (r : Root) (f : Ident) (i : Nat)` already supports both `.blk b` and `.glob g`. Add one constructor for non-empty embedded struct value chains:
+   ```lean
+   inductive Obj where
+     | row  (b : Nat)
+     | glob (g : Ident)
+     | inl  (r : Root) (f : Ident) (i : Nat)
+     | sub  (r : Root) (f : Ident) (fs : List Ident)
+     | elem (b i : Nat)
+   ```
+   with `(Obj.sub r f fs).path = ⟨r, .fld f :: fs.map .fld⟩`. Because the path starts with `.fld f` (never `.idx`), `AFree A (.sub r f fs) g` holds unconditionally. Two object-field paths `(x, a)` and `(y, b)` clash (`ofp_clash`) only if `(x = y ∧ a = b)` or one's `(obj, field)` is a strict prefix of the other's `obj` through a declared inline array (`InlAt`) or declared embedded struct (`SubAt`). `OfRow b` extends to `.sub (.blk b') _ _ := (b' = b)`.
+
+2. **`Own` (`Amcc/View/Abs.lean`)**: extend `Own np` with root-inline and embedded-struct owners:
+   ```lean
+   inductive Own (np : Nat) where
+     | root
+     | rootInl (f : Ident) (n : Nat)
+     | rootSub (f : Ident) (fs : List Ident)
+     | rows    (t : Fin np)
+     | inl     (t : Fin np) (f : Ident) (n : Nat)
+     | sub     (t : Fin np) (f : Ident) (fs : List Ident)
+   ```
+   Runtime owner arguments (`OwnArg`, `ownArgTys`, `ownParams`, `ownCallExprs`):
+   - `.root` → `[]` (0 args; C global `V.g`).
+   - `.rootInl f n` → `[.int]` (`oidx : u64` narrowed to `_oi : u32`; C `&g_Root.f[_oi]`, checked `j < n ∧ j < 2^32`).
+   - `.rootSub f fs` → `[]` (0 args; C `&g_Root.f.fs...`).
+   - `.rows t` → `[.h t]` (`own : T*`; C `own`).
+   - `.inl t f n` → `[.h t, .int]` (`own : T*`, `oidx : u64`; C `&own->f[_oi]`).
+   - `.sub t f fs` → `[.h t]` (`own : T*`; C `&own->f.fs...`).
+
+3. **`VSch` (`Amcc/View/Abs.lean`)**: add fields with backwards-compatible defaults so root-only schemas keep their existing shape:
+   - `poolOwn : Fin np → Own np := fun _ => .root` (owner kind of each `Tpool`);
+   - `rootInls : List (Ident × Nat) := []` (fixed inline arrays on the root);
+   - `rootSubs : List (List Ident) := []` and `subs : Fin np → List (List Ident) := fun _ => []` (prefix-closed lists of non-empty embedded struct field-paths on the root and on each pool's rows).
+
+4. **Acyclic pool hierarchy & topological order**: `viewFile`/`storeFile` discover pools by BFS from the root, so any parent pool `pt` owning pool `t` satisfies `pt.val < t.val`. `NamesOk` checks `poolOrdOk : ∀ t pt, (V.poolOwn t).parentPool = some pt → pt.val < t.val` (decidable by `decide`), plus:
+   - `poolGlob`: `(V.pool t).glob = some V.g` when `V.poolOwn t = .root`, else `none`;
+   - pool head disjointness against row/owner index fields (`free`, `freeR`), value fields (`freeV : freeF ∉ valNames`), inline arrays (`freeInl`), embedded structs (`freeSub`), and other pools on potentially identical owners;
+   - `ZeroOk` checks that clearing a row of pool `pt` zeroes every owned pool's head `freeF (V.pool t')` to `.null`, as well as every owned index's `oz` and owned `Tary`'s `taryZ` across `.rows`, `.inl`, and `.sub` paths;
+   - `LeafB` admits embedded struct leaf paths `(p ++ [g]).map .fld` with `p ∈ V.subs t` and `p ++ [g] ∉ V.subs t`, so rows containing embedded value structs (like `Partition` in `exchange.ssim` and `Account` in `wide.ssim`) satisfy `V.flatB t = true`.
+
+### 10.2 Per-owner `live`/`free` in `View.State` and computable live-row enumeration
+
+`View.State np ni` indexes pool lists by owner object, uniform with `ix` and `cap`:
+
+```lean
+structure State (np ni : Nat) where
+  live : Fin np → Obj → List Nat
+  free : Fin np → Obj → List Nat
+  val  : Obj → Ident → Value
+  ix   : Fin ni → Obj → List Nat
+  cap  : Fin ni → Obj → Nat
+  ary  : FieldCtx → Obj → List Tary.Row := fun _ _ => []
+  ablk : FieldCtx → Obj → Option Nat := fun _ _ => none
+  amax : FieldCtx → Obj → Nat := fun _ _ => 0
+```
+
+Using fuel `t.val + 1` (exact under `poolOrdOk`), `VSch` defines two computable helpers:
+- `V.allLive s t : List Nat` — all live rows of pool `t` across all live owners `o ∈ V.ownersOf s (V.poolOwn t)`. When `V.poolOwn t = .root`, `V.allLive s t` is **definitionally (`rfl`) equal to** `s.live t (.glob V.g)`.
+- `V.ownersOf s w : List Obj` — all live owners of kind `w` (e.g. `[.glob V.g]` for `.root`, `(V.allLive s t).map .row` for `.rows t`, `(V.allLive s t).map (fun b => .sub (.blk b) f fs)` for `.sub t f fs`, etc.).
+
+`V.OwnerK s w o` is membership in `V.ownersOf s w` (`isOwnerB V s w o = true ↔ V.OwnerK s w o`), and `V.ValAt s`, `AbsF.live`, `AbsF.ready`, `AbsF.clear` refer to `V.allLive s t` (so an index or field operation on element pool `t` accepts any live row of `t` regardless of which owner's pool allocated it, matching the C functions `Book_ind_order_InsertMaybe(book, order)` and `order->f`).
+
+Convenience state transitions:
+- `V.allocAt s t po b` adds `b` to `s.live t po`, pops `s.free t po`, and zeroes `val`/`cap`/`ary`/`ablk`/`amax` on all objects `o'` with `OfRow b o'` (leaving all other `(t', po')` untouched).
+- `V.deallocAt s t po b` erases `b` from `s.live t po` and conses `b` onto `s.free t po`.
+- `V.alloc s t b := V.allocAt s t (.glob V.g) b` and `V.dealloc s t b := V.deallocAt s t (.glob V.g) b` remain as root-pool abbreviations.
+
+### 10.3 Pool operations (`poolAllocMaybe`, `poolDelete`, `poolReserve`) and footprint slots
+
+1. **Owner naming in `GOp`**: `GOp.poolAllocMaybe t`, `GOp.poolDelete t`, and `GOp.poolReserve t` take `ownArgTys (V.poolOwn t)` as their leading runtime arguments:
+   - `poolAllocMaybe t`: `ownArgTys (V.poolOwn t) → h t`
+   - `poolDelete t`: `ownArgTys (V.poolOwn t) ++ [h t] → none`
+   - `poolReserve t`: `ownArgTys (V.poolOwn t) ++ [int] → int`
+
+   For any root pool (`V.poolOwn t = .root`), `ownArgTys .root = []`, so the runtime argument list, result type, and generated C shim `gs_<Pool>_{AllocMaybe,Delete,Reserve}` are **identical** to the root-only design. For a row-owned pool such as `Partition.order`, the caller passes the owning `Partition` handle as the first argument (`[part]` / `[part, ord]` / `[part, n]`), and the shim forwards `own` (or `&own->...`) to AMCC's generated `Partition_order_{AllocMaybe,Delete,Reserve}`.
+
+2. **Footprint slots (`Slot V`)**: the pool slot becomes per-owner:
+   ```lean
+   | pool (t : Fin V.np) (o : Obj)
+   ```
+   with `read V (.pool t o) st = .pool (st.db.live t o) (st.db.free t o)`. `sameOutside_empty` continues to enforce completeness over every field of `GState V`.
+   - `poolAllocMaybe t oa` (resolving to owner `po`, returning `some b`): footprint is `{.pool t po, .val o' _ (OfRow b o'), .ix _ o' (OfRow b o'), .ary _ o' (OfRow b o'), .alloc}` (on refuse: `{.alloc}`). Because `DbInv.poolEmpty` guarantees `live t' o' = [] ∧ free t' o' = []` for every `OfRow b o'` before allocation, `V.allocAt` does not mutate any other `.pool t' o'` slot; the freshly zeroed `o'->free = NULL` immediately satisfies `PoolRep ... [] []`.
+   - `poolDelete t oa mb` (resolving to owner `po`): footprint is `{.pool t po}` alone.
+   - `poolReserve t oa n` (resolving to owner `po`): footprint is `{.pool t po, .alloc}`.
+
+### 10.4 Invariants (`AbsF`, `DbInv`, `GWf`) for rows of an owned pool
+
+- **`AbsF`**:
+  - `pool : ∀ t o, V.OwnerK s (V.poolOwn t) o → Tpool.PoolRep (V.pool t) V.structs m o.path (F t o) (s.live t o)`
+  - `pempty : ∀ t o, ¬ V.OwnerK s (V.poolOwn t) o → F t o = [] ∧ s.live t o = []`
+  - `freeN : ∀ t o, F t o = s.free t o`
+  - `nodup : ((List.finRange V.np).flatMap fun t => (V.ownersOf s (V.poolOwn t)).flatMap fun o => F t o ++ s.live t o).Nodup`
+- **`DbInv`**:
+  - `nodup : ((List.finRange V.np).flatMap fun t => (V.ownersOf db (V.poolOwn t)).flatMap fun o => db.free t o ++ db.live t o).Nodup`
+  - `poolEmpty : ∀ t o, ¬ V.OwnerK db (V.poolOwn t) o → db.live t o = [] ∧ db.free t o = []`
+  - `ixLive : ∀ k o b, b ∈ db.ix k o → b ∈ V.allLive db (V.elem k)`
+  - (`ixUniq`, `ixEmpty`, `aryEmpty`, `aryNoBlk`, `aryPos`, `aryLe` unchanged in shape, using the generalized `OwnerK` / `Owner`.)
+- **`GWf`**:
+  - `dbInv : DbInv V st.db`
+  - `ltNext : ∀ t o b, b ∈ st.db.free t o ∨ b ∈ st.db.live t o → b < st.next`
+
+Consequences derived directly from `DbInv` / `GWf`:
+- Rows are globally unique across **all** pools and **all** owners (`b ∈ db.live t o → b ∈ db.live t' o' → t = t' ∧ o = o'`), and every live row is disjoint from every free list across all `(t, o)`.
+- Every row of an owned pool `t` at owner `po` implies `V.OwnerK db (V.poolOwn t) po` (by `poolEmpty`), so no live or free row can exist inside a dead or non-existent owner.
+- Deleting row `b` from pool `t` at owner `po` requires `b ∈ db.live t po` specifically (not merely `b ∈ V.allLive db t`), preventing cross-owner pool corruption in C (`Partition_order_Delete(part2, order_from_part1)` is rejected by `poolDelete_pre`).
+
+### 10.5 Deleting a row that owns pools, indexes, or arrays
+
+When `poolDelete t oa (some b)` is called (resolving `oa` to `po`), AMCC's generated `<Pool>_Delete(po, b)` runs `Unxref(b)` (a no-op on unindexed rows) and pushes `b` onto `po-><pool>_free`; it does **not** free any heap blocks owned by `b` (neither `Tary` backing arrays nor free-list blocks of owned `Tpool`s), and subsequent `AllocMaybe` zeroes the entire row (including all embedded structs and inline arrays). Therefore `poolDelete_pre` requires, in addition to `isOwnerB V db (V.poolOwn t) po ∧ (db.live t po).contains b ∧ notInAnyIxB V db b`:
+
+1. **`ownedIxsEmptyB V db t b = true`**: every index owned by `b` — on `.row b`, on any `.inl (.blk b) a i`, or on any `.sub (.blk b) f fs` — is empty (`db.ix k o = []`).
+2. **`ownedTarysUnallocB V db t b = true`**: every `Tary` owned by `b` — on `.row b`, `.inl (.blk b) a i`, or `.sub (.blk b) f fs` — has no allocated backing block (`db.ablk c o = none`; callers call `aryRelease` first).
+3. **`ownedPoolsEmptyB V db t b = true`**: every `Tpool` owned by `b` — on `.row b`, `.inl (.blk b) a i`, or `.sub (.blk b) f fs` — has both `db.live t' o = []` and `db.free t' o = []`. This preserves `DbInv.poolEmpty`, ensures no live child row is orphaned, ensures no free-list block of a child pool is leaked in C, and keeps `poolDelete_fp` to the single slot `{.pool t po}`. (For any schema with only root pools, `ownedObjsOfRow V t b .root = []`, so `ownedPoolsEmptyB` simplifies trivially to `true`.)
+
+### 10.6 Which existing theorem statements change and why
+
+1. **`View.State` fields `live` and `free`**: type changes from `Fin np → List Nat` to `Fin np → Obj → List Nat` so each owner of a pool has its own live and free lists. In root-only schemas, `s.live t` becomes `s.live t (.glob V.g)` (equivalently `V.allLive s t`, which is definitionally `s.live t (.glob V.g)` when `V.poolOwn t = .root`), and `s.free t` becomes `s.free t (.glob V.g)`.
+2. **`Slot.pool`**: changes from `Slot.pool (t : Fin V.np)` to `Slot.pool (t : Fin V.np) (o : Obj)` so footprints distinguish different owners of the same row-owned pool.
+3. **`DbInv` and `GWf`**: `DbInv.nodup` flattens over `(t, o)` pairs, `DbInv.poolEmpty` is added, `DbInv.ixLive` uses `V.allLive`, and `GWf.ltNext` quantifies over `(t, o, b)`. Derived lemmas `DbInv.live_nodup`, `DbInv.free_nodup`, `DbInv.free_not_live`, `DbInv.live_apart`, `GWf.next_not_live`, `GWf.next_not_free` take or quantify over `o : Obj` (plus `V.allLive` variants).
+4. **Pool operations in `GStoreBase` and `GStore`**: `poolAllocMaybe_{pre,run,spec,fp,shim_callAt}`, `poolDelete_{pre,run,spec,fp,shim_callAt}`, and `poolReserve_{pre,run,spec,fp,shim_callAt}` take `oa : OwnArg` (and `GStore.{pre,runRaw,spec,fp}` parse `parseOwnArg (V.poolOwn t) vs` identically to `ary*` and `ix*`). For root pools (`V.poolOwn t = .root`), `GOp.args`, `GOp.res`, `VLang.Sig`, and the generated C shim signatures are **unchanged**; existing root-pool client proofs (such as `contrib/vlang/VLang/AmccStoreClient.lean`) keep their VLang programs intact and need only mechanical updates for `db.live t (.glob view.g)` and unpacking `oa = .root` in `Store.law`.
+5. **View-layer pool theorems (`Alloc.lean`, `Delete.lean`, `ExactAlloc.lean`, `Laws.lean`)**: core frame and exact-alloc lemmas (`alloc_frame`, `dealloc_frame`, `pool_allocAt`, `pool_deleteAt`, `pool_reserveAt`) take owner `po : Obj` and `V.OwnerK s (V.poolOwn t) po`; root-pool convenience theorems (`V.alloc`, `V.dealloc`, `pool_alloc`, `pool_delete`, `vex_alloc`, `vex_delete`) stay available for root pools (`V.poolOwn t = .root`).
+6. **`VSch.ZeroOk` and `VSch.NamesOk`**: `ZeroOk.root` generalizes to `ZeroOk.poolGlob` and adds zero-initialization checks for owned pools and `.sub` owners; `NamesOk` adds `poolOrdOk`, `freeR`, `freeInl`, `freeSub`, `subElem`, and per-owner `inlVRoot`/`subVRoot`/`subVRow`. Both remain decidable (`zeroOk_of (by decide)`, `namesOk_of (by decide)`), so generated `<Stem>View.lean` files keep the exact same `view_names` and `view_zero` proofs.
+
