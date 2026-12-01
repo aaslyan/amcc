@@ -221,6 +221,13 @@ structure NamesOk : Prop where
     (∀ k, g ∉ (V.ix k).on ∧ g ∉ (V.ix k).wn) ∧
     (∀ t', g ≠ Tpool.freeF (V.pool t') ∧ g ≠ Tpool.nextF (V.pool t')) ∧
     (∀ c w, (c, w) ∈ V.tarys → g ≠ Tary.nF c ∧ g ≠ Tary.mF c ∧ g ≠ Tary.eF c)
+  /-- Tracked `Smallstr` fields on pool `t` have distinct names, and none collides with another's count byte. -/
+  strPairDisj : ∀ t, ((V.strFlds t).map Prod.fst).Nodup ∧
+    ∀ f N f' N', (f, N) ∈ V.strFlds t → (f', N') ∈ V.strFlds t → f ≠ Smallstr.cntF f'
+  /-- Any index on pool `t` that reads a tracked `Smallstr` field `f` or its count byte `n_f`
+  must have `strKey = some f`. -/
+  strIxRn : ∀ t f N, (f, N) ∈ V.strFlds t → ∀ k, V.elem k = t →
+    (f ∈ (V.ix k).rn ∨ Smallstr.cntF f ∈ (V.ix k).rn) → (V.ix k).strKey = some f
 
 /-- `a` is an inline array of the root global or of a live row at root `r`. -/
 def InlAt (s : State V.np V.ni) (r : Root) (a : Ident) : Prop :=
@@ -723,7 +730,8 @@ private theorem split_last_of_ge2 {α : Type} : ∀ (fs : List α), fs.length �
       by rw [heq]; rfl⟩
 
 theorem leafB_cases {t : Fin V.np} {st : List PathStep} (h : V.LeafB t st = true) :
-    (∃ g, st = [.fld g] ∧ (∀ n, (g, n) ∉ V.inls t) ∧ [g] ∉ V.subs t) ∨
+    (∃ g, st = [.fld g] ∧ (∀ n, (g, n) ∉ V.inls t) ∧ [g] ∉ V.subs t ∧ (∀ N, (g, N) ∉ V.strFlds t)) ∨
+    (∃ f0 N i, (f0, N) ∈ V.strFlds t ∧ i < N + 1 ∧ st = [.fld f0, .idx i]) ∨
     (∃ a n i g, (a, n) ∈ V.inls t ∧ i < n ∧ st = [.fld a, .idx i, .fld g]) ∨
     (∃ p g, p ≠ [] ∧ p ∈ V.subs t ∧ (p ++ [g]) ∉ V.subs t ∧ st = (p ++ [g]).map PathStep.fld) := by
   unfold LeafB at h
@@ -731,11 +739,15 @@ theorem leafB_cases {t : Fin V.np} {st : List PathStep} (h : V.LeafB t st = true
   · next g =>
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq,
       List.contains_eq_mem, decide_eq_false_iff_not] at h
-    exact Or.inl ⟨g, rfl, fun n hn => h.1 _ hn rfl, h.2⟩
+    exact Or.inl ⟨g, rfl, fun n hn => h.1.1 _ hn rfl, h.1.2, fun N hN => h.2 _ hN rfl⟩
+  · next f0 i =>
+    simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨⟨f', N⟩, hN, rfl, hi⟩ := h
+    exact Or.inr (Or.inl ⟨f', N, i, hN, hi, rfl⟩)
   · next a i g =>
     simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
     obtain ⟨⟨a', n⟩, hn, rfl, hi⟩ := h
-    exact Or.inr (Or.inl ⟨a', n, i, g, hn, hi, rfl⟩)
+    exact Or.inr (Or.inr (Or.inl ⟨a', n, i, g, hn, hi, rfl⟩))
   · cases has : asFlds st with
     | none => rw [has] at h; cases h
     | some fs =>
@@ -747,7 +759,7 @@ theorem leafB_cases {t : Fin V.np} {st : List PathStep} (h : V.LeafB t st = true
           decide_eq_true_eq, decide_eq_false_iff_not] at h
         obtain ⟨p, g, hpne, hdl, hsp⟩ := split_last_of_ge2 fs hge
         rw [hdl] at h
-        refine Or.inr (Or.inr ⟨p, g, hpne, h.1, ?_, ?_⟩)
+        refine Or.inr (Or.inr (Or.inr ⟨p, g, hpne, h.1, ?_, ?_⟩))
         · rw [← hsp]; exact h.2
         · rw [← hsp]; exact asFlds_eq_some has
       · cases h
@@ -777,9 +789,11 @@ theorem leaf_eq (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → Obj →
     {t : Fin V.np} {b : Nat}
     (hb : b ∈ V.allLive s t) {st : List PathStep} (hst : V.LeafB t st = true) {x : Obj} {f : Ident}
     (hf : V.NotNest s x f) (hx : V.ObjOk s x)
+    (hns : x = .row b → ∀ N, (f, N) ∉ V.strFlds t)
     (ho : (fldPath x.path f).overlaps (pathApp (Tpool.rowP b) st) = true) :
     fldPath x.path f = pathApp (Tpool.rowP b) st := by
-  rcases V.leafB_cases hst with ⟨g, rfl, hgI, hgS⟩ | ⟨a, n, i, g, hn, hi, rfl⟩ | ⟨p, g, hpne, hpS, hpgS, rfl⟩
+  rcases V.leafB_cases hst with ⟨g, rfl, hgI, hgS, _⟩ | ⟨f0, N, i, hsf, _, rfl⟩ |
+      ⟨a, n, i, g, hn, hi, rfl⟩ | ⟨p, g, hpne, hpS, hpgS, rfl⟩
   · cases x with
     | row b' =>
       simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho ⊢
@@ -806,6 +820,32 @@ theorem leaf_eq (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → Obj →
         subst hf1
         have h1 := (hN.subPref.2 t (f1 :: fs1) hsub).2 [f1] (List.cons_ne_nil _ _) (by simp [List.isPrefixOf])
         exact absurd h1 hgS
+    | glob g' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps] at ho
+    | elem b' i' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
+  · have hsd := hN.strDisj t f0 N hsf f0 (Or.inl rfl)
+    cases x with
+    | row b' =>
+      simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
+      obtain ⟨rfl, rfl⟩ := ho
+      exact absurd hsf (hns rfl N)
+    | inl r a' i' =>
+      rcases hx.1 r a' i' rfl with ⟨rfl, -⟩ | ⟨t'', b'', hb'', rfl, n', hn'⟩
+      · simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps] at ho
+      · simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
+        obtain ⟨rfl, rfl, _⟩ := ho
+        exact absurd (V.inlAt_name (Or.inr ⟨t'', b'', hb'', rfl, n', hn'⟩)) hsd.1
+    | sub r f1 fs1 =>
+      rcases hx.2 r f1 fs1 rfl with ⟨rfl, -⟩ | ⟨t'', b'', hb'', rfl, hsub⟩
+      · simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps] at ho
+      · simp only [Obj.path, fldPath, pathApp, Tpool.rowP, List.nil_append, List.cons_append,
+          Path.overlaps, List.isPrefixOf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
+          Root.blk.injEq, PathStep.fld.injEq] at ho
+        obtain ⟨rfl, h2⟩ := ho
+        have hfalse : False := by
+          cases fs1 with
+          | nil => simp [List.isPrefixOf] at h2
+          | cons _ _ => simp [List.isPrefixOf] at h2
+        exact hfalse.elim
     | glob g' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps] at ho
     | elem b' i' => simp [Obj.path, fldPath, pathApp, Tpool.rowP, Path.overlaps, List.isPrefixOf] at ho
   · cases x with
@@ -1093,11 +1133,13 @@ theorem op_frameB (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
     rcases hwW with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, ⟨r, hr, rfl⟩, hf, rfl⟩ | hx
     · rw [← V.leaf_eq hN hA.nodup hA.pempty hb hzl (x := o)
         (V.notNest_of_name (hN.inlI k f (Or.inl hf)) (hN.subI k f (Or.inl hf)))
-        (V.owner_objOk hN ho) hov]
+        (V.owner_objOk hN ho)
+        (fun _ N hsf => (hN.strDisj t f N hsf f (Or.inl rfl)).2.2.2.1 k |>.1 hf) hov]
       exact (V.spec s k).repReadable hrep _ (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)
     · rw [← V.leaf_eq hN hA.nodup hA.pempty hb hzl (x := .row r)
         (V.notNest_of_name (hN.inlI k f (Or.inr (hN.wnrn k f hf))) (hN.subI k f (Or.inr (hN.wnrn k f hf))))
-        (V.objOk_row r) hov]
+        (V.objOk_row r)
+        (fun _ N hsf => (hN.strDisj t f N hsf f (Or.inl rfl)).2.2.2.1 k |>.2 hf) hov]
       by_cases hl' : r ∈ l
       · exact (V.spec s k).repReadable hrep _ (Or.inr ⟨rowP r, f,
           ((V.ix k).rows_tv _ _ _).mpr (List.mem_map_of_mem hl'), by rw [(V.ix k).rn_eq]; exact hN.wnrn k f hf, rfl⟩)

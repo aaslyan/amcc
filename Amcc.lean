@@ -12,10 +12,12 @@ import Amcc.View.NoAF
 import Amcc.View.ExactAlloc
 import Amcc.View.IxStr
 import Amcc.View.Footprint
+import Amcc.View.Str
 import Amcc.View.GStoreBase
 import Amcc.View.GStoreAry
 import Amcc.View.GStoreIx
 import Amcc.View.GStoreRsv
+import Amcc.View.GStoreStr
 import Amcc.View.GStore
 import Amcc.View.Start
 import Amcc.Codegen.CStart

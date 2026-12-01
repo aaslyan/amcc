@@ -20,6 +20,17 @@ def subPrefListB (ls : List (List Ident)) : Bool :=
   ls.all fun p =>
     !p.isEmpty && (List.range p.length).all fun i => ls.contains (p.take (i + 1))
 
+private def nodupIdB : List Ident → Bool
+  | [] => true
+  | x :: xs => !xs.contains x && nodupIdB xs
+
+private theorem nodupIdB_sound : ∀ {xs : List Ident}, nodupIdB xs = true → xs.Nodup
+  | [], _ => List.nodup_nil
+  | x :: xs, h => by
+    simp only [nodupIdB, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem,
+      decide_eq_false_iff_not] at h
+    exact List.nodup_cons.mpr ⟨h.1, nodupIdB_sound h.2⟩
+
 private theorem take_eq_of_isPrefixOf {α : Type} [DecidableEq α] :
     ∀ {q p : List α}, q.isPrefixOf p = true → q = p.take q.length ∧ q.length ≤ p.length
   | [], _, _ => ⟨rfl, Nat.zero_le _⟩
@@ -111,19 +122,24 @@ def namesOkB : Bool :=
     !V.inlNames.contains g && !V.subNames.contains g && !(V.rowVals t).contains g &&
     ks.all (fun k => !(V.ix k).on.contains g && !(V.ix k).wn.contains g) &&
     ts.all (fun t' => g != Tpool.freeF (V.pool t') && g != Tpool.nextF (V.pool t')) &&
-    V.tarys.all (fun cw => g != Tary.nF cw.1 && g != Tary.mF cw.1 && g != Tary.eF cw.1))))
+    V.tarys.all (fun cw => g != Tary.nF cw.1 && g != Tary.mF cw.1 && g != Tary.eF cw.1)))) &&
+  ts.all (fun t => nodupIdB ((V.strFlds t).map Prod.fst) &&
+    (V.strFlds t).all (fun fn => (V.strFlds t).all (fun fn' => fn.1 != Smallstr.cntF fn'.1))) &&
+  ts.all (fun t => (V.strFlds t).all (fun fn => ks.all (fun k =>
+    V.elem k != t || (!(V.ix k).rn.contains fn.1 && !(V.ix k).rn.contains (Smallstr.cntF fn.1)) ||
+    (V.ix k).strKey == some fn.1)))
 
 theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
   unfold namesOkB at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hord, hspR⟩, hspT⟩, hpD⟩, h1⟩, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩,
-    h6r⟩, h6rs⟩, h6rss⟩, h6⟩, h6s⟩, h6ss⟩, h7⟩, h7r⟩, h7i⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩, hstr⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hord, hspR⟩, hspT⟩, hpD⟩, h1⟩, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩,
+    h6r⟩, h6rs⟩, h6rss⟩, h6⟩, h6s⟩, h6ss⟩, h7⟩, h7r⟩, h7i⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩, hstr⟩, hstrP⟩, hstrIx⟩ := h
   simp only [List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.or_eq_true,
     beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     decide_eq_true_eq, List.mem_append] at hord hspT hpD h1 h1w h1o h2 h3 h4 h5 h6r h6rs h6rss h6 h6s h6ss
   simp only [List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.or_eq_true,
     beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
-    bne_iff_ne, ne_eq] at h7 h7r h7i h8 h9 h10 h11 hdist h12 h13 hstr
+    bne_iff_ne, ne_eq] at h7 h7r h7i h8 h9 h10 h11 hdist h12 h13 hstr hstrP hstrIx
   have hown : ∀ k, V.ownOkB k = true := h8
   refine
     { poolOrd := fun t pt hpt => by have := hord t; rw [hpt] at this; simpa using this
@@ -191,7 +207,14 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
       strDisj := fun t f N hsf g hg => by
         have h' := hstr t (f, N) hsf g (by rcases hg with rfl | rfl <;> simp)
         exact ⟨h'.1.1.1.1.1, h'.1.1.1.1.2, h'.1.1.1.2, h'.1.1.2, h'.1.2,
-          fun c w hcw => ⟨(h'.2 (c, w) hcw).1.1, (h'.2 (c, w) hcw).1.2, (h'.2 (c, w) hcw).2⟩⟩ }
+          fun c w hcw => ⟨(h'.2 (c, w) hcw).1.1, (h'.2 (c, w) hcw).1.2, (h'.2 (c, w) hcw).2⟩⟩
+      strPairDisj := fun t => ⟨nodupIdB_sound (hstrP t).1,
+        fun f N f' N' h1 h2 => (hstrP t).2 (f, N) h1 (f', N') h2⟩
+      strIxRn := fun t f N hsf k hek hrn => by
+        rcases hstrIx t (f, N) hsf k with (hne | ⟨h1, h2⟩) | hsk
+        · exact absurd hek hne
+        · exact absurd hrn (not_or.mpr ⟨h1, h2⟩)
+        · exact hsk }
   · rcases h1 k k' with e | h
     · exact absurd e hne
     · exact h f hf

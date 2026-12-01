@@ -403,6 +403,41 @@ end GStore
 
 /-! ## `VIx` instances for string-keyed `Thash` -/
 
+private theorem thashStr_rreadyStrWrite {c : FieldCtx} {key : Ident} {u : Bool}
+    (hv : (strG c key u).Valid) {m m' : Mem} {q : Path} {f : Ident} {N : Nat} {v' : Templates.Smallstr.Str}
+    (hsk : some key = some f) (hr : (strG c key u).Ready m q)
+    (hrep : Smallstr.Rep f N m' q v') (hpw : PWrites (Smallstr.Foot q f) m m') :
+    (strG c key u).Ready m' q := by
+  cases hsk
+  have hnd : [key, Smallstr.cntF key, (strG c key u).nx, (strG c key u).hv, (strG c key u).inl].Nodup :=
+    (List.nodup_append.mp hv).1
+  have hdisj : ∀ g, g ≠ key → g ≠ Smallstr.cntF key → (rdP m q g).isSome → rdP m' q g = rdP m q g :=
+    fun g h1 h2 hs => hpw.2 (fldPath q g) (fun w hw => by
+      rcases hw with rfl | rfl
+      · have hd : Disj [PathStep.fld key] [.fld g] := by
+          unfold Disj; simp [List.cons_prefix_cons, h1, h1.symm]
+        simpa [pathApp, fldPath] using overlaps_pathApp (P := q) (fs := []) hd
+      · have hd : Disj [PathStep.fld (Smallstr.cntF key)] [.fld g] := by
+          unfold Disj; simp [List.cons_prefix_cons, h2, h2.symm]
+        simpa [pathApp, fldPath] using overlaps_pathApp (P := q) (fs := []) hd) hs
+  have hnd1 : key ≠ (strG c key u).nx ∧ key ≠ (strG c key u).hv ∧ key ≠ (strG c key u).inl := by
+    have h1 := (List.nodup_cons.mp hnd).1
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h1
+    exact ⟨h1.2.1, h1.2.2.1, h1.2.2.2⟩
+  have hnd2 : Smallstr.cntF key ≠ (strG c key u).nx ∧ Smallstr.cntF key ≠ (strG c key u).hv ∧
+      Smallstr.cntF key ≠ (strG c key u).inl := by
+    have h2 := (List.nodup_cons.mp (List.nodup_cons.mp hnd).2).1
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h2
+    exact ⟨h2.1, h2.2.1, h2.2.2⟩
+  obtain ⟨bs, k, hA, hC, hI, _⟩ := hrep
+  have hsg : ThashStr.strGet key m' q = some (Templates.Smallstr.absRpascal bs k.toNat) :=
+    ThashStr.strGet_eq.mpr ⟨bs, k, hA, hC, by have := hI.size; have := hI.count; omega, rfl⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [hdisj _ hnd1.2.2.symm hnd2.2.2.symm (by rw [hr.1]; rfl)]; exact hr.1
+  · rw [hdisj _ hnd1.1.symm hnd2.1.symm hr.2.1]; exact hr.2.1
+  · rw [hdisj _ hnd1.2.1.symm hnd2.2.1.symm hr.2.2.1]; exact hr.2.2.1
+  · show (ThashStr.strGet key m' q).isSome; rw [hsg]; rfl
+
 /-- Unique string-keyed `Thash` (`ThashStr.strG c key true`). -/
 def thashStrV (c : FieldCtx) (key : Ident) (N : Nat) (p : Program) (hv : (strG c key).Valid)
     (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Thash.insertMaybeStrDef c key))
@@ -460,6 +495,7 @@ def thashStrV (c : FieldCtx) (key : Ident) (N : Nat) (p : Program) (hv : (strG c
   strKey := some key
   kOk_of _ _ _ h := by cases h
   rreadyWrite _ _ _ _ _ _ _ _ _ h := h.elim
+  rreadyStrWrite _ _ _ _ _ _ _ hsk hr hrep hpw := thashStr_rreadyStrWrite hv hsk hr hrep hpw
   room m o := match rdP m o (strG c key).bN with | some (.u32 nb) => nb.toNat | _ => 0
   roomZ := 0
   roomC := none
@@ -592,9 +628,10 @@ def thashStrNuV (c : FieldCtx) (key : Ident) (N : Nat) (p : Program) (hv : (strG
   rready_key _ _ _ _ _ h := h
   kOk _ _ _ := False
   kT := none
-  strKey := none
+  strKey := some key
   kOk_of _ _ _ h := by cases h
   rreadyWrite _ _ _ _ _ _ _ _ _ h := h.elim
+  rreadyStrWrite _ _ _ _ _ _ _ hsk hr hrep hpw := thashStr_rreadyStrWrite hv hsk hr hrep hpw
   room m o := match rdP m o (strG c key false).bN with | some (.u32 nb) => nb.toNat | _ => 0
   roomZ := 0
   roomC := none

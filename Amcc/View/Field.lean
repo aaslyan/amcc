@@ -162,7 +162,13 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       subst this; exact V.live_not_free hN.poolOrd hA.nodup hA.pempty ha hbF
   · subst hwW
     rw [← V.leaf_eq hN hA.nodup hA.pempty hb (V.flat_leaf ht z hz)
-      (V.notNest_val hN hA.nodup hA.pempty hy) (V.valAt_objOk hy) hov]
+      (V.notNest_val hN hA.nodup hA.pempty hy) (V.valAt_objOk hy)
+      (fun e N hsf => by
+        subst e
+        obtain ⟨t', hb', hrv⟩ := hy
+        have ht' : t' = _ := V.live_apart hN.poolOrd hA.nodup hA.pempty hb' hb
+        subst ht'
+        exact (hN.strDisj t' g N hsf g (Or.inl rfl)).2.2.1 hrv) hov]
     have := rdP_wrP_self (m := m) (q := y.path) (f := g) (by simpa [rdP] using hrd) v
     simp only [rdP] at this; rw [this]; rfl
   · by_cases e : y' = y ∧ g' = g

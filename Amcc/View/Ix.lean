@@ -4,6 +4,7 @@ import Amcc.Gen.XrefOhash
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.EmptyProof
 import Amcc.Gen.ThashRemove
+import Amcc.Gen.SmallstrProof
 import Amcc.View.NoAF
 
 /-!
@@ -110,6 +111,11 @@ structure VIx (p : Program) (c : FieldCtx) where
   kOk_of : ∀ f st v, kT = some (f, st) → RbtreeC.decKey st (some v) = some (natOfV v) → kOk f v (natOfV v)
   rreadyWrite : ∀ key key' m q f v n, f ∈ rn → f ∉ wn → kOk f v n → key' q = n → RReady key m q →
     (rdP m q f).isSome → RReady key' (wrP m q f v) q
+  /-- A row outside a string-keyed index stays ready when its `strKey` string field is updated
+  to any valid `Smallstr.Rep` (writing only `Smallstr.Foot q f`). Holds vacuously when `strKey = none`. -/
+  rreadyStrWrite : ∀ key m m' q f N v', strKey = some f →
+    RReady key m q → Smallstr.Rep f N m' q v' → PWrites (Smallstr.Foot q f) m m' →
+    RReady key m' q
   /-- How many rows the instance at an owner holds without growing (read from the owner's fields). -/
   room : Mem → Path → Nat
   roomZ : Nat
@@ -203,6 +209,7 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   kT := none
   kOk_of _ _ _ h := by cases h
   rreadyWrite _ _ _ _ _ _ _ _ _ h := h.elim
+  rreadyStrWrite _ _ _ _ _ _ _ h := by cases h
   room _ _ := 2 ^ 29
   roomZ := 2 ^ 29
   roomC := some (2 ^ 29)
@@ -318,6 +325,7 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
   kOk f v n := f = t.key ∧ decKey t.kt (some v) = some n
   kT := some (t.key, t.kt)
   kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyStrWrite _ _ _ _ _ _ _ h := by cases h
   rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
     obtain ⟨rfl, hd⟩ := hk
     obtain ⟨⟨nq, hnq⟩, hP, hQ, hI, -⟩ := hr
@@ -437,6 +445,7 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
   kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
   kT := some (t.key, t.kt)
   kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyStrWrite _ _ _ _ _ _ _ h := by cases h
   rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
     obtain ⟨rfl, hd⟩ := hk
     obtain ⟨h1, h2, h3, -⟩ := hr
@@ -578,6 +587,7 @@ def thashNuV (p : Program) (hv : (t.toGU false).Valid) (hkz : RbtreeC.decKey t.k
   kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
   kT := some (t.key, t.kt)
   kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyStrWrite _ _ _ _ _ _ _ h := by cases h
   rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
     obtain ⟨rfl, hd⟩ := hk
     obtain ⟨h1, h2, h3, -⟩ := hr
@@ -729,6 +739,7 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
   kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
   kT := some (t.key, t.kt)
   kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyStrWrite _ _ _ _ _ _ _ h := by cases h
   rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
     obtain ⟨rfl, hd⟩ := hk
     obtain ⟨h1, h2, -⟩ := hr
@@ -872,6 +883,7 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
   kOk f v n := f = t.key ∧ RbtreeC.decKey t.kt (some v) = some n
   kT := some (t.key, t.kt)
   kOk_of _ _ _ h hd := by cases h; exact ⟨rfl, hd⟩
+  rreadyStrWrite _ _ _ _ _ _ _ h := by cases h
   rreadyWrite key key' m q f v n hf hw hk hn hr hrd := by
     obtain ⟨rfl, hd⟩ := hk
     obtain ⟨h1, h2, -⟩ := hr

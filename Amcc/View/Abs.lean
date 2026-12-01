@@ -301,10 +301,13 @@ def asFlds : List PathStep → Option (List Ident)
   | .fld f :: rest => (asFlds rest).map (f :: ·)
   | .idx _ :: _ => none
 
-/-- A leaf of pool `t`'s rows: a top-level non-inline/non-sub field, a field of an inline element,
-or a field inside a declared embedded struct chain. -/
+/-- A leaf of pool `t`'s rows: a top-level non-inline/non-sub/non-str field, a byte of a
+tracked `Smallstr` field, a field of an inline element, or a field inside a declared
+embedded struct chain. -/
 def LeafB (t : Fin V.np) : List PathStep → Bool
-  | [.fld g] => !(V.inls t).any (fun a => a.1 == g) && !(V.subs t).contains [g]
+  | [.fld g] => !(V.inls t).any (fun a => a.1 == g) && !(V.subs t).contains [g] &&
+      !(V.strFlds t).any (fun x => x.1 == g)
+  | [.fld f, .idx i] => (V.strFlds t).any (fun x => x.1 == f && decide (i < x.2 + 1))
   | [.fld a, .idx i, .fld _] => (V.inls t).any (fun x => x.1 == a && decide (i < x.2))
   | st =>
     match asFlds st with

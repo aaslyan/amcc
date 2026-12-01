@@ -878,7 +878,8 @@ theorem pool_reserve_exact (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.Abs m s)
         · rw [ag _ hcl hov]; exact hcl
         · have heq : pathApp (rowP b) z.1 = fldPath po.path (Tpool.freeF (V.pool t)) :=
             (V.leaf_eq hN hAF.nodup hAF.pempty hb (V.flat_leaf hflat z hz')
-              (V.notNest_of_name (hN.freeInl t) (hN.freeSub t)) hpo_objOk hov).symm
+              (V.notNest_of_name (hN.freeInl t) (hN.freeSub t)) hpo_objOk
+              (fun _ N hsf => (hN.strDisj t' _ N hsf _ (Or.inl rfl)).2.2.2.2.1 t |>.1 rfl) hov).symm
           rw [heq]
           have hh := hpool'.head; simp only [rdP] at hh; rw [hh]; rfl
       nodup := hnd'

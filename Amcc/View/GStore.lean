@@ -1,4 +1,5 @@
 import Amcc.View.GStoreRsv
+import Amcc.View.GStoreStr
 
 /-!
 # Generic Store — Unified Multi-Operation Store (`Amcc.View.GStore`)
@@ -259,15 +260,16 @@ inductive IxCapCfg where
 
 /-- Pure metadata for one registered index `k : Fin V.ni` in `StoreCfg`. -/
 structure IxMeta where
-  insOp     : Ident := "Insert"
-  insHasRet : Bool  := false
-  cntField  : Ident
-  capSrc    : Option IxCapCfg := none
-  rsvKind   : Option IxRsvKind := none
-  hasFirst  : Bool  := false
-  hasNext   : Bool  := false
-  rbKeyTy   : Option ScalarTy := none
-  hashKeyTy : Option ScalarTy := none
+  insOp      : Ident := "Insert"
+  insHasRet  : Bool  := false
+  cntField   : Ident
+  capSrc     : Option IxCapCfg := none
+  rsvKind    : Option IxRsvKind := none
+  hasFirst   : Bool  := false
+  hasNext    : Bool  := false
+  rbKeyTy    : Option ScalarTy := none
+  hashKeyTy  : Option ScalarTy := none
+  hashStrKey : Option Ident := none
   deriving DecidableEq, Repr
 
 /-- Convenience `IxMeta` for a standard `Rbtree` index with context `t : RbtreeC.Tr`. -/
@@ -330,18 +332,33 @@ def IxMeta.thashNu (t : ThashC.Th) : IxMeta where
   rbKeyTy   := none
   hashKeyTy := none
 
-/-- Convenience `IxMeta` for a string-keyed chained `Thash` index (unique or non-unique)
+/-- Convenience `IxMeta` for a unique string-keyed chained `Thash` index
+with context `t : ThashC.G` and `rpascal` `Smallstr` key field `key`. -/
+def IxMeta.thashStr (t : ThashC.G) (key : Ident) : IxMeta where
+  insOp      := "InsertMaybe"
+  insHasRet  := true
+  cntField   := t.cnt
+  capSrc     := some (.field t.bN)
+  rsvKind    := some .thash
+  hasFirst   := false
+  hasNext    := false
+  rbKeyTy    := none
+  hashKeyTy  := none
+  hashStrKey := some key
+
+/-- Convenience `IxMeta` for a non-unique string-keyed chained `Thash` index
 with context `t : ThashC.G`. -/
-def IxMeta.thashStr (t : ThashC.G) : IxMeta where
-  insOp     := "InsertMaybe"
-  insHasRet := true
-  cntField  := t.cnt
-  capSrc    := some (.field t.bN)
-  rsvKind   := some .thash
-  hasFirst  := false
-  hasNext   := false
-  rbKeyTy   := none
-  hashKeyTy := none
+def IxMeta.thashStrNu (t : ThashC.G) : IxMeta where
+  insOp      := "InsertMaybe"
+  insHasRet  := true
+  cntField   := t.cnt
+  capSrc     := some (.field t.bN)
+  rsvKind    := some .thash
+  hasFirst   := false
+  hasNext    := false
+  rbKeyTy    := none
+  hashKeyTy  := none
+  hashStrKey := none
 
 /-- Convenience `IxMeta` for a `Bheap` index with context `t : BheapC.Bh`. -/
 def IxMeta.bheap (t : BheapC.Bh) : IxMeta where
@@ -363,6 +380,7 @@ structure StoreCfg {p : Program} (V : VSch p) where
   poolDelOk   : Fin V.np → Bool := V.flatB
   poolRsvOk   : Fin V.np → Bool := fun _ => false
   fields      : List (FTgt V.np × Ident × FieldTy V.np) := []
+  strFields   : List (Fin V.np × Ident × Nat) := []
   aryOk       : Fin V.tarys.length → Bool := fun _ => true
   aryFields   : List (Fin V.tarys.length × Ident × ScalarTy) := []
   ixMeta      : Fin V.ni → Option IxMeta := fun _ => none
@@ -372,18 +390,28 @@ def StoreCfg.getField {p : Program} {V : VSch p} (cfg : StoreCfg V) (i : Fin cfg
     FTgt V.np × Ident × FieldTy V.np :=
   cfg.fields.get i
 
+/-- Stable accessor for `cfg.strFields` (avoids `List.get`/`GetElem` normalization drift). -/
+def StoreCfg.getStrField {p : Program} {V : VSch p} (cfg : StoreCfg V) (i : Fin cfg.strFields.length) :
+    Fin V.np × Ident × Nat :=
+  cfg.strFields.get i
+
 /-- Stable accessor for `cfg.aryFields` (avoids `List.get`/`GetElem` normalization drift). -/
 def StoreCfg.getAryField {p : Program} {V : VSch p} (cfg : StoreCfg V) (i : Fin cfg.aryFields.length) :
     Fin V.tarys.length × Ident × ScalarTy :=
   cfg.aryFields.get i
 
-/-- Unified operation type for the generic store (all 25 operations). -/
+/-- Unified operation type for the generic store (all 31 operations). -/
 inductive GOp {p : Program} (V : VSch p) (cfg : StoreCfg V) where
   | poolAllocMaybe  (t : Fin V.np)
   | poolDelete      (t : Fin V.np)
   | poolReserve     (t : Fin V.np)
   | fieldGet        (i : Fin cfg.fields.length)
   | fieldSet        (i : Fin cfg.fields.length)
+  | strClear        (i : Fin cfg.strFields.length)
+  | strPush         (i : Fin cfg.strFields.length)
+  | strLen          (i : Fin cfg.strFields.length)
+  | strGetByte      (i : Fin cfg.strFields.length)
+  | strEq           (i : Fin cfg.strFields.length)
   | aryReserveMaybe (ai : Fin V.tarys.length)
   | aryAllocRoom    (ai : Fin V.tarys.length)
   | aryN            (ai : Fin V.tarys.length)
@@ -421,6 +449,11 @@ def GOp.args : GOp V cfg → List (GTy V.np)
   | .fieldSet i =>
     let (tgt, _, ft) := cfg.getField i
     ownArgTys tgt ++ [ft.toGTy]
+  | .strClear i         => [.h (cfg.getStrField i).1]
+  | .strPush i          => [.h (cfg.getStrField i).1, .int]
+  | .strLen i           => [.h (cfg.getStrField i).1]
+  | .strGetByte i       => [.h (cfg.getStrField i).1, .int]
+  | .strEq i            => [.h (cfg.getStrField i).1, .h (cfg.getStrField i).1]
   | .aryReserveMaybe ai => ownArgTys (taryOwn V ai) ++ [.int]
   | .aryAllocRoom ai    => ownArgTys (taryOwn V ai)
   | .aryN ai            => ownArgTys (taryOwn V ai)
@@ -442,7 +475,14 @@ def GOp.args : GOp V cfg → List (GTy V.np)
   | .rbFind k           => ownArgTys (V.own k) ++ [.int]
   | .rbFirstGe k        => ownArgTys (V.own k) ++ [.int]
   | .rbLastLt k         => ownArgTys (V.own k) ++ [.int]
-  | .hashFind k         => ownArgTys (V.own k) ++ [.int]
+  | .hashFind k =>
+    match cfg.ixMeta k with
+    | some im =>
+      match im.hashKeyTy, im.hashStrKey with
+      | some _, _ => ownArgTys (V.own k) ++ [.int]
+      | none, some _ => ownArgTys (V.own k) ++ [.h (V.elem k)]
+      | none, none => ownArgTys (V.own k) ++ [.int]
+    | none => ownArgTys (V.own k) ++ [.int]
   | .ixReserveMaybe k   => ownArgTys (V.own k) ++ [.int]
 
 /-- Declared result type of every operation. -/
@@ -452,6 +492,11 @@ def GOp.res : GOp V cfg → Option (GTy V.np)
   | .poolReserve _     => some .int
   | .fieldGet i        => some (cfg.getField i).2.2.toGTy
   | .fieldSet _        => none
+  | .strClear _        => none
+  | .strPush _         => none
+  | .strLen _          => some .int
+  | .strGetByte _      => some .int
+  | .strEq _           => some .bool
   | .aryReserveMaybe _ => some .bool
   | .aryAllocRoom _    => some .int
   | .aryN _            => some .int
@@ -481,6 +526,11 @@ def GOp.shimName : GOp V cfg → Ident
   | .poolReserve t      => poolReserveShimName V t
   | .fieldGet i         => let (tgt, f, _) := cfg.getField i; fieldGetShimName V tgt f
   | .fieldSet i         => let (tgt, f, _) := cfg.getField i; fieldSetShimName V tgt f
+  | .strClear i         => let (t, f, _) := cfg.getStrField i; strClearShimName V t f
+  | .strPush i          => let (t, f, _) := cfg.getStrField i; strPushShimName V t f
+  | .strLen i           => let (t, f, _) := cfg.getStrField i; strLenShimName V t f
+  | .strGetByte i       => let (t, f, _) := cfg.getStrField i; strGetByteShimName V t f
+  | .strEq i            => let (t, f, _) := cfg.getStrField i; strEqShimName V t f
   | .aryReserveMaybe ai => aryReserveMaybeShimName V ai
   | .aryAllocRoom ai    => aryAllocRoomShimName V ai
   | .aryN ai            => aryNShimName V ai
@@ -558,6 +608,21 @@ def GOp.shim? : GOp V cfg → Option FunDef
   | .fieldSet i =>
     let (tgt, f, ft) := cfg.getField i
     some (fieldSetShim V cfg.instTy tgt f ft)
+  | .strClear i =>
+    let (t, f, _) := cfg.getStrField i
+    some (strClearShim V cfg.instTy t f)
+  | .strPush i =>
+    let (t, f, _) := cfg.getStrField i
+    some (strPushShim V cfg.instTy t f)
+  | .strLen i =>
+    let (t, f, _) := cfg.getStrField i
+    some (strLenShim V cfg.instTy t f)
+  | .strGetByte i =>
+    let (t, f, _) := cfg.getStrField i
+    some (strGetByteShim V cfg.instTy t f)
+  | .strEq i =>
+    let (t, f, _) := cfg.getStrField i
+    some (strEqShim V cfg.instTy t f)
   | .aryReserveMaybe ai =>
     if cfg.aryOk ai then some (aryReserveMaybeShim V cfg.instTy ai) else none
   | .aryAllocRoom ai =>
@@ -622,7 +687,11 @@ def GOp.shim? : GOp V cfg → Option FunDef
     | none    => none
   | .hashFind k =>
     match cfg.ixMeta k with
-    | some im => im.hashKeyTy.map (hashFindShim V cfg.instTy k)
+    | some im =>
+      match im.hashKeyTy, im.hashStrKey with
+      | some kt, _   => some (hashFindShim V cfg.instTy k kt)
+      | none, some kf => some (hashFindStrShim V cfg.instTy k kf)
+      | none, none   => none
     | none    => none
   | .ixReserveMaybe k =>
     match cfg.ixMeta k with
@@ -636,6 +705,11 @@ def allOps : List (GOp V cfg) :=
   (List.finRange V.np).map .poolReserve ++
   (List.finRange cfg.fields.length).map .fieldGet ++
   (List.finRange cfg.fields.length).map .fieldSet ++
+  (List.finRange cfg.strFields.length).map .strClear ++
+  (List.finRange cfg.strFields.length).map .strPush ++
+  (List.finRange cfg.strFields.length).map .strLen ++
+  (List.finRange cfg.strFields.length).map .strGetByte ++
+  (List.finRange cfg.strFields.length).map .strEq ++
   (List.finRange V.tarys.length).map .aryReserveMaybe ++
   (List.finRange V.tarys.length).map .aryAllocRoom ++
   (List.finRange V.tarys.length).map .aryN ++
@@ -685,6 +759,21 @@ theorem shim?_name {op : GOp V cfg} {fd : FunDef} (h : op.shim? V cfg = some fd)
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     cases h; rfl
   | fieldSet i =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    cases h; rfl
+  | strClear i =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    cases h; rfl
+  | strPush i =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    cases h; rfl
+  | strLen i =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    cases h; rfl
+  | strGetByte i =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    cases h; rfl
+  | strEq i =>
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     cases h; rfl
   | aryReserveMaybe ai =>
@@ -789,8 +878,12 @@ theorem shim?_name {op : GOp V cfg} {fd : FunDef} (h : op.shim? V cfg = some fd)
     | some im =>
       simp only [hm] at h
       cases hk : im.hashKeyTy with
-      | none => simp [hk] at h
-      | some kt => simp only [hk, Option.map_some, Option.some.injEq] at h; subst h; rfl
+      | some kt => simp only [hk, Option.some.injEq] at h; subst h; rfl
+      | none =>
+        simp only [hk] at h
+        cases hs : im.hashStrKey with
+        | none => simp [hs] at h
+        | some kf => simp only [hs, Option.some.injEq] at h; subst h; rfl
   | ixReserveMaybe k =>
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     cases hm : cfg.ixMeta k with
@@ -822,6 +915,21 @@ theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
   | fieldSet i =>
     simp only [GOp.shim?] at hsh; cases hsh
     exact fieldSetShim_c17Ok V cfg.instTy _ _ _
+  | strClear i =>
+    simp only [GOp.shim?] at hsh; cases hsh
+    exact strClearShim_c17Ok V cfg.instTy _ _
+  | strPush i =>
+    simp only [GOp.shim?] at hsh; cases hsh
+    exact strPushShim_c17Ok V cfg.instTy _ _
+  | strLen i =>
+    simp only [GOp.shim?] at hsh; cases hsh
+    exact strLenShim_c17Ok V cfg.instTy _ _
+  | strGetByte i =>
+    simp only [GOp.shim?] at hsh; cases hsh
+    exact strGetByteShim_c17Ok V cfg.instTy _ _
+  | strEq i =>
+    simp only [GOp.shim?] at hsh; cases hsh
+    exact strEqShim_c17Ok V cfg.instTy _ _
   | aryReserveMaybe ai =>
     simp only [GOp.shim?] at hsh; split at hsh <;> cases hsh
     exact aryReserveMaybeShim_c17Ok V cfg.instTy ai
@@ -932,10 +1040,16 @@ theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
     | some im =>
       simp only [hm] at hsh
       cases hk : im.hashKeyTy with
-      | none => simp [hk] at hsh
       | some kt =>
-        simp only [hk, Option.map_some, Option.some.injEq] at hsh; subst hsh
+        simp only [hk, Option.some.injEq] at hsh; subst hsh
         exact hashFindShim_c17Ok V cfg.instTy k kt
+      | none =>
+        simp only [hk] at hsh
+        cases hs : im.hashStrKey with
+        | none => simp [hs] at hsh
+        | some kf =>
+          simp only [hs, Option.some.injEq] at hsh; subst hsh
+          exact hashFindStrShim_c17Ok V cfg.instTy k kf
   | ixReserveMaybe k =>
     simp only [GOp.shim?] at hsh
     cases hm : cfg.ixMeta k with
@@ -1001,6 +1115,40 @@ def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : B
       match gv.toFVal ft with
       | some fv => fieldSet_pre V tgt f ft db oa fv
       | none => false
+    | _ => false
+  | .strClear i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb] => match parseHandleVal t vb with | some mb => strClear_pre V t f db mb | none => false
+    | _ => false
+  | .strPush i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb, vc] =>
+      match parseHandleVal t vb, parseNatVal vc with
+      | some mb, some c => strPush_pre V t f db mb c
+      | _, _ => false
+    | _ => false
+  | .strLen i =>
+    let (t, _, _) := cfg.getStrField i
+    match vs with
+    | [vb] => match parseHandleVal t vb with | some mb => strLen_pre V t db mb | none => false
+    | _ => false
+  | .strGetByte i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb, vi] =>
+      match parseHandleVal t vb, parseNatVal vi with
+      | some mb, some idx => strGetByte_pre V t f db mb idx
+      | _, _ => false
+    | _ => false
+  | .strEq i =>
+    let (t, _, _) := cfg.getStrField i
+    match vs with
+    | [va, vb] =>
+      match parseHandleVal t va, parseHandleVal t vb with
+      | some ma, some mb => strEq_pre V t db ma mb
+      | _, _ => false
     | _ => false
   | .aryReserveMaybe ai =>
     cfg.aryOk ai &&
@@ -1142,13 +1290,18 @@ def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : B
   | .hashFind k =>
     match cfg.ixMeta k with
     | some im =>
-      match im.hashKeyTy with
-      | some kt =>
+      match im.hashKeyTy, im.hashStrKey with
+      | some kt, _ =>
         match parseOwnArg (V.own k) vs with
         | some (oa, [vk]) =>
           match parseNatVal vk with | some key => hashFind_pre V k kt db oa key | none => false
         | _ => false
-      | none => false
+      | none, some _ =>
+        match parseOwnArg (V.own k) vs with
+        | some (oa, [vk]) =>
+          match parseHandleVal (V.elem k) vk with | some mkey => hashFindStr_pre V k db oa mkey | none => false
+        | _ => false
+      | none, none => false
     | none => false
   | .ixReserveMaybe k =>
     match cfg.ixMeta k with
@@ -1197,6 +1350,46 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
       | some fv => (fieldSet_run V tgt f ft st oa fv, none)
       | none    => (st, none)
     | _ => (st, none)
+  | .strClear i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb] =>
+      match parseHandleVal t vb with
+      | some mb => (strClear_run V f st mb, none)
+      | none    => (st, none)
+    | _ => (st, none)
+  | .strPush i =>
+    let (t, f, N) := cfg.getStrField i
+    match vs with
+    | [vb, vc] =>
+      match parseHandleVal t vb, parseNatVal vc with
+      | some mb, some c => (strPush_run V f N st mb c, none)
+      | _, _            => (st, none)
+    | _ => (st, none)
+  | .strLen i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb] =>
+      match parseHandleVal t vb with
+      | some mb => (st, some (.int (Int.ofNat (strLen_run V f st mb))))
+      | none    => (st, some (.int 0))
+    | _ => (st, some (.int 0))
+  | .strGetByte i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb, vi] =>
+      match parseHandleVal t vb, parseNatVal vi with
+      | some mb, some idx => (st, some (.int (Int.ofNat (strGetByte_run V f st mb idx))))
+      | _, _              => (st, some (.int 0))
+    | _ => (st, some (.int 0))
+  | .strEq i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [va, vb] =>
+      match parseHandleVal t va, parseHandleVal t vb with
+      | some ma, some mb => (st, some (.bool (strEq_run V f st ma mb)))
+      | _, _             => (st, some (.bool false))
+    | _ => (st, some (.bool false))
   | .aryReserveMaybe ai =>
     match parseOwnArg (taryOwn V ai) vs with
     | some (oa, [vn]) =>
@@ -1306,12 +1499,24 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
       | none     => (st, some (.h (V.elem k) none))
     | _ => (st, some (.h (V.elem k) none))
   | .hashFind k =>
-    match parseOwnArg (V.own k) vs with
-    | some (oa, [vk]) =>
-      match parseNatVal vk with
-      | some key => (st, some (.h (V.elem k) (hashFind_run V k st oa key)))
-      | none     => (st, some (.h (V.elem k) none))
-    | _ => (st, some (.h (V.elem k) none))
+    match cfg.ixMeta k with
+    | some im =>
+      match im.hashKeyTy, im.hashStrKey with
+      | none, some kf =>
+        match parseOwnArg (V.own k) vs with
+        | some (oa, [vk]) =>
+          match parseHandleVal (V.elem k) vk with
+          | some mkey => (st, some (.h (V.elem k) (hashFindStr_run V k kf st oa mkey)))
+          | none      => (st, some (.h (V.elem k) none))
+        | _ => (st, some (.h (V.elem k) none))
+      | _, _ =>
+        match parseOwnArg (V.own k) vs with
+        | some (oa, [vk]) =>
+          match parseNatVal vk with
+          | some key => (st, some (.h (V.elem k) (hashFind_run V k st oa key)))
+          | none     => (st, some (.h (V.elem k) none))
+        | _ => (st, some (.h (V.elem k) none))
+    | none => (st, some (.h (V.elem k) none))
   | .ixReserveMaybe k =>
     match cfg.ixMeta k with
     | some im =>
@@ -1403,6 +1608,68 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
           | some fv =>
             simp only [runRaw, hfld, hp, hfv]
             exact fieldSet_run_gWf V tgt f ft hwf oa fv
+  | strClear i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [runRaw, hsf]
+    cases vs with
+    | nil => exact hwf
+    | cons vb tl =>
+      cases tl with
+      | cons _ _ => exact hwf
+      | nil => dsimp only; cases parseHandleVal t vb with | none => exact hwf | some mb => exact strClear_run_gWf V f hwf mb
+  | strPush i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [runRaw, hsf]
+    cases vs with
+    | nil => exact hwf
+    | cons vb tl =>
+      cases tl with
+      | nil => exact hwf
+      | cons vc tl2 =>
+        cases tl2 with
+        | cons _ _ => exact hwf
+        | nil =>
+          dsimp only
+          cases parseHandleVal t vb with
+          | none => exact hwf
+          | some mb => cases parseNatVal vc with | none => exact hwf | some c => exact strPush_run_gWf V f N hwf mb c
+  | strLen i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [runRaw, hsf]
+    cases vs with
+    | nil => exact hwf
+    | cons vb tl =>
+      cases tl with
+      | cons _ _ => exact hwf
+      | nil => dsimp only; cases parseHandleVal t vb <;> exact hwf
+  | strGetByte i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [runRaw, hsf]
+    cases vs with
+    | nil => exact hwf
+    | cons vb tl =>
+      cases tl with
+      | nil => exact hwf
+      | cons vi tl2 =>
+        cases tl2 with
+        | cons _ _ => exact hwf
+        | nil =>
+          dsimp only
+          cases parseHandleVal t vb <;> cases parseNatVal vi <;> exact hwf
+  | strEq i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [runRaw, hsf]
+    cases vs with
+    | nil => exact hwf
+    | cons va tl =>
+      cases tl with
+      | nil => exact hwf
+      | cons vb tl2 =>
+        cases tl2 with
+        | cons _ _ => exact hwf
+        | nil =>
+          dsimp only
+          cases parseHandleVal t va <;> cases parseHandleVal t vb <;> exact hwf
   | aryReserveMaybe ai =>
     simp only [pre, Bool.and_eq_true] at hpre
     cases hp : parseOwnArg (taryOwn V ai) vs with
@@ -1559,7 +1826,7 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
       cases tl with
       | cons _ _ => exact hwf
       | nil => dsimp only; cases parseHandleVal (V.elem k) vb <;> exact hwf
-  | rbFind k | rbFirstGe k | rbLastLt k | hashFind k =>
+  | rbFind k | rbFirstGe k | rbLastLt k =>
     simp only [runRaw]
     cases parseOwnArg (V.own k) vs with
     | none => exact hwf
@@ -1571,6 +1838,48 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
         cases tl with
         | cons _ _ => exact hwf
         | nil => dsimp only; cases parseNatVal vk <;> exact hwf
+  | hashFind k =>
+    simp only [runRaw]
+    cases cfg.ixMeta k with
+    | none => exact hwf
+    | some im =>
+      dsimp only
+      cases im.hashKeyTy with
+      | some _ =>
+        cases parseOwnArg (V.own k) vs with
+        | none => exact hwf
+        | some r =>
+          obtain ⟨oa, rest⟩ := r
+          cases rest with
+          | nil => exact hwf
+          | cons vk tl =>
+            cases tl with
+            | cons _ _ => exact hwf
+            | nil => dsimp only; cases parseNatVal vk <;> exact hwf
+      | none =>
+        cases im.hashStrKey with
+        | some _ =>
+          cases parseOwnArg (V.own k) vs with
+          | none => exact hwf
+          | some r =>
+            obtain ⟨oa, rest⟩ := r
+            cases rest with
+            | nil => exact hwf
+            | cons vk tl =>
+              cases tl with
+              | cons _ _ => exact hwf
+              | nil => dsimp only; cases parseHandleVal (V.elem k) vk <;> exact hwf
+        | none =>
+          cases parseOwnArg (V.own k) vs with
+          | none => exact hwf
+          | some r =>
+            obtain ⟨oa, rest⟩ := r
+            cases rest with
+            | nil => exact hwf
+            | cons vk tl =>
+              cases tl with
+              | cons _ _ => exact hwf
+              | nil => dsimp only; cases parseNatVal vk <;> exact hwf
   | ixReserveMaybe k =>
     simp only [pre] at hpre
     cases hm : cfg.ixMeta k with
@@ -1630,6 +1939,26 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
     let (tgt, f, ft) := cfg.getField i
     res = none ∧ ∃ oa gv fv, parseOwnArg tgt vs = some (oa, [gv]) ∧
       gv.toFVal ft = some fv ∧ fieldSet_spec V tgt f ft db db' oa fv
+  | .strClear i =>
+    let (t, f, _) := cfg.getStrField i
+    res = none ∧ ∃ vb mb, vs = [vb] ∧ parseHandleVal t vb = some mb ∧ strClear_spec V f db db' mb
+  | .strPush i =>
+    let (t, f, N) := cfg.getStrField i
+    res = none ∧ ∃ vb vc mb c, vs = [vb, vc] ∧ parseHandleVal t vb = some mb ∧
+      parseNatVal vc = some c ∧ strPush_spec V f N db db' mb c
+  | .strLen i =>
+    let (t, f, _) := cfg.getStrField i
+    ∃ vb mb len, vs = [vb] ∧ parseHandleVal t vb = some mb ∧
+      res = some (.int (Int.ofNat len)) ∧ strLen_spec V f db db' mb len
+  | .strGetByte i =>
+    let (t, f, _) := cfg.getStrField i
+    ∃ vb vi mb idx byte, vs = [vb, vi] ∧ parseHandleVal t vb = some mb ∧
+      parseNatVal vi = some idx ∧ res = some (.int (Int.ofNat byte)) ∧
+      strGetByte_spec V f db db' mb idx byte
+  | .strEq i =>
+    let (t, f, _) := cfg.getStrField i
+    ∃ va vb ma mb b, vs = [va, vb] ∧ parseHandleVal t va = some ma ∧
+      parseHandleVal t vb = some mb ∧ res = some (.bool b) ∧ strEq_spec V f db db' ma mb b
   | .aryReserveMaybe ai =>
     ∃ oa vn n b, parseOwnArg (taryOwn V ai) vs = some (oa, [vn]) ∧
       parseNatVal vn = some n ∧ res = some (.bool b) ∧ aryReserveMaybe_spec V ai db db' oa n b
@@ -1692,8 +2021,19 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
     ∃ oa vk key r, parseOwnArg (V.own k) vs = some (oa, [vk]) ∧
       parseNatVal vk = some key ∧ res = some (.h (V.elem k) r) ∧ rbLastLt_spec V k db db' oa key r
   | .hashFind k =>
-    ∃ oa vk key r, parseOwnArg (V.own k) vs = some (oa, [vk]) ∧
-      parseNatVal vk = some key ∧ res = some (.h (V.elem k) r) ∧ hashFind_spec V k db db' oa key r
+    match cfg.ixMeta k with
+    | some im =>
+      match im.hashKeyTy, im.hashStrKey with
+      | none, some kf =>
+        ∃ oa vk mkey r, parseOwnArg (V.own k) vs = some (oa, [vk]) ∧
+          parseHandleVal (V.elem k) vk = some mkey ∧ res = some (.h (V.elem k) r) ∧
+          hashFindStr_spec V k kf db db' oa mkey r
+      | _, _ =>
+        ∃ oa vk key r, parseOwnArg (V.own k) vs = some (oa, [vk]) ∧
+          parseNatVal vk = some key ∧ res = some (.h (V.elem k) r) ∧ hashFind_spec V k db db' oa key r
+    | none =>
+      ∃ oa vk key r, parseOwnArg (V.own k) vs = some (oa, [vk]) ∧
+        parseNatVal vk = some key ∧ res = some (.h (V.elem k) r) ∧ hashFind_spec V k db db' oa key r
   | .ixReserveMaybe k =>
     ∃ oa vn n b, parseOwnArg (V.own k) vs = some (oa, [vn]) ∧
       parseNatVal vn = some n ∧ res = some (.bool b) ∧ ixReserveMaybe_spec V k db db' oa n b
@@ -1790,6 +2130,101 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
             simp only [hp, hfv] at hpre
             simp only [runRaw, spec, hfld, hp, hfv]
             exact ⟨trivial, oa, gv, fv, rfl, hfv, fieldSet_spec_holds V tgt f ft s.1 oa fv hpre⟩
+  | strClear i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | cons _ _ => simp at hpre
+      | nil =>
+        cases hh : parseHandleVal t vb with
+        | none => simp [hh] at hpre
+        | some mb =>
+          simp only [hh] at hpre
+          simp only [runRaw, spec, hsf, hh]
+          exact ⟨trivial, vb, mb, rfl, hh, strClear_spec_holds V t f s.1 hpre⟩
+  | strPush i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | nil => simp at hpre
+      | cons vc tl2 =>
+        cases tl2 with
+        | cons _ _ => simp at hpre
+        | nil =>
+          cases hh : parseHandleVal t vb with
+          | none => simp [hh] at hpre
+          | some mb =>
+            cases hc : parseNatVal vc with
+            | none => simp [hh, hc] at hpre
+            | some c =>
+              simp only [hh, hc] at hpre
+              simp only [runRaw, spec, hsf, hh, hc]
+              exact ⟨trivial, vb, vc, mb, c, rfl, hh, hc, strPush_spec_holds V t f N s.1 hpre⟩
+  | strLen i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | cons _ _ => simp at hpre
+      | nil =>
+        cases hh : parseHandleVal t vb with
+        | none => simp [hh] at hpre
+        | some mb =>
+          simp only [hh] at hpre
+          simp only [runRaw, spec, hsf, hh]
+          exact ⟨vb, mb, strLen_run V f s.1 mb, rfl, hh, rfl, strLen_spec_holds V t f s.1 hpre⟩
+  | strGetByte i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | nil => simp at hpre
+      | cons vi tl2 =>
+        cases tl2 with
+        | cons _ _ => simp at hpre
+        | nil =>
+          cases hh : parseHandleVal t vb with
+          | none => simp [hh] at hpre
+          | some mb =>
+            cases hi : parseNatVal vi with
+            | none => simp [hh, hi] at hpre
+            | some idx =>
+              simp only [hh, hi] at hpre
+              simp only [runRaw, spec, hsf, hh, hi]
+              exact ⟨vb, vi, mb, idx, strGetByte_run V f s.1 mb idx, rfl, hh, hi, rfl,
+                strGetByte_spec_holds V t f s.1 hpre⟩
+  | strEq i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons va tl =>
+      cases tl with
+      | nil => simp at hpre
+      | cons vb tl2 =>
+        cases tl2 with
+        | cons _ _ => simp at hpre
+        | nil =>
+          cases hha : parseHandleVal t va with
+          | none => simp [hha] at hpre
+          | some ma =>
+            cases hhb : parseHandleVal t vb with
+            | none => simp [hha, hhb] at hpre
+            | some mb =>
+              simp only [hha, hhb] at hpre
+              simp only [runRaw, spec, hsf, hha, hhb]
+              exact ⟨va, vb, ma, mb, strEq_run V f s.1 ma mb, rfl, hha, hhb, rfl,
+                strEq_spec_holds V t f s.1 hpre⟩
   | aryReserveMaybe ai =>
     simp only [pre, Bool.and_eq_true] at hpre
     cases hp : parseOwnArg (taryOwn V ai) vs with
@@ -2135,7 +2570,6 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
     | some im =>
       simp only [hm] at hpre
       cases hkt : im.hashKeyTy with
-      | none => simp [hkt] at hpre
       | some kt =>
         simp only [hkt] at hpre
         cases hp : parseOwnArg (V.own k) vs with
@@ -2152,9 +2586,32 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
               | none => simp [hp, hk] at hpre
               | some key =>
                 simp only [hp, hk] at hpre
-                simp only [runRaw, spec, hp, hk]
+                simp only [runRaw, spec, hm, hkt, hp, hk]
                 exact ⟨oa, vk, key, hashFind_run V k s.1 oa key, rfl, hk, rfl,
                   hashFind_spec_holds V k kt s.1 hpre⟩
+      | none =>
+        simp only [hkt] at hpre
+        cases hsk : im.hashStrKey with
+        | none => simp [hsk] at hpre
+        | some kf =>
+          simp only [hsk] at hpre
+          cases hp : parseOwnArg (V.own k) vs with
+          | none => simp [hp] at hpre
+          | some r =>
+            obtain ⟨oa, rest⟩ := r
+            cases rest with
+            | nil => simp [hp] at hpre
+            | cons vk tl =>
+              cases tl with
+              | cons _ _ => simp [hp] at hpre
+              | nil =>
+                cases hk : parseHandleVal (V.elem k) vk with
+                | none => simp [hp, hk] at hpre
+                | some mkey =>
+                  simp only [hp, hk] at hpre
+                  simp only [runRaw, spec, hm, hkt, hsk, hp, hk]
+                  exact ⟨oa, vk, mkey, hashFindStr_run V k kf s.1 oa mkey, rfl, hk, rfl,
+                    hashFindStr_spec_holds V k kf s.1 hpre⟩
   | ixReserveMaybe k =>
     simp only [pre] at hpre
     cases hm : cfg.ixMeta k with
@@ -2203,6 +2660,16 @@ def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Pro
     match parseOwnArg tgt vs with
     | some (oa, [_]) => fieldSet_fp V tgt f oa
     | _ => fun _ => False
+  | .strClear i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb] => match parseHandleVal t vb with | some mb => strClear_fp V f mb | none => fun _ => False
+    | _ => fun _ => False
+  | .strPush i =>
+    let (t, f, _) := cfg.getStrField i
+    match vs with
+    | [vb, _] => match parseHandleVal t vb with | some mb => strPush_fp V f mb | none => fun _ => False
+    | _ => fun _ => False
   | .aryReserveMaybe ai =>
     match parseOwnArg (taryOwn V ai) vs with
     | some (oa, [_]) => aryReserveMaybe_fp V ai oa
@@ -2228,7 +2695,7 @@ def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Pro
     match parseOwnArg (V.own k) vs with
     | some (oa, [_]) => ixReserveMaybe_fp V k oa
     | _ => fun _ => False
-  | .fieldGet _ | .aryN _ | .aryGetField _ | .ixN _ | .ixCap _
+  | .fieldGet _ | .strLen _ | .strGetByte _ | .strEq _ | .aryN _ | .aryGetField _ | .ixN _ | .ixCap _
   | .ixFirst _ | .ixNext _ | .rbLast _ | .rbPrev _ | .rbFind _ | .rbFirstGe _ | .rbLastLt _ | .hashFind _ =>
     fun _ => False
 
@@ -2302,6 +2769,71 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
             cases gv.toFVal ft with
             | none => exact SameOutside.refl _ _
             | some fv => exact fieldSet_frame V tgt f ft s.1 oa fv
+    | strClear i =>
+      rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+      simp only [runRaw, fp, hsf]
+      cases vs with
+      | nil => exact SameOutside.refl _ _
+      | cons vb tl =>
+        cases tl with
+        | cons _ _ => exact SameOutside.refl _ _
+        | nil =>
+          dsimp only
+          cases parseHandleVal t vb with
+          | none => exact SameOutside.refl _ _
+          | some mb => exact strClear_frame V f s.1 mb
+    | strPush i =>
+      rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+      simp only [runRaw, fp, hsf]
+      cases vs with
+      | nil => exact SameOutside.refl _ _
+      | cons vb tl =>
+        cases tl with
+        | nil => exact SameOutside.refl _ _
+        | cons vc tl2 =>
+          cases tl2 with
+          | cons _ _ => exact SameOutside.refl _ _
+          | nil =>
+            dsimp only
+            cases parseHandleVal t vb with
+            | none => exact SameOutside.refl _ _
+            | some mb =>
+              cases parseNatVal vc with
+              | none => exact SameOutside.refl _ _
+              | some c => exact strPush_frame V f N s.1 mb c
+    | strLen i =>
+      rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+      simp only [runRaw, hsf]
+      cases vs with
+      | nil => exact SameOutside.refl _ _
+      | cons vb tl =>
+        cases tl with
+        | cons _ _ => exact SameOutside.refl _ _
+        | nil => dsimp only; cases parseHandleVal t vb <;> exact SameOutside.refl _ _
+    | strGetByte i =>
+      rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+      simp only [runRaw, hsf]
+      cases vs with
+      | nil => exact SameOutside.refl _ _
+      | cons vb tl =>
+        cases tl with
+        | nil => exact SameOutside.refl _ _
+        | cons vi tl2 =>
+          cases tl2 with
+          | cons _ _ => exact SameOutside.refl _ _
+          | nil => dsimp only; cases parseHandleVal t vb <;> cases parseNatVal vi <;> exact SameOutside.refl _ _
+    | strEq i =>
+      rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+      simp only [runRaw, hsf]
+      cases vs with
+      | nil => exact SameOutside.refl _ _
+      | cons va tl =>
+        cases tl with
+        | nil => exact SameOutside.refl _ _
+        | cons vb tl2 =>
+          cases tl2 with
+          | cons _ _ => exact SameOutside.refl _ _
+          | nil => dsimp only; cases parseHandleVal t va <;> cases parseHandleVal t vb <;> exact SameOutside.refl _ _
     | aryReserveMaybe ai =>
       simp only [runRaw, fp]
       cases parseOwnArg (taryOwn V ai) vs with
@@ -2424,7 +2956,7 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
         cases tl with
         | cons _ _ => exact SameOutside.refl _ _
         | nil => dsimp only; cases parseHandleVal (V.elem k) vb <;> exact SameOutside.refl _ _
-    | rbFind k | rbFirstGe k | rbLastLt k | hashFind k =>
+    | rbFind k | rbFirstGe k | rbLastLt k =>
       simp only [runRaw]
       cases parseOwnArg (V.own k) vs with
       | none => exact SameOutside.refl _ _
@@ -2436,6 +2968,48 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
           cases tl with
           | cons _ _ => exact SameOutside.refl _ _
           | nil => dsimp only; cases parseNatVal vk <;> exact SameOutside.refl _ _
+    | hashFind k =>
+      simp only [runRaw]
+      cases cfg.ixMeta k with
+      | none => exact SameOutside.refl _ _
+      | some im =>
+        dsimp only
+        cases im.hashKeyTy with
+        | some _ =>
+          cases parseOwnArg (V.own k) vs with
+          | none => exact SameOutside.refl _ _
+          | some r =>
+            obtain ⟨oa, rest⟩ := r
+            cases rest with
+            | nil => exact SameOutside.refl _ _
+            | cons vk tl =>
+              cases tl with
+              | cons _ _ => exact SameOutside.refl _ _
+              | nil => dsimp only; cases parseNatVal vk <;> exact SameOutside.refl _ _
+        | none =>
+          cases im.hashStrKey with
+          | some _ =>
+            cases parseOwnArg (V.own k) vs with
+            | none => exact SameOutside.refl _ _
+            | some r =>
+              obtain ⟨oa, rest⟩ := r
+              cases rest with
+              | nil => exact SameOutside.refl _ _
+              | cons vk tl =>
+                cases tl with
+                | cons _ _ => exact SameOutside.refl _ _
+                | nil => dsimp only; cases parseHandleVal (V.elem k) vk <;> exact SameOutside.refl _ _
+          | none =>
+            cases parseOwnArg (V.own k) vs with
+            | none => exact SameOutside.refl _ _
+            | some r =>
+              obtain ⟨oa, rest⟩ := r
+              cases rest with
+              | nil => exact SameOutside.refl _ _
+              | cons vk tl =>
+                cases tl with
+                | cons _ _ => exact SameOutside.refl _ _
+                | nil => dsimp only; cases parseNatVal vk <;> exact SameOutside.refl _ _
     | ixReserveMaybe k =>
       simp only [runRaw, fp]
       cases cfg.ixMeta k with
@@ -2569,6 +3143,7 @@ structure IxProof (k : Fin V.ni) (im : IxMeta) where
   next?        : im.hasNext = true → Σ' (hn : HasNext V k), hn.dNext + 1 ≤ storeK V
   rbtree?      : ∀ kt, im.rbKeyTy = some kt → Σ' (rb : IsRbtree V k), rb.t.kt = kt
   hash?        : ∀ kt, im.hashKeyTy = some kt → Σ' (hh : HasHashFind V k), hh.kt = kt
+  hashStr?     : ∀ kf, im.hashStrKey = some kf → HasHashFindStr V k kf
   rsv?         : ∀ rk, im.rsvKind = some rk → HasIxReserve V k rk
 
 /-- Per-schema proof bundle connecting `storeProg V cfg` to `V.Abs`. -/
@@ -2585,6 +3160,9 @@ structure StoreProofs where
     Tpool.NextIn (V.pool t) V.structs ∧
     Tpool.ZOk (V.pool t) V.structs p ∧
     lookupFun p ((V.pool t).fn "Reserve") = .ok (Tpool.reserveDef (V.pool t))
+  str       : ∀ i : Fin cfg.strFields.length,
+    let (t, f, N) := cfg.getStrField i
+    StrProof V t f N
   ary       : ∀ ai, cfg.aryOk ai = true → AryProof V ai
   ix        : ∀ k im, cfg.ixMeta k = some im → IxProof V k im
 
@@ -2618,6 +3196,7 @@ def ixProof_rbtree {k : Fin V.ni} (hN : V.NamesOk) (rb : IsRbtree V k)
     simp only [IxMeta.rbtree, Option.some.injEq] at hkt
     exact ⟨rb, hkt⟩
   hash? _ hkt := by simp [IxMeta.rbtree] at hkt
+  hashStr? _ h := by simp [IxMeta.rbtree] at h
   rsv? _ hr := by simp [IxMeta.rbtree] at hr
 
 /-- Build `IxProof` for any `Llist` index with metadata `IxMeta.llist c`. -/
@@ -2656,6 +3235,7 @@ def ixProof_llist {k : Fin V.ni} {c : FieldCtx} (hN : V.NamesOk) (hc : V.ixc k =
     next? _ := ⟨hasNext_llist V hN hR hlkN', Nat.le_trans (by decide : 0 + 1 ≤ 5) (storeK_ge_5 V)⟩
     rbtree? _ hkt := by simp [IxMeta.llist] at hkt
     hash? _ hkt := by simp [IxMeta.llist] at hkt
+    hashStr? _ h := by simp [IxMeta.llist] at h
     rsv? _ hr := by simp [IxMeta.llist] at hr }
 
 /-- Build `IxProof` for any `Ohash` index with metadata `IxMeta.ohash t`. -/
@@ -2707,6 +3287,7 @@ def ixProof_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k 
     hash? kt hkt := by
       simp only [IxMeta.ohash, Option.some.injEq] at hkt
       exact ⟨hasHashFind_ohash V hN hc hR hkv hkf hkn (kt_ne_bool_of_hkz hkz) ops.hcnt hlkF hlkH, hkt⟩
+    hashStr? _ h := by simp [IxMeta.ohash] at h
     rsv? rk hrk := by
       simp only [IxMeta.ohash, Option.some.injEq] at hrk
       subst hrk
@@ -2770,6 +3351,7 @@ def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k 
     hash? kt hkt := by
       simp only [IxMeta.thash, Option.some.injEq] at hkt
       exact ⟨hasHashFind_thash V hN hc hR hkv hkf hkn (kt_ne_bool_of_hkz hkz) ops.hcnt hlkF hlkH, hkt⟩
+    hashStr? _ h := by simp [IxMeta.thash] at h
     rsv? rk hrk := by
       simp only [IxMeta.thash, Option.some.injEq] at hrk
       subst hrk
@@ -2831,6 +3413,7 @@ def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc 
     next? h := by cases h
     rbtree? _ h := by simp [IxMeta.thashNu] at h
     hash? _ h := by simp [IxMeta.thashNu] at h
+    hashStr? _ h := by simp [IxMeta.thashNu] at h
     rsv? rk hrk := by
       simp only [IxMeta.thashNu, Option.some.injEq] at hrk
       subst hrk
@@ -2846,7 +3429,7 @@ def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc 
       exact .thash (t.toGU false) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any unique string-keyed chained `Thash` index with metadata
-`IxMeta.thashStr (ThashStr.strG c key)`. -/
+`IxMeta.thashStr (ThashStr.strG c key) key`. -/
 def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hN : V.NamesOk) (hc : V.ixc k = c)
     (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
@@ -2860,7 +3443,7 @@ def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hlkF : lookupFun p (c.fn "Find") = .ok (Thash.findStrDef c key))
     (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
     (hix : V.ix k = hc ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD) :
-    IxProof V k (IxMeta.thashStr (ThashStr.strG c key)) :=
+    IxProof V k (IxMeta.thashStr (ThashStr.strG c key) key) :=
   let ops := ixOps_thashStr V hN hc hv hsf hlkI hlkH hlkE hlkR hlkA hlkF hlkD hix
   have hR : ∀ key' m o v, ((V.ix k).S key').Rep m o ((V.ix k).tv key' v) → (ThashStr.strG c key).Rep m o v := by
     intro key' m o v hr
@@ -2892,6 +3475,10 @@ def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     next? h := by cases h
     rbtree? _ h := by simp [IxMeta.thashStr] at h
     hash? _ h := by simp [IxMeta.thashStr] at h
+    hashStr? kf hkf := by
+      simp only [IxMeta.thashStr, Option.some.injEq] at hkf
+      subst hkf
+      exact hasHashFindStr_of_thashStr V hN hc hv hsf hlkI hlkH hlkE hlkR hlkA hlkF hlkD hix
     rsv? rk hrk := by
       simp only [IxMeta.thashStr, Option.some.injEq] at hrk
       subst hrk
@@ -2907,7 +3494,7 @@ def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
       exact .thash (ThashStr.strG c key) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any non-unique string-keyed chained `Thash` index with metadata
-`IxMeta.thashStr (ThashStr.strG c key false)`. -/
+`IxMeta.thashStrNu (ThashStr.strG c key false)`. -/
 def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hN : V.NamesOk) (hc : V.ixc k = c)
     (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
@@ -2918,7 +3505,7 @@ def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
     (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
     (hix : V.ix k = hc ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD) :
-    IxProof V k (IxMeta.thashStr (ThashStr.strG c key false)) :=
+    IxProof V k (IxMeta.thashStrNu (ThashStr.strG c key false)) :=
   let ops := ixOps_thashStrNu V hN hc hv hlkI hlkH hlkR hlkA hlkD hix
   have hR : ∀ key' m o v, ((V.ix k).S key').Rep m o ((V.ix k).tv key' v) → (ThashStr.strG c key false).Rep m o v := by
     intro key' m o v hr
@@ -2939,19 +3526,20 @@ def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     hinsOp := rfl
     hinsRet := rfl
     hcntF := rfl
-    capConst _ h := by simp [IxMeta.thashStr] at h
+    capConst _ h := by simp [IxMeta.thashStrNu] at h
     capField f hf key' m o v hr := by
-      simp only [IxMeta.thashStr, Option.some.injEq, IxCapCfg.field.injEq] at hf
+      simp only [IxMeta.thashStrNu, Option.some.injEq, IxCapCfg.field.injEq] at hf
       subst hf
       obtain ⟨nb, _, hbN, -⟩ := hR key' m o v hr
       rw [hroom, hbN]; simp only [UInt32.ofNat_toNat]
-    capHalfField _ h := by simp [IxMeta.thashStr] at h
+    capHalfField _ h := by simp [IxMeta.thashStrNu] at h
     first? h := by cases h
     next? h := by cases h
-    rbtree? _ h := by simp [IxMeta.thashStr] at h
-    hash? _ h := by simp [IxMeta.thashStr] at h
+    rbtree? _ h := by simp [IxMeta.thashStrNu] at h
+    hash? _ h := by simp [IxMeta.thashStrNu] at h
+    hashStr? _ h := by simp [IxMeta.thashStrNu] at h
     rsv? rk hrk := by
-      simp only [IxMeta.thashStr, Option.some.injEq] at hrk
+      simp only [IxMeta.thashStrNu, Option.some.injEq] at hrk
       subst hrk
       have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
           ix0 = e ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD →
@@ -2997,6 +3585,7 @@ def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k 
     next? h := by cases h
     rbtree? _ h := by simp [IxMeta.bheap] at h
     hash? _ h := by simp [IxMeta.bheap] at h
+    hashStr? _ h := by simp [IxMeta.bheap] at h
     rsv? rk hrk := by
       simp only [IxMeta.bheap, Option.some.injEq] at hrk
       subst hrk
@@ -3169,6 +3758,141 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
               (instV := instV) (d + storeK V)
             simp only [runRaw, hfld, hp, hfv, hAbi, Option.map_none, GOp.res, gResOk]
             exact ⟨m', hc, hA', trivial⟩
+  | strClear i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | cons _ _ => simp at hpre
+      | nil =>
+        cases hh : parseHandleVal t vb with
+        | none => simp [hh] at hpre
+        | some mb =>
+          simp only [hh] at hpre
+          have hsp : StrProof V t f N := by have h0 := pr.str i; rw [hsf] at h0; exact h0
+          have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .strClear i) (by simp [GOp.shim?, hsf]; rfl)
+          simp only [GOp.shimName, hsf] at hlkS ⊢
+          obtain ⟨m', hc, hA'⟩ := strClear_shim_callAt V hsp hE0 pr.hN hA hlkS hpre
+            (instV := instV) (d + (storeK V - 1))
+          rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+          simp only [runRaw, hsf, hh, List.map_cons, List.map_nil, parseHandleVal_toAbi hh,
+            Option.map_none, GOp.res, gResOk]
+          exact ⟨m', hc, hA', trivial⟩
+  | strPush i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | nil => simp at hpre
+      | cons vc tl2 =>
+        cases tl2 with
+        | cons _ _ => simp at hpre
+        | nil =>
+          cases hh : parseHandleVal t vb with
+          | none => simp [hh] at hpre
+          | some mb =>
+            cases hc0 : parseNatVal vc with
+            | none => simp [hh, hc0] at hpre
+            | some c =>
+              simp only [hh, hc0] at hpre
+              have hsp : StrProof V t f N := by have h0 := pr.str i; rw [hsf] at h0; exact h0
+              have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .strPush i) (by simp [GOp.shim?, hsf]; rfl)
+              simp only [GOp.shimName, hsf] at hlkS ⊢
+              obtain ⟨m', hc, hA'⟩ := strPush_shim_callAt V hsp hE0 pr.hN hA hlkS hpre
+                (instV := instV) (d + (storeK V - 1))
+              rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+              simp only [runRaw, hsf, hh, hc0, List.map_cons, List.map_nil, parseHandleVal_toAbi hh,
+                parseNatVal_toAbi hc0, Option.map_none, GOp.res, gResOk]
+              exact ⟨m', hc, hA', trivial⟩
+  | strLen i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | cons _ _ => simp at hpre
+      | nil =>
+        cases hh : parseHandleVal t vb with
+        | none => simp [hh] at hpre
+        | some mb =>
+          simp only [hh] at hpre
+          have hsp : StrProof V t f N := by have h0 := pr.str i; rw [hsf] at h0; exact h0
+          have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .strLen i) (by simp [GOp.shim?, hsf]; rfl)
+          simp only [GOp.shimName, hsf] at hlkS ⊢
+          have hc := strLen_shim_callAt V hsp hA hlkS hpre (instV := instV) (d + storeK V)
+          have hlt64 : strLen_run V f s.1 mb < 2 ^ 64 := by
+            cases mb with
+            | none => simp [strLen_pre] at hpre
+            | some b =>
+              simp only [strLen_pre, List.contains_eq_mem, decide_eq_true_eq] at hpre
+              have ⟨_, hle⟩ := str_cnt_read hA.1 hpre hsp.hsf
+              simp only [strLen_run]; have := hsp.hN256; omega
+          simp only [List.map_cons, List.map_nil, parseHandleVal_toAbi hh]
+          simp only [runRaw, hsf, hh, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+          exact ⟨m, hc, hA, rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
+  | strGetByte i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons vb tl =>
+      cases tl with
+      | nil => simp at hpre
+      | cons vi tl2 =>
+        cases tl2 with
+        | cons _ _ => simp at hpre
+        | nil =>
+          cases hh : parseHandleVal t vb with
+          | none => simp [hh] at hpre
+          | some mb =>
+            cases hi : parseNatVal vi with
+            | none => simp [hh, hi] at hpre
+            | some idx =>
+              simp only [hh, hi] at hpre
+              have hsp : StrProof V t f N := by have h0 := pr.str i; rw [hsf] at h0; exact h0
+              have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .strGetByte i) (by simp [GOp.shim?, hsf]; rfl)
+              simp only [GOp.shimName, hsf] at hlkS ⊢
+              have hc := strGetByte_shim_callAt V hsp hA hlkS hpre (instV := instV) (d + storeK V)
+              have hlt64 : strGetByte_run V f s.1 mb idx < 2 ^ 64 := by
+                cases mb with
+                | none => simp [strGetByte_run]
+                | some b =>
+                  simp only [strGetByte_run]
+                  have := ((s.1.db.sval (.row b) f).getD idx 0).toNat_lt; omega
+              simp only [List.map_cons, List.map_nil, parseHandleVal_toAbi hh, parseNatVal_toAbi hi]
+              simp only [runRaw, hsf, hh, hi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+              exact ⟨m, hc, hA, rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
+  | strEq i =>
+    rcases hsf : cfg.getStrField i with ⟨t, f, N⟩
+    simp only [pre, hsf] at hpre
+    cases vs with
+    | nil => simp at hpre
+    | cons va tl =>
+      cases tl with
+      | nil => simp at hpre
+      | cons vb tl2 =>
+        cases tl2 with
+        | cons _ _ => simp at hpre
+        | nil =>
+          cases hha : parseHandleVal t va with
+          | none => simp [hha] at hpre
+          | some ma =>
+            cases hhb : parseHandleVal t vb with
+            | none => simp [hha, hhb] at hpre
+            | some mb =>
+              simp only [hha, hhb] at hpre
+              have hsp : StrProof V t f N := by have h0 := pr.str i; rw [hsf] at h0; exact h0
+              have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .strEq i) (by simp [GOp.shim?, hsf]; rfl)
+              simp only [GOp.shimName, hsf] at hlkS ⊢
+              have hc := strEq_shim_callAt V hsp hA hlkS hpre (instV := instV) (d + storeK V)
+              simp only [List.map_cons, List.map_nil, parseHandleVal_toAbi hha, parseHandleVal_toAbi hhb]
+              simp only [runRaw, hsf, hha, hhb, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+              exact ⟨m, hc, hA, rfl, trivial⟩
   | aryReserveMaybe ai =>
     simp only [pre, Bool.and_eq_true] at hpre
     obtain ⟨hok, hpre1⟩ := hpre
@@ -3748,7 +4472,6 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
     | some im =>
       simp only [hm] at hpre
       cases hkt : im.hashKeyTy with
-      | none => simp [hkt] at hpre
       | some kt =>
         simp only [hkt] at hpre
         cases hp : parseOwnArg (V.own k) vs with
@@ -3776,8 +4499,40 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
                 have hc := hashFind_shim_callAt V hh hE0 hA ip.hgl hlkS hpre
                   (instV := instV) (d + (storeK V - 2))
                 rw [show d + (storeK V - 2) + 2 = d + storeK V by omega] at hc
-                simp only [runRaw, hp, hk, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+                simp only [runRaw, hm, hkt, hp, hk, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
                 exact ⟨m, hc, hA, rfl, trivial⟩
+      | none =>
+        simp only [hkt] at hpre
+        cases hsk : im.hashStrKey with
+        | none => simp [hsk] at hpre
+        | some kf =>
+          simp only [hsk] at hpre
+          cases hp : parseOwnArg (V.own k) vs with
+          | none => simp [hp] at hpre
+          | some r =>
+            obtain ⟨oa, rest⟩ := r
+            cases rest with
+            | nil => simp [hp] at hpre
+            | cons vk tl =>
+              cases tl with
+              | cons _ _ => simp [hp] at hpre
+              | nil =>
+                cases hk : parseHandleVal (V.elem k) vk with
+                | none => simp [hp, hk] at hpre
+                | some mkey =>
+                  simp only [hp, hk] at hpre
+                  have hvk := parseHandleVal_toAbi hk
+                  have hAbi := parseOwnArg_toAbi V hp
+                  simp only [List.map_cons, List.map_nil, hvk] at hAbi
+                  have ip := pr.ix k im hm
+                  have hh := ip.hashStr? kf hsk
+                  have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .hashFind k)
+                    (by simp [GOp.shim?, hm, hkt, hsk]; rfl)
+                  have hc := hashFindStr_shim_callAt V hh hE0 hA ip.hgl hlkS hpre
+                    (instV := instV) (d + (storeK V - 2))
+                  rw [show d + (storeK V - 2) + 2 = d + storeK V by omega] at hc
+                  simp only [runRaw, hm, hkt, hsk, hp, hk, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+                  exact ⟨m, hc, hA, rfl, trivial⟩
   | ixReserveMaybe k =>
     simp only [pre] at hpre
     cases hm : cfg.ixMeta k with

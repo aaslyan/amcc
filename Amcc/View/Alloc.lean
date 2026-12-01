@@ -921,6 +921,7 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
       · have heq : pathApp (rowP b') zz.1 = fldPath po.path (freeF (V.pool t)) :=
           (V.leaf_eq hN hA.nodup hA.pempty hb0 (V.flat_leaf ht' zz hzz)
             (V.notNest_of_name (hN.freeInl t) (hN.freeSub t)) hpo_objOk
+            (fun _ N hsf => (hN.strDisj t' _ N hsf _ (Or.inl rfl)).2.2.2.2.1 t |>.1 rfl)
             (by rw [overlaps_symm]; exact hov)).symm
         rw [heq]
         have hh := hr'.head; simp only [rdP] at hh; rw [hh]; rfl

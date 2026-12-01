@@ -458,7 +458,13 @@ theorem ary_op (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np
   · -- the clearable rows
     rcases hW w0 hw0 with ⟨f, hf, rfl⟩ | ⟨b0, hb0, rfl⟩
     · rw [← V.leaf_eq hN hA.nodup hA.pempty hb (V.flat_leaf ht z hz) (x := o)
-        (V.notNest_of_name (tnN f hf).2.1 (tnN f hf).2.2) (V.taryOwner_objOk hN hcw ho) hov]
+        (V.notNest_of_name (tnN f hf).2.1 (tnN f hf).2.2) (V.taryOwner_objOk hN hcw ho)
+        (fun _ N hsf => by
+          have h := (hN.strDisj t f N hsf f (Or.inl rfl)).2.2.2.2.2 c w hcw
+          rcases hf with rfl | rfl | rfl
+          · exact h.2.2 rfl
+          · exact h.1 rfl
+          · exact h.2.1 rfl) hov]
       exact onrd f hf
     · exfalso
       obtain ⟨g, rest, hg⟩ := Delete.Zw_head V.structs (V.pool t).elem z hz

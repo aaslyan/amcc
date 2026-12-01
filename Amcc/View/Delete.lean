@@ -460,6 +460,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     · have heq : pathApp (rowP b') zz.1 = fldPath po.path (freeF (V.pool t)) :=
         (V.leaf_eq hN hA.nodup hA.pempty hb0 (V.flat_leaf ht' zz hzz)
           (V.notNest_of_name (hN.freeInl t) (hN.freeSub t)) hpo_objOk
+          (fun _ N hsf => (hN.strDisj t' _ N hsf _ (Or.inl rfl)).2.2.2.2.1 t |>.1 rfl)
           (by rw [overlaps_symm]; exact hov)).symm
       rw [heq]
       have hh := hpool.head; simp only [rdP] at hh; rw [hh]; rfl
@@ -731,7 +732,11 @@ theorem pool_deleteAt (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     obtain ⟨x, hx, v, hv, rfl⟩ := hw
     have hy : V.ValAt s (.row b) v := ⟨t, hbAll, hvs x hx v hv⟩
     rw [← V.leaf_eq hN hA.nodup hA.pempty hb' (V.flat_leaf ht' z hz) (x := .row b)
-      (V.notNest_val hN hA.nodup hA.pempty hy) (V.objOk_row b) hov]
+      (V.notNest_val hN hA.nodup hA.pempty hy) (V.objOk_row b)
+      (fun e N hsf => by
+        cases e
+        obtain rfl := V.live_apart hN.poolOrd hA.nodup hA.pempty hbAll hb'
+        exact (hN.strDisj t v N hsf v (Or.inl rfl)).2.2.1 (hvs x hx v hv)) hov]
     show (rdP m1 (rowP b) v).isSome
     rw [hnull x hx v hv]; rfl) t hflat b hbAll
   obtain ⟨m', hc, hpool', hpw2⟩ := Tpool.delete_after hlkD hz hn hown ((hA.pool t po hpo).glob hown) hu hpool1 hb hcl1
