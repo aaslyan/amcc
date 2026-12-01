@@ -997,6 +997,19 @@ theorem args_eval_e {m : Mem} {loc : Env} {o : Path} (hpar : loc.get? "parent" =
   | none => exact mapM_evalExpr_cons (ev_var hpar) (mapM_evalExpr_cons he rfl)
   | some _ => exact mapM_evalExpr_cons he rfl
 
+private theorem ex_when_res {p : Program} {d : Nat} {m m' : Mem} {loc : Env} {cond : Expr} {b : Bool}
+    {f : Ident} {args : List Expr} {vs : List Value} {ks : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    (hc : evalExpr (m.toStore loc) cond = .ok (.bool b))
+    (ha : args.mapM (evalExpr (m.toStore loc)) = .ok vs)
+    (hf : callAt p d m f vs = .ok (m', none))
+    (hskip : b = false → m' = m)
+    (k : Ex p (cl p (d + 1)) ks (m'.toStore loc) Q) :
+    Ex p (cl p (d + 1)) (when cond [call f args] :: ks) (m.toStore loc) Q := by
+  refine ex_when hc ?_
+  cases b
+  · simp only [Bool.false_eq_true, if_false, List.nil_append]; rw [← hskip rfl]; exact k
+  · simp only [if_true, List.cons_append]; exact ex_call (d := d) ha hf k
+
 /-- **`Reserve(k)`**: `AbsReserve(|es| + k)`, `|es| + k ≤ 2^29`. -/
 theorem reserve_spec {p : Program} (hlk : lookupFun p (c.fn "Reserve") = .ok (reserveDef c))
     (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (absReserveDef c structs)) (hz : Tpool.ZOk c structs p)
@@ -1009,7 +1022,9 @@ theorem reserve_spec {p : Program} (hlk : lookupFun p (c.fn "Reserve") = .ok (re
       RepB c structs m' o B' mx' es ∧ es.length + k.toNat ≤ mx' ∧ mx ≤ mx' ∧ PWrites (opW c m o) m m' ∧ m'.Fresh ∧
       (es.length + k.toNat ≤ mx → m' = m ∧ B' = B ∧ mx' = mx) ∧ (B' = B ∨ ∀ b', B' = some b' → m.next ≤ b') := by
   have hfr := frame_fnP (c := c) (m := m) hown (hr.glob hown) (op := "Reserve") (ps := [("n", .scalar .u32)])
-    (r := none) (ls := []) (body := [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])])
+    (r := none) (ls := [])
+    (body := [when (lt (c.rpf "max") (add (c.rpf "n") (rv "n")))
+      [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]])
     (by unfold FieldCtx.args; cases c.glob <;> rfl) (by simp) (vs := [.u32 k]) rfl
   generalize hloc : frameOf c o [("n", .scalar .u32)] [.u32 k] [] = loc at hfr
   have hpar : loc.get? "parent" = some (.ptr o) := by rw [← hloc]; frame_get hown
@@ -1018,16 +1033,31 @@ theorem reserve_spec {p : Program} (hlk : lookupFun p (c.fn "Reserve") = .ok (re
   have hsum : (UInt32.ofNat es.length + k).toNat = es.length + k.toNat := by
     rw [UInt32.toNat_add, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hl32]
     exact Nat.mod_eq_of_lt (by omega)
+  have hmxN : (UInt32.ofNat mx).toNat = mx := by have := hr.bound; rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hsumE : evalExpr (m.toStore loc) (add (c.rpf "n") (rv "n")) = .ok (.u32 (UInt32.ofNat es.length + k)) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hr.n) (ev_var hn) rfl
+  have hcond : evalExpr (m.toStore loc) (lt (c.rpf "max") (add (c.rpf "n") (rv "n"))) =
+      .ok (.bool (decide (UInt32.ofNat mx < UInt32.ofNat es.length + k))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hr.max) hsumE rfl
   have hargs := args_eval_e (c := c) (m := m) hpar (e := add (c.rpf "n") (rv "n"))
-    (v := .u32 (UInt32.ofNat es.length + k)) (ev_bin_ok (by decide) (by decide) (ev_pq hpar hr.n) (ev_var hn) rfl)
+    (v := .u32 (UInt32.ofNat es.length + k)) hsumE
   rcases absReserve_spec hlkA hz hown hr hfresh (UInt32.ofNat es.length + k) (by rw [hsum]; exact hk) d with
     ⟨kt, nm, hc, hgr, hlt⟩ | ⟨m', B', mx', hc, hr', h1, h2, hpw, hfr', h3, h4⟩
   · left
-    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_call (as := []) hargs hc)
+    have hltT : decide (UInt32.ofNat mx < UInt32.ofNat es.length + k) = true := by
+      rw [decide_eq_true_eq, UInt32.lt_iff_toNat_lt]; omega
+    rw [hltT] at hcond
+    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_when hcond (by simp only [if_true]; exact tp_call (as := []) hargs hc))
     exact ⟨kt', nm, hc', hgr, by rw [hsum] at hlt; exact hlt⟩
   · right
-    obtain ⟨m'', hc', rfl⟩ := callAt_none (P := fun m'' => m'' = m') hlk hfr rfl
-      (ex_call (d := d) hargs hc (ex_nil ⟨rfl, rfl⟩))
+    obtain ⟨m'', hc', rfl⟩ := callAt_none (P := fun m'' => m'' = m') hlk hfr rfl (by
+      refine ex_when hcond ?_
+      by_cases hlt : UInt32.ofNat mx < UInt32.ofNat es.length + k
+      · simp only [hlt, decide_true, if_true]
+        exact ex_call (d := d) hargs hc (ex_nil ⟨rfl, rfl⟩)
+      · simp only [hlt, decide_false, Bool.false_eq_true, if_false]
+        have hle : (UInt32.ofNat es.length + k).toNat ≤ mx := by rw [UInt32.lt_iff_toNat_lt] at hlt; omega
+        exact ex_nil ⟨rfl, (h3 hle).1.symm⟩)
     rw [hsum] at h1 h3
     exact ⟨_, B', mx', hc', hr', h1, h2, hpw, hfr', h3, h4⟩
 
@@ -1057,13 +1087,13 @@ theorem alloc_spec {p : Program} (hlk : lookupFun p (c.fn "Alloc") = .ok (allocD
   have hg := hr.glob hown
   have hfr := frame_fnPV (c := c) (m := m) hown hg (op := "Alloc") (ps := []) (r := some c.eT)
     (ls := [u32L "_i", arrL c "_a"])
-    (body := [ call (c.fn "Reserve") (c.args ++ [u32l 1])
+    (body := [ when (le (c.rpf "max") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
              , set (lv "_i") (c.rpf "n")
              , set (lv "_a") (c.rpf "elems") ]
              ++ zeroAt structs (at_ "_a" "_i") (.strct c.elem)
              ++ [ set (c.pf "n") (add (rv "_i") (u32l 1))
                 , ret (.addr (at_ "_a" "_i")) ])
-    (by simp [blk, Stmt.block, stmtMentions, exprMentions, lvalMentions, FieldCtx.rpf, FieldCtx.pf, fx, set, lv])
+    (by simp [blk, Stmt.block, when, Stmt.when, stmtMentions, exprMentions, lvalMentions, FieldCtx.rpf, FieldCtx.pf, fx, set, lv])
     (by simp [u32L, arrL, LocalDef.zeroed, ConstInit]) (vs := []) rfl
   rw [List.append_nil] at hfr
   generalize hloc : frameOfV c o [] [] [u32L "_i", arrL c "_a"] = loc0 at hfr
@@ -1071,10 +1101,18 @@ theorem alloc_spec {p : Program} (hlk : lookupFun p (c.fn "Alloc") = .ok (allocD
   have h_i : (loc0.get? "_i").isSome := by rw [← hloc]; simp only [arrL]; frame_get hown
   have h_a : (loc0.get? "_a").isSome := by rw [← hloc]; simp only [arrL]; frame_get hown
   have hargs := args_eval_e (c := c) (m := m) hpar (e := u32l 1) (v := .u32 (Nat.toUInt32 1)) rfl
+  have hmxN : (UInt32.ofNat mx).toNat = mx := by have := hr.bound; rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hlenN0 : (UInt32.ofNat es.length).toNat = es.length := u32_toNat (by omega)
+  have hcondR : evalExpr (m.toStore loc0) (le (c.rpf "max") (c.rpf "n")) =
+      .ok (.bool (decide (UInt32.ofNat mx ≤ UInt32.ofNat es.length))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hr.max) (ev_pq hpar hr.n) rfl
   rcases reserve_spec hlkR hlkA hz hown hr hfresh (Nat.toUInt32 1) (by simp; omega) d with
     ⟨kt, nm, hc, hgr, hlt⟩ | ⟨m1, B1, mx1, hc, hr1, hroom, hmx1, hpw1, hfr1, hsame, hnew⟩
   · left
-    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_call hargs hc)
+    have hleT : decide (UInt32.ofNat mx ≤ UInt32.ofNat es.length) = true := by
+      rw [decide_eq_true_eq, UInt32.le_iff_toNat_le]; simp at hlt; omega
+    rw [hleT] at hcondR
+    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargs hc))
     exact ⟨kt', nm, hc', hgr, by simp at hlt; omega⟩
   right
   have hone : (Nat.toUInt32 1).toNat = 1 := rfl
@@ -1092,7 +1130,8 @@ theorem alloc_spec {p : Program} (hlk : lookupFun p (c.fn "Alloc") = .ok (allocD
   obtain ⟨m', v, hc', rfl, hRep, hpw', hfr'⟩ := callAt_some
     (P := fun m' v => v = .ptr (elemP b es.length) ∧ RepB c structs m' o (some b) mx1 (es ++ [zrow c structs]) ∧
       PWrites (opW c m o) m m' ∧ m'.Fresh) hlk hfr rfl (by
-      refine ex_call (d := d + 1) hargs hc ?_
+      refine ex_when_res hcondR hargs hc (fun hf => (hsame (by
+        rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hf; omega)).1) ?_
       refine s_var h_i (ev_pq hpar hr1.n) ?_
       have h_a' : ((loc0.set "_i" (.u32 (UInt32.ofNat es.length))).get? "_a").isSome := by
         rw [Env.get?_set_ne _ (by decide)]; exact h_a

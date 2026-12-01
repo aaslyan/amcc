@@ -377,10 +377,15 @@ theorem reserve_spec (hv : t.Valid) {p : Program}
       (∀ b', rdP m' o t.sE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
       ∀ S0 : UInt32, rdP m o t.sN = some (.u32 S0) → 2 * (rs.length + k.toNat) ≤ S0.toNat → m' = m := by
   have hg := t.rep_glob hr hown
-  have hcnt : rdP m o t.cnt = some (.u32 (UInt32.ofNat rs.length)) := by
-    obtain ⟨_, _, _, h, -⟩ := hr; exact h
+  obtain ⟨S0, _, hsN0, hcnt, hcase0, -⟩ := id hr
+  have hS030 : S0 ≤ 2 ^ 30 := by
+    rcases hcase0 with ⟨rfl, -⟩ | ⟨⟨j, -, hj, rfl⟩, -⟩
+    · omega
+    · exact Nat.pow_le_pow_right (by decide) hj
   have hfr := frame_fnP (c := t.c) (m := m) hown hg (op := "Reserve") (ps := [("n", .scalar .u32)]) (r := none)
-    (ls := []) (body := [call (t.c.fn "AbsReserve") (t.c.args ++ [add (t.c.rpf "n") (rv "n")])])
+    (ls := [])
+    (body := [when (lt (t.c.rpf "slots_n") (add (add (t.c.rpf "n") (rv "n")) (add (t.c.rpf "n") (rv "n"))))
+      [call (t.c.fn "AbsReserve") (t.c.args ++ [add (t.c.rpf "n") (rv "n")])]])
     (by unfold FieldCtx.args; cases t.c.glob <;> rfl) (by simp)
     (vs := [.u32 k]) rfl
   generalize hloc : frameOf t.c o [("n", .scalar .u32)] [.u32 k] [] = loc at hfr
@@ -390,19 +395,38 @@ theorem reserve_spec (hv : t.Valid) {p : Program}
   have hsum : (UInt32.ofNat rs.length + k).toNat = rs.length + k.toNat := by
     rw [UInt32.toNat_add, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hlen32]
     exact Nat.mod_eq_of_lt (by omega)
+  have hdbl : ((UInt32.ofNat rs.length + k) + (UInt32.ofNat rs.length + k)).toNat = 2 * (rs.length + k.toNat) := by
+    rw [UInt32.toNat_add, hsum]; omega
+  have hS0N : (UInt32.ofNat S0).toNat = S0 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hsumE : evalExpr (m.toStore loc) (add (t.c.rpf "n") (rv "n")) = .ok (.u32 (UInt32.ofNat rs.length + k)) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hcnt) (ev_var hn) rfl
+  have hcond : evalExpr (m.toStore loc) (lt (t.c.rpf "slots_n") (add (add (t.c.rpf "n") (rv "n")) (add (t.c.rpf "n") (rv "n")))) =
+      .ok (.bool (decide (UInt32.ofNat S0 < (UInt32.ofNat rs.length + k) + (UInt32.ofNat rs.length + k)))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hsN0) (ev_bin_ok (by decide) (by decide) hsumE hsumE rfl) rfl
   have hargs := Grow.args_eval_e (m := m) hown hpar (e := add (t.c.rpf "n") (rv "n"))
-    (v := .u32 (UInt32.ofNat rs.length + k)) (ev_bin_ok (by decide) (by decide) (ev_pq hpar hcnt) (ev_var hn) rfl)
+    (v := .u32 (UInt32.ofNat rs.length + k)) hsumE
   rcases t.absReserve_spec hv hlkA hz hown hr hfresh (UInt32.ofNat rs.length + k) (by rw [hsum]; exact hk)
       (by rw [hsum]; omega) d with
     ⟨kt, nb', hc, hgr, hfew⟩ | ⟨m', hc, hr', ⟨S, hsN, hS, hS30⟩, hpw, hf', hblk', hsame⟩
   · left
-    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_call (as := []) hargs hc)
-    exact ⟨kt', nb', hc', hgr, fun S0 h0 => by have := hfew S0 h0; rwa [hsum] at this⟩
+    have hlt : decide (UInt32.ofNat S0 < (UInt32.ofNat rs.length + k) + (UInt32.ofNat rs.length + k)) = true := by
+      have := hfew (UInt32.ofNat S0) hsN0
+      rw [decide_eq_true_eq, UInt32.lt_iff_toNat_lt]; omega
+    rw [hlt] at hcond
+    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_when hcond (by simp only [if_true]; exact tp_call (as := []) hargs hc))
+    exact ⟨kt', nb', hc', hgr, fun S1 h1 => by have := hfew S1 h1; rwa [hsum] at this⟩
   · right
-    obtain ⟨m'', hc', rfl⟩ := callAt_none (P := fun m'' => m'' = m') hlk hfr rfl
-      (ex_call (d := d) hargs hc (ex_nil ⟨rfl, rfl⟩))
+    obtain ⟨m'', hc', rfl⟩ := callAt_none (P := fun m'' => m'' = m') hlk hfr rfl (by
+      refine ex_when hcond ?_
+      by_cases hlt : UInt32.ofNat S0 < (UInt32.ofNat rs.length + k) + (UInt32.ofNat rs.length + k)
+      · simp only [hlt, decide_true, if_true]
+        exact ex_call (d := d) hargs hc (ex_nil ⟨rfl, rfl⟩)
+      · simp only [hlt, decide_false, Bool.false_eq_true, if_false]
+        have hle : 2 * (UInt32.ofNat rs.length + k).toNat ≤ (UInt32.ofNat S0).toNat := by
+          rw [UInt32.lt_iff_toNat_lt] at hlt; omega
+        exact ex_nil ⟨rfl, (hsame (UInt32.ofNat S0) hsN0 hle).symm⟩)
     exact ⟨_, hc', hr', ⟨S, hsN, by rw [hsum] at hS; exact hS, hS30⟩, hpw, hf', hblk',
-      fun S0 h0 hle => hsame S0 h0 (by rw [hsum]; exact hle)⟩
+      fun S1 h1 hle => hsame S1 h1 (by rw [hsum]; exact hle)⟩
 
 end Oh
 

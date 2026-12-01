@@ -43,6 +43,9 @@ void *amcc_region(void *ctx, size_t bytes);
 #ifndef AMCC_MAX_POOLS
 #define AMCC_MAX_POOLS 32u
 #endif
+#ifndef AMCC_FAST_SLOTS
+#define AMCC_FAST_SLOTS 512u
+#endif
 #define AMCC_ALIGN 8ul
 
 #ifdef AMCC_TRACE_ALLOC
@@ -58,19 +61,21 @@ typedef struct amcc_state {
   unsigned npools;
   size_t size[AMCC_MAX_POOLS];
   pool_t pool[AMCC_MAX_POOLS];
+  pool_t *fast[AMCC_FAST_SLOTS];
 } amcc_state;
 
+static amcc_state amcc_g;
+
 static inline amcc_state *amcc_st(void) {
-  static amcc_state s;
-  if (!s.ready) {
-    tlsf_init(&s.heap, amcc_region, NULL, AMCC_GROW_BYTES);
-    s.ready = 1;
+  if (!amcc_g.ready) {
+    tlsf_init(&amcc_g.heap, amcc_region, NULL, AMCC_GROW_BYTES);
+    amcc_g.ready = 1;
   }
-  return &s;
+  return &amcc_g;
 }
 
-/* The pool for rows of `size` bytes, made on first use; NULL past AMCC_MAX_POOLS. */
-static inline pool_t *amcc_pool(size_t size) {
+/* Slow path: initialize heap if needed, find or create the pool for `size`. */
+static inline pool_t *amcc_pool_slow(size_t size) {
   amcc_state *s = amcc_st();
   for (unsigned i = 0; i < s->npools; i++)
     if (s->size[i] == size) return &s->pool[i];
@@ -78,13 +83,42 @@ static inline pool_t *amcc_pool(size_t size) {
   pool_t *p = &s->pool[s->npools];
   if (!pool_init(p, tlsf_chunk_source(&s->heap), size, AMCC_ALIGN, AMCC_POOL_ROWS)) return NULL;
   s->size[s->npools++] = size;
+  if (size != 0 && (size & (AMCC_ALIGN - 1ul)) == 0 && (size >> 3) < AMCC_FAST_SLOTS)
+    s->fast[size >> 3] = p;
   return p;
+}
+
+/* The pool for rows of `size` bytes, made on first use; NULL past AMCC_MAX_POOLS.
+ * Direct-indexed by `size >> 3` for 8-byte-aligned sizes below 4096 B so the hot
+ * path skips both the heap readiness check and the pool table scan. */
+static inline pool_t *amcc_pool(size_t size) {
+  if (size != 0 && (size & (AMCC_ALIGN - 1ul)) == 0 && (size >> 3) < AMCC_FAST_SLOTS) {
+    pool_t *p = amcc_g.fast[size >> 3];
+    if (p != NULL) return p;
+  }
+  return amcc_pool_slow(size);
+}
+
+/* Zero a small row in 64-byte chunks so GCC emits vector stores instead of
+ * `rep stosq`, which adds ~8 ns of startup latency on struct-sized clears. */
+static inline void amcc_zero_row(void *p, size_t n) {
+  if (n <= 1024ul) {
+    unsigned char *b = (unsigned char *)p;
+    while (n >= 64ul) {
+      memset(b, 0, 64ul);
+      b += 64ul;
+      n -= 64ul;
+    }
+    if (n != 0ul) memset(b, 0, n);
+  } else {
+    memset(p, 0, n);
+  }
 }
 
 static inline void *amcc_alloc(size_t size) {
   pool_t *p = amcc_pool(size);
   void *r = p ? pool_alloc(p) : NULL;
-  if (r) memset(r, 0, size);
+  if (r) amcc_zero_row(r, size);
   AMCC_TRACE(r != NULL);
   return r;
 }

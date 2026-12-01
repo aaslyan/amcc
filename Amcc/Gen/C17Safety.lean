@@ -1075,7 +1075,7 @@ theorem thash_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
     · repeat' (rcases hfd with rfl | hfd)
       all_goals
         try subst hfd
-        simp [Thash.hashDef, Thash.hashExpr, Thash.absReserveDef, Thash.reserveDef,
+        simp [Thash.hashDef, Thash.hashMixExpr, Thash.hashExpr, Thash.absReserveDef, Thash.reserveDef,
           Thash.insertMaybeDef, Thash.insertMaybeNuDef, Thash.insertMaybeG, Thash.insertMaybeNuG,
           Thash.dupLoop, Thash.findDef, Thash.findG, Thash.findXG, Thash.findRemoveG, Thash.removeDef,
           Thash.nDef, Thash.inHashQDef, Thash.emptyQDef, Thash.bucketsL, Thash.slot, Thash.arrTy]
@@ -1135,7 +1135,7 @@ theorem ohash_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
   · repeat' (rcases hfd with rfl | hfd)
     all_goals
       try subst hfd
-      simp [Thash.hashDef, Thash.hashExpr, Ohash.absReserveDef, Ohash.reserveDef,
+      simp [Thash.hashDef, Thash.hashMixExpr, Thash.hashExpr, Ohash.absReserveDef, Ohash.reserveDef,
         Ohash.insertMaybeDef, Ohash.findDef, Ohash.removeDef, Ohash.nDef, Ohash.inHashQDef,
         Ohash.slotsL, Ohash.at_, Ohash.rowAt, Ohash.hcAt, Ohash.nextE, Ohash.probeG,
         Ohash.stepSS, Ohash.arrTy]
@@ -3686,8 +3686,9 @@ theorem genSchema_blockOk {d0 : Dmmeta.Db} {p : Program}
   | error _ => rw [hem0] at hgen; cases hgen
   | ok emits0 =>
   rw [hem0] at hgen; dsimp only at hgen
-  let structs := emits0.flatMap (·.structs) ++ (ixs.zip emits0).foldl (fun ss (ix, em) =>
+  let rawStructs := (ixs.zip emits0).foldl (fun ss (ix, em) =>
       Templates.Layout.addFields ix.ctx.elem em.elemFields (Templates.Layout.addFields ix.ctx.owner em.ownerFields ss)) base
+  let structs := emits0.flatMap (·.structs) ++ packRowStructs full ixs emits0 base rawStructs
   cases hem : ixs.mapM (emitField full structs unxrefOf) with
   | error _ => rw [hem] at hgen; cases hgen
   | ok emits =>

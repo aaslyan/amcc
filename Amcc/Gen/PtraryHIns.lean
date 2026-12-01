@@ -71,14 +71,26 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
   have hn0 : (loc0.get? "_n").isSome := by rw [← hloc]; pa_get hown
   have ha0 : (loc0.get? "_a").isSome := by rw [← hloc]; pa_get hown
   have hargsR := args_lit (m := m) (loc := loc0) hown hpar (u32l 1) (v := .u32 (UInt32.ofNat 1)) rfl
+  obtain ⟨mx0, hnN0, hmX0, -, -, hmx030, -⟩ := id hr.1
+  have hmx0N : (UInt32.ofNat mx0).toNat = mx0 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hlen0N : (UInt32.ofNat A.length).toNat = A.length := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hcondR : evalExpr (m.toStore loc0) (le (t.c.rpf "max") (t.c.rpf "n")) =
+      .ok (.bool (decide (UInt32.ofNat mx0 ≤ UInt32.ofNat A.length))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hmX0) (ev_pq hpar hnN0) rfl
   have hguard : evalExpr (m.toStore loc0) (lnot (rf "row" (Ptrary.inF t.c))) = .ok (.bool true) :=
     ev_lnot (ev_pq hrow hq)
   rcases t.pa.reserve_spec hpv hlkR hown hr.1 hf 1 hcap d with
     ⟨k, -, hcR, -, hfew⟩ | ⟨m1, hcR, hr1, ⟨mx1, hmx1, hroom, hmx130⟩, hpw1, hf1, hblk1, hsame⟩
   · left
+    have hleT : decide (UInt32.ofNat mx0 ≤ UInt32.ofNat A.length) = true := by
+      have hlt := hfew (UInt32.ofNat mx0) hmX0
+      rw [decide_eq_true_eq, UInt32.le_iff_toNat_le]; omega
+    rw [hleT] at hcondR
     obtain ⟨k', hc'⟩ := callAt_tp hlk hfr t.ins_body (by
       unfold insSS
-      exact tp_when hguard (by simp only [if_true, Pa.append_eq, List.cons_append]; exact tp_call hargsR hcR))
+      exact tp_when hguard (by
+        simp only [if_true]
+        exact tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargsR hcR)))
     exact ⟨k', hc', hfew⟩
   right
   have hroom' := hroom (by decide)
@@ -229,8 +241,9 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
       rdP m' o t.pa.mX = rdP m1 o t.pa.mX) hlk hfr t.ins_body (by
     unfold insSS
     refine ex_when hguard ?_
-    simp only [if_true, Pa.append_eq, List.cons_append, List.append_nil]
-    refine ex_call hargsR hcR ?_
+    simp only [if_true, List.append_nil]
+    refine Pa.ex_when_res hcondR hargsR hcR (fun hfl =>
+      hsame (UInt32.ofNat mx0) hmX0 (by rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hfl; omega)) ?_
     refine t.pa.ex_tail (ks := [set (fx "row" (Ptrary.inF t.c)) (bl true), set (fx "row" t.ix) (rv "_n")])
       hr1 hmx1 hroom' hmx130 hpar hrow hn0 ha0 (fun b vs hE hvs hvp hvl hob hcs => ?_)
     obtain ⟨-, -, hk2⟩ := t.pa.mApp_facts (q := q) hr1 hob hvs

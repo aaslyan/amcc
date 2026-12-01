@@ -69,12 +69,23 @@ theorem insert_core (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
     ev_lnot (ev_pq hrow hin)
   -- `Reserve(1)`
   have hlr : rs.length + 1 ≤ 2 ^ 29 := by omega
+  obtain ⟨hs0, mx0, hnN0, hmX0, -, -, hmx030, hperm0, -⟩ := id hr
+  have hlrs0 : hs0.length = rs.length := hperm0.length_eq
+  have hmx0N : (UInt32.ofNat mx0).toNat = mx0 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hlen0N : (UInt32.ofNat hs0.length).toNat = hs0.length := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hcondR : evalExpr (m.toStore loc0) (le (t.c.rpf "max") (t.c.rpf "n")) =
+      .ok (.bool (decide (UInt32.ofNat mx0 ≤ UInt32.ofNat hs0.length))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hmX0) (ev_pq hpar hnN0) rfl
   have hargsR := args_lit (m := m) (loc := loc0) hown hpar (u32l 1) (v := .u32 (UInt32.ofNat 1)) rfl
   rcases hres with ⟨k, -, hcR, -, hfew⟩ | ⟨m1, hcR, hr1, ⟨mx1, hmx1, hroom, hmx130⟩, hpw1, hf1, hblk1, hsame⟩
   · left
+    have hleT : decide (UInt32.ofNat mx0 ≤ UInt32.ofNat hs0.length) = true := by
+      have hlt := hfew (UInt32.ofNat mx0) hmX0
+      rw [decide_eq_true_eq, UInt32.le_iff_toNat_le]; omega
+    rw [hleT] at hcondR
     obtain ⟨k', hc'⟩ := callAt_tp hlk hfr rfl (tp_when hguard (by
-      simp only [if_true, insSS, List.cons_append, List.nil_append]
-      exact tp_call hargsR hcR))
+      simp only [if_true, List.cons_append, List.nil_append]
+      exact tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargsR hcR)))
     exact ⟨k', hc', hfew⟩
   right
   have hroom' := hroom (by decide)
@@ -122,8 +133,9 @@ theorem insert_core (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
       (∀ b', rdP m' o t.eE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
       rdP m' o t.mX = rdP m1 o t.mX) hlk hfr rfl (by
     refine ex_when hguard ?_
-    simp only [if_true, insSS, List.cons_append, List.nil_append]
-    refine ex_call hargsR hcR ?_
+    simp only [if_true, List.cons_append, List.nil_append]
+    refine ex_when_res hcondR hargsR hcR (fun hfl =>
+      hsame (UInt32.ofNat mx0) hmX0 (by rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hfl; omega)) ?_
     refine s_var (hsome "_n" (by simp)) (ev_pq hpar hnN) ?_
     generalize hl1 : loc0.set "_n" (.u32 (UInt32.ofNat hs.length)) = loc1
     have h1 : ∀ y, y ≠ "_n" → loc1.get? y = loc0.get? y := fun y hy => by rw [← hl1, Env.get?_set_ne _ hy]

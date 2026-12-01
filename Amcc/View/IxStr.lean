@@ -62,7 +62,7 @@ theorem thashStr_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
     (by unfold ThashC.G.insertSS ThashC.G.insSS Thash.dupStr Thash.keySpan FieldCtx.args
         cases c.glob <;>
           simp [g, strG, blk, when, Stmt.when, Stmt.block, ifte, loopW, call, callTo, rv, fx, rf,
-            Amcc.Gen.set, lv, sub, add, land, notNull, Thash.slot,
+            Amcc.Gen.set, lv, sub, add, le, land, notNull, Thash.slot,
             stmtMentions, exprMentions, lvalMentions, FieldCtx.rpf, FieldCtx.pf])
     (by
       intro ld hld
@@ -102,7 +102,7 @@ theorem thashStr_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
         (.seq (when (lnot (rf "row" (Thash.inF c)))
           (callTo "_idx" (c.fn "Hash") [Thash.keySpan key "row"] ::
            Amcc.Gen.set (fx "row" (Thash.hashF c)) (rv "_idx") ::
-           call (c.fn "Reserve") (c.args ++ [u32l 1]) ::
+           when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])] ::
            [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
            , Amcc.Gen.set (lv "_b") (c.rpf "buckets_elems")
            , Amcc.Gen.set (lv "_e") (.rd (Thash.slot "_b" "_idx"))
@@ -132,7 +132,7 @@ theorem thashStr_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
     change execAt p (execStmt p (d + 1))
       (.seq (callTo "_idx" (c.fn "Hash") [Thash.keySpan key "row"])
         (.seq (Amcc.Gen.set (fx "row" (Thash.hashF c)) (rv "_idx"))
-          (.seq (call (c.fn "Reserve") (c.args ++ [u32l 1]))
+          (.seq (when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])])
             (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
                  , Amcc.Gen.set (lv "_b") (c.rpf "buckets_elems")
                  , Amcc.Gen.set (lv "_e") (.rd (Thash.slot "_b" "_idx"))
@@ -185,19 +185,19 @@ theorem thashStr_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
     have h1al : m1.al = m.al := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q g.hv _).1
     have h1ah : m1.ah = m.ah := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q g.hv _).2
     have h1nx : m1.next = m.next := by rw [← hm1]; exact wrP_next_eq m q g.hv _
-    have hres := g.reserve_spec hv hlkR hlkA hown hr1 hfresh1 1 (by simp; omega) d
-    rcases hres with ⟨_, _, _, _, hbad⟩ | ⟨m2, hcR, -, -, -, -, hsame⟩
-    · exact absurd (hbad nb hbN1) (by simp; omega)
-    have hm2 : m2 = m1 := hsame nb hbN1 (by simp; omega)
-    rw [hm2] at hcR
-    have hargsR : (c.args ++ [u32l 1]).mapM (evalExpr (m1.toStore loc2)) = .ok (argsV c o ++ [.u32 1]) := by
-      unfold FieldCtx.args argsV
-      cases c.glob with
-      | none => exact mapM_evalExpr_cons (ev_var h2par) (mapM_evalExpr_cons rfl rfl)
-      | some _ => exact mapM_evalExpr_cons rfl rfl
+    have _ := hlkR; have _ := hlkA; have _ := hfresh1
+    have hcnt1 : rdP m1 o g.cnt = some (.u32 (UInt32.ofNat rs.length)) := by obtain ⟨_, _, _, h, -⟩ := hr1; exact h
+    have hlen1N : (UInt32.ofNat rs.length).toNat = rs.length := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+    have hcondR : evalExpr (m1.toStore loc2) (le (c.rpf "buckets_n") (c.rpf "n")) = .ok (.bool false) := by
+      have h := ev_bin_ok (o := .le) (by decide) (by decide) (ev_pq h2par hbN1) (ev_pq h2par hcnt1) rfl
+      have hleF : decide (nb ≤ UInt32.ofNat rs.length) = false := by
+        rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le]; omega
+      rwa [hleF] at h
     rw [execAt_seq'] at hxw
-    have hx4 : execAt p (execStmt p (d + 1)) (call (c.fn "Reserve") (c.args ++ [u32l 1])) (m1.toStore loc2) =
-        .ok (m1.toStore loc2, .normal) := x_call_none hargsR hcR
+    have hx4 : execAt p (execStmt p (d + 1))
+        (when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])])
+        (m1.toStore loc2) = .ok (m1.toStore loc2, .normal) := by
+      simp only [when, Stmt.when, execAt, hcondR, bind, Except.bind]
     rw [hx4] at hxw; simp only [bind, Except.bind] at hxw
     have hnoTail : stmtNoAF (fun nm => nm == "span_eq")
         (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
@@ -253,7 +253,7 @@ theorem thashStrNu_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
     (by unfold ThashC.G.insertNuSS ThashC.G.insNuSS Thash.keySpan FieldCtx.args
         cases c.glob <;>
           simp [g, strG, blk, when, Stmt.when, Stmt.block, call, callTo, rv, fx, rf,
-            Amcc.Gen.set, lv, sub, add, Thash.slot, stmtMentions, exprMentions, lvalMentions,
+            Amcc.Gen.set, lv, sub, add, le, Thash.slot, stmtMentions, exprMentions, lvalMentions,
             FieldCtx.rpf, FieldCtx.pf])
     (by
       intro ld hld
@@ -292,7 +292,7 @@ theorem thashStrNu_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
         (.seq (when (lnot (rf "row" (Thash.inF c)))
           (callTo "_idx" (c.fn "Hash") [Thash.keySpan key "row"] ::
            Amcc.Gen.set (fx "row" (Thash.hashF c)) (rv "_idx") ::
-           call (c.fn "Reserve") (c.args ++ [u32l 1]) ::
+           when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])] ::
            [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
            , Amcc.Gen.set (lv "_b") (c.rpf "buckets_elems")
            , Amcc.Gen.set (fx "row" (Thash.nextF c)) (.rd (Thash.slot "_b" "_idx"))
@@ -318,7 +318,7 @@ theorem thashStrNu_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
     change execAt p (execStmt p (d + 1))
       (.seq (callTo "_idx" (c.fn "Hash") [Thash.keySpan key "row"])
         (.seq (Amcc.Gen.set (fx "row" (Thash.hashF c)) (rv "_idx"))
-          (.seq (call (c.fn "Reserve") (c.args ++ [u32l 1]))
+          (.seq (when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])])
             (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
                  , Amcc.Gen.set (lv "_b") (c.rpf "buckets_elems")
                  , Amcc.Gen.set (fx "row" (Thash.nextF c)) (.rd (Thash.slot "_b" "_idx"))
@@ -367,19 +367,19 @@ theorem thashStrNu_insert_noAF {p : Program} {c : FieldCtx} {key : Ident}
     have h1al : m1.al = m.al := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q g.hv _).1
     have h1ah : m1.ah = m.ah := by rw [← hm1]; exact (ThashC.G.wrP_al_ah m q g.hv _).2
     have h1nx : m1.next = m.next := by rw [← hm1]; exact wrP_next_eq m q g.hv _
-    have hres := g.reserve_spec hv hlkR hlkA hown hr1 hfresh1 1 (by simp; omega) d
-    rcases hres with ⟨_, _, _, _, hbad⟩ | ⟨m2, hcR, -, -, -, -, hsame⟩
-    · exact absurd (hbad nb hbN1) (by simp; omega)
-    have hm2 : m2 = m1 := hsame nb hbN1 (by simp; omega)
-    rw [hm2] at hcR
-    have hargsR : (c.args ++ [u32l 1]).mapM (evalExpr (m1.toStore loc2)) = .ok (argsV c o ++ [.u32 1]) := by
-      unfold FieldCtx.args argsV
-      cases c.glob with
-      | none => exact mapM_evalExpr_cons (ev_var h2par) (mapM_evalExpr_cons rfl rfl)
-      | some _ => exact mapM_evalExpr_cons rfl rfl
+    have _ := hlkR; have _ := hlkA; have _ := hfresh1
+    have hcnt1 : rdP m1 o g.cnt = some (.u32 (UInt32.ofNat rs.length)) := by obtain ⟨_, _, _, h, -⟩ := hr1; exact h
+    have hlen1N : (UInt32.ofNat rs.length).toNat = rs.length := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+    have hcondR : evalExpr (m1.toStore loc2) (le (c.rpf "buckets_n") (c.rpf "n")) = .ok (.bool false) := by
+      have h := ev_bin_ok (o := .le) (by decide) (by decide) (ev_pq h2par hbN1) (ev_pq h2par hcnt1) rfl
+      have hleF : decide (nb ≤ UInt32.ofNat rs.length) = false := by
+        rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le]; omega
+      rwa [hleF] at h
     rw [execAt_seq'] at hxw
-    have hx4 : execAt p (execStmt p (d + 1)) (call (c.fn "Reserve") (c.args ++ [u32l 1])) (m1.toStore loc2) =
-        .ok (m1.toStore loc2, .normal) := x_call_none hargsR hcR
+    have hx4 : execAt p (execStmt p (d + 1))
+        (when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])])
+        (m1.toStore loc2) = .ok (m1.toStore loc2, .normal) := by
+      simp only [when, Stmt.when, execAt, hcondR, bind, Except.bind]
     rw [hx4] at hxw; simp only [bind, Except.bind] at hxw
     have hnoTail : stmtNoAF (fun _ => false)
         (blk [ Amcc.Gen.set (lv "_idx") (.bin .band (rf "row" (Thash.hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))

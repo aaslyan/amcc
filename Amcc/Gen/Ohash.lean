@@ -100,7 +100,8 @@ def absReserveDef : FunDef :=
 
 def reserveDef : FunDef :=
   c.fnP "Reserve" [("n", .scalar .u32)] none []
-    [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]
+    [when (lt (c.rpf "slots_n") (add (add (c.rpf "n") (rv "n")) (add (c.rpf "n") (rv "n"))))
+      [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]]
 
 def insertMaybeDef : FunDef :=
   c.fnP "InsertMaybe" [("row", c.eT)] (some (.scalar .bool))
@@ -109,7 +110,7 @@ def insertMaybeDef : FunDef :=
     , when (lnot (rf "row" (inF c)))
       [ callTo "_h" (c.fn "Hash") [rf "row" key]
       , set (fx "row" (hashF c)) (rv "_h")
-      , call (c.fn "Reserve") (c.args ++ [u32l 1])
+      , when (le (c.rpf "slots_n") (add (c.rpf "n") (c.rpf "n"))) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
       , set (lv "_m") (sub (c.rpf "slots_n") (u32l 1))
       , set (lv "_s") (c.rpf "slots")
       , set (lv "_i") (.bin .band (rv "_h") (rv "_m"))

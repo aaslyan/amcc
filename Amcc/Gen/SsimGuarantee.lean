@@ -668,9 +668,10 @@ theorem genSchema_unpack {d0 : Dmmeta.Db} {p : Program} (hgen : genSchema d0 = .
             | error _ => rw [hem0] at hgen; cases hgen
             | ok emits0 =>
               rw [hem0] at hgen; dsimp only at hgen
-              let structs := emits0.flatMap (·.structs) ++ (ixs.zip emits0).foldl (fun ss (ix, em) =>
+              let rawStructs := (ixs.zip emits0).foldl (fun ss (ix, em) =>
                 Templates.Layout.addFields ix.ctx.elem em.elemFields
                   (Templates.Layout.addFields ix.ctx.owner em.ownerFields ss)) (Dmmeta.genStructs d)
+              let structs := emits0.flatMap (·.structs) ++ packRowStructs full ixs emits0 (Dmmeta.genStructs d) rawStructs
               cases hem1 : ixs.mapM (emitField full structs unxrefOf) with
               | error _ => rw [hem1] at hgen; cases hgen
               | ok emits =>

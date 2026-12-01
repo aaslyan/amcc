@@ -109,7 +109,7 @@ theorem opW_keep {m m' : Mem} {o : Path} {S : Path → Prop} (hpw : PWrites (t.o
 def insSS : List Stmt :=
   [ callTo "_h" (t.c.fn "Hash") [rf "row" t.key]
   , set (fx "row" (Ohash.hashF t.c)) (rv "_h")
-  , call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])
+  , when (le (t.c.rpf "slots_n") (add (t.c.rpf "n") (t.c.rpf "n"))) [call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])]
   , set (lv "_m") (sub (t.c.rpf "slots_n") (u32l 1))
   , set (lv "_s") (t.c.rpf "slots")
   , set (lv "_i") (.bin .band (rv "_h") (rv "_m"))
@@ -130,6 +130,19 @@ theorem insertMaybe_body : (Ohash.insertMaybeDef t.c t.key).body = Stmt.block t.
 
 def insLs : List LocalDef :=
   [boolL "_ret", u32L "_h", u32L "_m", u32L "_i", u32L "_it", u32L "_bd", Ohash.slotsL t.c "_s", ptrL "_e" t.c.elem]
+
+theorem ex_when_res {p : Program} {d : Nat} {m m' : Mem} {loc : Env} {cond : Expr} {b : Bool}
+    {f : Ident} {args : List Expr} {vs : List Value} {ks : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    (hc : evalExpr (m.toStore loc) cond = .ok (.bool b))
+    (ha : args.mapM (evalExpr (m.toStore loc)) = .ok vs)
+    (hf : callAt p d m f vs = .ok (m', none))
+    (hskip : b = false → m' = m)
+    (k : Ex p (cl p (d + 1)) ks (m'.toStore loc) Q) :
+    Ex p (cl p (d + 1)) (when cond [call f args] :: ks) (m.toStore loc) Q := by
+  refine ex_when hc ?_
+  cases b
+  · simp only [Bool.false_eq_true, if_false, List.nil_append]; rw [← hskip rfl]; exact k
+  · simp only [if_true, List.cons_append]; exact ex_call (d := d) ha hf k
 
 end Oh
 

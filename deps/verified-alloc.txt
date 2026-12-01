@@ -1,8 +1,76 @@
-# Vendored copy of verified-alloc (Lake package `valloc`).
+# Trimmed vendored copy of verified-alloc (Lake package `valloc`).
 # Do not edit files under deps/verified-alloc/ or runtime/valloc.h here.
 # Verified by scripts/check-vendored.sh (also run by scripts/schema-proofs.sh).
+# Every `kept:` entry records the git blob SHA-1 from the upstream commit.
 upstream: ~/verified-alloc
 tag: v0.1.0
 commit: e7b29d6f2dc5f4200628afeedc0a68654c67782c
-tree: 4246d46cf9769672d4e4de4e8337e8cebd69d0ce
+upstream_tree: 4246d46cf9769672d4e4de4e8337e8cebd69d0ce
 runtime_valloc_h: alloc.h
+
+# Dropped from commit e7b29d6 (not needed by `lake build` or the C runtime):
+dropped: .gitignore
+dropped: .serena/
+dropped: CMakeLists.txt
+dropped: KICKOFF.md
+dropped: PROMPT.md
+dropped: README.md
+dropped: bench/
+dropped: compat/
+dropped: docs/
+dropped: reference/
+dropped: scripts/
+dropped: tests/
+dropped: tla/
+dropped: tools/
+
+# Kept files (git blob SHA-1 from commit e7b29d6):
+kept: 5bf0fb14806e18bc40d724b496687ecc403c8301 Valloc.lean
+kept: 4a51d7f1ccb7603cf6b8f3496a8c8d8bde9759fd Valloc/C/Alloc.lean
+kept: d4b44d558868c3d322f56ec08d905bb8156503ea Valloc/C/ConstTime.lean
+kept: 04ae97dd5a652ff3727e5b97cff679fca6936beb Valloc/C/Cost.lean
+kept: c3379088bbdba9010ef714d585f38c8d1c467590 Valloc/C/CostBound.lean
+kept: 1db562e7a7e3790c02337b698ec14c16bec71570 Valloc/C/Print.lean
+kept: 95e8cc50b64a43787acda5656a83448b0b709441 Valloc/C/Sem.lean
+kept: 780b17a4cffba991c373f82ee1651a1d2103b3fe Valloc/C/Syntax.lean
+kept: 1d1e9b64e7c73d5924dc9605b68602bd720be64f Valloc/Contract.lean
+kept: cb47d82c69d8aabe76affd81e6a907601d6c9fe1 Valloc/Instances.lean
+kept: 8e7317374b2219ad6a968c0af6206ac9ce8f41cc Valloc/Model/AddRegion.lean
+kept: e30566beab4fc0343c3999029a0e11724625129e Valloc/Model/Alloc.lean
+kept: 4f3d6a9e1781218a888f9f8f2dc99ca9c4c8860e Valloc/Model/Arith.lean
+kept: 0c9ae76fbee91b0851ddec26fe4a8fe551f86ccd Valloc/Model/Facts.lean
+kept: 39bc6ada9f2c97824d558100578ea5ccfa059444 Valloc/Model/Fit.lean
+kept: b2b6d3ed51683dc9958d8110759b084f2f2b2ccf Valloc/Model/Free.lean
+kept: 76aeb5490c24b48eb061a41b98501ab8661a0b01 Valloc/Model/Grow.lean
+kept: 693c484b5d71f51de7edcefc55a31061091c26ac Valloc/Model/Heap.lean
+kept: a088eb7e058417c6f0d317c813ac65ce406a2a16 Valloc/Model/Inv.lean
+kept: 83fd46e789703be18b8fd8b8e657ce327e2b8266 Valloc/Model/Params.lean
+kept: cec9823109696468e8351357fdfbd9f53d6735ea Valloc/Model/Pool.lean
+kept: 512826d5c3fdcdd1c254ecef44888ebbbf2498ab Valloc/Model/PoolLaws.lean
+kept: 28ec34f1acd66f390ddcfea37be9b6b3a7167965 Valloc/Model/Replace.lean
+kept: ed5a35a83b2da6d769f7ef7af56a622dfabfcc8e Valloc/Model/Tlsf.lean
+kept: ac8996e0261307095b067f8e005447418e2dba6a Valloc/Refine/Alloc.lean
+kept: 156458f521ceeca0884a7e4758a53bc87b5b318d Valloc/Refine/Bits.lean
+kept: 8c18611e09f255e72d72b341f4273db1189deb74 Valloc/Refine/Destroy.lean
+kept: 8df762ea2548bc4e5617bd4970af23bcfe7e56b9 Valloc/Refine/Eval.lean
+kept: 90e54f67474ac31b58103eeab0e26e059671bf1d Valloc/Refine/Exec.lean
+kept: 7a397902bf4c7206347c135cb801a16a192fa2c3 Valloc/Refine/Facts.lean
+kept: f7d72bb0b05f75879e812972298b5cbce3427ffb Valloc/Refine/Frame.lean
+kept: f2d19346ffa1ff2536ca1de7afea5b51492687b8 Valloc/Refine/Free.lean
+kept: 3ef752328a96a24d7d6a019d7fd05fe6b967c891 Valloc/Refine/Grow.lean
+kept: 906ed6b708ed2723eaf8167504f53ee68f83b7e8 Valloc/Refine/Hdr.lean
+kept: 4e7e1581a19173df68a96b2a95cf5f72988b34d8 Valloc/Refine/Init.lean
+kept: 9b8aa1e43f9065cb2ba6b8908354cc58d91c7bd0 Valloc/Refine/Lists.lean
+kept: c4be03fb7e8af4ce53d9321d25c50ea91a2b4840 Valloc/Refine/Ops.lean
+kept: 1c2c387d3c516674ed92005484f2b492f03e4f4b Valloc/Refine/Pool.lean
+kept: 7fa5d2bedfecf6e10b57c5f2dab16c9a1030d4d4 Valloc/Refine/PoolRep.lean
+kept: c187c023b56c9f2e0dc148572f132a3a10193cce Valloc/Refine/Rep.lean
+kept: 1158df47b035936c681bbfd6213087c85e7652b3 Valloc/Refine/Reserve.lean
+kept: 5c97e32f73a2fb1c2826dda6b65b0e790882a73a Valloc/Refine/Search.lean
+kept: b0973f6068a404dedfa80c7acc109c578f5fbbb3 Valloc/Refine/Shape.lean
+kept: 03bcf0d254657d7615917d4b47c415b2a28eed11 Valloc/Refine/Split.lean
+kept: 74dfe233917efdd95734bc2ad5dcedc3cdcab896 Valloc/Refine/Tactic.lean
+kept: 8274397670d43fedb78379771db4dfd7c100f6b0 alloc.h
+kept: 77a6d4c45966bb1c48e5c31880ebf8ee29ed7081 lake-manifest.json
+kept: 5d7eff6e24f0219d1fec093aa3dadef22d7dff4c lakefile.toml
+kept: e59446d59f6a2bf7f43d60788e2088a603ae6bd4 lean-toolchain

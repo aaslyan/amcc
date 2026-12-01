@@ -1535,6 +1535,15 @@ theorem rep_inTreeQ (hlk : lookupFun p (t.c.fn "InTreeQ") = .ok (inTreeQDef t.c)
     callAt p d m (t.c.fn "InTreeQ") [.ptr q] = .ok (m, some (.bool true)) :=
   callAt_ret_read hlk row_frame rfl (ev_pq (by rfl) (hr.flag hq)) d
 
+private theorem nextAfter_append_cons {α : Type} [DecidableEq α] {a : α} :
+    ∀ {pre suf : List α}, (pre ++ a :: suf).Nodup → nextAfter (pre ++ a :: suf) a = suf.head?
+  | [], _, _ => by simp [nextAfter]
+  | b :: pre, suf, hnd => by
+    have ⟨hnot, hnd'⟩ := List.nodup_cons.mp hnd
+    have hne : b ≠ a := fun h => hnot (by subst h; simp)
+    simp only [List.cons_append, nextAfter, hne, if_false]
+    exact nextAfter_append_cons hnd'
+
 /-- `LowerBound(parent, k)`: the first row whose key is at least `k`. -/
 theorem lb_call (hv : t.Valid) (hok : TreeNamesOk p t) (hr : t.Rep m o zs) (hc : zs.length + 1 < 2 ^ 32)
     {kv : Value} {k : Nat} (hk : decKey t.kt (some kv) = some k) (d : Nat) :
@@ -1542,15 +1551,36 @@ theorem lb_call (hv : t.Valid) (hok : TreeNamesOk p t) (hr : t.Rep m o zs) (hc :
       .ok (m, some (encPtr (zs.find? (fun b => decide (k ≤ keyOf (node t m) b))))) := by
   have hd := hv.distinct
   let L := hd.lens
-  obtain ⟨hS, hok0, hsep, -⟩ := hr
+  obtain ⟨hS, hok0, hsep, -⟩ := id hr
   obtain ⟨⟨r0, hr0⟩, ⟨c0, hc0⟩, -⟩ := hok0
   have hSt : (t.sproj m o zs).tree = Lens.heapOf t m zs r0 c0.toNat := by
     simp only [Tr.sproj, hr0, hc0, dP_encPtr, dC]
   have hs0 : L.St ⟨o, zs, m⟩ m (t.sproj m o zs).tree := hSt ▸ Lens.St.init L hsep hr0 hc0
   have hcnt : (t.sproj m o zs).tree.cnt + 1 < 2 ^ 32 := by rw [hS.2.2]; exact hc
-  rw [lb_sim L (lk_lb hok) hk hs0 hcnt (Side.sideLbF_eq hS k) d,
-    Side.find?_congr (q := fun b => decide (k ≤ keyOf (node t m) b))
-      (fun b hb => by simp [Ge, keyOf, hSt, Lens.heapOf, hb])]
+  obtain ⟨res, hleaf, hspec⟩ := Rbtree.Tree.lbLeafF_eq hS.1 (by simp [hS.2.2]) k
+  simp only [↓reduceIte] at hspec
+  have hnx : ∀ a, ((t.sproj m o zs).tree.nodes a).isSome → rdP m a (Rbtree.N t.c) = some (encPtr (nextAfter zs a)) := by
+    intro a ha
+    have haz : a ∈ zs := by
+      rw [hSt] at ha; simp only [Lens.heapOf] at ha
+      by_cases h : a ∈ zs
+      · exact h
+      · simp [h] at ha
+    exact hr.next haz
+  rw [lb_sim L (lk_lb hok) hk hs0 hcnt hnx hleaf d]
+  have hfind : zs.find? (Ge (t.sproj m o zs).tree k) = zs.find? (fun b => decide (k ≤ keyOf (node t m) b)) :=
+    Side.find?_congr (fun b hb => by simp [Ge, keyOf, hSt, Lens.heapOf, hb])
+  rw [← hfind]
+  cases res with
+  | none => rw [hspec.2]
+  | some ab =>
+    cases ab with
+    | mk a b =>
+      cases b
+      · rw [hspec.2]
+      · obtain ⟨pre, suf, hzs, hfd⟩ := hspec
+        have hna : nextAfter zs a = suf.head? := by rw [hzs]; exact nextAfter_append_cons (hzs ▸ hS.2.1.nodup)
+        simp only [hfd, hna]
 
 /-- **`FirstGe(key)`**: the first row, in order, whose key is at least `key`
 (`NULL` if none). `kv` is the key as a value of the field's key type. -/
