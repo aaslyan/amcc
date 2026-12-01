@@ -239,7 +239,7 @@ private theorem taryOwn_hdr : taryOwn view a_Seg_hdr = .rows p_Seg := rfl
 private theorem own_tr_seg : view.own i_Replica_tr_seg = .rows p_Replica := rfl
 private theorem elem_tr_seg : view.elem i_Replica_tr_seg = p_Seg := rfl
 private theorem getField_base :
-    storeCfg.getField f_Seg_base = (.row p_Seg, "base", .scalar .u64) := rfl
+    storeCfg.getField f_Seg_base = (.rows p_Seg, "base", .scalar .u64) := rfl
 private theorem getAry_epoch :
     storeCfg.getAryField af_Seg_hdr_epoch = (a_Seg_hdr, "epoch", .u64) := rfl
 private theorem getAry_stream :
@@ -585,13 +585,13 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                           -- Step 7: fieldSet Seg.base (seg, base)
                           have hpre7 : Store.pre (G := CSig) (S := WfState view) s6.view op_setBase
                               [.h p_Seg (some b), .int base] = true := by
-                            have hhf : tgtHasFieldB view (.row p_Seg) "base" = true := by decide
+                            have hhf : tgtHasFieldB view (.rows p_Seg) "base" = true := by decide
                             have hkw : keyWriteScalarAtB view p_Seg .u64 "base" = true := by decide
                             have hwk : writeKeyOkB view s6.view "base" b = true :=
                               writeKeyOkB_of_not_in_any hb_not_ix6
                             have hbl : b ∈ s6.view.live p_Seg (.glob view.g) := by rw [hs6_live]; exact hb_live1
                             simp [Store.pre, GStore.pre, op_setBase, getField_base, toGVal,
-                              parseTgtArg, GVal.toFVal, fieldSet_pre, hhf, tgtLiveB,
+                              parseOwnArg, GVal.toFVal, fieldSet_pre, hhf, ownObj, isOwnerB,
                               show view.allLive s6.view p_Seg = s6.view.live p_Seg (.glob view.g) from rfl,
                               hbl, fitsFTB, hbase, hkw, hwk]
                           have hlaw7 := Store.law (G := CSig) s6 op_setBase
@@ -605,12 +605,12 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                             obtain ⟨hres7_none, arg7, gv7, fv7, harg7, hgv7, hspec7⟩ := hlaw7
                             have hres7 : res7 = none := by cases res7 <;> simp at hres7_none ⊢
                             simp only [List.map_cons, List.map_nil, toGVal,
-                              parseTgtArg, beq_self_eq_true, ↓reduceIte, Option.some.injEq,
+                              parseOwnArg, beq_self_eq_true, ↓reduceIte, Option.some.injEq,
                               Prod.mk.injEq, List.cons.injEq, and_true] at harg7
                             obtain ⟨rfl, rfl⟩ := harg7
                             simp only [GVal.toFVal, Option.some.injEq] at hgv7; subst hgv7
                             obtain ⟨o7, v7, ho7, hv7, hs7_eq⟩ := hspec7
-                            simp only [tgtObj, Option.some.injEq] at ho7; subst ho7
+                            simp only [ownObj, Option.some.injEq] at ho7; subst ho7
                             simp only [encFieldVal, Option.some.injEq] at hv7; subst hv7
                             have hrunOp7 : VLang.runOp (G := CSig) s6 op_setBase
                                 [.h p_Seg (some b), .int base] = .ok (s7, none) :=

@@ -53,8 +53,12 @@ def op_insBookOrder  : ESig.Op := .ixInsert i_Book_ind_order
 def op_remBookOrder  : ESig.Op := .ixRemove i_Book_ind_order
 def op_insLvlOrder   : ESig.Op := .ixInsert i_Level_zd_order
 def op_remLvlOrder   : ESig.Op := .ixRemove i_Level_zd_order
+def op_setCallCursor : ESig.Op := .fieldSet f_Partition_call_cursor
+def op_getCallCursor : ESig.Op := .fieldGet f_Partition_call_cursor
+def op_setSideMask   : ESig.Op := .fieldSet f_Book_side_mask
+def op_getSideMask   : ESig.Op := .fieldGet f_Book_side_mask
 
-/-! ## 2. VLang Client (`order_lifecycle`) -/
+/-! ## 2. VLang Clients (`order_lifecycle` & `subobj_roundtrip`) -/
 
 /-- VLang function `order_lifecycle`:
 1. Allocates a fresh `Order` from `part`'s row-owned pool `Partition.order` (returns `false` if refused).
@@ -79,7 +83,24 @@ def orderLifecycleFn : VLang.FunDef ESig where
     .ret (.blit true)
   ]
 
-def clientProg : VLang.Program ESig := ⟨[orderLifecycleFn]⟩
+/-- VLang function `subobj_roundtrip`:
+writes and reads back two sub-object fields on live rows of `exchange.ssim`:
+- `Partition.call.cursor` (embedded struct chain `.sub p_Partition "call" []`), and
+- `Book.side[1].mask` (inline array element `.inl p_Book "side" 2` at index `1`). -/
+def subobjRoundtripFn : VLang.FunDef ESig where
+  name   := "subobj_roundtrip"
+  params := [("part", .h p_Partition), ("book", .h p_Book), ("cur", .int), ("msk", .int)]
+  locals := [("c", .int), ("m", .int)]
+  ret    := .bool
+  body   := VLang.Stmt.block [
+    .op none op_setCallCursor [.var "part", .var "cur"],
+    .op none op_setSideMask [.var "book", .lit 1, .var "msk"],
+    .op (some "c") op_getCallCursor [.var "part"],
+    .op (some "m") op_getSideMask [.var "book", .lit 1],
+    .ret (.bin .and (.bin .eq (.var "c") (.var "cur")) (.bin .eq (.var "m") (.var "msk")))
+  ]
+
+def clientProg : VLang.Program ESig := ⟨[orderLifecycleFn, subobjRoundtripFn]⟩
 
 /-! ## 3. Pure VLang-Level Abstract-State Specification -/
 
@@ -108,7 +129,11 @@ private theorem poolOwn_Book : view.poolOwn p_Book = .rows p_Partition := rfl
 private theorem poolOwn_Level : view.poolOwn p_Level = .rows p_Partition := rfl
 private theorem poolDelOk_Order : storeCfg.poolDelOk p_Order = true := rfl
 private theorem getField_Order_id :
-    storeCfg.getField f_Order_id = (.row p_Order, "id", .scalar .u64) := rfl
+    storeCfg.getField f_Order_id = (.rows p_Order, "id", .scalar .u64) := rfl
+private theorem getField_Partition_call_cursor :
+    storeCfg.getField f_Partition_call_cursor = (.sub p_Partition "call" [], "cursor", .scalar .u64) := rfl
+private theorem getField_Book_side_mask :
+    storeCfg.getField f_Book_side_mask = (.inl p_Book "side" 2, "mask", .scalar .u64) := rfl
 private theorem ixMeta_Book_ind_order :
     storeCfg.ixMeta i_Book_ind_order = some (IxMeta.thash th_Book_ind_order) := rfl
 private theorem ixMeta_Level_zd_order :
@@ -295,12 +320,12 @@ theorem order_lifecycle_spec (s : WfState view) (part bk lv oid : Nat)
         -- Step 2: fieldSet f_Order_id [ord, oid]
         have hpre2 : Store.pre (G := ESig) (S := WfState view) s1.view op_setOrderId
             [.h p_Order (some b), .int oid] = true := by
-          have hhf : tgtHasFieldB view (.row p_Order) "id" = true := by decide
+          have hhf : tgtHasFieldB view (.rows p_Order) "id" = true := by decide
           have hkw : keyWriteScalarAtB view p_Order .u64 "id" = true := by decide
           have hwk : writeKeyOkB view s1.view "id" b = true :=
             writeKeyOkB_of_not_in_any hb_not_ix1
           simp [Store.pre, GStore.pre, op_setOrderId, getField_Order_id, toGVal,
-            parseTgtArg, GVal.toFVal, fieldSet_pre, hhf, tgtLiveB, hb_all1, fitsFTB, hoid,
+            parseOwnArg, GVal.toFVal, fieldSet_pre, hhf, ownObj, isOwnerB, hb_all1, fitsFTB, hoid,
             hkw, hwk]
         have hlaw2 := Store.law (G := ESig) s1 op_setOrderId [.h p_Order (some b), .int oid] hpre2
         cases hr2 : Store.run (G := ESig) s1 op_setOrderId [.h p_Order (some b), .int oid] with
@@ -310,12 +335,12 @@ theorem order_lifecycle_spec (s : WfState view) (part bk lv oid : Nat)
           rw [getField_Order_id] at hlaw2; dsimp only at hlaw2
           obtain ⟨hres2_none, arg2, gv2, fv2, harg2, hgv2, hspec2⟩ := hlaw2
           have hres2 : res2 = none := by cases res2 <;> simp at hres2_none ⊢
-          simp only [List.map_cons, List.map_nil, toGVal, parseTgtArg, beq_self_eq_true,
+          simp only [List.map_cons, List.map_nil, toGVal, parseOwnArg, beq_self_eq_true,
             ↓reduceIte, Option.some.injEq, Prod.mk.injEq, List.cons.injEq, and_true] at harg2
           obtain ⟨rfl, rfl⟩ := harg2
           simp only [GVal.toFVal, Option.some.injEq] at hgv2; subst hgv2
           obtain ⟨o2, v2, ho2, hv2, hs2_eq⟩ := hspec2
-          simp only [tgtObj, Option.some.injEq] at ho2; subst ho2
+          simp only [ownObj, Option.some.injEq] at ho2; subst ho2
           simp only [encFieldVal, Option.some.injEq] at hv2; subst hv2
           have hrunOp2 : VLang.runOp (G := ESig) s1 op_setOrderId [.h p_Order (some b), .int oid] =
               .ok (s2, none) :=
@@ -609,6 +634,203 @@ theorem order_lifecycle_spec (s : WfState view) (part bk lv oid : Nat)
                         | row b' => simp only [OfRow] at ho; simp [ho]
                         | glob _ | inl _ _ _ | sub _ _ _ | elem _ _ => rfl
 
+/-! ## 3B. Pure VLang-Level Specification of `subobj_roundtrip` -/
+
+/-- Postcondition of `subobj_roundtrip` purely on `Amcc.View.State`:
+writes `Partition.call.cursor := cur` and `Book.side[1].mask := msk`, reads both back,
+returns `true`, and frames every other object/field, pool, index, and array. -/
+def SubobjRoundtripPost (db : Amcc.View.State view.np view.ni) (part bk cur msk : Nat)
+    (v : VLang.Val (Fin view.np)) (db' : Amcc.View.State view.np view.ni) : Prop :=
+  v = .bool true ∧
+  db' = (db.setVal (.sub (.blk part) "call" []) "cursor" (.u64 (UInt64.ofNat cur))).setVal
+          (.inl (.blk bk) "side" 1) "mask" (.u64 (UInt64.ofNat msk)) ∧
+  db'.val (.sub (.blk part) "call" []) "cursor" = .u64 (UInt64.ofNat cur) ∧
+  db'.val (.inl (.blk bk) "side" 1) "mask" = .u64 (UInt64.ofNat msk) ∧
+  db'.live = db.live ∧
+  db'.free = db.free ∧
+  db'.ix = db.ix ∧
+  db'.cap = db.cap ∧
+  db'.iblk = db.iblk ∧
+  db'.ary = db.ary ∧
+  db'.ablk = db.ablk ∧
+  db'.amax = db.amax ∧
+  db'.sval = db.sval ∧
+  (∀ o f, (o ≠ .sub (.blk part) "call" [] ∨ f ≠ "cursor") →
+    (o ≠ .inl (.blk bk) "side" 1 ∨ f ≠ "mask") →
+    db'.val o f = db.val o f)
+
+/-- **Pure VLang-level functional correctness of `subobj_roundtrip`** on `amccStore view storeCfg`:
+exercises `fieldSet`/`fieldGet` on an embedded struct (`.sub p_Partition "call" []`) and an inline
+array element (`.inl p_Book "side" 2` at index `1`). -/
+theorem subobj_roundtrip_spec (s : WfState view) (part bk cur msk : Nat)
+    (hpart : part ∈ s.view.live p_Partition (.glob view.g))
+    (hbk : bk ∈ view.allLive s.view p_Book)
+    (hcur : cur < 2 ^ 64) (hmsk : msk < 2 ^ 64) :
+    ∃ v s',
+      VLang.runEntry clientProg 20 "subobj_roundtrip"
+        [.h p_Partition (some part), .h p_Book (some bk), .int cur, .int msk] s = .ok (v, s') ∧
+      SubobjRoundtripPost s.view part bk cur msk v s'.view := by
+  have hhfCur : tgtHasFieldB view (.sub p_Partition "call" []) "cursor" = true := by decide
+  have hhfMsk : tgtHasFieldB view (.inl p_Book "side" 2) "mask" = true := by decide
+  have hpartAll : part ∈ view.allLive s.view p_Partition := hpart
+  -- Step 1: fieldSet f_Partition_call_cursor [part, cur]
+  have hpre1 : Store.pre (G := ESig) (S := WfState view) s.view op_setCallCursor
+      [.h p_Partition (some part), .int cur] = true := by
+    simp [Store.pre, GStore.pre, op_setCallCursor, getField_Partition_call_cursor, toGVal,
+      parseOwnArg, GVal.toFVal, fieldSet_pre, hhfCur, ownObj, isOwnerB, hpartAll, fitsFTB, hcur]
+  have hlaw1 := Store.law (G := ESig) s op_setCallCursor
+    [.h p_Partition (some part), .int cur] hpre1
+  cases hr1 : Store.run (G := ESig) s op_setCallCursor [.h p_Partition (some part), .int cur] with
+  | mk s1 res1 =>
+    rw [hr1] at hlaw1
+    dsimp only [Store.view, Store.spec, amccStore, GStore.spec, op_setCallCursor] at hlaw1
+    rw [getField_Partition_call_cursor] at hlaw1; dsimp only at hlaw1
+    obtain ⟨hres1_none, oa1, gv1, fv1, hoa1, hgv1, hspec1⟩ := hlaw1
+    have hres1 : res1 = none := by cases res1 <;> simp at hres1_none ⊢
+    simp only [List.map_cons, List.map_nil, toGVal, parseOwnArg, beq_self_eq_true, ↓reduceIte,
+      Option.some.injEq, Prod.mk.injEq, List.cons.injEq, and_true] at hoa1
+    obtain ⟨rfl, rfl⟩ := hoa1
+    simp only [GVal.toFVal, Option.some.injEq] at hgv1; subst hgv1
+    obtain ⟨o1, v1, ho1, hv1, hs1_eq⟩ := hspec1
+    simp only [ownObj, Option.some.injEq] at ho1; subst ho1
+    simp only [encFieldVal, Option.some.injEq] at hv1; subst hv1
+    have hrunOp1 : VLang.runOp (G := ESig) s op_setCallCursor
+        [.h p_Partition (some part), .int cur] = .ok (s1, none) :=
+      runOp_ok rfl hpre1 (hres1 ▸ hr1) trivial
+    have hs1_live : s1.view.live = s.view.live := by rw [hs1_eq]; rfl
+    have hbk1 : bk ∈ view.allLive s1.view p_Book := by simpa [VSch.allLive, hs1_live] using hbk
+    -- Step 2: fieldSet f_Book_side_mask [book, 1, msk]
+    have hpre2 : Store.pre (G := ESig) (S := WfState view) s1.view op_setSideMask
+        [.h p_Book (some bk), .int 1, .int msk] = true := by
+      simp [Store.pre, GStore.pre, op_setSideMask, getField_Book_side_mask, toGVal,
+        parseOwnArg, GVal.toFVal, fieldSet_pre, hhfMsk, ownObj, isOwnerB, hbk1,
+        fitsFTB, hmsk]
+    have hlaw2 := Store.law (G := ESig) s1 op_setSideMask
+      [.h p_Book (some bk), .int 1, .int msk] hpre2
+    cases hr2 : Store.run (G := ESig) s1 op_setSideMask
+        [.h p_Book (some bk), .int 1, .int msk] with
+    | mk s2 res2 =>
+      rw [hr2] at hlaw2
+      dsimp only [Store.view, Store.spec, amccStore, GStore.spec, op_setSideMask] at hlaw2
+      rw [getField_Book_side_mask] at hlaw2; dsimp only at hlaw2
+      obtain ⟨hres2_none, oa2, gv2, fv2, hoa2, hgv2, hspec2⟩ := hlaw2
+      have hres2 : res2 = none := by cases res2 <;> simp at hres2_none ⊢
+      simp only [List.map_cons, List.map_nil, toGVal, parseOwnArg, beq_self_eq_true,
+        ↓reduceIte, Option.some.injEq, Prod.mk.injEq, List.cons.injEq, and_true] at hoa2
+      obtain ⟨rfl, rfl⟩ := hoa2
+      simp only [GVal.toFVal, Option.some.injEq] at hgv2; subst hgv2
+      obtain ⟨o2, v2, ho2, hv2, hs2_eq⟩ := hspec2
+      simp only [ownObj, show (1 : Nat) < 2 ∧ (1 : Nat) < 2 ^ 32 by decide, and_self,
+        ↓reduceIte, Option.some.injEq] at ho2; subst ho2
+      simp only [encFieldVal, Option.some.injEq] at hv2; subst hv2
+      have hrunOp2 : VLang.runOp (G := ESig) s1 op_setSideMask
+          [.h p_Book (some bk), .int 1, .int msk] = .ok (s2, none) :=
+        runOp_ok rfl hpre2 (hres2 ▸ hr2) trivial
+      have hs2_live : s2.view.live = s.view.live := by rw [hs2_eq]; exact hs1_live
+      have hpart2 : part ∈ view.allLive s2.view p_Partition := by
+        simpa [VSch.allLive, hs2_live] using hpartAll
+      have hbk2 : bk ∈ view.allLive s2.view p_Book := by
+        simpa [VSch.allLive, hs2_live] using hbk
+      have hvalCur2 : s2.view.val (.sub (.blk part) "call" []) "cursor" = .u64 (UInt64.ofNat cur) := by
+        rw [hs2_eq, hs1_eq]
+        simp [State.setVal]
+      have hvalMsk2 : s2.view.val (.inl (.blk bk) "side" 1) "mask" = .u64 (UInt64.ofNat msk) := by
+        rw [hs2_eq]; simp [State.setVal]
+      -- Step 3: fieldGet f_Partition_call_cursor [part]
+      have hpre3 : Store.pre (G := ESig) (S := WfState view) s2.view op_getCallCursor
+          [.h p_Partition (some part)] = true := by
+        simp [Store.pre, GStore.pre, op_getCallCursor, getField_Partition_call_cursor, toGVal,
+          parseOwnArg, fieldGet_pre, hhfCur, ownObj, isOwnerB, hpart2, hvalCur2, decFieldVal]
+      have hlaw3 := Store.law (G := ESig) s2 op_getCallCursor [.h p_Partition (some part)] hpre3
+      cases hr3 : Store.run (G := ESig) s2 op_getCallCursor [.h p_Partition (some part)] with
+      | mk s3 res3 =>
+        rw [hr3] at hlaw3
+        dsimp only [Store.view, Store.spec, amccStore, GStore.spec, op_getCallCursor] at hlaw3
+        rw [getField_Partition_call_cursor] at hlaw3; dsimp only at hlaw3
+        obtain ⟨oa3, fv3, hoa3, hres3_eq, hs3_eq, o3, ho3, hdec3⟩ := hlaw3
+        simp only [List.map_cons, List.map_nil, toGVal, parseOwnArg, beq_self_eq_true, ↓reduceIte,
+          Option.some.injEq, Prod.mk.injEq, and_true] at hoa3
+        subst hoa3
+        simp only [ownObj, Option.some.injEq] at ho3; subst ho3
+        rw [hvalCur2] at hdec3
+        simp only [decFieldVal, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hcur, Option.some.injEq] at hdec3
+        subst hdec3
+        have hres3 : res3 = some (.int cur) := by
+          cases res3 with
+          | none => simp at hres3_eq
+          | some v3 =>
+            cases v3 with
+            | int x => simp [toGVal, FVal.toGVal] at hres3_eq; subst hres3_eq; rfl
+            | bool _ | h _ _ => simp [toGVal, FVal.toGVal] at hres3_eq
+        have hrunOp3 : VLang.runOp (G := ESig) s2 op_getCallCursor
+            [.h p_Partition (some part)] = .ok (s3, some (.int cur)) :=
+          runOp_ok rfl hpre3 (hres3 ▸ hr3) rfl
+        have hbk3 : bk ∈ view.allLive s3.view p_Book := by rw [hs3_eq]; exact hbk2
+        have hvalMsk3 : s3.view.val (.inl (.blk bk) "side" 1) "mask" = .u64 (UInt64.ofNat msk) := by
+          rw [hs3_eq]; exact hvalMsk2
+        -- Step 4: fieldGet f_Book_side_mask [book, 1]
+        have hpre4 : Store.pre (G := ESig) (S := WfState view) s3.view op_getSideMask
+            [.h p_Book (some bk), .int 1] = true := by
+          simp [Store.pre, GStore.pre, op_getSideMask, getField_Book_side_mask, toGVal,
+            parseOwnArg, fieldGet_pre, hhfMsk, ownObj, isOwnerB, hbk3, hvalMsk3,
+            decFieldVal]
+        have hlaw4 := Store.law (G := ESig) s3 op_getSideMask [.h p_Book (some bk), .int 1] hpre4
+        cases hr4 : Store.run (G := ESig) s3 op_getSideMask [.h p_Book (some bk), .int 1] with
+        | mk s4 res4 =>
+          rw [hr4] at hlaw4
+          dsimp only [Store.view, Store.spec, amccStore, GStore.spec, op_getSideMask] at hlaw4
+          rw [getField_Book_side_mask] at hlaw4; dsimp only at hlaw4
+          obtain ⟨oa4, fv4, hoa4, hres4_eq, hs4_eq, o4, ho4, hdec4⟩ := hlaw4
+          simp only [List.map_cons, List.map_nil, toGVal, parseOwnArg,
+            beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, and_true] at hoa4
+          subst hoa4
+          simp only [ownObj, show (1 : Nat) < 2 ∧ (1 : Nat) < 2 ^ 32 by decide, and_self,
+            ↓reduceIte, Option.some.injEq] at ho4; subst ho4
+          rw [hvalMsk3] at hdec4
+          simp only [decFieldVal, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hmsk, Option.some.injEq] at hdec4
+          subst hdec4
+          have hres4 : res4 = some (.int msk) := by
+            cases res4 with
+            | none => simp at hres4_eq
+            | some v4 =>
+              cases v4 with
+              | int x => simp [toGVal, FVal.toGVal] at hres4_eq; subst hres4_eq; rfl
+              | bool _ | h _ _ => simp [toGVal, FVal.toGVal] at hres4_eq
+          have hrunOp4 : VLang.runOp (G := ESig) s3 op_getSideMask
+              [.h p_Book (some bk), .int 1] = .ok (s4, some (.int msk)) :=
+            runOp_ok rfl hpre4 (hres4 ▸ hr4) rfl
+          have hrLit1 : VLang.ranged (G := ESig) 1 = .ok (.int 1) := by
+            simp [VLang.ranged, VLang.leI, ESig, amccSig]
+          have hs4_db : s4.view =
+              (s.view.setVal (.sub (.blk part) "call" []) "cursor" (.u64 (UInt64.ofNat cur))).setVal
+                (.inl (.blk bk) "side" 1) "mask" (.u64 (UInt64.ofNat msk)) := by
+            rw [hs4_eq, hs3_eq, hs2_eq, hs1_eq]
+          refine ⟨.bool true, s4, ?_, ?_⟩
+          · simp [VLang.runEntry, clientProg, VLang.lookupFun, orderLifecycleFn, subobjRoundtripFn,
+              VLang.bindParams, Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt,
+              VLang.evalExpr, VLang.evalBin, hrLit1, VLang.lookupVar,
+              hrunOp1, hrunOp2, hrunOp3, hrunOp4, VLang.bindResult, VLang.setVar,
+              bind, Except.bind, Functor.map, Except.map]
+          · refine ⟨rfl, hs4_db, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+            · rw [hs4_eq, hs3_eq]; exact hvalCur2
+            · rw [hs4_eq, hs3_eq]; exact hvalMsk2
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · rw [hs4_db]; rfl
+            · intro o f h1 h2
+              rw [hs4_db]
+              have hn1 : ¬ (o = .sub (.blk part) "call" [] ∧ f = "cursor") := by
+                rintro ⟨rfl, rfl⟩; rcases h1 with h | h <;> exact h rfl
+              have hn2 : ¬ (o = .inl (.blk bk) "side" 1 ∧ f = "mask") := by
+                rintro ⟨rfl, rfl⟩; rcases h2 with h | h <;> exact h rfl
+              simp [State.setVal, hn1, hn2]
+
 /-! ## 4. Compilation, `Iface.liftExt`, `C17Ok`, `FastCheck` (`normPrint`), and ISO C17 Transfer -/
 
 /-- Compiled CSubset function for `order_lifecycle`. -/
@@ -621,13 +843,23 @@ theorem cFun_orderLifecycle :
       some compiledOrderLifecycleFun := by
   decide
 
+/-- Compiled CSubset function for `subobj_roundtrip`. -/
+def compiledSubobjRoundtripFun : CSubset.FunDef :=
+  (cFun (amccTarget view storeCfg) (progSigs clientProg) subobjRoundtripFn).get
+    (by decide)
+
+theorem cFun_subobjRoundtrip :
+    cFun (amccTarget view storeCfg) (progSigs clientProg) subobjRoundtripFn =
+      some compiledSubobjRoundtripFun := by
+  decide
+
 /-- Full linked CSubset program: `exchange.ssim` + generated generic-store shims +
-`vl_order_lifecycle`. -/
+`vl_order_lifecycle` + `vl_subobj_roundtrip`. -/
 def linkedProg : CSubset.Program :=
-  linkProg (storeProg view storeCfg) [compiledOrderLifecycleFun]
+  linkProg (storeProg view storeCfg) [compiledOrderLifecycleFun, compiledSubobjRoundtripFun]
 
 theorem linkedProg_ext : ExtOf (storeProg view storeCfg) linkedProg :=
-  extOf_linkProg (storeProg view storeCfg) [compiledOrderLifecycleFun]
+  extOf_linkProg (storeProg view storeCfg) [compiledOrderLifecycleFun, compiledSubobjRoundtripFun]
 
 /-- Store interface lifted into `linkedProg` via generic `VLang.AmccStore.liftExt`. -/
 def linkedIface (instV : CSubset.Value) :
@@ -645,24 +877,37 @@ theorem linkedProg_lk_orderLifecycle :
   have hnm : compiledOrderLifecycleFun.name = "vl_order_lifecycle" := by decide
   rw [← hnm]
   exact lookupFun_withShims_mem (p := storeProg view storeCfg)
-    (shims := [compiledOrderLifecycleFun]) hpw (by simp)
+    (shims := [compiledOrderLifecycleFun, compiledSubobjRoundtripFun]) hpw (by simp)
+
+theorem linkedProg_lk_subobjRoundtrip :
+    CSubset.lookupFun linkedProg "vl_subobj_roundtrip" = .ok compiledSubobjRoundtripFun := by
+  have hpw := (wf_unpack linkedProg_wf).2.2.1
+  have hnm : compiledSubobjRoundtripFun.name = "vl_subobj_roundtrip" := by decide
+  rw [← hnm]
+  exact lookupFun_withShims_mem (p := storeProg view storeCfg)
+    (shims := [compiledOrderLifecycleFun, compiledSubobjRoundtripFun]) hpw (by simp)
 
 theorem linkedProg_progLinked :
     ProgLinked (amccTarget view storeCfg) clientProg linkedProg := by
   intro fd hmem
   simp only [clientProg, List.mem_cons, List.not_mem_nil, or_false] at hmem
-  subst hmem
-  exact ⟨compiledOrderLifecycleFun, cFun_orderLifecycle, linkedProg_lk_orderLifecycle⟩
+  rcases hmem with rfl | rfl
+  · exact ⟨compiledOrderLifecycleFun, cFun_orderLifecycle, linkedProg_lk_orderLifecycle⟩
+  · exact ⟨compiledSubobjRoundtripFun, cFun_subobjRoundtrip, linkedProg_lk_subobjRoundtrip⟩
 
 theorem compiledOrderLifecycleFun_c17Ok : shimC17Ok compiledOrderLifecycleFun = true := by
+  decide
+
+theorem compiledSubobjRoundtripFun_c17Ok : shimC17Ok compiledSubobjRoundtripFun = true := by
   decide
 
 theorem linkedProg_c17Ok : C17Ok linkedProg = true :=
   c17Ok_withShims storeProg_c17Ok linkedProg_wf (by
     intro fd hmem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-    subst hmem
-    exact compiledOrderLifecycleFun_c17Ok)
+    rcases hmem with rfl | rfl
+    · exact compiledOrderLifecycleFun_c17Ok
+    · exact compiledSubobjRoundtripFun_c17Ok)
 
 theorem linkedProg_printable_normPrint :
     PrintableOkFast (Codegen.PrintParseProof.normPrint linkedProg) = true := by
@@ -729,6 +974,61 @@ theorem order_lifecycle_c17
       linkedProg_wf linkedProg_c17Ok linkedProg_printable_normPrint linkedProg_progLinked
       (fname := "order_lifecycle") (fd := orderLifecycleFn) (by rfl)
       hargs hbp hA (c := 0) (d := 0) (Or.inr (by decide)) hrun linkedProg_lk_orderLifecycle
+      hht hmr hmt has hrargs htyargs
+  exact ⟨cp, hpc, v, s', hpost, hres⟩
+
+/-- **End-to-end ISO C17 theorem for `vl_subobj_roundtrip` on `exchange.ssim`**:
+transfers `subobj_roundtrip_spec` (reading and writing `Partition.call.cursor` and
+`Book.side[1].mask`) to the printed ISO C17 program `linkedProg` with zero C17 UB. -/
+theorem subobj_roundtrip_c17
+    (instV : CSubset.Value) (s : WfState view) (m : CSubset.Mem)
+    (part bk cur msk : Nat)
+    (hA : GAbs view m s.1)
+    (hpart : part ∈ s.view.live p_Partition (.glob view.g))
+    (hbk : bk ∈ view.allLive s.view p_Book)
+    (hcur : cur < 2 ^ 64) (hmsk : msk < 2 ^ 64)
+    {ht : HeapTypes} {cm : CMem} {cargs : List CSem.Val}
+    (hht : HostTyped linkedProg m.host)
+    (hmr : MemRep cm m) (hmt : MemTyped linkedProg ht m) (has : AllSizesOk linkedProg ht)
+    (hrargs : Forall₂ ValRep cargs
+      (instV :: ([.h p_Partition (some part), .h p_Book (some bk), .int cur, .int msk] :
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg))))
+    (htyargs : Forall₂ (fun v vt => CRep.ValHasTy linkedProg ht v vt.toTy ∧
+        (vt = .span → CSubset.SpanIn (m.toStore []) v))
+      (instV :: ([.h p_Partition (some part), .h p_Book (some bk), .int cur, .int msk] :
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg)))
+      (compiledSubobjRoundtripFun.params.map Prod.snd)) :
+    ∃ cp, parseC linkedProg.hosts
+        (Parse.headerBody (Codegen.header linkedProg))
+        (Parse.implBody linkedProg.structs (Codegen.impl linkedProg)) = some cp ∧
+      ∃ (v : VLang.Val (Fin view.np)) (s' : WfState view),
+        SubobjRoundtripPost s.view part bk cur msk v s'.view ∧
+        ((∃ m' cm' cr ht',
+            CCallFun cp cm "vl_subobj_roundtrip" cargs (.ok cm' cr) ∧
+            HtLe ht ht' ∧ MemRep cm' m' ∧
+            OptValRep cr (some (encV (amccEnc view storeCfg) v)) ∧
+            MemTyped linkedProg ht' m' ∧ AllSizesOk linkedProg ht' ∧
+            GAbs view m' s'.1 ∧ VOk (G := ESig) v) ∨
+         (∃ k, CCallFun cp cm "vl_subobj_roundtrip" cargs (.trap k) ∧ Soft k)) := by
+  obtain ⟨v, s', hrun, hpost⟩ := subobj_roundtrip_spec s part bk cur msk hpart hbk hcur hmsk
+  have hargs : ∀ x ∈ ([.h p_Partition (some part), .h p_Book (some bk), .int cur, .int msk] :
+      List (VLang.Val (Fin view.np))), VOk (G := ESig) x := by
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl | rfl
+    · trivial
+    · trivial
+    · exact ⟨Int.natCast_nonneg _, Int.ofNat_lt.mpr hcur⟩
+    · exact ⟨Int.natCast_nonneg _, Int.ofNat_lt.mpr hmsk⟩
+  have hbp : VLang.bindParams subobjRoundtripFn.params
+      [.h p_Partition (some part), .h p_Book (some bk), .int cur, .int msk] =
+      .ok [("part", .h p_Partition (some part)), ("book", .h p_Book (some bk)),
+           ("cur", .int cur), ("msk", .int msk)] := rfl
+  obtain ⟨cp, hpc, hres⟩ :=
+    compile_correct_c17_normPrint view storeCfg storeProofs linkedProg_ext instV "vl_"
+      linkedProg_wf linkedProg_c17Ok linkedProg_printable_normPrint linkedProg_progLinked
+      (fname := "subobj_roundtrip") (fd := subobjRoundtripFn) (by rfl)
+      hargs hbp hA (c := 0) (d := 0) (Or.inr (by decide)) hrun linkedProg_lk_subobjRoundtrip
       hht hmr hmt has hrargs htyargs
   exact ⟨cp, hpc, v, s', hpost, hres⟩
 
@@ -801,7 +1101,7 @@ theorem partition_new_spec (al : CSubset.Alloc) :
       have hpa : poolAllocMaybe_run view p_Partition (storeStart al).1 .root =
           ({ (storeStart al).1 with ah := [.refuse ⟨.strct "Partition", none⟩] }, none) := by
         simp [poolAllocMaybe_run, poolOwn_Partition, ownObj, storeStart, wfStartState,
-          startState, VSch.empty, helem, hg]
+          startState, VSch.emptyAt, helem, hg]
       have hs1_db : s1.view = (storeStart al).view := by
         show s1.1.db = (storeStart al).1.db
         rw [hraw.1, hraw_simp, hpa]
@@ -822,7 +1122,7 @@ theorem partition_new_spec (al : CSubset.Alloc) :
              next := 1 },
            some 0) := by
         simp [poolAllocMaybe_run, poolOwn_Partition, ownObj, storeStart, wfStartState,
-          startState, WfState.view, VSch.empty, helem, hg]
+          startState, WfState.view, VSch.emptyAt, helem, hg]
       have hs1_db : s1.view = view.allocAt (storeStart al).view p_Partition (.glob view.g) 0 := by
         show s1.1.db = _
         rw [hraw.1, hraw_simp, hpa]
@@ -835,25 +1135,25 @@ theorem partition_new_spec (al : CSubset.Alloc) :
       · simp [VLang.runEntry, partitionProg, VLang.lookupFun, partitionNewFn, VLang.bindParams,
           Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt, VLang.evalExpr, VLang.lookupVar,
           hrunOp, VLang.bindResult, VLang.setVar, VLang.asBool, bind, Except.bind]
-      · rw [hs1_db]; simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+      · rw [hs1_db]; simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.emptyAt]
       · intro t o hto
         have hne : ¬ (t = p_Partition ∧ o = .glob view.g) := by
           rintro ⟨rfl, rfl⟩; rcases hto with h | h <;> exact h rfl
-        rw [hs1_db]; simp [VSch.allocAt, hne, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+        rw [hs1_db]; simp [VSch.allocAt, hne, storeStart, wfStartState, startState, WfState.view, VSch.emptyAt]
       · intro t o
         rw [hs1_db]; by_cases hto : t = p_Partition ∧ o = .glob view.g
         · obtain ⟨rfl, rfl⟩ := hto
-          simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
-        · simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+          simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.emptyAt]
+        · simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.emptyAt]
       · intro k o
         rw [hs1_db]; rfl
       · intro c o
         rw [hs1_db]
         cases o with
         | row _ | glob _ | elem _ _ =>
-          simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+          simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.emptyAt]
         | inl r _ _ | sub r _ _ =>
-          cases r <;> simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+          cases r <;> simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.emptyAt]
 
 /-- Compiled CSubset function for `partition_new`. -/
 def compiledPartitionNewFun : CSubset.FunDef :=
