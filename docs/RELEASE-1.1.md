@@ -9,9 +9,10 @@ implementing the core OpenACR `amc` `.ssim` schema model. Given an accepted
 `<stem>_gen.c`) alongside generated Lean 4 modules: the C-subset AST
 (`<Stem>.lean`), per-function call specifications (`<Stem>Spec*.lean`,
 `<Stem>Specs.lean`), an abstract database view (`<Stem>View.lean`), a
-26-operation generic store bundle with a kernel-checked coverage theorem and
-start-state base-case proofs (`<Stem>Store.lean`), a schema model
-(`<Stem>Model.lean`), and a generator-identity check (`<Stem>Check.lean`).
+31-operation generic store bundle with a kernel-checked coverage theorem (over
+pools, indexes, arrays, and fields) and start-state base-case proofs
+(`<Stem>Store.lean`), a schema model (`<Stem>Model.lean`), and a
+generator-identity check (`<Stem>Check.lean`).
 
 This release builds on **AMCC 1.0.0** (`v1.0.0`, `e1950a6`) and is intended as
 a frozen baseline for downstream verified projects (`multi-asset-exchange`,
@@ -48,27 +49,48 @@ single byte of generated C:
      `View.State.iblk` and `SlotVal.ix` so clients can handle allocation
      refusal without trapping and then insert allocator-free
      (`Amcc/View/NoAF.lean`).
-4. **String-keyed `Thash` in view and generic store**:
+4. **String-keyed `Thash`, `Smallstr` store operations, and string `hashFind`**:
    - `Amcc/View/IxStr.lean` lifts both unique and non-unique `Smallstr`
      (`rpascal`) keyed `Thash` indexes (`thashStrV`, `thashStrNuV`) into the
      database view (`VSch.strFlds`, `View.State.sval`, `Slot.sval`) and generic
      store (`IxMeta.thashStr`, `ixProof_thashStr`, `ixProof_thashStrNu`), with
      allocator-free insert lemmas and string-key freshness checks in `fitB`.
+   - `Amcc/View/Str.lean` and `Amcc/View/GStoreStr.lean` add five `rpascal`
+     `Smallstr` store operations (`strClear`, `strPush`, `strLen`, `strGetByte`,
+     `strEq`) with silent clipping at capacity `N` (`Smallstr.addM N`), extend
+     `hashFind` to unique string-keyed `Thash` via a live probe row, make pools
+     carrying `rpascal` `Smallstr` fields deletable (`poolDelOk = true`), and
+     export direct CSubset span theorems (`strSetSpan_callAt`,
+     `hashFindStr_span_callAt`, clipping via `Smallstr.setM N := bs.take N`).
    - `WriteOk` scopes key-field scalar writes to rows live in each index's
      element pool (`b ∈ V.allLive s (V.elem k)`), allowing different pools to
      reuse common field names such as `id` or `key`.
-5. **Kernel-checked store coverage (`store_coverage_complete`)**:
+5. **Sub-object and pool-pointer field coverage**:
+   - `fieldGet` and `fieldSet` generalize `FTgt` to `Own` (`root`, `rootInl`,
+     `rootSub`, `rows`, `inl`, `sub`), reaching scalar and pool-row pointer
+     fields in embedded `Val` struct chains of arbitrary depth and in inline
+     array elements on both root and pool rows (`VSch.{rootInlVals,rootSubVals,subVals}`).
+   - Pointers to pool rows (`FieldTy.upptr pt`) are exposed on every `Own`
+     target; pointers to non-pool sub-objects (`p_side`, `c_call`, `p_cascade`)
+     and root globals (`p_partition` when `Partition` is root) are explicitly
+     excluded with reasons in `storeExclusions` (their targets are already
+     addressable via owner handle + static path/index).
+6. **Kernel-checked store coverage over containers and fields (`store_coverage_complete`)**:
    - Every generated `<Stem>Store.lean` emits `storeDeclaredPools`,
-     `storeDeclaredIxs`, `storeDeclaredTarys`, `storeExclusions`, and
-     `theorem store_coverage_complete : storeCoverageOk ... = true := by decide`.
+     `storeDeclaredIxs`, `storeDeclaredTarys`, `storeDeclaredFields`,
+     `storeExclusions` (categories `"pool"`, `"ix"`, `"tary"`, `"field"`,
+     `"ctype"`), and `theorem store_coverage_complete : storeCoverageOk ... = true := by decide`.
    - `scripts/store-coverage.sh` (run automatically by `scripts/schema-proofs.sh`)
-     cross-checks those lists against the raw `.ssim` schema so no declared
-     pool, index, or `Tary` can be silently omitted.
-6. **Start-state base-case theorems (`Amcc/View/Start.lean`, `Amcc/Codegen/CStart.lean`)**:
+     cross-checks all four declared lists and exclusions against the raw
+     `.ssim` schema so no declared pool, index, `Tary`, or field can be
+     silently omitted.
+7. **Start-state base-case theorems (`Amcc/View/Start.lean`, `Amcc/Codegen/CStart.lean`)**:
    - **CSubset level (`Amcc/View/Start.lean`)**: defines `startMem?` /
      `startMem` from `initGlobals p`, `startState V al`, decidable O(1)
-     structural check `V.startOkB`, coupling `gAbs_startMem` /
-     `gAbs_startMem_ext`, `wfStartState : WfState V`, and `startState_empty`.
+     structural check `V.startOkB` (covering root, root inline arrays, and root
+     embedded structs via `V.emptyAt V.rootFieldZeroAt`), coupling
+     `gAbs_startMem` / `gAbs_startMem_ext`, `wfStartState : WfState V`, and
+     `startState_empty`.
    - **Generated per schema (`Amcc/Gen/Statements.lean`)**: every
      `<Stem>Store.lean` emits `view_startOk : view.startOkB = true := by decide`,
      `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart : WfState view`,
@@ -83,16 +105,23 @@ single byte of generated C:
      `compile_correct_c17_normPrint_start` eliminates all five memory
      hypotheses (`hA`, `hht`, `hmr`, `hmt`, `has`) and `htyargs` from
      `compile_correct_c17_normPrint`.
-7. **End-to-end VLang client proof files (`contrib/vlang/VLang/`)**:
+8. **End-to-end VLang client proof files (`contrib/vlang/VLang/`)**:
    - `contrib/vlang/VLang/AmccStoreClient.lean` (`committer.ssim`): verifies
      `reserve_append_index` and `release_and_delete_seg` through to ISO C17
      (including `aryReserveMaybe`, `aryRelease`, and `poolDelete`).
    - `contrib/vlang/VLang/ExchangeStoreClient.lean` (`exchange.ssim`): verifies
      `order_lifecycle` (row-owned pool `Partition.order`, row-owned `Thash`
-     `Book.ind_order`, row-owned `Llist` `Level.zd_order`) and the from-start
-     client `partition_new` (`partition_new_c17_start`,
-     `partition_new_c17_start_granted`), executing from `cStartMem` with zero
-     memory hypotheses.
+     `Book.ind_order`, row-owned `Llist` `Level.zd_order`), `subobj_roundtrip`
+     (reading and writing `Partition.call.cursor` and `Book.side[1].mask` via
+     `Own.sub` / `Own.inl`), and the from-start client `partition_new`
+     (`partition_new_c17_start`, `partition_new_c17_start_granted`), executing
+     from `cStartMem` with zero memory hypotheses.
+   - `contrib/vlang/VLang/RefdataStoreClient.lean` (`refdata.ssim`): verifies
+     `symbol_name_roundtrip` (`strClear`, `strPush`, `ixN`, `ixReserveMaybe`,
+     `ixInsert`, string-keyed `hashFind` via a probe `Symbol`, `strLen`,
+     `strGetByte`, `poolDelete`) through to ISO C17, both from any well-formed
+     state (`symbol_name_roundtrip_c17`) and directly from `cStartMem` with
+     zero memory hypotheses (`symbol_name_roundtrip_c17_start`).
 
 ## 3. Porting from 1.0.0
 
@@ -150,6 +179,10 @@ new `View.State` / `Slot` fields.
 | `poolAllocMaybe_*` / `poolDelete_*` / `poolReserve_*` | no `oa : OwnArg` parameter (`poolAllocMaybe_pre db`, `poolDelete_pre t db mb`, `poolReserve_pre n`, etc.) | take `oa : OwnArg` (`poolAllocMaybe_pre t db oa`, `poolDelete_pre t db oa mb`, `poolReserve_pre t db oa n`, etc.); for root pools `oa = .root` |
 | `poolDelete_pre` | checks live membership, `notInAnyIxB`, `ownedIxsEmptyB`, `ownedTarysUnallocB` | also checks `isOwnerB V db (V.poolOwn t) po` and `ownedPoolsEmptyB V db t b` (trivially `true` when no pool is row-owned) |
 | `DbInv` constructors / preservation | `dbInv_alloc_{head,fresh}`, `dbInv_dealloc`, `aryEmpty_{alloc,dealloc}` | `dbInv_allocAt_{head,fresh}`, `dbInv_deallocAt`, `aryEmpty_{allocAt,deallocAt}` |
+| `FTgt` / `fieldGet_*` / `fieldSet_*` | inductive `FTgt := .root \| .row t`; `parseTgtArg`, `tgtLiveB`, `tgtObj` | `abbrev FTgt := Own` (`.row t` becomes `.rows t`, plus `.rootInl`, `.rootSub`, `.inl`, `.sub`); `fieldGet_*` / `fieldSet_*` take `Own` and `OwnArg` via `parseOwnArg` / `ownObj` / `isOwnerB` |
+| `StoreCfg` / `StoreProofs` / `IxMeta` | 26 `GOp` ops; `IxMeta.thashStr t` | 31 `GOp` ops (`strClear`, `strPush`, `strLen`, `strGetByte`, `strEq`, plus string-keyed `hashFind`); `StoreCfg.strFields`, `StoreProofs.str`, `IxMeta.hashStrKey`, `IxMeta.thashStr t key`, `IxProof.hashStr?` |
+| `storeCoverageOk` | `storeCoverageOk V cfg declPools declIxs declTarys excl` | adds `declFields` (`storeDeclaredFields`) and `"field"`/`"ctype"` exclusion categories |
+| `VSch.empty` / `startState` | `V.empty V.rootFieldZero` | `V.emptyAt V.rootFieldZeroAt` (`V.empty` remains an abbreviation for root-only zeroing) |
 
 ### 3.5 Runtime allocator (`runtime/amcc_alloc.h`, `AMCC_STATE_IMPL`)
 
@@ -186,32 +219,39 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 | --- | --- | --- |
 | Per-function call specifications for `Tpool`, `Llist`, `Rbtree` (`Atree`), `Thash` (unique/non-unique, scalar/string key), `Ohash`, `Bheap`, `Tary` (incl. `AbsReserveMaybe`, `Release`), `Lary`, `Inlary`, `Ptrary`, `Smallstr`, `Varlen`, `Fbuf`, `Bitfld`, `Bitset`, `Pmask`, `Charset`, `Fconst`, `Ccmp`, `CcmpS`, `Fcmp`, `Sort`, `Alias`, `Delptr`, `Init`, `Bitcurs`, `Msgs`, `Kafka`, `SsimLoad`, `Xref`, `Delete`, `Cascdel`, `BitLib`, `Lru`, `Winmm`, `Wheel`, `Rangemap`, `Ufind`, and `T5b` (`fdec`, `substr`, `numstr` reads) | `Amcc.Gen.*.*_spec`; universal `Amcc.Gen.SsimGuarantee.ssim_*_guarantee`; generated `Generated.<stem>.<Owner>_<field>_<Op>` | `Amcc/Gen/*Proof.lean`, `Amcc/Gen/SsimGuarantee.lean`, generated `<Stem>Spec*.lean` / `<Stem>Specs.lean` |
 | Capability manifest completeness and theorem existence | `Amcc.Gen.Manifest.manifest_unique`, `manifest_complete`, `manifest_specs_exist` | `Amcc/Gen/Manifest.lean`, `docs/CAPABILITIES.tsv` (checked by `./scripts/statements.sh`) |
-| Whole-database abstract view (`VSch`, per-owner `live`/`free`, row/root/inline/embedded-struct owners, `Tary` arrays, scalar/upptr and `Smallstr` fields) | `Amcc.View.VSch.Abs`, `NamesOk`, `ZeroOk`; generated `Generated.<stem>.view`, `view_names`, `view_zero` | `Amcc/View/Abs.lean`, `Amcc/View/Ix.lean`, `Amcc/View/IxStr.lean`, `Amcc/View/NoAF.lean`, generated `<Stem>View.lean` |
-| 26-operation generic store contract: well-formedness preservation, allocator-free relational specs, slot footprint framing, and trap-free C-subset shim refinement over any `ExtOf` program extension | `Amcc.View.GStore.runRaw_gWf`, `GStore.law`, `GStore.frame`, `GStore.op_shim_callAt`, `GStore.allShims_c17Ok`, `GStore.c17Ok_storeProg`, `GStore.sameOutside_empty`; generated `Generated.<stem>.storeCfg`, `storeProofs`, `storeProg_wf`, `storeProg_c17Ok` | `Amcc/View/ExactAlloc.lean`, `Footprint.lean`, `GStoreBase.lean`, `GStoreAry.lean`, `GStoreIx.lean`, `GStoreRsv.lean`, `GStore.lean`, generated `<Stem>Store.lean` |
-| Store coverage completeness (every declared `Tpool`, index, and `Tary` is either exposed in `storeCfg` or listed in `storeExclusions` with a non-empty reason) | `Amcc.View.GStore.storeCoverageOk`; generated `Generated.<stem>.store_coverage_complete` (`by decide`) | `Amcc/View/GStore.lean`, generated `<Stem>Store.lean`, cross-checked against `.ssim` by `scripts/store-coverage.sh` |
-| Start-state base case (CSubset & per-schema generated): zero-initialised globals (`initGlobals p`), empty heap (`hp = []`, `next = 0`, `ah = []`) represent `V.empty V.rootFieldZero`; `WfState V` inhabited by the real start state with empty pools, indexes, and arrays | `Amcc.View.initGlobals_of_wf`, `Amcc.View.GStore.{gAbs_startMem, gAbs_startMem_ext, wfStartState, startState_empty}`; generated `Generated.<stem>.{view_startOk, store_start_gAbs, storeProg_start_gAbs, storeStart, storeStart_gAbs, storeStart_empty}` | `Amcc/View/Start.lean`, `Amcc/Gen/Statements.lean`, generated `<Stem>Store.lean` |
+| Whole-database abstract view (`VSch`, per-owner `live`/`free`, row/root/inline/embedded-struct owners and sub-object value fields, `Tary` arrays, scalar/upptr and `Smallstr` fields) | `Amcc.View.VSch.Abs`, `NamesOk`, `ZeroOk`, `str_write_frame`; generated `Generated.<stem>.view`, `view_names`, `view_zero` | `Amcc/View/Abs.lean`, `Amcc/View/Ix.lean`, `Amcc/View/IxStr.lean`, `Amcc/View/Str.lean`, `Amcc/View/NoAF.lean`, generated `<Stem>View.lean` |
+| 31-operation generic store contract: well-formedness preservation, allocator-free relational specs, slot footprint framing, and trap-free C-subset shim refinement over any `ExtOf` program extension (incl. sub-object fields, `Smallstr` ops, string `hashFind`, and direct span lemmas) | `Amcc.View.GStore.runRaw_gWf`, `GStore.law`, `GStore.frame`, `GStore.op_shim_callAt`, `GStore.allShims_c17Ok`, `GStore.c17Ok_storeProg`, `GStore.sameOutside_empty`, `strSetSpan_callAt`, `hashFindStr_span_callAt`; generated `Generated.<stem>.storeCfg`, `storeProofs`, `storeProg_wf`, `storeProg_c17Ok` | `Amcc/View/ExactAlloc.lean`, `Footprint.lean`, `GStoreBase.lean`, `GStoreAry.lean`, `GStoreIx.lean`, `GStoreRsv.lean`, `GStoreStr.lean`, `GStore.lean`, generated `<Stem>Store.lean` |
+| Store coverage completeness (every declared `Tpool`, index, `Tary`, and plain field is either exposed in `storeCfg`/sub-object containers or listed in `storeExclusions` with a non-empty reason) | `Amcc.View.GStore.storeCoverageOk`; generated `Generated.<stem>.store_coverage_complete` (`by decide`) | `Amcc/View/GStore.lean`, generated `<Stem>Store.lean`, cross-checked against `.ssim` by `scripts/store-coverage.sh` |
+| Start-state base case (CSubset & per-schema generated): zero-initialised globals (`initGlobals p`), empty heap (`hp = []`, `next = 0`, `ah = []`) represent `V.emptyAt V.rootFieldZeroAt`; `WfState V` inhabited by the real start state with empty pools, indexes, and arrays | `Amcc.View.initGlobals_of_wf`, `Amcc.View.GStore.{gAbs_startMem, gAbs_startMem_ext, wfStartState, startState_empty}`; generated `Generated.<stem>.{view_startOk, store_start_gAbs, storeProg_start_gAbs, storeStart, storeStart_gAbs, storeStart_empty}` | `Amcc/View/Start.lean`, `Amcc/Gen/Statements.lean`, generated `<Stem>Store.lean` |
 | Start-state base case (ISO C17): parsed `CSem.CProgram` static zero-initialisation (C17 6.7.9p10) refines `startMem` and discharges `MemRep`, `MemTyped`, `AllSizesOk`, and `HostTyped` at `startHeapTypes := fun _ => none` | `Codegen.CStart.{cStartMem_of_resolveC, cStartMem_of_resolveC_noRo, cStartMem_of_resolveC_zeroRo, cStartMem_of_printed, cStartMem_of_printed_normPrint, transfer_callAt_from_start}` | `Amcc/Codegen/CStart.lean` |
 | ISO C17 safety (`C17Ok`), CSubset-to-C17 compilation refinement, and header/impl print/parse round-trip | `Amcc.Gen.C17Safety.genSchema_c17Ok`, `Codegen.CCompileProof.printed_c_refines_callAt`, `printed_c_refines_callFun`, `Codegen.FastCheck.wf_of_wfFast`, `c17Ok_of_wf_and_extra`, `program2_print_roundtrip_any_direct`, `program2_print_roundtrip_any_norm`, `SsimGuarantee.ssim_printed_c_callAt`; generated `c17_wf_ok`, `c17_safety_ok`, `c17_readback_ok` | `Amcc/Gen/C17Safety.lean`, `Amcc/Codegen/CCompileProof.lean`, `Amcc/Codegen/FastCheck.lean`, `scripts/schema-proofs.sh` |
-| End-to-end VLang clients over the generic store transferred to printed ISO C17 (`CSem.CCallFun`), including execution directly from `cStartMem` with zero memory hypotheses | `VLang.AmccStore.{compile_correct_c17, compile_correct_c17_normPrint, compile_correct_c17_normPrint_start}`; `VLang.AmccStoreClient.{reserve_append_index_spec, release_and_delete_seg_spec, reserve_append_index_c17, release_and_delete_seg_c17}` (`committer.ssim`); `VLang.ExchangeStoreClient.{order_lifecycle_spec, order_lifecycle_c17, partition_new_spec, partition_new_c17_start, partition_new_c17_start_granted}` (`exchange.ssim`) | `contrib/vlang/VLang/AmccStore.lean`, `AmccStoreClient.lean`, `ExchangeStoreClient.lean` |
+| End-to-end VLang clients over the generic store transferred to printed ISO C17 (`CSem.CCallFun`), including execution directly from `cStartMem` with zero memory hypotheses | `VLang.AmccStore.{compile_correct_c17, compile_correct_c17_normPrint, compile_correct_c17_normPrint_start}`; `VLang.AmccStoreClient.{reserve_append_index_spec, release_and_delete_seg_spec, reserve_append_index_c17, release_and_delete_seg_c17}` (`committer.ssim`); `VLang.ExchangeStoreClient.{order_lifecycle_spec, order_lifecycle_c17, subobj_roundtrip_spec, subobj_roundtrip_c17, partition_new_spec, partition_new_c17_start, partition_new_c17_start_granted}` (`exchange.ssim`); `VLang.RefdataStoreClient.{symbol_name_roundtrip_spec, symbol_name_roundtrip_c17, symbol_name_roundtrip_c17_start}` (`refdata.ssim`) | `contrib/vlang/VLang/AmccStore.lean`, `AmccStoreClient.lean`, `ExchangeStoreClient.lean`, `RefdataStoreClient.lean` |
 
-The 26 operations of `Amcc.View.GStore.GOp` are:
+The 31 operations of `Amcc.View.GStore.GOp` are:
 
 - **Pools (`Tpool`, root-owned or row/inline/embedded-owned, 3 ops)**: `poolAllocMaybe`, `poolDelete`, `poolReserve`.
-- **Scalar and up-pointer fields (2 ops)**: `fieldGet`, `fieldSet`.
+- **Scalar and pool-row pointer fields on any `Own` target (root, pool row, embedded `Val` struct chain, or inline array element, 2 ops)**: `fieldGet`, `fieldSet`.
 - **Dynamic arrays (`Tary`, 8 ops)**: `aryReserveMaybe`, `aryAllocRoom`, `aryN`, `aryGetField`, `arySetField`, `aryRemoveLast`, `aryRemoveAll`, `aryRelease`.
 - **Generic `VIx` indexes (`Llist`, `Rbtree`/`Atree`, `Ohash`, unique/non-unique scalar and string-keyed `Thash`, `Bheap`, 6 ops)**: `ixInsert`, `ixRemove`, `ixN`, `ixCap`, `ixFirst`, `ixNext`.
 - **`Rbtree` ordered reads (5 ops)**: `rbLast`, `rbPrev`, `rbFind`, `rbFirstGe`, `rbLastLt`.
-- **Hash key lookup (1 op)**: `hashFind` (`Ohash` and unique scalar `Thash`).
+- **Hash key lookup (1 op)**: `hashFind` (`Ohash`, unique scalar `Thash`, and unique string-keyed `Thash` via a live probe row).
 - **Non-trapping index capacity growth (1 op)**: `ixReserveMaybe` (`Thash`, `ThashNu`, string-keyed `Thash`, `Ohash`, `Bheap`).
+- **Strings (`rpascal` `Smallstr` on pool rows, 5 ops)**: `strClear`, `strPush` (silently clips at capacity `N`), `strLen`, `strGetByte`, `strEq`.
 
 Across the 13 downstream project schemas (`multi-asset-exchange/schema/*.ssim`,
 `stream-engine/schema/*.ssim`), 12 are accepted by `Dmmeta.check` (5,628
 generated theorems including start-state lemmas, 2,111 functions covered, 0
-functions listed as not covered) and all 12 achieve 100% generic-store coverage
-with 0 exclusions (`exchange` 10/24/2, `book` 2/4/0, `refdata` 3/4/0, `stream`
-9/25/0, `store` 4/9/1, `committer` 6/6/2, `cmdst` 4/4/0, `appender` 3/4/0,
-`msgstore` 2/2/0, `repair` 2/2/0, `client` 1/0/0, `cursor` 1/0/0). Across the
-39 repository schemas in `scripts/ssim/`, 37 are accepted.
+functions listed as not covered). All 12 achieve 100% container coverage
+(`exchange` 10/24/2, `book` 2/4/0, `refdata` 3/4/0, `stream` 9/25/0, `store`
+4/9/1, `committer` 6/6/2, `cmdst` 4/4/0, `appender` 3/4/0, `msgstore` 2/2/0,
+`repair` 2/2/0, `client` 1/0/0, `cursor` 1/0/0), and 8 of 12 (`refdata`,
+`appender`, `client`, `cmdst`, `committer`, `cursor`, `msgstore`, `repair`)
+have 0 field exclusions; the remaining 4 (`book`, `exchange`, `store`,
+`stream`) exclude only unstored ctypes (`Trade`, `Report`, `Posting`, `Params`),
+pointers to non-pool/root objects (`Level.p_side`, `Order.p_side`,
+`CascadeFrame.p_cascade`, `Partition.c_call`, `Book.p_partition`,
+`Client.p_partition`), and `Lary` (`Partition.log` / `PartRec` in `stream.ssim`).
+Across the 39 repository schemas in `scripts/ssim/`, 37 are accepted.
 
 ## 5. What is trusted / assumed
 
@@ -317,7 +357,7 @@ remains cannot be discharged statically inside AMCC:
   prove that a compiled VLang function has zero ISO C17 undefined behavior and
   either returns the proved abstract result/state or takes a VLang soft trap;
   ruling out soft traps is proved separately at the VLang level (as done in
-  `AmccStoreClient` and `ExchangeStoreClient` under their preconditions).
+  `AmccStoreClient`, `ExchangeStoreClient`, and `RefdataStoreClient` under their preconditions).
 - **No pool-release operation (`ownedPoolsEmptyB`).** A row-owned `Tpool` has
   `Alloc`, `AllocMaybe`, `Reserve`, and `Delete` and nothing that hands its
   free-list blocks back to the allocator (same as `amc`'s `Tpool`).
@@ -339,12 +379,19 @@ remains cannot be discharged statically inside AMCC:
   is not declared`) and `scripts/ssim/{smallstr,upptr}.ssim` (`no root ctype`)
   are rejected and must be combined with a full root schema before running
   `amcc --ssim`.
-- **Generic-store exclusion kinds (`storeExclusions`).** `Ptrary` has no `VIx`
-  store contract (`Ptrary reftype has no VIx store contract`), and indexes whose
-  elements are not allocated from a `Tpool` (e.g. `Inlary`/`Lary` elements) are
-  not exposed (`element <E> is not stored in a Tpool`). Consequence: those
-  fields have per-function call specs in `<Stem>Specs.lean` but are omitted
-  from `storeCfg` and explicitly recorded in `storeExclusions`.
+- **Generic-store exclusion kinds (`storeExclusions`).** The store contract
+  excludes: `Ptrary` (`Ptrary reftype has no VIx store contract`), `Lary`
+  (`Lary reftype has no store contract`, e.g. `Partition.log` and its
+  `Lary`-only element `PartRec` in `stream.ssim`), indexes whose elements are
+  not allocated from a `Tpool`, pointers whose target is not a pool row
+  (embedded sub-objects or the root global; reachable via owner handle + static
+  path/index), non-`rpascal` `Smallstr` (padded) and `Smallstr` fields not on
+  pool rows, non-scalar `Tary` element leaves, unstored ctypes (e.g. `Trade`,
+  `Report`, `Posting`, `Params`), and specialized reftypes (`Bitfld`, `Charset`,
+  `Varlen`, `Fbuf`, `Ufind`, `Opt`, `Delptr`, `Alias`, scalar `Inlary`).
+  Consequence: those fields still have per-function call specs in
+  `<Stem>Specs.lean`, while `store_coverage_complete` requires every omission
+  from `storeCfg` to appear in `storeExclusions` with a non-empty reason.
 - **Fixed size and index bounds.** `Tary` and `VIx` lengths are bounded below
   `2^29`, hash bucket/slot counts below `2^30`, `Tpool.Reserve` counts and
   `N`/`Cap` widths below `2^32`, and `GStore` integer ABI values in
@@ -434,17 +481,22 @@ byte-identical C to `v1.0.0`, all generated-code timings match 1.0.0.
   `poolReserve` take `ownArgTys (V.poolOwn t)` as leading runtime arguments
   (empty for root pools, so root-pool VLang call sites keep the same signature;
   `[ownerHandle]` for row-owned pools).
-- **`ixReserveMaybe` and string-keyed `Thash`.** `GOp.ixReserveMaybe` is the
-  26th store operation for non-trapping growth of `Thash`/`ThashNu`/`Ohash`/
-  `Bheap`. String-keyed `Thash` keys are tracked in `View.State.sval` /
-  `Slot.sval`.
+- **`ixReserveMaybe`, `Smallstr` ops, and string-keyed `Thash`.** `GOp` has 31
+  operations: `ixReserveMaybe` gives non-trapping growth for `Thash`/`ThashNu`/
+  `Ohash`/`Bheap`; `strClear`, `strPush`, `strLen`, `strGetByte`, and `strEq`
+  read and write `rpascal` `Smallstr` fields on pool rows (clipping silently at
+  capacity `N`, tracked in `View.State.sval` / `Slot.sval`); and `hashFind`
+  supports unique string-keyed `Thash` via a live probe row (with direct
+  CSubset span theorems `strSetSpan_callAt` and `hashFindStr_span_callAt` in
+  `Amcc.View.GStoreStr`).
 - **Generated `<Stem>Store.lean` exports.** Clients import `<Prefix>.<Stem>Store`
   to access `storeCfg`, `storeProofs`, `storeProg_wf`, `storeProg_c17Ok`,
   `storeDeclaredPools`, `storeDeclaredIxs`, `storeDeclaredTarys`,
-  `storeExclusions`, `store_coverage_complete`, `view_startOk`,
-  `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart`, `storeStart_gAbs`,
-  `storeStart_empty`, and named aliases `p_<Pool>`, `i_<Owner>_<Ix>`,
-  `a_<Owner>_<Tary>`, `f_<Ctype>_<Field>`, and `af_<Owner>_<Tary>_<Leaf>`.
+  `storeDeclaredFields`, `storeExclusions`, `store_coverage_complete`,
+  `view_startOk`, `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart`,
+  `storeStart_gAbs`, `storeStart_empty`, and named aliases `p_<Pool>`,
+  `i_<Owner>_<Ix>`, `a_<Owner>_<Tary>`, `f_<Owner>_<Chain>_<Field>`,
+  `sf_<Elem>_<Field>`, and `af_<Owner>_<Tary>_<Leaf>`.
 - **One program-wide allocator state (`AMCC_STATE_IMPL`).** `runtime/amcc_alloc.h`
   declares `extern amcc_state amcc_g;` and defines it only under
   `#ifdef AMCC_STATE_IMPL`. Link `runtime/amcc_region.c` (which defines

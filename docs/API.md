@@ -2,7 +2,7 @@
 
 `docs/METHODOLOGY.md` says how these facts are proved, `docs/RELEASE-1.1.md`
 summarizes release 1.1.0, and `docs/GENERIC-STORE.md` describes the unified
-26-operation store contract (`Amcc.View.GStore`) and start-state proofs
+31-operation store contract (`Amcc.View.GStore`) and start-state proofs
 (`Amcc.View.Start`, `Codegen.CStart`). Every fact below is listed
 with its Lean theorem name; a fact carried as a named hypothesis is marked so.
 
@@ -1588,4 +1588,4 @@ Checked invariants: `Manifest.manifest_unique` (no duplicate `(construct, op)`),
 
 ## Generic store (`Amcc.View.GStore`, `docs/GENERIC-STORE.md`)
 
-For any generated schema, `<Stem>View.lean` and `<Stem>Store.lean` instantiate the 26-operation generic store (`GOp`, `StoreCfg`, `StoreProofs`, `storeProg`, `op_shim_callAt`, `c17Ok_storeProg`, `store_coverage_complete`) and start-state base case (`view_startOk`, `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart`, `storeStart_gAbs`, `storeStart_empty`) across pools (`Tpool`, root-owned or row-owned), `Tary` arrays, scalar/up-pointer fields, and all 6 `VIx` index kinds (`Llist`, `Rbtree`/`Atree`, `Ohash`, unique/non-unique scalar and string-keyed `Thash`, `Bheap`), including embedded `Val` struct and inline-array owners. See `docs/GENERIC-STORE.md` for the complete operation table and `docs/RELEASE-1.1.md` for release 1.1.0 guarantees, porting notes, and limits.
+For any generated schema, `<Stem>View.lean` and `<Stem>Store.lean` instantiate the 31-operation generic store (`GOp`, `StoreCfg`, `StoreProofs`, `storeProg`, `op_shim_callAt`, `c17Ok_storeProg`, `store_coverage_complete`) and start-state base case (`view_startOk`, `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart`, `storeStart_gAbs`, `storeStart_empty`) across pools (`Tpool`, root-owned or row-owned), `Tary` arrays, scalar and pool-row pointer fields on all six `Own` targets (root, pool row, embedded `Val` struct chains, and inline array elements), `rpascal` `Smallstr` fields (`strClear`, `strPush`, `strLen`, `strGetByte`, `strEq`, clipping silently at capacity `N`, plus direct CSubset span theorems `strSetSpan_callAt` and `hashFindStr_span_callAt` in `Amcc/View/GStoreStr.lean`), and all 6 `VIx` index kinds (`Llist`, `Rbtree`/`Atree`, `Ohash`, unique/non-unique scalar and string-keyed `Thash` with probe-row `hashFind`, `Bheap`), including embedded `Val` struct and inline-array owners. `store_coverage_complete` checks both containers (`storeDeclaredPools`, `storeDeclaredIxs`, `storeDeclaredTarys`) and plain fields (`storeDeclaredFields`) against `storeExclusions`. See `docs/GENERIC-STORE.md` for the complete operation table and `docs/RELEASE-1.1.md` for release 1.1.0 guarantees, porting notes, and limits.
