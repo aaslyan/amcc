@@ -7,8 +7,9 @@ Given a `.ssim` schema, `amcc` emits C17 headers/sources (`<stem>_gen.h`,
 database views (`<Stem>View.lean`), generic-store bundles (`<Stem>Store.lean`),
 and kernel-checked ISO C17 refinement and print/parse readback guarantees.
 
-See `docs/GOALS.md`, `docs/DIVERGENCE.md`, `docs/API.md`, and
-`docs/GENERIC-STORE.md` for architecture, API, and `amc` divergence details.
+See `docs/RELEASE-1.1.md`, `docs/GOALS.md`, `docs/DIVERGENCE.md`,
+`docs/API.md`, and `docs/GENERIC-STORE.md` for release 1.1.0 notes,
+architecture, API, and `amc` divergence details.
 
 ## Prerequisites
 
