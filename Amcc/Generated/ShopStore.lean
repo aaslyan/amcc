@@ -28,21 +28,22 @@ def storeCfg : StoreCfg view where
   poolDelOk   := fun t => match t.val with | 0 => true | 1 => true | 2 => true | 3 => true | _ => false
   poolRsvOk   := fun _ => true
   fields      := [
-    (.row ⟨0, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨0, by decide⟩, "balance", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨1, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨1, by decide⟩, "price", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨1, by decide⟩, "stock", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨2, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨2, by decide⟩, "prod_id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨2, by decide⟩, "qty", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨2, by decide⟩, "p_cust", .upptr ⟨0, by decide⟩),
-    (.row ⟨3, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨3, by decide⟩, "prod_id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨3, by decide⟩, "qty", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨3, by decide⟩, "total", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨3, by decide⟩, "p_cust", .upptr ⟨0, by decide⟩)
+    (.rows ⟨0, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨0, by decide⟩, "balance", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨1, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨1, by decide⟩, "price", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨1, by decide⟩, "stock", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨2, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨2, by decide⟩, "prod_id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨2, by decide⟩, "qty", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨2, by decide⟩, "p_cust", .upptr ⟨0, by decide⟩),
+    (.rows ⟨3, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨3, by decide⟩, "prod_id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨3, by decide⟩, "qty", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨3, by decide⟩, "total", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨3, by decide⟩, "p_cust", .upptr ⟨0, by decide⟩)
   ]
+  strFields   := []
   aryOk       := fun _ => true
   aryFields   := []
   ixMeta      := fun t => match t.val with | 0 => some (IxMeta.ohash oh_Storefront_ind_cust) | 1 => some (IxMeta.ohash oh_Storefront_ind_prod) | 2 => some (IxMeta.rbtree tr_Storefront_rb_prod) | 3 => some (IxMeta.llist ctx_Customer_zd_cart) | 4 => some (IxMeta.llist ctx_Customer_zd_ord) | _ => none
@@ -118,6 +119,9 @@ def storeProofs : StoreProofs view storeCfg where
     | ⟨2, _⟩ => exact ⟨Storefront_cart_pool_nextIn, Storefront_cart_pool_zok, Storefront_cart_pool_lk_Reserve⟩
     | ⟨3, _⟩ => exact ⟨Storefront_ord_pool_nextIn, Storefront_ord_pool_zok, Storefront_ord_pool_lk_Reserve⟩
 
+  str i := by
+    exact i.elim0
+
   ary ai hai := by
     exact ai.elim0
 
@@ -158,13 +162,17 @@ def storeDeclaredIxs : List String := ["Storefront.ind_cust", "Storefront.ind_pr
 /-- Dynamic arrays (`Tary`) declared by `shop.ssim`. -/
 def storeDeclaredTarys : List String := []
 
-/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+/-- Non-container fields (`Val`/`Pkey`/`Upptr`/`Ptr`/`Smallstr`/`Inlary`/`Lary`/etc.) declared by `shop.ssim`. -/
+def storeDeclaredFields : List String := ["Customer.id", "Customer.balance", "Product.id", "Product.price", "Product.stock", "CartItem.id", "CartItem.prod_id", "CartItem.qty", "CartItem.p_cust", "ShopOrder.id", "ShopOrder.prod_id", "ShopOrder.qty", "ShopOrder.total", "ShopOrder.p_cust"]
+
+/-- Declared pools, indexes, `Tary`s, ctypes, or fields omitted from `storeCfg`, with reasons. -/
 def storeExclusions : List (String × String × String) := []
 
-/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
-exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+/-- Kernel-checked store coverage: every declared pool, index, `Tary`, and non-container
+field is either exposed by `storeCfg`/`view` or listed in `storeExclusions` with a
+non-empty reason. -/
 theorem store_coverage_complete :
-    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeDeclaredFields storeExclusions = true := by
   decide
 
 /-- Decidable check that `program`'s zero-initialised root global satisfies the
@@ -200,7 +208,7 @@ theorem storeStart_gAbs (al : CSubset.Alloc := CSubset.Alloc.always)
 pool, every index empty with initial capacity `roomZ` (`0` for every growing index)
 and no backing block, and every array empty with capacity `0`. -/
 theorem storeStart_empty (al : CSubset.Alloc := CSubset.Alloc.always) :
-    (storeStart al).view = view.empty view.rootFieldZero ∧
+    (storeStart al).view = view.emptyAt view.rootFieldZeroAt ∧
     (∀ t o, (storeStart al).view.live t o = [] ∧ (storeStart al).view.free t o = []) ∧
     (∀ t, view.allLive (storeStart al).view t = []) ∧
     (∀ k o, (storeStart al).view.ix k o = [] ∧

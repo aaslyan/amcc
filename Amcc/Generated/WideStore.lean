@@ -32,19 +32,23 @@ def storeCfg : StoreCfg view where
   poolRsvOk   := fun _ => true
   fields      := [
     (.root, "p_last", .upptr ⟨0, by decide⟩),
-    (.row ⟨0, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨0, by decide⟩, "price", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨0, by decide⟩, "due", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨0, by decide⟩, "live", .scalar CSubset.ScalarTy.bool),
-    (.row ⟨0, by decide⟩, "p_desk", .upptr ⟨1, by decide⟩),
-    (.row ⟨0, by decide⟩, "p_acct", .upptr ⟨2, by decide⟩),
-    (.row ⟨0, by decide⟩, "p_peer", .upptr ⟨0, by decide⟩),
-    (.row ⟨1, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨1, by decide⟩, "p_best", .upptr ⟨0, by decide⟩),
-    (.row ⟨2, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨3, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨3, by decide⟩, "qty", .scalar CSubset.ScalarTy.u64)
+    (.rows ⟨0, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨0, by decide⟩, "price", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨0, by decide⟩, "due", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨0, by decide⟩, "live", .scalar CSubset.ScalarTy.bool),
+    (.rows ⟨0, by decide⟩, "p_desk", .upptr ⟨1, by decide⟩),
+    (.rows ⟨0, by decide⟩, "p_acct", .upptr ⟨2, by decide⟩),
+    (.rows ⟨0, by decide⟩, "p_peer", .upptr ⟨0, by decide⟩),
+    (.rows ⟨1, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨1, by decide⟩, "p_best", .upptr ⟨0, by decide⟩),
+    (.inl ⟨1, by decide⟩ "slot" 3, "n_fill", .scalar CSubset.ScalarTy.u32),
+    (.rows ⟨2, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.sub ⟨2, by decide⟩ "cur" [], "pos", .scalar CSubset.ScalarTy.u64),
+    (.sub ⟨2, by decide⟩ "cur" [], "seq", .scalar CSubset.ScalarTy.u32),
+    (.rows ⟨3, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨3, by decide⟩, "qty", .scalar CSubset.ScalarTy.u64)
   ]
+  strFields   := []
   aryOk       := fun _ => true
   aryFields   := [
     (⟨0, by decide⟩, "t", CSubset.ScalarTy.u64)
@@ -61,9 +65,12 @@ def f_Order_p_acct : Fin storeCfg.fields.length := ⟨6, by decide⟩
 def f_Order_p_peer : Fin storeCfg.fields.length := ⟨7, by decide⟩
 def f_Desk_id : Fin storeCfg.fields.length := ⟨8, by decide⟩
 def f_Desk_p_best : Fin storeCfg.fields.length := ⟨9, by decide⟩
-def f_Account_id : Fin storeCfg.fields.length := ⟨10, by decide⟩
-def f_Fill_id : Fin storeCfg.fields.length := ⟨11, by decide⟩
-def f_Fill_qty : Fin storeCfg.fields.length := ⟨12, by decide⟩
+def f_Desk_slot_n_fill : Fin storeCfg.fields.length := ⟨10, by decide⟩
+def f_Account_id : Fin storeCfg.fields.length := ⟨11, by decide⟩
+def f_Account_cur_pos : Fin storeCfg.fields.length := ⟨12, by decide⟩
+def f_Account_cur_seq : Fin storeCfg.fields.length := ⟨13, by decide⟩
+def f_Fill_id : Fin storeCfg.fields.length := ⟨14, by decide⟩
+def f_Fill_qty : Fin storeCfg.fields.length := ⟨15, by decide⟩
 
 def af_Exch_tick_t : Fin storeCfg.aryFields.length := ⟨0, by decide⟩
 
@@ -174,6 +181,9 @@ def storeProofs : StoreProofs view storeCfg where
     | ⟨2, _⟩ => exact ⟨Exch_acct_pool_nextIn, Exch_acct_pool_zok, Exch_acct_pool_lk_Reserve⟩
     | ⟨3, _⟩ => exact ⟨Exch_fill_pool_nextIn, Exch_fill_pool_zok, Exch_fill_pool_lk_Reserve⟩
 
+  str i := by
+    exact i.elim0
+
   ary ai hai := by
     match ai with
     | ⟨0, _⟩ => exact { hgl := rfl, hz := Exch_tick_zok, hlkAM := Exch_tick_lk_AbsReserveMaybe, hlkN := Exch_tick_lk_N, hlkA := Exch_tick_lk_Alloc, hlkR := Exch_tick_lk_Reserve, hlkAR := Exch_tick_lk_AbsReserve, hlkQF := Exch_tick_lk_qFind, hlkRL := Exch_tick_lk_RemoveLast, hlkRA := Exch_tick_lk_RemoveAll, hlkRel := Exch_tick_lk_Release }
@@ -265,13 +275,19 @@ def storeDeclaredIxs : List String := ["Slot.zd_fill", "Slot.tr_fill", "Slot.rb_
 /-- Dynamic arrays (`Tary`) declared by `wide.ssim`. -/
 def storeDeclaredTarys : List String := ["Exch.tick"]
 
-/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
-def storeExclusions : List (String × String × String) := []
+/-- Non-container fields (`Val`/`Pkey`/`Upptr`/`Ptr`/`Smallstr`/`Inlary`/`Lary`/etc.) declared by `wide.ssim`. -/
+def storeDeclaredFields : List String := ["Slot.n_fill", "Desk.id", "Desk.slot", "Desk.p_best", "Order.id", "Order.price", "Order.due", "Order.live", "Order.p_desk", "Order.p_acct", "Order.p_peer", "Fill.id", "Fill.qty", "Fill.p_slot", "Tick.t", "Exch.p_last", "Cursor.pos", "Cursor.seq", "Account.id", "Account.cur"]
 
-/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
-exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+/-- Declared pools, indexes, `Tary`s, ctypes, or fields omitted from `storeCfg`, with reasons. -/
+def storeExclusions : List (String × String × String) := [
+    ("field", "Fill.p_slot", "pointer to non-pool Slot (reachable via owner and path/index)")
+  ]
+
+/-- Kernel-checked store coverage: every declared pool, index, `Tary`, and non-container
+field is either exposed by `storeCfg`/`view` or listed in `storeExclusions` with a
+non-empty reason. -/
 theorem store_coverage_complete :
-    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeDeclaredFields storeExclusions = true := by
   decide
 
 /-- Decidable check that `program`'s zero-initialised root global satisfies the
@@ -307,7 +323,7 @@ theorem storeStart_gAbs (al : CSubset.Alloc := CSubset.Alloc.always)
 pool, every index empty with initial capacity `roomZ` (`0` for every growing index)
 and no backing block, and every array empty with capacity `0`. -/
 theorem storeStart_empty (al : CSubset.Alloc := CSubset.Alloc.always) :
-    (storeStart al).view = view.empty view.rootFieldZero ∧
+    (storeStart al).view = view.emptyAt view.rootFieldZeroAt ∧
     (∀ t o, (storeStart al).view.live t o = [] ∧ (storeStart al).view.free t o = []) ∧
     (∀ t, view.allLive (storeStart al).view t = []) ∧
     (∀ k o, (storeStart al).view.ix k o = [] ∧

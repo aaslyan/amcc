@@ -62,6 +62,7 @@ def view : VSch program where
   rootInls := [("group", 2)]
   tarys := [(ctx_Root_record, (.root : Own 3))]
   inlVals := fun t a => match t.val with | 0 => [] | 1 => [] | 2 => [] | _ => []
+  rootInlVals := fun a => if a == "group" then ["mask"] else []
   hf := by decide
 
 /-- The names keep the view's parts apart. -/

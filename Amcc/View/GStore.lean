@@ -4588,34 +4588,130 @@ def exposedTarys {p : Program} (V : VSch p) (cfg : StoreCfg V) : List String :=
   (List.finRange V.tarys.length).filterMap fun ai =>
     if cfg.aryOk ai then some ((V.tarys[ai].1).owner ++ "." ++ (V.tarys[ai].1).fld) else none
 
+private def tyAtSteps (ss : List StructDef) : Ty → List PathStep → Option Ty
+  | ty, [] => some ty
+  | .strct sn, .fld f :: rest =>
+    match ss.find? (·.name == sn) with
+    | some sd =>
+      match sd.fields.find? (·.1 == f) with
+      | some (_, ft) => tyAtSteps ss ft rest
+      | none => none
+    | none => none
+  | .arr elemTy _, .idx _ :: rest => tyAtSteps ss elemTy rest
+  | _, _ => none
+
+/-- C struct name of the object addressed by `w : Own V.np`, read directly from
+`p.globals` and `p.structs`. -/
+def ownCtypeName {p : Program} (V : VSch p) : Own V.np → Option Ident
+  | .root =>
+    match p.globals.find? (·.name == V.g) with
+    | some gd => match gd.ty with | .strct sn => some sn | _ => none
+    | none => none
+  | .rootInl a _ =>
+    match p.globals.find? (·.name == V.g) with
+    | some gd =>
+      match tyAtSteps p.structs gd.ty [.fld a, .idx 0] with
+      | some (.strct sn) => some sn
+      | _ => none
+    | none => none
+  | .rootSub a fs =>
+    match p.globals.find? (·.name == V.g) with
+    | some gd =>
+      match tyAtSteps p.structs gd.ty ((a :: fs).map PathStep.fld) with
+      | some (.strct sn) => some sn
+      | _ => none
+    | none => none
+  | .rows t => some (V.pool t).elem
+  | .inl t a _ =>
+    match tyAtSteps p.structs (.strct (V.pool t).elem) [.fld a, .idx 0] with
+    | some (.strct sn) => some sn
+    | _ => none
+  | .sub t a fs =>
+    match tyAtSteps p.structs (.strct (V.pool t).elem) ((a :: fs).map PathStep.fld) with
+    | some (.strct sn) => some sn
+    | _ => none
+
+/-- Exposed non-container field names (`Ctype.fld`) in `storeCfg` and `view`:
+1. `cfg.fields` (scalar and pool-row pointer fields across all `Own` targets),
+2. `cfg.aryFields` (scalar leaf fields of exposed `Tary` elements),
+3. `cfg.strFields` (`rpascal` `Smallstr` fields on pool rows),
+4. structural sub-object container fields (`V.rootInls`, `V.rootSubs`, `V.inls`, `V.subs`)
+   whose members are addressed through `Own`. -/
+def exposedFields {p : Program} (V : VSch p) (cfg : StoreCfg V) : List String :=
+  let flds := cfg.fields.filterMap fun (tgt, f, _) =>
+    (ownCtypeName V tgt).map fun cn => cn ++ "." ++ f
+  let aflds := cfg.aryFields.filterMap fun (ai, f, _) =>
+    if cfg.aryOk ai then some ((V.tarys[ai].1).elem ++ "." ++ f) else none
+  let sflds := cfg.strFields.map fun (t, f, _) =>
+    (V.pool t).elem ++ "." ++ f
+  let rInls := match ownCtypeName V .root with
+    | some rn => V.rootInls.map fun (a, _) => rn ++ "." ++ a
+    | none => []
+  let rSubs := V.rootSubs.filterMap fun path =>
+    match path.reverse with
+    | [] => none
+    | [f1] => (ownCtypeName V .root).map fun rn => rn ++ "." ++ f1
+    | last :: prefRev =>
+      match prefRev.reverse with
+      | [] => none
+      | a :: fs => (ownCtypeName V (.rootSub a fs)).map fun cn => cn ++ "." ++ last
+  let pInls := (List.finRange V.np).flatMap fun t =>
+    (V.inls t).map fun (a, _) => (V.pool t).elem ++ "." ++ a
+  let pSubs := (List.finRange V.np).flatMap fun t =>
+    (V.subs t).filterMap fun path =>
+      match path.reverse with
+      | [] => none
+      | [f1] => some ((V.pool t).elem ++ "." ++ f1)
+      | last :: prefRev =>
+        match prefRev.reverse with
+        | [] => none
+        | a :: fs => (ownCtypeName V (.sub t a fs)).map fun cn => cn ++ "." ++ last
+  flds ++ aflds ++ sflds ++ rInls ++ rSubs ++ pInls ++ pSubs
+
+private def hasOwnerPrefix (owner nm : String) : Bool :=
+  (owner ++ ".").toList.isPrefixOf nm.toList
+
 private def noDupPairs : List (String × String) → Bool
   | [] => true
   | x :: xs => !xs.contains x && noDupPairs xs
 
-/-- Decidable check that every declared pool, index, and `Tary` is either exposed
-in `storeCfg` or listed in `excl` (`(kind, name, reason)`) with a non-empty reason,
-and that `excl` lists only declared, non-exposed items with no duplicates. -/
+/-- Decidable check that every declared pool, index, `Tary`, and non-container field is
+either exposed in `storeCfg`/`view` or listed in `excl` (`(kind, name, reason)`) with a
+non-empty reason (with `"ctype"` covering all fields of a never-stored ctype in one entry),
+and that `excl` lists only valid, non-exposed items with no duplicates or double exclusions. -/
 def storeCoverageOk {p : Program} (V : VSch p) (cfg : StoreCfg V)
-    (declPools declIxs declTarys : List String)
+    (declPools declIxs declTarys declFields : List String)
     (excl : List (String × String × String)) : Bool :=
   let ep := exposedPools V cfg
   let ei := exposedIxs V cfg
   let et := exposedTarys V cfg
+  let ef := exposedFields V cfg
   let isExcl (cat nm : String) : Bool :=
     excl.any fun (c, n, r) => c == cat && n == nm && !r.isEmpty
+  let isCtypeExclFor (nm : String) : Bool :=
+    excl.any fun (c, n, r) => c == "ctype" && !r.isEmpty && hasOwnerPrefix n nm
   let covered (cat : String) (decl exp : List String) : Bool :=
     decl.all fun nm => exp.contains nm || isExcl cat nm
+  let fieldsCovered : Bool :=
+    declFields.all fun nm =>
+      ef.contains nm || isExcl "field" nm || isCtypeExclFor nm
   let exclValid : Bool :=
     excl.all fun (c, n, r) =>
       !r.isEmpty &&
       match c with
-      | "pool" => declPools.contains n && !ep.contains n
-      | "ix"   => declIxs.contains n && !ei.contains n
-      | "tary" => declTarys.contains n && !et.contains n
-      | _      => false
+      | "pool"  => declPools.contains n && !ep.contains n
+      | "ix"    => declIxs.contains n && !ei.contains n
+      | "tary"  => declTarys.contains n && !et.contains n
+      | "field" =>
+        declFields.contains n && !ef.contains n && !isCtypeExclFor n
+      | "ctype" =>
+        declFields.any (fun nm => hasOwnerPrefix n nm) &&
+        !(declFields.any fun nm => hasOwnerPrefix n nm && ef.contains nm)
+      | _       => false
   covered "pool" declPools ep &&
   covered "ix"   declIxs   ei &&
   covered "tary" declTarys et &&
+  fieldsCovered &&
   exclValid &&
   noDupPairs (excl.map fun (c, n, _) => (c, n))
 

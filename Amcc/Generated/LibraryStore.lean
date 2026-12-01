@@ -31,27 +31,28 @@ def storeCfg : StoreCfg view where
   poolDelOk   := fun t => match t.val with | 0 => true | 1 => true | 2 => true | 3 => true | 4 => true | 5 => true | _ => false
   poolRsvOk   := fun _ => true
   fields      := [
-    (.row ⟨0, by decide⟩, "code", .scalar CSubset.ScalarTy.u32),
-    (.row ⟨0, by decide⟩, "open", .scalar CSubset.ScalarTy.bool),
-    (.row ⟨1, by decide⟩, "isbn", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨1, by decide⟩, "year", .scalar CSubset.ScalarTy.u32),
-    (.row ⟨2, by decide⟩, "barcode", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨2, by decide⟩, "shelfmark", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨2, by decide⟩, "damaged", .scalar CSubset.ScalarTy.bool),
-    (.row ⟨2, by decide⟩, "p_branch", .upptr ⟨0, by decide⟩),
-    (.row ⟨2, by decide⟩, "p_title", .upptr ⟨1, by decide⟩),
-    (.row ⟨3, by decide⟩, "card", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨3, by decide⟩, "fines", .scalar CSubset.ScalarTy.u32),
-    (.row ⟨4, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨4, by decide⟩, "due", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨4, by decide⟩, "p_member", .upptr ⟨3, by decide⟩),
-    (.row ⟨4, by decide⟩, "p_branch", .upptr ⟨0, by decide⟩),
-    (.row ⟨4, by decide⟩, "p_copy", .upptr ⟨2, by decide⟩),
-    (.row ⟨5, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨5, by decide⟩, "placed", .scalar CSubset.ScalarTy.u64),
-    (.row ⟨5, by decide⟩, "p_member", .upptr ⟨3, by decide⟩),
-    (.row ⟨5, by decide⟩, "p_title", .upptr ⟨1, by decide⟩)
+    (.rows ⟨0, by decide⟩, "code", .scalar CSubset.ScalarTy.u32),
+    (.rows ⟨0, by decide⟩, "open", .scalar CSubset.ScalarTy.bool),
+    (.rows ⟨1, by decide⟩, "isbn", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨1, by decide⟩, "year", .scalar CSubset.ScalarTy.u32),
+    (.rows ⟨2, by decide⟩, "barcode", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨2, by decide⟩, "shelfmark", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨2, by decide⟩, "damaged", .scalar CSubset.ScalarTy.bool),
+    (.rows ⟨2, by decide⟩, "p_branch", .upptr ⟨0, by decide⟩),
+    (.rows ⟨2, by decide⟩, "p_title", .upptr ⟨1, by decide⟩),
+    (.rows ⟨3, by decide⟩, "card", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨3, by decide⟩, "fines", .scalar CSubset.ScalarTy.u32),
+    (.rows ⟨4, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨4, by decide⟩, "due", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨4, by decide⟩, "p_member", .upptr ⟨3, by decide⟩),
+    (.rows ⟨4, by decide⟩, "p_branch", .upptr ⟨0, by decide⟩),
+    (.rows ⟨4, by decide⟩, "p_copy", .upptr ⟨2, by decide⟩),
+    (.rows ⟨5, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨5, by decide⟩, "placed", .scalar CSubset.ScalarTy.u64),
+    (.rows ⟨5, by decide⟩, "p_member", .upptr ⟨3, by decide⟩),
+    (.rows ⟨5, by decide⟩, "p_title", .upptr ⟨1, by decide⟩)
   ]
+  strFields   := []
   aryOk       := fun _ => true
   aryFields   := [
     (⟨0, by decide⟩, "kind", CSubset.ScalarTy.u8),
@@ -179,6 +180,9 @@ def storeProofs : StoreProofs view storeCfg where
     | ⟨4, _⟩ => exact ⟨Lib_loan_pool_nextIn, Lib_loan_pool_zok, Lib_loan_pool_lk_Reserve⟩
     | ⟨5, _⟩ => exact ⟨Lib_hold_pool_nextIn, Lib_hold_pool_zok, Lib_hold_pool_lk_Reserve⟩
 
+  str i := by
+    exact i.elim0
+
   ary ai hai := by
     match ai with
     | ⟨0, _⟩ => exact { hgl := rfl, hz := Lib_event_zok, hlkAM := Lib_event_lk_AbsReserveMaybe, hlkN := Lib_event_lk_N, hlkA := Lib_event_lk_Alloc, hlkR := Lib_event_lk_Reserve, hlkAR := Lib_event_lk_AbsReserve, hlkQF := Lib_event_lk_qFind, hlkRL := Lib_event_lk_RemoveLast, hlkRA := Lib_event_lk_RemoveAll, hlkRel := Lib_event_lk_Release }
@@ -270,13 +274,17 @@ def storeDeclaredIxs : List String := ["Branch.zd_copy", "Branch.rb_copy", "Bran
 /-- Dynamic arrays (`Tary`) declared by `library.ssim`. -/
 def storeDeclaredTarys : List String := ["Lib.event"]
 
-/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+/-- Non-container fields (`Val`/`Pkey`/`Upptr`/`Ptr`/`Smallstr`/`Inlary`/`Lary`/etc.) declared by `library.ssim`. -/
+def storeDeclaredFields : List String := ["Branch.code", "Branch.open", "Title.isbn", "Title.year", "Copy.barcode", "Copy.shelfmark", "Copy.damaged", "Copy.p_branch", "Copy.p_title", "Member.card", "Member.fines", "Loan.id", "Loan.due", "Loan.p_member", "Loan.p_branch", "Loan.p_copy", "Hold.id", "Hold.placed", "Hold.p_member", "Hold.p_title", "Event.kind", "Event.loan"]
+
+/-- Declared pools, indexes, `Tary`s, ctypes, or fields omitted from `storeCfg`, with reasons. -/
 def storeExclusions : List (String × String × String) := []
 
-/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
-exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+/-- Kernel-checked store coverage: every declared pool, index, `Tary`, and non-container
+field is either exposed by `storeCfg`/`view` or listed in `storeExclusions` with a
+non-empty reason. -/
 theorem store_coverage_complete :
-    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeDeclaredFields storeExclusions = true := by
   decide
 
 /-- Decidable check that `program`'s zero-initialised root global satisfies the
@@ -312,7 +320,7 @@ theorem storeStart_gAbs (al : CSubset.Alloc := CSubset.Alloc.always)
 pool, every index empty with initial capacity `roomZ` (`0` for every growing index)
 and no backing block, and every array empty with capacity `0`. -/
 theorem storeStart_empty (al : CSubset.Alloc := CSubset.Alloc.always) :
-    (storeStart al).view = view.empty view.rootFieldZero ∧
+    (storeStart al).view = view.emptyAt view.rootFieldZeroAt ∧
     (∀ t o, (storeStart al).view.live t o = [] ∧ (storeStart al).view.free t o = []) ∧
     (∀ t, view.allLive (storeStart al).view t = []) ∧
     (∀ k o, (storeStart al).view.ix k o = [] ∧
