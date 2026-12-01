@@ -44,13 +44,18 @@ Hypotheses: none.
 | `.free x T` | `amcc_free(x, sizeof(T));` | `x` points at a live block's root: the block is gone, its identity never reissued. `NULL` → `nullDeref`, freed → `useAfterFree`, interior or global → `badFree` |
 | `.free x (E[k])` | `amcc_free_n(x);` | the same, for an array |
 
-A program that allocates prints `#include "amcc_alloc.h"`; the client
-supplies only the region source: `runtime/amcc_alloc.h` runs on the verified
-allocator (`runtime/valloc.h`, matching `deps/verified-alloc/alloc.h`, `verified-alloc` at `v0.1.0`), a
-row from the pool for its size and an array from the heap, as
-`Amcc.Alloc.routeBySize` states; `runtime/amcc_region.c` is a region source on
-`malloc`. A pointer to
-an array type is always an array block, anything else a row
+A program that allocates prints `#include "amcc_alloc.h"`. The client supplies
+two things (normally in one translation unit): the region source
+`void *amcc_region(void *ctx, size_t bytes)` and the single program-wide
+definition of the allocator state `amcc_g` (selected by defining
+`AMCC_STATE_IMPL` before `#include "amcc_alloc.h"` in exactly one translation
+unit, so multi-TU programs share one heap and one set of pools).
+`runtime/amcc_alloc.h` runs on the verified allocator (`runtime/valloc.h`,
+matching `deps/verified-alloc/alloc.h`, `verified-alloc` at `v0.1.0`), routing
+a row to the pool for its size and an array to the heap, as
+`Amcc.Alloc.routeBySize` states; `runtime/amcc_region.c` supplies both a
+`malloc`-backed `amcc_region` and the `AMCC_STATE_IMPL` definition of `amcc_g`.
+A pointer to an array type is always an array block, anything else a row
 (well-formedness), so the runtime can send rows to pools by size and
 arrays to the heap.
 

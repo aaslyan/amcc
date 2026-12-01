@@ -19,6 +19,11 @@ design, and benchmark details.
 - No sibling checkouts are required: `valloc` (`verified-alloc` tag `v0.1.0`,
   commit `e7b29d6`) is vendored unchanged in `deps/verified-alloc/` (recorded
   in `deps/verified-alloc.txt` and verified by `./scripts/check-vendored.sh`).
+- C linking: link `runtime/amcc_region.c` (which supplies both the default
+  `malloc`-backed `amcc_region` and the single program-wide `AMCC_STATE_IMPL`
+  definition of `amcc_g`), or define `AMCC_STATE_IMPL` before
+  `#include "amcc_alloc.h"` in the single translation unit that provides your
+  own `amcc_region`.
 
 ## Build and Verification Gates
 

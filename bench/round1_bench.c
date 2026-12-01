@@ -13,7 +13,9 @@
  *
  * Build with -DAMCC_SINGLE_TU to include round1_gen.c in the same translation
  * unit; otherwise compile and link round1_gen.c separately (with or without
- * -flto). Built by scripts/bench.sh and scripts/bench-compare.sh.
+ * -flto). Always link runtime/amcc_region.c, which supplies amcc_region() and
+ * the single AMCC_STATE_IMPL definition of amcc_g. Built by scripts/bench.sh
+ * and scripts/bench-compare.sh.
  */
 #define _POSIX_C_SOURCE 199309L
 #ifdef AMCC_SINGLE_TU

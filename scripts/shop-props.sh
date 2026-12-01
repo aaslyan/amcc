@@ -51,6 +51,8 @@ cat > "$tmp/shop_props_driver.c" << 'EOF'
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
 #include "shop_gen.h"
 
 bool Shop_CheckCart(struct Customer *cust);

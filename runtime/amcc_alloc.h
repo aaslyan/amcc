@@ -15,14 +15,20 @@
  * Rows and arrays are aligned to 8 bytes, the largest alignment a generated
  * struct has.
  *
- * The client supplies one thing: the region source the heap grows from,
- *   void *amcc_region(void *ctx, size_t bytes);
- * runtime/amcc_region.c is one on malloc. Nothing here calls malloc or free.
- * The allocator refuses only when the region source gives nothing
+ * The client supplies two things, normally in one translation unit:
+ *   1. the region source the heap grows from,
+ *        void *amcc_region(void *ctx, size_t bytes);
+ *   2. the single program-wide definition of the allocator state `amcc_g`,
+ *      by defining `AMCC_STATE_IMPL` before including this header in exactly
+ *      one translation unit.
+ * runtime/amcc_region.c supplies both (on malloc). Nothing here calls malloc
+ * or free. The allocator refuses only when the region source gives nothing
  * (Amcc.Alloc.refuse_pool, refuse_heap).
  *
  * Tuning, at compile time: AMCC_GROW_BYTES (the least the heap asks the region
- * source for), AMCC_POOL_ROWS (rows per pool chunk), AMCC_MAX_POOLS.
+ * source for), AMCC_POOL_ROWS (rows per pool chunk), AMCC_MAX_POOLS,
+ * AMCC_FAST_SLOTS. All translation units that include this header must agree
+ * on AMCC_MAX_POOLS and AMCC_FAST_SLOTS so `struct amcc_state` has one layout.
  * AMCC_TRACE_ALLOC makes every request call amcc_trace_alloc(granted), which
  * the differential fuzzer's driver defines.
  */
@@ -64,7 +70,13 @@ typedef struct amcc_state {
   pool_t *fast[AMCC_FAST_SLOTS];
 } amcc_state;
 
-static amcc_state amcc_g;
+/* One allocator state per program: declared here and defined in exactly one
+ * translation unit that defines AMCC_STATE_IMPL before including this header
+ * (runtime/amcc_region.c does so by default). */
+extern amcc_state amcc_g;
+#ifdef AMCC_STATE_IMPL
+amcc_state amcc_g;
+#endif
 
 static inline amcc_state *amcc_st(void) {
   if (!amcc_g.ready) {

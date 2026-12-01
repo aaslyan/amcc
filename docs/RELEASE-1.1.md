@@ -151,7 +151,24 @@ new `View.State` / `Slot` fields.
 | `poolDelete_pre` | checks live membership, `notInAnyIxB`, `ownedIxsEmptyB`, `ownedTarysUnallocB` | also checks `isOwnerB V db (V.poolOwn t) po` and `ownedPoolsEmptyB V db t b` (trivially `true` when no pool is row-owned) |
 | `DbInv` constructors / preservation | `dbInv_alloc_{head,fresh}`, `dbInv_dealloc`, `aryEmpty_{alloc,dealloc}` | `dbInv_allocAt_{head,fresh}`, `dbInv_deallocAt`, `aryEmpty_{allocAt,deallocAt}` |
 
-### 3.5 What stayed unchanged
+### 3.5 Runtime allocator (`runtime/amcc_alloc.h`, `AMCC_STATE_IMPL`)
+
+In 1.0.0, `runtime/amcc_alloc.h` defined `static amcc_state amcc_g;`, giving
+every translation unit that included the header its own private heap and pools.
+In 1.1.0, `runtime/amcc_alloc.h` declares `extern amcc_state amcc_g;` and
+defines `amcc_g` only when `AMCC_STATE_IMPL` is defined before including the
+header, ensuring one shared heap and pool table across all translation units:
+
+- **Default region source (`runtime/amcc_region.c`)**: already defines
+  `AMCC_STATE_IMPL` and includes `"amcc_alloc.h"`. Projects that link
+  `runtime/amcc_region.c` require no changes.
+- **Custom region source**: in the single translation unit that defines
+  `amcc_region(void *ctx, size_t bytes)`, add `#define AMCC_STATE_IMPL` before
+  `#include "amcc_alloc.h"` (and drop any local multi-TU patch to
+  `amcc_alloc.h`). All translation units including `amcc_alloc.h` must compile
+  with matching `AMCC_MAX_POOLS` and `AMCC_FAST_SLOTS`.
+
+### 3.6 What stayed unchanged
 
 - **Generated C (`*_gen.h`, `*_gen.c`)**: byte-identical to `v1.0.0` for every accepted schema.
 - **Root-pool generic-store shims and signatures**: when `V.poolOwn t = .root`, `ownArgTys .root = []`, so:
@@ -208,18 +225,21 @@ The trusted computing base for executing AMCC-generated C consists of:
    library used to compile `<stem>_gen.c`, `runtime/amcc_region.c`, and any
    linked application code.
 3. **Runtime C files under `runtime/`.**
-   - `runtime/amcc_alloc.h` (hand-written C): implements `amcc_alloc`,
-     `amcc_free`, `amcc_alloc_n`, `amcc_free_n`, and `amcc_zero_row`. Routes
-     fixed-size rows (`< 4096` B, 8-byte aligned, up to `AMCC_MAX_POOLS = 32`
-     distinct sizes) through a direct-indexed `fast[size >> 3]` table to
-     per-size `valloc` pools, routes dynamic arrays to the `valloc` TLSF heap
-     (`AMCC_ALIGN = 8`), and zeroes allocated rows and arrays. Must match
-     `Amcc.Alloc.routeBySize` and return zeroed, non-overlapping 8-byte-aligned
-     memory or `NULL`.
-   - `runtime/amcc_region.c` (hand-written C): default
-     `amcc_region(ctx, bytes)` calling `malloc(bytes)` (the only `malloc` call
-     in the runtime). Must return a fresh region of at least `bytes` bytes or
-     `NULL`.
+   - `runtime/amcc_alloc.h` (hand-written C): declares one program-wide
+     allocator state (`extern amcc_state amcc_g;`, defined in exactly one TU
+     under `#ifdef AMCC_STATE_IMPL`) and implements `amcc_alloc`, `amcc_free`,
+     `amcc_alloc_n`, `amcc_free_n`, and `amcc_zero_row`. Routes fixed-size rows
+     (`< 4096` B, 8-byte aligned, up to `AMCC_MAX_POOLS = 32` distinct sizes)
+     through a direct-indexed `amcc_g.fast[size >> 3]` table to per-size
+     `valloc` pools (no readiness check on the fast path), routes dynamic
+     arrays to the `valloc` TLSF heap (`AMCC_ALIGN = 8`), and zeroes allocated
+     rows and arrays. Must match `Amcc.Alloc.routeBySize` and return zeroed,
+     non-overlapping 8-byte-aligned memory or `NULL`.
+   - `runtime/amcc_region.c` (hand-written C): defines `AMCC_STATE_IMPL` before
+     `#include "amcc_alloc.h"` (providing the single `amcc_g` definition) and
+     implements the default `amcc_region(ctx, bytes)` calling `malloc(bytes)`
+     (the only `malloc` call in the runtime). Must return a fresh region of at
+     least `bytes` bytes or `NULL`.
    - `runtime/valloc.h` (22,591 bytes): vendored copy of
      `deps/verified-alloc/alloc.h` (`verified-alloc` tag `v0.1.0`, commit
      `e7b29d6`), checked byte-identical by `./scripts/check-vendored.sh`.
@@ -425,6 +445,12 @@ byte-identical C to `v1.0.0`, all generated-code timings match 1.0.0.
   `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart`, `storeStart_gAbs`,
   `storeStart_empty`, and named aliases `p_<Pool>`, `i_<Owner>_<Ix>`,
   `a_<Owner>_<Tary>`, `f_<Ctype>_<Field>`, and `af_<Owner>_<Tary>_<Leaf>`.
+- **One program-wide allocator state (`AMCC_STATE_IMPL`).** `runtime/amcc_alloc.h`
+  declares `extern amcc_state amcc_g;` and defines it only under
+  `#ifdef AMCC_STATE_IMPL`. Link `runtime/amcc_region.c` (which defines
+  `AMCC_STATE_IMPL` and `amcc_region`) or define `AMCC_STATE_IMPL` before
+  `#include "amcc_alloc.h"` in the single unit that provides your custom
+  `amcc_region`.
 - **`--module-prefix`.** Pass `--module-prefix <Prefix>` to `amcc --ssim <file>
   --out <dir> --module-prefix <Prefix>` when checking generated Lean files into
   a downstream repository under a custom module prefix (e.g. `Generated`).

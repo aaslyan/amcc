@@ -124,3 +124,108 @@ for spec in scripts/ssim/round1.ssim scripts/ssim/wide.ssim scripts/ssim/many.ss
   lake env lean "Amcc/Generated/${mod}Check.lean"
   echo "smoke: $stem OK — reads and round-trips; generated C compiles, header alone too; parses back to the term; its Lean files are the checked-in ones and their program the generator's"
 done
+
+# --- two-unit runtime allocator test under AddressSanitizer -------------------
+# Verifies that runtime/amcc_alloc.h + runtime/amcc_region.c share exactly one
+# program-wide allocator state (`amcc_g`) across translation units: unit A
+# allocates a row and an array, unit B verifies the shared state/counters and
+# frees both, then re-allocates from unit B and observes reuse of the same pool
+# slot and heap without UB or ASan errors.
+cat > "$tmp/tu_alloc.c" << 'EOF'
+#include <assert.h>
+#include <stdint.h>
+#include "amcc_alloc.h"
+
+struct test_row {
+  uint64_t a;
+  uint64_t b;
+  uint64_t c;
+};
+
+struct alloc_obs {
+  void *state_addr;
+  void *pool_addr;
+  unsigned npools;
+  struct test_row *row;
+  uint64_t *arr;
+};
+
+void tu_do_alloc(struct alloc_obs *out) {
+  struct test_row *r = (struct test_row *)amcc_alloc(sizeof(struct test_row));
+  uint64_t *arr = (uint64_t *)amcc_alloc_n(16u, sizeof(uint64_t));
+  assert(r != NULL && arr != NULL);
+  assert(r->a == 0 && r->b == 0 && r->c == 0);
+  for (size_t i = 0; i < 16u; i++) assert(arr[i] == 0);
+  r->a = 0x1122334455667788ull;
+  r->b = 0x99aabbccddeeff00ull;
+  r->c = 42ull;
+  arr[0] = 0xdeadbeefull;
+  arr[15] = 0xcafebabeull;
+  out->state_addr = (void *)&amcc_g;
+  out->pool_addr = (void *)amcc_g.fast[sizeof(struct test_row) >> 3];
+  out->npools = amcc_g.npools;
+  out->row = r;
+  out->arr = arr;
+}
+EOF
+
+cat > "$tmp/tu_free.c" << 'EOF'
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "amcc_alloc.h"
+
+struct test_row {
+  uint64_t a;
+  uint64_t b;
+  uint64_t c;
+};
+
+struct alloc_obs {
+  void *state_addr;
+  void *pool_addr;
+  unsigned npools;
+  struct test_row *row;
+  uint64_t *arr;
+};
+
+void tu_do_alloc(struct alloc_obs *out);
+
+int main(void) {
+  struct alloc_obs obs;
+  tu_do_alloc(&obs);
+
+  /* Both translation units observe the exact same amcc_g, pool, and counter. */
+  assert(obs.state_addr == (void *)&amcc_g);
+  assert(amcc_g.ready == 1);
+  assert(obs.npools == 1u && amcc_g.npools == 1u);
+  assert(obs.pool_addr != NULL);
+  assert(obs.pool_addr == (void *)amcc_g.fast[sizeof(struct test_row) >> 3]);
+  assert(obs.row->a == 0x1122334455667788ull && obs.row->c == 42ull);
+  assert(obs.arr[0] == 0xdeadbeefull && obs.arr[15] == 0xcafebabeull);
+
+  /* Free in unit B the row and array allocated in unit A. */
+  struct test_row *orig_row = obs.row;
+  amcc_free(obs.row, sizeof(struct test_row));
+  amcc_free_n(obs.arr);
+
+  /* Re-allocate in unit B: must pop the same pool slot (zeroed) from the same heap. */
+  struct test_row *r2 = (struct test_row *)amcc_alloc(sizeof(struct test_row));
+  assert(r2 == orig_row);
+  assert(r2->a == 0 && r2->b == 0 && r2->c == 0);
+  assert(amcc_g.npools == 1u);
+  uint64_t *arr2 = (uint64_t *)amcc_alloc_n(16u, sizeof(uint64_t));
+  assert(arr2 != NULL && arr2[0] == 0 && arr2[15] == 0);
+  amcc_free(r2, sizeof(struct test_row));
+  amcc_free_n(arr2);
+  return 0;
+}
+EOF
+
+SAN_FLAGS=(-std=c17 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+cc "${SAN_FLAGS[@]}" -Iruntime -c -o "$tmp/tu_alloc.o" "$tmp/tu_alloc.c"
+cc "${SAN_FLAGS[@]}" -Iruntime -c -o "$tmp/tu_free.o" "$tmp/tu_free.c"
+cc "${SAN_FLAGS[@]}" -Iruntime -c -o "$tmp/amcc_region.o" runtime/amcc_region.c
+cc "${SAN_FLAGS[@]}" -o "$tmp/multi_tu_test" "$tmp/tu_alloc.o" "$tmp/tu_free.o" "$tmp/amcc_region.o"
+"$tmp/multi_tu_test"
+echo "smoke: alloc  OK — two-unit alloc/free shares one amcc_g state, pool, and heap under ASan/UBSan"
