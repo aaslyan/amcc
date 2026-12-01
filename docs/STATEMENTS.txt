@@ -4145,7 +4145,8 @@ Amcc.Gen.Manifest.manifest_complete :
                         (List.map Prod.fst (Amcc.Gen.Statements.laryOps "t" none)) =
                       true ∧
                     Amcc.Gen.Manifest.hasAllOps "Tary"
-                          (["AbsReserve", "Reserve", "Alloc", "N", "qFind", "Find", "RemoveAll"] ++
+                          (["AbsReserve", "Reserve", "AbsReserveMaybe", "Alloc", "N", "qFind",
+                                "Find", "RemoveAll", "Release"] ++
                               List.map Prod.fst (Amcc.Gen.Statements.taryRestOps "t" true) ++
                             List.map Prod.fst (Amcc.Gen.Statements.tarySpanOps "t" true)) =
                         true ∧

@@ -71,11 +71,13 @@ Tpool	Delete	remove	pool	unxref row and push onto free list	Amcc.Gen.Tpool.delet
 Tpool	Reserve	admin	pool	pre-allocate up to n rows onto free list	Amcc.Gen.Tpool.reserve_spec		reftype:Tpool; record arg	never (returns actual count)	linear	N
 Tary	AbsReserve	admin	sequence	cap ≥ n (keeps xs)	Amcc.Gen.Tary.absReserve_spec		reftype:Tary	on allocator refusal	linear	N
 Tary	Reserve	admin	sequence	cap ≥ |xs| + k (keeps xs)	Amcc.Gen.Tary.reserve_spec		reftype:Tary	on allocator refusal	linear	N
+Tary	AbsReserveMaybe	admin	sequence	cap ≥ n (keeps xs), or false and nothing changed	Amcc.Gen.Tary.absReserveMaybe_spec	Amcc.View.ary_absReserveMaybe_callAt	reftype:Tary	never	linear	N
 Tary	Alloc	insert	sequence	xs ++ [zero]	Amcc.Gen.Tary.alloc_spec		reftype:Tary	on growth refusal (never if reserved)	amortConst	N
 Tary	N	read	sequence	xs.length	Amcc.Gen.Tary.n_spec		reftype:Tary	never	const	N
 Tary	qFind	read	sequence	xs[i]	Amcc.Gen.Tary.qFind_spec		reftype:Tary	on i ≥ |xs|	const	N
 Tary	Find	read	sequence	xs[i]?	Amcc.Gen.Tary.find_spec		reftype:Tary	never	const	N
 Tary	RemoveAll	remove	sequence	[]	Amcc.Gen.Tary.removeAll_spec		reftype:Tary	never	const	N
+Tary	Release	remove	sequence	[] and free backing block (max := 0)	Amcc.Gen.Tary.release_spec		reftype:Tary	never	const	N
 Tary	EmptyQ	read	sequence	xs.isEmpty	Amcc.Gen.Tary.emptyQ_spec		reftype:Tary	never	const	N
 Tary	Max	read	sequence	cap	Amcc.Gen.Tary.max_spec		reftype:Tary	never	const	N
 Tary	Last	read	sequence	xs.getLast?	Amcc.Gen.Tary.last_spec		reftype:Tary	never	const	N

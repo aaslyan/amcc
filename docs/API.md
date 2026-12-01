@@ -1,11 +1,9 @@
 # AMCC — what a client may cite
 
-`docs/METHODOLOGY.md` says how these facts are proved; `docs/ROUND-1.md` what
-round 1 covers. A fact is listed with its Lean name. **Round 1, phase 1: the
-generated functions' call specifications are not proved yet** — the tables
-below give each generated operation, its C signature and what it is meant to
-do, and the theorem column fills in phase 2. A fact carried as a named
-hypothesis is marked so.
+`docs/METHODOLOGY.md` says how these facts are proved, `docs/RELEASE-1.0.md`
+summarizes release 1.0.0, and `docs/GENERIC-STORE.md` describes the unified
+26-operation store contract (`Amcc.View.GStore`). Every fact below is listed
+with its Lean theorem name; a fact carried as a named hypothesis is marked so.
 
 Axiom audit: every theorem below depends on `propext`, `Classical.choice`
 and `Quot.sound` only.
@@ -102,13 +100,13 @@ layouts are `docs/DIVERGENCE.md` §4.
 | Reftype | Operations (`O_f_<Op>`) | Meant to do | Theorem |
 | --- | --- | --- | --- |
 | `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | proved: `Amcc.Gen.Llist.rep_*`, below |
-| `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | not proved this round (`Rbtree` is) |
+| `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | lowered to `Rbtree` (`Gen.atreeAsRbtree`), proved via `Amcc.Gen.Rbtree.rep_*`, below |
 | `Rbtree` | the same as `Atree` | the rows sorted by the sort field, equal keys in insertion order | proved: `Amcc.Gen.Rbtree.rep_*`, below |
 | `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map | proved: `Amcc.Gen.ThashC.Th.*` (chained) and `Amcc.Gen.OhashC.Oh.*` (`open:Y`), below |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
-| `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | phase 3 |
+| `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | proved: `Amcc.Gen.Inlary.*` and `Amcc.Gen.InlaryVar.*`, below |
 | `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)`, `Getary(row)`, `SetStrptr(row, s)`, `AddStrptr(row, s)` | the string of at most `N` bytes; `Add` appends when there is room; the copies clip at `N` | proved: `Amcc.Gen.Smallstr.*`, below |
-| `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N`; `EmptyQ`, `RemoveAll`, `Reheap`, `ReheapFirst`, `Set`, `SetIfBetter`, `Dealloc`, `ElemLt`, `ElemLtval` (card `bheap-rest`) | the multiset with its minimum by the sort field | phase 3 |
+| `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `InBheapQ(row)`, `N`; `EmptyQ`, `RemoveAll`, `Reheap`, `ReheapFirst`, `Set`, `SetIfBetter`, `Dealloc`, `ElemLt`, `ElemLtval` (card `bheap-rest`) | the multiset with its minimum by the sort field | proved: `Amcc.Gen.BheapC.Bh.*`, below |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)`, `AbsReserveMaybe(n)`, `Release` *(AMCC addition)* | the list of elements, in index order | proved: `Amcc.Gen.Tary.*`, below |
 | `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree`/`Bheap`/`Thash` (any key, either uniqueness) |
 
@@ -233,7 +231,7 @@ fields, the link, hash and flag of the rows `S`, and the bucket block.
 
 | Theorem | Call | Result | New state | Writes |
 | --- | --- | --- | --- | --- |
-| `hash_call` | `Hash(kv)` | `hashV kv` (`hi32(k · 0x9E3779B97F4A7C15)`) | unchanged | nothing |
+| `hash_call` | `Hash(kv)` | `hashV kv` (`bswap32(hi32((k ^ (k >> 33)) · 0xBF58476D1CE4E5B9))`) | unchanged | nothing |
 | `find_spec` | `Find(o, kv)`, `kv` a key of value `k` | the row of `rs` with key `k`, or `NULL` | unchanged | nothing |
 | `insertMaybe_spec` | `InsertMaybe(o, q)`, `q ∉ rs` ready (flag clear, link and hash readable, key decodes) | `true` exactly when no row of `rs` has `q`'s key | `true`: `Rep … (q :: rs)`; `false`: `Rep … rs`; with `buckets_n ≥ |rs| + 1` before, `buckets_n` unchanged | `opW m o (q :: rs)`; or a trap when the growth it needs is refused, only when `buckets_n < |rs| + 1` |
 | `insertMaybe_reserved` | `InsertMaybe(o, q)` as above, `buckets_n = nb` with `|rs| + 1 ≤ nb` (as after `Reserve`) | as `insertMaybe_spec` | as `insertMaybe_spec`; `buckets_n` unchanged | `opW m o (q :: rs)`; **never traps**, no allocation |
@@ -272,8 +270,9 @@ string-keyed field, `G.remove_spec`, `G.reserve_spec`, `G.absReserve_spec`,
 | `ThashStr.find_spec` | `Find(o, s)`, `s` a span holding the bytes `k` (`KA`) — any span: a fresh array or a row's own key field | the row of `rs` whose key bytes are `k`, or `NULL` | unchanged | nothing |
 
 Requirement properties: `find_some`, `find_none` (on `Find`'s result),
-`keys_distinct` (the indexed rows' key bytes are pairwise different). Not
-yet: the view rule (`vcall_*`, card `smallstr-view`). Its `IxSpec` (card
+`keys_distinct` (the indexed rows' key bytes are pairwise different). Its view
+and generic-store integration live in `Amcc.View.IxStr` (`thashStrV`,
+`thashStrNuV`, `thashStr_insert_noAF`, `thashStrNu_insert_noAF`, and `View.State.sval`). Its `IxSpec` (card
 `thash-g-ixspec`) is below.
 
 ### `Thash` with `unique:N` (card `thash-nonunique`)
@@ -312,8 +311,9 @@ hold for either value of `uniq`. `G.find_spec` (the row `rs.find?` gives) is
 - `Delete.DelOk` no longer asks a field an index only reads to be a scalar, so
   a pool of rows with a string key in an xref'd hash is covered.
 
-Not yet: the view of a string-keyed hash (its new-row zeros are per byte;
-card `smallstr-view`).
+- `Amcc.View.IxStr` (`thashStrV`, `thashStrNuV`) lifts both unique and non-unique
+  string-keyed `Thash` fields into the database view (`View.State.sval`,
+  `VSch.strFlds`) and the generic store (`IxMeta.thashStr`, `ixReserveMaybe`).
 
 ### `Thash`: `EmptyQ`, `FindX`, `FindRemove` (card `thash-rest`, `Amcc/Gen/ThashRest.lean`)
 
@@ -544,6 +544,8 @@ holding `mx` elements with readable leaves, element `i < |es|` being `es[i]`.
 | `alloc_room` | `Alloc(o)`, `|es| < mx` | `atV B |es|` | `RepB … B mx (es ++ [zrow])` | `opW m o`; never traps |
 | `reserve_spec` | `Reserve(o, k)`, `|es| + k ≤ 2^29` | — | `RepB … B' mx' es`, `|es| + k ≤ mx'`; nothing changes when it already fits | `opW m o`; a trap when growth is refused |
 | `absReserve_spec` | `AbsReserve(o, n)`, `n ≤ 2^29` | — | as `Reserve`, with `n ≤ mx'` | as `Reserve` |
+| `absReserveMaybe_spec` | `AbsReserveMaybe(o, n)`, `n ≤ 2^29` *(AMCC addition)* | `true` on room or grant, `false` on refusal | `true`: `RepB … B' mx' es`, `n ≤ mx'`; `false`: unchanged | `opW m o`; **never traps** |
+| `release_spec` | `Release(o)` *(AMCC addition)* | — | `RepB … none 0 []` (frees the backing block when allocated) | `opW m o`; **never traps** |
 | `find_spec` | `Find(o, i)` | `atV B i` when `i < |es|` (its row is `es[i]`: `RepB.atV_row`), else `NULL` | unchanged | nothing |
 | `qFind_spec` | `qFind(o, i)`, `i < |es|` | `atV B i` | unchanged | nothing |
 | `n_spec` | `N(o)` | `|es|` | unchanged | nothing |
@@ -1577,3 +1579,7 @@ Laws: `sum_sizes_eq_members`, `partOk_class_unique`, `same_refl`, `same_symm`, `
 
 Machine-readable catalog (`Amcc.Gen.Manifest.manifest : List Entry`, exported via `amcc --manifest` to `docs/CAPABILITIES.tsv` and drift-checked by `scripts/statements.sh`) listing every public operation across AMCC's core reftypes and extensions with its `ModelKind`, `Kind`, declared `Cost` (declared, not proved), schema requirement, trap condition, `xref : Bool`, `callSpec`, and `viewRule`.
 Checked invariants: `Manifest.manifest_unique` (no duplicate `(construct, op)`), `Manifest.manifest_complete` (every public op in `Statements.lean`'s op tables is covered, by `decide`), and `#check_manifest_theorems` / `Manifest.manifest_specs_exist` (every `callSpec` and `viewRule` exists in the Lean environment specifically as a proved `.thmInfo`).
+
+## Generic store (`Amcc.View.GStore`, `docs/GENERIC-STORE.md`)
+
+For any generated schema, `<Stem>View.lean` and `<Stem>Store.lean` instantiate the 26-operation generic store (`GOp`, `StoreCfg`, `StoreProofs`, `storeProg`, `op_shim_callAt`, `c17Ok_storeProg`, `store_coverage_complete`) across pools (`Tpool`, root-owned or row-owned), `Tary` arrays, scalar/up-pointer fields, and all 6 `VIx` index kinds (`Llist`, `Rbtree`/`Atree`, `Ohash`, unique/non-unique scalar and string-keyed `Thash`, `Bheap`), including embedded `Val` struct and inline-array owners. See `docs/GENERIC-STORE.md` for the complete operation table and `docs/RELEASE-1.0.md` for release 1.0.0 guarantees and limits.
