@@ -29,7 +29,7 @@ def xrefSpecs : List String := ["xrefMaybe_spec", "unxref_spec"]
 
 /-- `Thash`'s, in `ThashC.Th` (and the hash in `ThashC`). -/
 def thashSpecs : List String :=
-  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "absReserveMaybe_spec",
+  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "absReserveMaybe_spec", "release_spec",
    "insertMaybe_spec", "insertMaybe_reserved", "n_spec", "inHashQ_spec"]
 
 /-- `Ptr`'s, `Inlary`'s (with the frame law between elements), `Tary`'s, and
@@ -51,11 +51,11 @@ def larySpecs : List String :=
    "removeAll_after"]
 /-- The open `Thash`'s, in `OhashC.Oh`. -/
 def ohashSpecs : List String :=
-  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "absReserveMaybe_spec",
+  ["find_spec", "remove_spec", "absReserve_spec", "reserve_spec", "absReserveMaybe_spec", "release_spec",
    "insertMaybe_spec", "insertMaybe_reserved", "n_spec", "inHashQ_spec", "rep_frame"]
 /-- `Bheap`'s, in `BheapC.Bh`. -/
 def bheapSpecs : List String :=
-  ["reserve_spec", "absReserveMaybe_spec", "insert_spec", "insert_reserved", "remove_spec", "first_spec",
+  ["reserve_spec", "absReserveMaybe_spec", "release_spec", "insert_spec", "insert_reserved", "remove_spec", "first_spec",
    "removeFirst_spec", "n_spec", "inBheapQ_spec", "rep_frame"]
   -- card `bheap-rest`
   ++ ["upheap_spec", "downheap_spec", "emptyQ_spec", "elemLt_spec", "elemLtval_spec", "removeAll_spec", "reheap_in",
@@ -337,9 +337,13 @@ def extContainerSpecs : List Name :=
    ``Amcc.View.winmm_best, ``Amcc.View.wheel_nextDue, ``Amcc.View.wheel_pendingN,
    ``Amcc.View.range_findCover, ``Amcc.View.range_firstOverlap,
    ``Amcc.View.ufind_root, ``Amcc.View.ufind_n, ``Amcc.View.ufind_nclass,
-   ``Amcc.Gen.ThashC.G.absReserveMaybe_spec,
+   ``Amcc.Gen.ThashC.G.absReserveMaybe_spec, ``Amcc.Gen.ThashC.G.release_spec,
    ``Amcc.View.thash_absReserveMaybe_callAt, ``Amcc.View.ohash_absReserveMaybe_callAt,
    ``Amcc.View.bheap_absReserveMaybe_callAt,
+   ``Amcc.View.thash_release_callAt, ``Amcc.View.ohash_release_callAt,
+   ``Amcc.View.bheap_release_callAt,
+   ``Amcc.View.GStore.poolDelete_pre_no_ix_leak,
+   ``Amcc.Alloc.vmachine_free_alloc_heap,
    ``Amcc.Gen.Manifest.manifest_unique, ``Amcc.Gen.Manifest.manifest_complete,
    ``Amcc.Gen.Manifest.manifest_specs_exist]
 

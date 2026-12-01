@@ -20,6 +20,7 @@ theorem Root_bh_item_valid : bh_Root_bh_item.Valid := by decide
 
 theorem Root_bh_item_lk_Reserve : lookupFun program (bh_Root_bh_item.c.fn "Reserve") = .ok (Bheap.reserveDef bh_Root_bh_item.c) := by rfl
 theorem Root_bh_item_lk_AbsReserveMaybe : lookupFun program (bh_Root_bh_item.c.fn "AbsReserveMaybe") = .ok (Bheap.absReserveMaybeDef bh_Root_bh_item.c) := by rfl
+theorem Root_bh_item_lk_Release : lookupFun program (bh_Root_bh_item.c.fn "Release") = .ok (Bheap.releaseDef bh_Root_bh_item.c) := by rfl
 theorem Root_bh_item_lk_Upheap : lookupFun program (bh_Root_bh_item.c.fn "Upheap") = .ok (Bheap.upheapDef bh_Root_bh_item.c bh_Root_bh_item.key) := by rfl
 theorem Root_bh_item_lk_Downheap : lookupFun program (bh_Root_bh_item.c.fn "Downheap") = .ok (Bheap.downheapDef bh_Root_bh_item.c bh_Root_bh_item.key) := by rfl
 theorem Root_bh_item_lk_Insert : lookupFun program (bh_Root_bh_item.c.fn "Insert") = .ok (Bheap.insertDef bh_Root_bh_item.c) := by rfl
@@ -50,6 +51,10 @@ theorem Root_bh_item_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Root_bh_item
 /-- `Root_bh_item_AbsReserveMaybe`: `BheapC.Bh.absReserveMaybe_spec` for this field. -/
 theorem Root_bh_item_AbsReserveMaybe : type_of% (@BheapC.Bh.absReserveMaybe_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_AbsReserveMaybe) :=
   @BheapC.Bh.absReserveMaybe_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_AbsReserveMaybe
+
+/-- `Root_bh_item_Release`: `BheapC.Bh.release_spec` for this field. -/
+theorem Root_bh_item_Release : type_of% (@BheapC.Bh.release_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Release) :=
+  @BheapC.Bh.release_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Release
 
 /-- `Root_bh_item_Insert`: `BheapC.Bh.insert_spec` for this field. -/
 theorem Root_bh_item_Insert : type_of% (@BheapC.Bh.insert_spec bh_Root_bh_item Root_bh_item_valid program Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap) :=

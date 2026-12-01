@@ -21,6 +21,7 @@ theorem Exch_ind_order_lk_Hash : lookupFun program (th_Exch_ind_order.c.fn "Hash
 theorem Exch_ind_order_lk_AbsReserve : lookupFun program (th_Exch_ind_order.c.fn "AbsReserve") = .ok (Thash.absReserveDef th_Exch_ind_order.c) := by rfl
 theorem Exch_ind_order_lk_Reserve : lookupFun program (th_Exch_ind_order.c.fn "Reserve") = .ok (Thash.reserveDef th_Exch_ind_order.c) := by rfl
 theorem Exch_ind_order_lk_AbsReserveMaybe : lookupFun program (th_Exch_ind_order.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef th_Exch_ind_order.c) := by rfl
+theorem Exch_ind_order_lk_Release : lookupFun program (th_Exch_ind_order.c.fn "Release") = .ok (Thash.releaseDef th_Exch_ind_order.c) := by rfl
 theorem Exch_ind_order_lk_InsertMaybe : lookupFun program (th_Exch_ind_order.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef th_Exch_ind_order.c th_Exch_ind_order.key) := by rfl
 theorem Exch_ind_order_lk_Find : lookupFun program (th_Exch_ind_order.c.fn "Find") = .ok (Thash.findDef th_Exch_ind_order.c th_Exch_ind_order.key th_Exch_ind_order.kt) := by rfl
 theorem Exch_ind_order_lk_Remove : lookupFun program (th_Exch_ind_order.c.fn "Remove") = .ok (Thash.removeDef th_Exch_ind_order.c) := by rfl
@@ -58,6 +59,10 @@ theorem Exch_ind_order_Reserve : type_of% (@ThashC.Th.reserve_spec th_Exch_ind_o
 /-- `Exch_ind_order_AbsReserveMaybe`: `ThashC.Th.absReserveMaybe_spec` for this field. -/
 theorem Exch_ind_order_AbsReserveMaybe : type_of% (@ThashC.Th.absReserveMaybe_spec th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_AbsReserveMaybe) :=
   @ThashC.Th.absReserveMaybe_spec th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_AbsReserveMaybe
+
+/-- `Exch_ind_order_Release`: `ThashC.Th.release_spec` for this field. -/
+theorem Exch_ind_order_Release : type_of% (@ThashC.Th.release_spec th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_Release) :=
+  @ThashC.Th.release_spec th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_Release
 
 /-- `Exch_ind_order_InsertMaybe`: `ThashC.Th.insertMaybe_spec` for this field. -/
 theorem Exch_ind_order_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Exch_ind_order Exch_ind_order_valid program Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve) :=

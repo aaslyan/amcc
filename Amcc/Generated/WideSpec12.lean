@@ -24,6 +24,7 @@ theorem Exch_ind_fill_lk_Hash : lookupFun program (oh_Exch_ind_fill.c.fn "Hash")
 theorem Exch_ind_fill_lk_AbsReserve : lookupFun program (oh_Exch_ind_fill.c.fn "AbsReserve") = .ok (Ohash.absReserveDef oh_Exch_ind_fill.c) := by rfl
 theorem Exch_ind_fill_lk_Reserve : lookupFun program (oh_Exch_ind_fill.c.fn "Reserve") = .ok (Ohash.reserveDef oh_Exch_ind_fill.c) := by rfl
 theorem Exch_ind_fill_lk_AbsReserveMaybe : lookupFun program (oh_Exch_ind_fill.c.fn "AbsReserveMaybe") = .ok (Ohash.absReserveMaybeDef oh_Exch_ind_fill.c) := by rfl
+theorem Exch_ind_fill_lk_Release : lookupFun program (oh_Exch_ind_fill.c.fn "Release") = .ok (Ohash.releaseDef oh_Exch_ind_fill.c) := by rfl
 theorem Exch_ind_fill_lk_InsertMaybe : lookupFun program (oh_Exch_ind_fill.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef oh_Exch_ind_fill.c oh_Exch_ind_fill.key) := by rfl
 theorem Exch_ind_fill_lk_Find : lookupFun program (oh_Exch_ind_fill.c.fn "Find") = .ok (Ohash.findDef oh_Exch_ind_fill.c oh_Exch_ind_fill.key oh_Exch_ind_fill.kt) := by rfl
 theorem Exch_ind_fill_lk_Remove : lookupFun program (oh_Exch_ind_fill.c.fn "Remove") = .ok (Ohash.removeDef oh_Exch_ind_fill.c) := by rfl
@@ -53,6 +54,10 @@ theorem Exch_ind_fill_Reserve : type_of% (@OhashC.Oh.reserve_spec oh_Exch_ind_fi
 /-- `Exch_ind_fill_AbsReserveMaybe`: `OhashC.Oh.absReserveMaybe_spec` for this field. -/
 theorem Exch_ind_fill_AbsReserveMaybe : type_of% (@OhashC.Oh.absReserveMaybe_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_AbsReserveMaybe Exch_ind_fill_slotZero) :=
   @OhashC.Oh.absReserveMaybe_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_AbsReserveMaybe Exch_ind_fill_slotZero
+
+/-- `Exch_ind_fill_Release`: `OhashC.Oh.release_spec` for this field. -/
+theorem Exch_ind_fill_Release : type_of% (@OhashC.Oh.release_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Release) :=
+  @OhashC.Oh.release_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_Release
 
 /-- `Exch_ind_fill_InsertMaybe`: `OhashC.Oh.insertMaybe_spec` for this field. -/
 theorem Exch_ind_fill_InsertMaybe : type_of% (@OhashC.Oh.insertMaybe_spec oh_Exch_ind_fill Exch_ind_fill_valid program Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_slotZero) :=

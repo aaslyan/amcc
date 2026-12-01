@@ -288,6 +288,7 @@ def program : Program :=
 * `Root_ind_item_AbsReserve` — Thash `Root.ind_item`, operation `AbsReserve` — call specification in `Round1Spec6`
 * `Root_ind_item_Reserve` — Thash `Root.ind_item`, operation `Reserve` — call specification in `Round1Spec6`
 * `Root_ind_item_AbsReserveMaybe` — Thash `Root.ind_item`, operation `AbsReserveMaybe` — call specification in `Round1Spec6`
+* `Root_ind_item_Release` — Thash `Root.ind_item`, operation `Release` — call specification in `Round1Spec6`
 * `Root_ind_item_InsertMaybe` — Thash `Root.ind_item`, operation `InsertMaybe` — call specification in `Round1Spec6`
 * `Root_ind_item_Find` — Thash `Root.ind_item`, operation `Find` — call specification in `Round1Spec6`
 * `Root_ind_item_Remove` — Thash `Root.ind_item`, operation `Remove` — call specification in `Round1Spec6`
@@ -300,6 +301,7 @@ def program : Program :=
 * `Root_ind_owner_AbsReserve` — Thash `Root.ind_owner`, operation `AbsReserve` — call specification in `Round1Spec7`
 * `Root_ind_owner_Reserve` — Thash `Root.ind_owner`, operation `Reserve` — call specification in `Round1Spec7`
 * `Root_ind_owner_AbsReserveMaybe` — Thash `Root.ind_owner`, operation `AbsReserveMaybe` — call specification in `Round1Spec7`
+* `Root_ind_owner_Release` — Thash `Root.ind_owner`, operation `Release` — call specification in `Round1Spec7`
 * `Root_ind_owner_InsertMaybe` — Thash `Root.ind_owner`, operation `InsertMaybe` — call specification in `Round1Spec7`
 * `Root_ind_owner_Find` — Thash `Root.ind_owner`, operation `Find` — call specification in `Round1Spec7`
 * `Root_ind_owner_Remove` — Thash `Root.ind_owner`, operation `Remove` — call specification in `Round1Spec7`
@@ -312,6 +314,7 @@ def program : Program :=
 * `Root_ind_oitem_AbsReserve` — Thash `Root.ind_oitem`, operation `AbsReserve` — call specification in `Round1Spec8`
 * `Root_ind_oitem_Reserve` — Thash `Root.ind_oitem`, operation `Reserve` — call specification in `Round1Spec8`
 * `Root_ind_oitem_AbsReserveMaybe` — Thash `Root.ind_oitem`, operation `AbsReserveMaybe` — call specification in `Round1Spec8`
+* `Root_ind_oitem_Release` — Thash `Root.ind_oitem`, operation `Release` — call specification in `Round1Spec8`
 * `Root_ind_oitem_InsertMaybe` — Thash `Root.ind_oitem`, operation `InsertMaybe` — call specification in `Round1Spec8`
 * `Root_ind_oitem_Find` — Thash `Root.ind_oitem`, operation `Find` — call specification in `Round1Spec8`
 * `Root_ind_oitem_Remove` — Thash `Root.ind_oitem`, operation `Remove` — call specification in `Round1Spec8`
@@ -331,6 +334,7 @@ def program : Program :=
 * `Root_zd_parked_qLast` — Llist `Root.zd_parked`, operation `qLast` — call specification in `Round1Spec9`
 * `Root_bh_item_Reserve` — Bheap `Root.bh_item`, operation `Reserve` — call specification in `Round1Spec10`
 * `Root_bh_item_AbsReserveMaybe` — Bheap `Root.bh_item`, operation `AbsReserveMaybe` — call specification in `Round1Spec10`
+* `Root_bh_item_Release` — Bheap `Root.bh_item`, operation `Release` — call specification in `Round1Spec10`
 * `Root_bh_item_Upheap` — Bheap `Root.bh_item`, operation `Upheap` — call specification in `Round1Spec10`
 * `Root_bh_item_Downheap` — Bheap `Root.bh_item`, operation `Downheap` — call specification in `Round1Spec10`
 * `Root_bh_item_Insert` — Bheap `Root.bh_item`, operation `Insert` — call specification in `Round1Spec10`

@@ -30,6 +30,7 @@ Rbtree	LastLt	read	sortedByKey	(zs.filter (key · < k)).getLast?	Amcc.Gen.Rbtree
 Rbtree	RemoveAll	remove	sortedByKey	[]	Amcc.Gen.Rbtree.rep_removeAll		dmmeta.sortfld (u8|u32|u64); record arg	never	linear	Y
 Bheap	Reserve	admin	multisetByPriority	cap ≥ n + k (keeps ms)	Amcc.Gen.BheapC.Bh.reserve_spec		dmmeta.sortfld (u8|u32|u64); record arg	on allocator refusal	linear	Y
 Bheap	AbsReserveMaybe	admin	multisetByPriority	cap ≥ n (keeps ms), or false and nothing changed	Amcc.Gen.BheapC.Bh.absReserveMaybe_spec	Amcc.View.bheap_absReserveMaybe_callAt	dmmeta.sortfld (u8|u32|u64); record arg	never	linear	Y
+Bheap	Release	admin	multisetByPriority	free backing block when empty (max := 0)	Amcc.Gen.BheapC.Bh.release_spec	Amcc.View.bheap_release_callAt	dmmeta.sortfld (u8|u32|u64); record arg	never	const	Y
 Bheap	Upheap	admin	multisetByPriority	restore heap upward from i	Amcc.Gen.BheapC.Bh.upheap_spec		dmmeta.sortfld (u8|u32|u64); record arg	never	height	Y
 Bheap	Downheap	admin	multisetByPriority	restore heap downward from i	Amcc.Gen.BheapC.Bh.downheap_spec		dmmeta.sortfld (u8|u32|u64); record arg	never	height	Y
 Bheap	Insert	insert	multisetByPriority	q :: ms	Amcc.Gen.BheapC.Bh.insert_spec		dmmeta.sortfld (u8|u32|u64); record arg	on growth refusal (never if reserved)	height	Y
@@ -51,6 +52,7 @@ Thash	Hash	read	uniqueByKey	hashV k	Amcc.Gen.ThashC.hash_call		dmmeta.thash (sca
 Thash	AbsReserve	admin	uniqueByKey	buckets ≥ n (keeps rs)	Amcc.Gen.ThashC.Th.absReserve_spec		dmmeta.thash; record arg	on allocator refusal	linear	Y
 Thash	Reserve	admin	uniqueByKey	buckets ≥ |rs| + k (keeps rs)	Amcc.Gen.ThashC.Th.reserve_spec		dmmeta.thash; record arg	on allocator refusal	linear	Y
 Thash	AbsReserveMaybe	admin	uniqueByKey	buckets ≥ n (keeps rs), or false and nothing changed	Amcc.Gen.ThashC.Th.absReserveMaybe_spec	Amcc.View.thash_absReserveMaybe_callAt	dmmeta.thash; record arg	never	linear	Y
+Thash	Release	admin	uniqueByKey	free bucket array when empty (buckets_n := 0)	Amcc.Gen.ThashC.Th.release_spec	Amcc.View.thash_release_callAt	dmmeta.thash; record arg	never	const	Y
 Thash	InsertMaybe	insert	uniqueByKey	if key absent then (true, q :: rs) else (false, rs)	Amcc.Gen.ThashC.Th.insertMaybe_spec		dmmeta.thash; record arg	on growth refusal (never if reserved)	amortConst	Y
 Thash	Find	read	uniqueByKey	rs.find? (key · == k)	Amcc.Gen.ThashC.Th.find_spec	Amcc.View.thash_find_nu	dmmeta.thash; record arg	never	amortConst	Y
 Thash	Remove	remove	uniqueByKey	rs.erase q	Amcc.Gen.ThashC.Th.remove_spec		dmmeta.thash; record arg	never	amortConst	Y
@@ -63,6 +65,7 @@ Thash(open)	Hash	read	uniqueByKey	hashV k	Amcc.Gen.ThashC.hash_call		dmmeta.thas
 Thash(open)	AbsReserve	admin	uniqueByKey	slots ≥ 2 * n (keeps rs)	Amcc.Gen.OhashC.Oh.absReserve_spec		dmmeta.thash open:Y unique:Y	on allocator refusal	linear	Y
 Thash(open)	Reserve	admin	uniqueByKey	slots ≥ 2 * (|rs| + k) (keeps rs)	Amcc.Gen.OhashC.Oh.reserve_spec		dmmeta.thash open:Y unique:Y	on allocator refusal	linear	Y
 Thash(open)	AbsReserveMaybe	admin	uniqueByKey	slots ≥ 2 * n (keeps rs), or false and nothing changed	Amcc.Gen.OhashC.Oh.absReserveMaybe_spec	Amcc.View.ohash_absReserveMaybe_callAt	dmmeta.thash open:Y unique:Y	never	linear	Y
+Thash(open)	Release	admin	uniqueByKey	free slot array when empty (slots_n := 0)	Amcc.Gen.OhashC.Oh.release_spec	Amcc.View.ohash_release_callAt	dmmeta.thash open:Y unique:Y	never	const	Y
 Thash(open)	InsertMaybe	insert	uniqueByKey	if key absent then (true, q :: rs) else (false, rs)	Amcc.Gen.OhashC.Oh.insertMaybe_spec		dmmeta.thash open:Y unique:Y	on growth refusal (never if reserved)	amortConst	Y
 Thash(open)	Find	read	uniqueByKey	rs.find? (key · == k)	Amcc.Gen.OhashC.Oh.find_spec	Amcc.View.ohash_find	dmmeta.thash open:Y unique:Y	never	amortConst	Y
 Thash(open)	Remove	remove	uniqueByKey	rs.erase q (backward shift)	Amcc.Gen.OhashC.Oh.remove_spec		dmmeta.thash open:Y unique:Y	never	amortConst	Y

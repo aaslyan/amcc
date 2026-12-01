@@ -21,6 +21,7 @@ theorem Lib_ind_branch_lk_Hash : lookupFun program (th_Lib_ind_branch.c.fn "Hash
 theorem Lib_ind_branch_lk_AbsReserve : lookupFun program (th_Lib_ind_branch.c.fn "AbsReserve") = .ok (Thash.absReserveDef th_Lib_ind_branch.c) := by rfl
 theorem Lib_ind_branch_lk_Reserve : lookupFun program (th_Lib_ind_branch.c.fn "Reserve") = .ok (Thash.reserveDef th_Lib_ind_branch.c) := by rfl
 theorem Lib_ind_branch_lk_AbsReserveMaybe : lookupFun program (th_Lib_ind_branch.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef th_Lib_ind_branch.c) := by rfl
+theorem Lib_ind_branch_lk_Release : lookupFun program (th_Lib_ind_branch.c.fn "Release") = .ok (Thash.releaseDef th_Lib_ind_branch.c) := by rfl
 theorem Lib_ind_branch_lk_InsertMaybe : lookupFun program (th_Lib_ind_branch.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef th_Lib_ind_branch.c th_Lib_ind_branch.key) := by rfl
 theorem Lib_ind_branch_lk_Find : lookupFun program (th_Lib_ind_branch.c.fn "Find") = .ok (Thash.findDef th_Lib_ind_branch.c th_Lib_ind_branch.key th_Lib_ind_branch.kt) := by rfl
 theorem Lib_ind_branch_lk_Remove : lookupFun program (th_Lib_ind_branch.c.fn "Remove") = .ok (Thash.removeDef th_Lib_ind_branch.c) := by rfl
@@ -58,6 +59,10 @@ theorem Lib_ind_branch_Reserve : type_of% (@ThashC.Th.reserve_spec th_Lib_ind_br
 /-- `Lib_ind_branch_AbsReserveMaybe`: `ThashC.Th.absReserveMaybe_spec` for this field. -/
 theorem Lib_ind_branch_AbsReserveMaybe : type_of% (@ThashC.Th.absReserveMaybe_spec th_Lib_ind_branch Lib_ind_branch_valid program Lib_ind_branch_lk_AbsReserveMaybe) :=
   @ThashC.Th.absReserveMaybe_spec th_Lib_ind_branch Lib_ind_branch_valid program Lib_ind_branch_lk_AbsReserveMaybe
+
+/-- `Lib_ind_branch_Release`: `ThashC.Th.release_spec` for this field. -/
+theorem Lib_ind_branch_Release : type_of% (@ThashC.Th.release_spec th_Lib_ind_branch Lib_ind_branch_valid program Lib_ind_branch_lk_Release) :=
+  @ThashC.Th.release_spec th_Lib_ind_branch Lib_ind_branch_valid program Lib_ind_branch_lk_Release
 
 /-- `Lib_ind_branch_InsertMaybe`: `ThashC.Th.insertMaybe_spec` for this field. -/
 theorem Lib_ind_branch_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Lib_ind_branch Lib_ind_branch_valid program Lib_ind_branch_lk_InsertMaybe Lib_ind_branch_lk_Hash Lib_ind_branch_lk_Reserve Lib_ind_branch_lk_AbsReserve) :=

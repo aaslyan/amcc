@@ -24,6 +24,7 @@ theorem Storefront_ind_prod_lk_Hash : lookupFun program (oh_Storefront_ind_prod.
 theorem Storefront_ind_prod_lk_AbsReserve : lookupFun program (oh_Storefront_ind_prod.c.fn "AbsReserve") = .ok (Ohash.absReserveDef oh_Storefront_ind_prod.c) := by rfl
 theorem Storefront_ind_prod_lk_Reserve : lookupFun program (oh_Storefront_ind_prod.c.fn "Reserve") = .ok (Ohash.reserveDef oh_Storefront_ind_prod.c) := by rfl
 theorem Storefront_ind_prod_lk_AbsReserveMaybe : lookupFun program (oh_Storefront_ind_prod.c.fn "AbsReserveMaybe") = .ok (Ohash.absReserveMaybeDef oh_Storefront_ind_prod.c) := by rfl
+theorem Storefront_ind_prod_lk_Release : lookupFun program (oh_Storefront_ind_prod.c.fn "Release") = .ok (Ohash.releaseDef oh_Storefront_ind_prod.c) := by rfl
 theorem Storefront_ind_prod_lk_InsertMaybe : lookupFun program (oh_Storefront_ind_prod.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef oh_Storefront_ind_prod.c oh_Storefront_ind_prod.key) := by rfl
 theorem Storefront_ind_prod_lk_Find : lookupFun program (oh_Storefront_ind_prod.c.fn "Find") = .ok (Ohash.findDef oh_Storefront_ind_prod.c oh_Storefront_ind_prod.key oh_Storefront_ind_prod.kt) := by rfl
 theorem Storefront_ind_prod_lk_Remove : lookupFun program (oh_Storefront_ind_prod.c.fn "Remove") = .ok (Ohash.removeDef oh_Storefront_ind_prod.c) := by rfl
@@ -53,6 +54,10 @@ theorem Storefront_ind_prod_Reserve : type_of% (@OhashC.Oh.reserve_spec oh_Store
 /-- `Storefront_ind_prod_AbsReserveMaybe`: `OhashC.Oh.absReserveMaybe_spec` for this field. -/
 theorem Storefront_ind_prod_AbsReserveMaybe : type_of% (@OhashC.Oh.absReserveMaybe_spec oh_Storefront_ind_prod Storefront_ind_prod_valid program Storefront_ind_prod_lk_AbsReserveMaybe Storefront_ind_prod_slotZero) :=
   @OhashC.Oh.absReserveMaybe_spec oh_Storefront_ind_prod Storefront_ind_prod_valid program Storefront_ind_prod_lk_AbsReserveMaybe Storefront_ind_prod_slotZero
+
+/-- `Storefront_ind_prod_Release`: `OhashC.Oh.release_spec` for this field. -/
+theorem Storefront_ind_prod_Release : type_of% (@OhashC.Oh.release_spec oh_Storefront_ind_prod Storefront_ind_prod_valid program Storefront_ind_prod_lk_Release) :=
+  @OhashC.Oh.release_spec oh_Storefront_ind_prod Storefront_ind_prod_valid program Storefront_ind_prod_lk_Release
 
 /-- `Storefront_ind_prod_InsertMaybe`: `OhashC.Oh.insertMaybe_spec` for this field. -/
 theorem Storefront_ind_prod_InsertMaybe : type_of% (@OhashC.Oh.insertMaybe_spec oh_Storefront_ind_prod Storefront_ind_prod_valid program Storefront_ind_prod_lk_InsertMaybe Storefront_ind_prod_lk_Hash Storefront_ind_prod_lk_Reserve Storefront_ind_prod_lk_AbsReserve Storefront_ind_prod_slotZero) :=

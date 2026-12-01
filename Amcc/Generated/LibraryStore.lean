@@ -228,27 +228,27 @@ def storeProofs : StoreProofs view storeCfg where
       change IxProof view ⟨7, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Lib_ind_branch_valid (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_branch_lk_InsertMaybe Lib_ind_branch_lk_Hash Lib_ind_branch_lk_Reserve Lib_ind_branch_lk_AbsReserve Lib_ind_branch_lk_AbsReserveMaybe Lib_ind_branch_lk_Find Lib_ind_branch_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Lib_ind_branch_valid (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_branch_lk_InsertMaybe Lib_ind_branch_lk_Hash Lib_ind_branch_lk_Reserve Lib_ind_branch_lk_AbsReserve Lib_ind_branch_lk_AbsReserveMaybe Lib_ind_branch_lk_Release Lib_ind_branch_lk_Find Lib_ind_branch_lk_Remove rfl
     | ⟨8, _⟩ =>
       change IxProof view ⟨8, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Lib_ind_title_valid (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_title_lk_InsertMaybe Lib_ind_title_lk_Hash Lib_ind_title_lk_Reserve Lib_ind_title_lk_AbsReserve Lib_ind_title_lk_AbsReserveMaybe Lib_ind_title_lk_Find Lib_ind_title_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Lib_ind_title_valid (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_title_lk_InsertMaybe Lib_ind_title_lk_Hash Lib_ind_title_lk_Reserve Lib_ind_title_lk_AbsReserve Lib_ind_title_lk_AbsReserveMaybe Lib_ind_title_lk_Release Lib_ind_title_lk_Find Lib_ind_title_lk_Remove rfl
     | ⟨9, _⟩ =>
       change IxProof view ⟨9, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_ohash view view_names rfl rfl Lib_ind_copy_valid Lib_ind_copy_slotApart Lib_ind_copy_slotZero (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_copy_lk_InsertMaybe Lib_ind_copy_lk_Hash Lib_ind_copy_lk_Reserve Lib_ind_copy_lk_AbsReserve Lib_ind_copy_lk_AbsReserveMaybe Lib_ind_copy_lk_Find Lib_ind_copy_lk_Remove rfl
+      exact ixProof_ohash view view_names rfl rfl Lib_ind_copy_valid Lib_ind_copy_slotApart Lib_ind_copy_slotZero (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_copy_lk_InsertMaybe Lib_ind_copy_lk_Hash Lib_ind_copy_lk_Reserve Lib_ind_copy_lk_AbsReserve Lib_ind_copy_lk_AbsReserveMaybe Lib_ind_copy_lk_Release Lib_ind_copy_lk_Find Lib_ind_copy_lk_Remove rfl
     | ⟨10, _⟩ =>
       change IxProof view ⟨10, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Lib_ind_member_valid (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_member_lk_InsertMaybe Lib_ind_member_lk_Hash Lib_ind_member_lk_Reserve Lib_ind_member_lk_AbsReserve Lib_ind_member_lk_AbsReserveMaybe Lib_ind_member_lk_Find Lib_ind_member_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Lib_ind_member_valid (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_member_lk_InsertMaybe Lib_ind_member_lk_Hash Lib_ind_member_lk_Reserve Lib_ind_member_lk_AbsReserve Lib_ind_member_lk_AbsReserveMaybe Lib_ind_member_lk_Release Lib_ind_member_lk_Find Lib_ind_member_lk_Remove rfl
     | ⟨11, _⟩ =>
       change IxProof view ⟨11, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_ohash view view_names rfl rfl Lib_ind_loan_valid Lib_ind_loan_slotApart Lib_ind_loan_slotZero (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_loan_lk_InsertMaybe Lib_ind_loan_lk_Hash Lib_ind_loan_lk_Reserve Lib_ind_loan_lk_AbsReserve Lib_ind_loan_lk_AbsReserveMaybe Lib_ind_loan_lk_Find Lib_ind_loan_lk_Remove rfl
+      exact ixProof_ohash view view_names rfl rfl Lib_ind_loan_valid Lib_ind_loan_slotApart Lib_ind_loan_slotZero (by decide) (by decide) rfl (fun _ => rfl) Lib_ind_loan_lk_InsertMaybe Lib_ind_loan_lk_Hash Lib_ind_loan_lk_Reserve Lib_ind_loan_lk_AbsReserve Lib_ind_loan_lk_AbsReserveMaybe Lib_ind_loan_lk_Release Lib_ind_loan_lk_Find Lib_ind_loan_lk_Remove rfl
     | ⟨12, _⟩ =>
       change IxProof view ⟨12, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm

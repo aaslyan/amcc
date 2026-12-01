@@ -1,3 +1,17 @@
+Amcc.Alloc.vmachine_free_alloc_heap :
+  ∀ {H : Type} [inst : Valloc.Heap H] (route : CSubset.AllocReq → Amcc.Alloc.Route)
+    (init : Amcc.Alloc.VState H) (hist : List CSubset.AllocEv) (r : CSubset.AllocReq)
+    {n al b : Nat},
+    route r = Amcc.Alloc.Route.heap n al →
+      (Amcc.Alloc.ofValloc route init).grant hist r = true →
+        ((Amcc.Alloc.vmachine route init).run hist).place b = none →
+          have st0 := (Amcc.Alloc.vmachine route init).run hist;
+          have st1 :=
+            (Amcc.Alloc.vmachine route init).run
+              (CSubset.AllocEv.free b :: CSubset.AllocEv.alloc r b :: hist);
+          (Valloc.Heap.view st1.heap).live = (Valloc.Heap.view st0.heap).live ∧
+            st1.pools = st0.pools ∧ st1.place = st0.place
+
 Amcc.Gen.Alias.get_set :
   ∀ (a : Amcc.Gen.Alias.Al) {p : CSubset.Program},
     CSubset.lookupFun p (a.c.fn "Get") = Except.ok (Amcc.Gen.Alias.getDef a) →
@@ -418,6 +432,35 @@ Amcc.Gen.BheapC.Bh.reheap_new :
                                         t.Rep m' o (q :: rs) ∧
                                           Amcc.Logic.PWrites (t.opW m o fun x => x ∈ q :: rs) m m' ∧
                                             m'.Fresh
+
+Amcc.Gen.BheapC.Bh.release_spec :
+  ∀ (t : Amcc.Gen.BheapC.Bh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Release") = Except.ok (Amcc.Gen.Bheap.releaseDef t.c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              t.Rep m o [] →
+                m.Fresh →
+                  ∀ (d : Nat),
+                    have obOpt :=
+                      match Amcc.Logic.rdP m o t.eE with
+                      | some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) =>
+                        some b
+                      | x => none;
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (t.c.fn "Release") (Amcc.Gen.argsV t.c o) =
+                          Except.ok (m', none) ∧
+                        t.Rep m' o [] ∧
+                          Amcc.Logic.rdP m' o t.eE = some CSubset.Value.null ∧
+                            Amcc.Logic.rdP m' o t.mX = some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                              Amcc.Logic.rdP m' o t.nN = some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                                Amcc.Logic.PWrites (t.opW m o fun x => x ∈ []) m m' ∧
+                                  m'.Fresh ∧
+                                    m'.al = m.al ∧
+                                      m'.next = m.next ∧
+                                        m'.ah =
+                                          obOpt.elim m.ah fun ob => CSubset.AllocEv.free ob :: m.ah
 
 Amcc.Gen.BheapC.Bh.removeAll_spec :
   ∀ (t : Amcc.Gen.BheapC.Bh),
@@ -4657,6 +4700,36 @@ Amcc.Gen.OhashC.Oh.n_spec :
               Amcc.Logic.callAt p d m (t.c.fn "N") (Amcc.Gen.argsV t.c o) =
                 Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat rs.length)))
 
+Amcc.Gen.OhashC.Oh.release_spec :
+  ∀ (t : Amcc.Gen.OhashC.Oh),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Release") = Except.ok (Amcc.Gen.Ohash.releaseDef t.c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              t.Rep m o [] →
+                m.Fresh →
+                  ∀ (d : Nat),
+                    have obOpt :=
+                      match Amcc.Logic.rdP m o t.sE with
+                      | some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) =>
+                        some b
+                      | x => none;
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (t.c.fn "Release") (Amcc.Gen.argsV t.c o) =
+                          Except.ok (m', none) ∧
+                        t.Rep m' o [] ∧
+                          Amcc.Logic.rdP m' o t.sE = some CSubset.Value.null ∧
+                            Amcc.Logic.rdP m' o t.sN = some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                              Amcc.Logic.rdP m' o t.cnt =
+                                  some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                                Amcc.Logic.PWrites (t.opW m o fun x => x ∈ []) m m' ∧
+                                  m'.Fresh ∧
+                                    m'.al = m.al ∧
+                                      m'.next = m.next ∧
+                                        m'.ah =
+                                          obOpt.elim m.ah fun ob => CSubset.AllocEv.free ob :: m.ah
+
 Amcc.Gen.OhashC.Oh.remove_spec :
   ∀ (t : Amcc.Gen.OhashC.Oh),
     t.Valid →
@@ -8469,6 +8542,36 @@ Amcc.Gen.ThashC.G.absReserveMaybe_spec :
                                           Amcc.Logic.rdP m o t.bN = some (CSubset.Value.u32 nb0) →
                                             n.toNat ≤ nb0.toNat → m' = m
 
+Amcc.Gen.ThashC.G.release_spec :
+  ∀ (t : Amcc.Gen.ThashC.G),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Release") = Except.ok (Amcc.Gen.Thash.releaseDef t.c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              t.Rep m o [] →
+                m.Fresh →
+                  ∀ (d : Nat),
+                    have obOpt :=
+                      match Amcc.Logic.rdP m o t.bE with
+                      | some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) =>
+                        some b
+                      | x => none;
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (t.c.fn "Release") (Amcc.Gen.argsV t.c o) =
+                          Except.ok (m', none) ∧
+                        t.Rep m' o [] ∧
+                          Amcc.Logic.rdP m' o t.bE = some CSubset.Value.null ∧
+                            Amcc.Logic.rdP m' o t.bN = some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                              Amcc.Logic.rdP m' o t.cnt =
+                                  some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                                Amcc.Logic.PWrites (t.opW m o fun x => x ∈ []) m m' ∧
+                                  m'.Fresh ∧
+                                    m'.al = m.al ∧
+                                      m'.next = m.next ∧
+                                        m'.ah =
+                                          obOpt.elim m.ah fun ob => CSubset.AllocEv.free ob :: m.ah
+
 Amcc.Gen.ThashC.G.tAccess_spec :
   ∀ (t : Amcc.Gen.ThashC.G) {k : String} {p : CSubset.Program},
     CSubset.lookupFun p (Amcc.Gen.Curs.fnN t.c k "Access") =
@@ -8790,6 +8893,36 @@ Amcc.Gen.ThashC.Th.n_spec :
             ∀ (d : Nat),
               Amcc.Logic.callAt p d m (t.c.fn "N") (Amcc.Gen.argsV t.c o) =
                 Except.ok (m, some (CSubset.Value.u32 (UInt32.ofNat rs.length)))
+
+Amcc.Gen.ThashC.Th.release_spec :
+  ∀ (t : Amcc.Gen.ThashC.Th),
+    t.Valid →
+      ∀ {p : CSubset.Program},
+        CSubset.lookupFun p (t.c.fn "Release") = Except.ok (Amcc.Gen.Thash.releaseDef t.c) →
+          ∀ {m : CSubset.Mem} {o : CSubset.Path},
+            Amcc.Gen.OwnerAt t.c o →
+              t.Rep m o [] →
+                m.Fresh →
+                  ∀ (d : Nat),
+                    have obOpt :=
+                      match Amcc.Logic.rdP m o t.bE with
+                      | some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) =>
+                        some b
+                      | x => none;
+                    ∃ m',
+                      Amcc.Logic.callAt p d m (t.c.fn "Release") (Amcc.Gen.argsV t.c o) =
+                          Except.ok (m', none) ∧
+                        t.Rep m' o [] ∧
+                          Amcc.Logic.rdP m' o t.bE = some CSubset.Value.null ∧
+                            Amcc.Logic.rdP m' o t.bN = some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                              Amcc.Logic.rdP m' o t.cnt =
+                                  some (CSubset.Value.u32 (UInt32.ofNat 0)) ∧
+                                Amcc.Logic.PWrites (t.opW m o fun x => x ∈ []) m m' ∧
+                                  m'.Fresh ∧
+                                    m'.al = m.al ∧
+                                      m'.next = m.next ∧
+                                        m'.ah =
+                                          obOpt.elim m.ah fun ob => CSubset.AllocEv.free ob :: m.ah
 
 Amcc.Gen.ThashC.Th.remove_spec :
   ∀ (t : Amcc.Gen.ThashC.Th),
@@ -9885,6 +10018,15 @@ Amcc.Gen.Xref.xrefMaybe_spec :
                                         [CSubset.Value.ptr q] =
                                       Except.error (CSubset.Err.trap kt))
 
+Amcc.View.GStore.poolDelete_pre_no_ix_leak :
+  ∀ {p : CSubset.Program} (V : Amcc.View.VSch p) {t : Fin V.np} {m : CSubset.Mem}
+    {st : Amcc.View.GStore.GState V} {oa : Amcc.View.GStore.OwnArg} {b : Nat},
+    V.PoolOrd →
+      Amcc.View.GStore.GAbs V m st →
+        Amcc.View.GStore.poolDelete_pre V t st.db oa (some b) = true →
+          ∀ (k : Fin V.ni) (o : Amcc.View.Obj),
+            V.Owner st.db k o → Amcc.View.OfRow b o → st.db.iblk k o = none
+
 Amcc.View.SpanCount.count_call :
   ∀ {p q : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} {d : Nat}
     {m : CSubset.Mem} {P : CSubset.Path} {bs : List UInt8} {o n : Nat} {b : UInt8},
@@ -10122,6 +10264,51 @@ Amcc.View.bheap_absReserveMaybe_callAt :
                                               s.cap k o ≤ cap' ∧
                                                 V.Abs m' (s.setIxCB k o (s.ix k o) cap' blk')
 
+Amcc.View.bheap_release_callAt :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {m : CSubset.Mem} {s : Amcc.View.State V.np V.ni},
+    V.NamesOk →
+      V.Abs m s →
+        ∀ {k : Fin V.ni} {t : Amcc.Gen.BheapC.Bh},
+          V.ixc k = t.c →
+            t.Valid →
+              (∀ (key : CSubset.Path → Nat) (m : CSubset.Mem) (o : CSubset.Path)
+                  (v : List CSubset.Path),
+                  ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v) →
+                (∀ (key : CSubset.Path → Nat) (m : CSubset.Mem) (o : CSubset.Path)
+                    (v : List CSubset.Path),
+                    t.Rep m o v → ((V.ix k).S key).Rep m o ((V.ix k).tv key v)) →
+                  (∀ (m : CSubset.Mem) (o : CSubset.Path),
+                      (V.ix k).room m o =
+                        match Amcc.Logic.rdP m o t.mX with
+                        | some (CSubset.Value.u32 mx) => mx.toNat
+                        | x => 0) →
+                    (∀ (m : CSubset.Mem) (o : CSubset.Path),
+                        (V.ix k).blk m o =
+                          match Amcc.Logic.rdP m o t.eE with
+                          | some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) =>
+                            some b
+                          | x => none) →
+                      (∀ (m : CSubset.Mem) (o w : CSubset.Path),
+                          (V.ix k).aux m o w ↔ t.blkW m o w) →
+                        (V.ix k).on = t.parFields →
+                          (V.ix k).wn = t.wFields →
+                            ∀ {o : Amcc.View.Obj},
+                              V.Owner s k o →
+                                s.ix k o = [] →
+                                  CSubset.lookupFun p (t.c.fn "Release") =
+                                      Except.ok (Amcc.Gen.Bheap.releaseDef t.c) →
+                                    ∀ (d : Nat),
+                                      ∃ m',
+                                        Amcc.Logic.callAt p d m (t.c.fn "Release")
+                                              (Amcc.Gen.argsV t.c o.path) =
+                                            Except.ok (m', none) ∧
+                                          V.Abs m' (s.setIxCB k o [] 0 none) ∧
+                                            m'.al = m.al ∧
+                                              m'.next = m.next ∧
+                                                m'.ah =
+                                                  (s.iblk k o).elim m.ah fun ob =>
+                                                    CSubset.AllocEv.free ob :: m.ah
+
 Amcc.View.ohash_absReserveMaybe_callAt :
   ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {m : CSubset.Mem} {s : Amcc.View.State V.np V.ni},
     V.NamesOk →
@@ -10166,6 +10353,51 @@ Amcc.View.ohash_absReserveMaybe_callAt :
                                               n.toNat ≤ cap' ∧
                                                 s.cap k o ≤ cap' ∧
                                                   V.Abs m' (s.setIxCB k o (s.ix k o) cap' blk')
+
+Amcc.View.ohash_release_callAt :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {m : CSubset.Mem} {s : Amcc.View.State V.np V.ni},
+    V.NamesOk →
+      V.Abs m s →
+        ∀ {k : Fin V.ni} {t : Amcc.Gen.OhashC.Oh},
+          V.ixc k = t.c →
+            t.Valid →
+              (∀ (key : CSubset.Path → Nat) (m : CSubset.Mem) (o : CSubset.Path)
+                  (v : List CSubset.Path),
+                  ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v) →
+                (∀ (key : CSubset.Path → Nat) (m : CSubset.Mem) (o : CSubset.Path)
+                    (v : List CSubset.Path),
+                    t.Rep m o v → ((V.ix k).S key).Rep m o ((V.ix k).tv key v)) →
+                  (∀ (m : CSubset.Mem) (o : CSubset.Path),
+                      (V.ix k).room m o =
+                        match Amcc.Logic.rdP m o t.sN with
+                        | some (CSubset.Value.u32 S) => S.toNat / 2
+                        | x => 0) →
+                    (∀ (m : CSubset.Mem) (o : CSubset.Path),
+                        (V.ix k).blk m o =
+                          match Amcc.Logic.rdP m o t.sE with
+                          | some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) =>
+                            some b
+                          | x => none) →
+                      (∀ (m : CSubset.Mem) (o w : CSubset.Path),
+                          (V.ix k).aux m o w ↔ t.blkW m o w) →
+                        (V.ix k).on = t.parFields →
+                          (V.ix k).wn = t.wFields →
+                            ∀ {o : Amcc.View.Obj},
+                              V.Owner s k o →
+                                s.ix k o = [] →
+                                  CSubset.lookupFun p (t.c.fn "Release") =
+                                      Except.ok (Amcc.Gen.Ohash.releaseDef t.c) →
+                                    ∀ (d : Nat),
+                                      ∃ m',
+                                        Amcc.Logic.callAt p d m (t.c.fn "Release")
+                                              (Amcc.Gen.argsV t.c o.path) =
+                                            Except.ok (m', none) ∧
+                                          V.Abs m' (s.setIxCB k o [] 0 none) ∧
+                                            m'.al = m.al ∧
+                                              m'.next = m.next ∧
+                                                m'.ah =
+                                                  (s.iblk k o).elim m.ah fun ob =>
+                                                    CSubset.AllocEv.free ob :: m.ah
 
 Amcc.View.range_findCover :
   ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)
@@ -10267,6 +10499,51 @@ Amcc.View.thash_absReserveMaybe_callAt :
                                             n.toNat ≤ cap' ∧
                                               s.cap k o ≤ cap' ∧
                                                 V.Abs m' (s.setIxCB k o (s.ix k o) cap' blk')
+
+Amcc.View.thash_release_callAt :
+  ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {m : CSubset.Mem} {s : Amcc.View.State V.np V.ni},
+    V.NamesOk →
+      V.Abs m s →
+        ∀ {k : Fin V.ni} {t : Amcc.Gen.ThashC.G},
+          V.ixc k = t.c →
+            t.Valid →
+              (∀ (key : CSubset.Path → Nat) (m : CSubset.Mem) (o : CSubset.Path)
+                  (v : List CSubset.Path),
+                  ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v) →
+                (∀ (key : CSubset.Path → Nat) (m : CSubset.Mem) (o : CSubset.Path)
+                    (v : List CSubset.Path),
+                    t.Rep m o v → ((V.ix k).S key).Rep m o ((V.ix k).tv key v)) →
+                  (∀ (m : CSubset.Mem) (o : CSubset.Path),
+                      (V.ix k).room m o =
+                        match Amcc.Logic.rdP m o t.bN with
+                        | some (CSubset.Value.u32 nb) => nb.toNat
+                        | x => 0) →
+                    (∀ (m : CSubset.Mem) (o : CSubset.Path),
+                        (V.ix k).blk m o =
+                          match Amcc.Logic.rdP m o t.bE with
+                          | some (CSubset.Value.ptr { root := CSubset.Root.blk b, steps := [] }) =>
+                            some b
+                          | x => none) →
+                      (∀ (m : CSubset.Mem) (o w : CSubset.Path),
+                          (V.ix k).aux m o w ↔ t.blkW m o w) →
+                        (V.ix k).on = t.parFields →
+                          (V.ix k).wn = t.wFields →
+                            ∀ {o : Amcc.View.Obj},
+                              V.Owner s k o →
+                                s.ix k o = [] →
+                                  CSubset.lookupFun p (t.c.fn "Release") =
+                                      Except.ok (Amcc.Gen.Thash.releaseDef t.c) →
+                                    ∀ (d : Nat),
+                                      ∃ m',
+                                        Amcc.Logic.callAt p d m (t.c.fn "Release")
+                                              (Amcc.Gen.argsV t.c o.path) =
+                                            Except.ok (m', none) ∧
+                                          V.Abs m' (s.setIxCB k o [] 0 none) ∧
+                                            m'.al = m.al ∧
+                                              m'.next = m.next ∧
+                                                m'.ah =
+                                                  (s.iblk k o).elim m.ah fun ob =>
+                                                    CSubset.AllocEv.free ob :: m.ah
 
 Amcc.View.ufind_n :
   ∀ {p : CSubset.Program} {V : Amcc.View.VSch p} {s : Amcc.View.State V.np V.ni} (d : Nat)

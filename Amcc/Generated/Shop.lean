@@ -155,6 +155,7 @@ def program : Program :=
 * `Storefront_ind_cust_AbsReserve` — Thash `Storefront.ind_cust`, operation `AbsReserve` — call specification in `ShopSpec5`
 * `Storefront_ind_cust_Reserve` — Thash `Storefront.ind_cust`, operation `Reserve` — call specification in `ShopSpec5`
 * `Storefront_ind_cust_AbsReserveMaybe` — Thash `Storefront.ind_cust`, operation `AbsReserveMaybe` — call specification in `ShopSpec5`
+* `Storefront_ind_cust_Release` — Thash `Storefront.ind_cust`, operation `Release` — call specification in `ShopSpec5`
 * `Storefront_ind_cust_InsertMaybe` — Thash `Storefront.ind_cust`, operation `InsertMaybe` — call specification in `ShopSpec5`
 * `Storefront_ind_cust_Find` — Thash `Storefront.ind_cust`, operation `Find` — call specification in `ShopSpec5`
 * `Storefront_ind_cust_Remove` — Thash `Storefront.ind_cust`, operation `Remove` — call specification in `ShopSpec5`
@@ -164,6 +165,7 @@ def program : Program :=
 * `Storefront_ind_prod_AbsReserve` — Thash `Storefront.ind_prod`, operation `AbsReserve` — call specification in `ShopSpec6`
 * `Storefront_ind_prod_Reserve` — Thash `Storefront.ind_prod`, operation `Reserve` — call specification in `ShopSpec6`
 * `Storefront_ind_prod_AbsReserveMaybe` — Thash `Storefront.ind_prod`, operation `AbsReserveMaybe` — call specification in `ShopSpec6`
+* `Storefront_ind_prod_Release` — Thash `Storefront.ind_prod`, operation `Release` — call specification in `ShopSpec6`
 * `Storefront_ind_prod_InsertMaybe` — Thash `Storefront.ind_prod`, operation `InsertMaybe` — call specification in `ShopSpec6`
 * `Storefront_ind_prod_Find` — Thash `Storefront.ind_prod`, operation `Find` — call specification in `ShopSpec6`
 * `Storefront_ind_prod_Remove` — Thash `Storefront.ind_prod`, operation `Remove` — call specification in `ShopSpec6`

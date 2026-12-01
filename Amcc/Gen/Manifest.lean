@@ -207,6 +207,8 @@ def manifest : List Entry :=
       "dmmeta.sortfld (u8|u32|u64); record arg" "on allocator refusal" .linear true
   , mkE "Bheap" "AbsReserveMaybe" .admin .multisetByPriority "cap ≥ n (keeps ms), or false and nothing changed" ``Amcc.Gen.BheapC.Bh.absReserveMaybe_spec (some ``Amcc.View.bheap_absReserveMaybe_callAt)
       "dmmeta.sortfld (u8|u32|u64); record arg" "never" .linear true
+  , mkE "Bheap" "Release" .admin .multisetByPriority "free backing block when empty (max := 0)" ``Amcc.Gen.BheapC.Bh.release_spec (some ``Amcc.View.bheap_release_callAt)
+      "dmmeta.sortfld (u8|u32|u64); record arg" "never" .const true
   , mkE "Bheap" "Upheap" .admin .multisetByPriority "restore heap upward from i" ``Amcc.Gen.BheapC.Bh.upheap_spec none
       "dmmeta.sortfld (u8|u32|u64); record arg" "never" .height true
   , mkE "Bheap" "Downheap" .admin .multisetByPriority "restore heap downward from i" ``Amcc.Gen.BheapC.Bh.downheap_spec none
@@ -251,6 +253,8 @@ def manifest : List Entry :=
       "dmmeta.thash; record arg" "on allocator refusal" .linear true
   , mkE "Thash" "AbsReserveMaybe" .admin .uniqueByKey "buckets ≥ n (keeps rs), or false and nothing changed" ``Amcc.Gen.ThashC.Th.absReserveMaybe_spec (some ``Amcc.View.thash_absReserveMaybe_callAt)
       "dmmeta.thash; record arg" "never" .linear true
+  , mkE "Thash" "Release" .admin .uniqueByKey "free bucket array when empty (buckets_n := 0)" ``Amcc.Gen.ThashC.Th.release_spec (some ``Amcc.View.thash_release_callAt)
+      "dmmeta.thash; record arg" "never" .const true
   , mkE "Thash" "InsertMaybe" .insert .uniqueByKey "if key absent then (true, q :: rs) else (false, rs)" ``Amcc.Gen.ThashC.Th.insertMaybe_spec none
       "dmmeta.thash; record arg" "on growth refusal (never if reserved)" .amortConst true
   , mkE "Thash" "Find" .read .uniqueByKey "rs.find? (key · == k)" ``Amcc.Gen.ThashC.Th.find_spec (some ``Amcc.View.thash_find_nu)
@@ -277,6 +281,8 @@ def manifest : List Entry :=
       "dmmeta.thash open:Y unique:Y" "on allocator refusal" .linear true
   , mkE "Thash(open)" "AbsReserveMaybe" .admin .uniqueByKey "slots ≥ 2 * n (keeps rs), or false and nothing changed" ``Amcc.Gen.OhashC.Oh.absReserveMaybe_spec (some ``Amcc.View.ohash_absReserveMaybe_callAt)
       "dmmeta.thash open:Y unique:Y" "never" .linear true
+  , mkE "Thash(open)" "Release" .admin .uniqueByKey "free slot array when empty (slots_n := 0)" ``Amcc.Gen.OhashC.Oh.release_spec (some ``Amcc.View.ohash_release_callAt)
+      "dmmeta.thash open:Y unique:Y" "never" .const true
   , mkE "Thash(open)" "InsertMaybe" .insert .uniqueByKey "if key absent then (true, q :: rs) else (false, rs)" ``Amcc.Gen.OhashC.Oh.insertMaybe_spec none
       "dmmeta.thash open:Y unique:Y" "on growth refusal (never if reserved)" .amortConst true
   , mkE "Thash(open)" "Find" .read .uniqueByKey "rs.find? (key · == k)" ``Amcc.Gen.OhashC.Oh.find_spec (some ``Amcc.View.ohash_find)
@@ -798,6 +804,7 @@ elab "#check_manifest_theorems" : command => do
 
 #check_manifest_theorems
 
+set_option maxRecDepth 200000 in
 /-- Witness theorem recording that `#check_manifest_theorems` passed during elaboration. -/
 theorem manifest_specs_exist : manifest.all (fun e => e.callSpec != Name.anonymous) = true := by
   decide
