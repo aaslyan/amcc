@@ -225,4 +225,35 @@ theorem refuse_heap (route : AllocReq → Route) (init : VState H) (hist : List 
     obtain ⟨ha, hv⟩ := Heap.grow_none _ _ _ _ hg
     exact ⟨h', rfl, ha, hv⟩
 
+/-- **Alloc then free restores the verified heap's live blocks, pools, and placement.**
+If request `r` is routed to the heap (`route r = .heap n al`) and granted from
+history `hist` for a fresh block `b` (`place b = none`), then freeing `b`
+immediately afterward removes exactly that block from the heap: live blocks,
+pools, and block placement are identical to before the allocation (no block lost). -/
+theorem vmachine_free_alloc_heap (route : AllocReq → Route) (init : VState H) (hist : List AllocEv)
+    (r : AllocReq) {n al b : Nat} (hr : route r = .heap n al)
+    (hgr : (ofValloc route init).grant hist r = true)
+    (hpl : ((vmachine route init).run hist).place b = none) :
+    let st0 := (vmachine route init).run hist
+    let st1 := (vmachine route init).run (.free b :: .alloc r b :: hist)
+    (Heap.view st1.heap).live = (Heap.view st0.heap).live ∧
+      st1.pools = st0.pools ∧ st1.place = st0.place := by
+  simp only [ofValloc, Machine.oracle_grant, Machine.granted, Machine.run] at hgr ⊢
+  generalize (vmachine route init).run hist = st0 at hgr hpl ⊢
+  simp only [vmachine, hr] at hgr ⊢
+  generalize hgrow : Heap.grow st0.heap n al = res at hgr ⊢
+  obtain ⟨o, h1⟩ := res
+  cases o with
+  | none => simp at hgr
+  | some a =>
+    simp only [↓reduceIte]
+    obtain ⟨_, sz, rs, _, _, hview1⟩ := Heap.grow_some st0.heap n al a h1 hgrow
+    have hmem : (⟨a, sz⟩ : Blk) ∈ (Heap.view h1).live := by rw [hview1]; simp
+    have hfree := Heap.free_view h1 ⟨a, sz⟩ hmem
+    refine ⟨?_, trivial, funext fun y => ?_⟩
+    · rw [hfree, hview1]; simp
+    · by_cases hy : y = b
+      · subst hy; simp [hpl]
+      · simp [hy]
+
 end Amcc.Alloc

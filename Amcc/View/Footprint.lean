@@ -516,6 +516,23 @@ theorem ownedIxsEmptyB_sound {m : Mem} {db : View.State V.np V.ni}
     exact h k o hmem
   · exact hAF.empty k o ho
 
+/-- Computable check that every index instance owned by row `b` (or its inline
+elements / embedded structs) has no allocated buffer (`iblk = none`). Required by
+`poolDelete`, since generated `Tpool.Delete` does not free index backing buffers. -/
+def ownedIxsUnallocB (db : View.State V.np V.ni) (t : Fin V.np) (b : Nat) : Bool :=
+  (List.finRange V.ni).all fun k =>
+    (ownedObjsOfRow V t b (V.own k)).all fun o => (db.iblk k o).isNone
+
+theorem ownedIxsUnallocB_sound {m : Mem} {db : View.State V.np V.ni}
+    (hord : V.PoolOrd) (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t)
+    (h : ownedIxsUnallocB V db t b = true) :
+    ∀ k o, V.Owner db k o → OfRow b o → db.iblk k o = none := by
+  simp only [ownedIxsUnallocB, List.all_eq_true, List.mem_finRange, forall_const,
+    Option.isNone_iff_eq_none] at h
+  intro k o ho hof
+  exact h k o ((ownedObjsOfRow_iff V hord hA hb (V.own k) o).mpr
+    ⟨(owner_eq_ownerK V db k o).mp ho, hof⟩)
+
 /-- Computable check that every `Tary` owned by row `b` (or its inline elements)
 has no allocated block (`ablk = none`). Required by `poolDelete`, since
 generated `Tpool.Delete` does not free `Tary` blocks. -/
@@ -973,6 +990,15 @@ theorem ownedIxsEmptyB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
   · exact he k o ((ownedObjsOfRow_iff_of_dbInv V h hb (V.own k) o).mpr
       ⟨(owner_eq_ownerK V db k o).mp ho, hof⟩)
   · exact h.ixEmpty k o ho
+
+theorem ownedIxsUnallocB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t) (he : ownedIxsUnallocB V db t b = true) :
+    ∀ k o, V.Owner db k o → OfRow b o → db.iblk k o = none := by
+  simp only [ownedIxsUnallocB, List.all_eq_true, List.mem_finRange, forall_const,
+    Option.isNone_iff_eq_none] at he
+  intro k o ho hof
+  exact he k o ((ownedObjsOfRow_iff_of_dbInv V h hb (V.own k) o).mpr
+    ⟨(owner_eq_ownerK V db k o).mp ho, hof⟩)
 
 theorem ownedTarysUnallocB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
     {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t) (he : ownedTarysUnallocB V db t b = true) :

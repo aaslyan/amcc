@@ -1,4 +1,5 @@
 import Amcc.View.GStoreIx
+import Amcc.View.IxMaybe
 
 /-!
 # Generic Store — Non-Trapping Index Reserve (`Amcc.View.GStoreRsv`)
@@ -283,6 +284,7 @@ under growth discipline `rk : IxRsvKind`, delegating to the generated
 inductive HasIxReserve (k : Fin V.ni) : IxRsvKind → Prop where
   | thash (t : ThashC.G) (hc : V.ixc k = t.c) (hv : t.Valid)
       (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
+      (hlkRel : lookupFun p (t.c.fn "Release") = .ok (Thash.releaseDef t.c))
       (hcnt : (V.ix k).cntF = some t.cnt)
       (hrep : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
       (hrepBack : ∀ key m o v, t.Rep m o v → ((V.ix k).S key).Rep m o ((V.ix k).tv key v))
@@ -294,6 +296,7 @@ inductive HasIxReserve (k : Fin V.ni) : IxRsvKind → Prop where
       : HasIxReserve k .thash
   | ohash (t : OhashC.Oh) (hc : V.ixc k = t.c) (hv : t.Valid) (hz : t.SlotZero p)
       (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Ohash.absReserveMaybeDef t.c))
+      (hlkRel : lookupFun p (t.c.fn "Release") = .ok (Ohash.releaseDef t.c))
       (hcnt : (V.ix k).cntF = some t.cnt)
       (hrep : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
       (hrepBack : ∀ key m o v, t.Rep m o v → ((V.ix k).S key).Rep m o ((V.ix k).tv key v))
@@ -305,6 +308,7 @@ inductive HasIxReserve (k : Fin V.ni) : IxRsvKind → Prop where
       : HasIxReserve k .ohash
   | bheap (t : BheapC.Bh) (hc : V.ixc k = t.c) (hv : t.Valid)
       (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Bheap.absReserveMaybeDef t.c))
+      (hlkRel : lookupFun p (t.c.fn "Release") = .ok (Bheap.releaseDef t.c))
       (hcnt : (V.ix k).cntF = some t.nN)
       (hrep : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
       (hrepBack : ∀ key m o v, t.Rep m o v → ((V.ix k).S key).Rep m o ((V.ix k).tv key v))
@@ -349,16 +353,16 @@ theorem ixReserveMaybe_shim_callAt {q : Program} {instTy : Ty}
     have hae_setIxCB : ∀ c' b', AryEmpty V (st.db.setIxCB k o (st.db.ix k o) c' b') := fun c' b' => hae
     have hcntRd : ∃ g, (rdP m o.path g).isSome = true := by
       cases hrsv with
-      | thash _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V ⟨F, hAF⟩ hcnt hok
-      | ohash _ _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V ⟨F, hAF⟩ hcnt hok
-      | bheap _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V ⟨F, hAF⟩ hcnt hok
+      | thash _ _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V ⟨F, hAF⟩ hcnt hok
+      | ohash _ _ _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V ⟨F, hAF⟩ hcnt hok
+      | bheap _ _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V ⟨F, hAF⟩ hcnt hok
     -- Step 1: exact call to the generated `<Field>_AbsReserveMaybe` in `p`
     have hinner : ∃ m', callAt p d m ((V.ixc k).fn "AbsReserveMaybe")
         (argsV (V.ixc k) o.path ++ [.u32 (UInt32.ofNat n)]) =
         .ok (m', some (.bool (ixReserveMaybe_run V k rk st oa n).2)) ∧
         GAbs V m' (ixReserveMaybe_run V k rk st oa n).1 := by
       cases hrsv with
-      | thash t hc hv hlkAM hcnt hrep hrepBack hroom hblk haux hon hwn =>
+      | thash t hc hv hlkAM _ hcnt hrep hrepBack hroom hblk haux hon hwn =>
         have hRepT : t.Rep m o.path ((st.db.ix k o).map rowP) := hrep _ _ _ _ hRep0
         have hex := t.absReserveMaybe_exact hv hlkAM (hc ▸ hownAt) hRepT hAF.fresh (UInt32.ofNat n)
           (by rw [hnU]; omega) d
@@ -437,7 +441,7 @@ theorem ixReserveMaybe_shim_callAt {q : Program} {instTy : Ty}
                 · exact Or.inr ⟨b', h2, rfl⟩
             exact ⟨m', by rw [hc]; exact hcCall, ⟨F, hAF'⟩, hal'.trans hal,
               hah'.trans (by rw [hah, hnx, hreqEq]), hnx'.trans (by rw [hnx]), hae_setIxCB _ _⟩
-      | ohash t hc hv hz hlkAM hcnt hrep hrepBack hroom hblk haux hon hwn =>
+      | ohash t hc hv hz hlkAM _ hcnt hrep hrepBack hroom hblk haux hon hwn =>
         have hRepO : t.Rep m o.path ((st.db.ix k o).map rowP) := hrep _ _ _ _ hRep0
         have hex := t.absReserveMaybe_exact hv hlkAM hz (hc ▸ hownAt) hRepO hAF.fresh (UInt32.ofNat n)
           (by rw [hnU]; exact hn29) d
@@ -515,7 +519,7 @@ theorem ixReserveMaybe_shim_callAt {q : Program} {instTy : Ty}
                 · exact Or.inr ⟨b', h2, rfl⟩
             exact ⟨m', by rw [hc]; exact hcCall, ⟨F, hAF'⟩, hal'.trans hal,
               hah'.trans (by rw [hah, hnx, hreqEq]), hnx'.trans (by rw [hnx]), hae_setIxCB _ _⟩
-      | bheap t hc hv hlkAM hcnt hrep hrepBack hroom hblk haux hon hwn =>
+      | bheap t hc hv hlkAM _ hcnt hrep hrepBack hroom hblk haux hon hwn =>
         have hRepB : t.Rep m o.path ((st.db.ix k o).map rowP) := hrep _ _ _ _ hRep0
         have hex := t.absReserveMaybe_exact hv hlkAM (hc ▸ hownAt) hRepB hAF.fresh (UInt32.ofNat n)
           (by rw [hnU]; exact hn29) d
@@ -651,6 +655,157 @@ theorem ixReserveMaybe_shim_callAt {q : Program} {instTy : Ty}
         some (.bool (ixReserveMaybe_run V k rk st oa n).2) := by
       rw [env_get?_append_right hokNone]; simp [Env.get?]
     simp only [bind, Except.bind, execAt, rv, ev_var hokGet']
+    rfl
+
+/-! ## 5. Non-trapping index buffer release (`ixRelease`) -/
+
+/-- Shim function name for `ixRelease k`. -/
+def ixReleaseShimName (k : Fin V.ni) : Ident :=
+  s!"gs_{(V.ixc k).fn "Release"}"
+
+/-- Thin VLang-ABI shim for `ixRelease k`, calling the generated
+`<Field>_Release(owner...)`. -/
+def ixReleaseShim (instTy : Ty) (k : Fin V.ni) : FunDef :=
+  let c := V.ixc k
+  let w := V.own k
+  { name   := ixReleaseShimName V k
+    params := ("_inst", .ptr instTy) :: ownParams V w
+    ret    := none
+    locals := ownLocals V w
+    body   := .call none (c.fn "Release") (ownCallExprs V w) }
+
+theorem ixReleaseShim_c17Ok (instTy : Ty) (k : Fin V.ni) :
+    shimC17Ok (ixReleaseShim V instTy k) = true := by
+  simp only [shimC17Ok, ixReleaseShim, funHasSpan, List.any_cons,
+    ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk, ownCallExprs_idxOk]
+  rfl
+
+/-- Computable precondition for `ixRelease`: live owner and index is empty. -/
+def ixRelease_pre (k : Fin V.ni) (db : View.State V.np V.ni) (oa : OwnArg) : Bool :=
+  match ownObj V (V.own k) oa with
+  | some o => isOwnerB V db (V.own k) o && (db.ix k o).isEmpty
+  | none   => false
+
+/-- Deterministic state transition for `ixRelease` on `GState V`: resets `cap := 0`,
+`iblk := none`, and records `.free ob` on `ah` iff `st.db.iblk k o = some ob`. -/
+def ixRelease_run (k : Fin V.ni) (st : GState V) (oa : OwnArg) : GState V :=
+  match ownObj V (V.own k) oa with
+  | some o =>
+    { st with
+      db := st.db.setIxCB k o [] 0 none
+      ah := (st.db.iblk k o).elim st.ah (fun ob => .free ob :: st.ah) }
+  | none => st
+
+/-- Allocator-free relational specification of `ixRelease` on `View.State`. -/
+def ixRelease_spec (k : Fin V.ni) (db db' : View.State V.np V.ni) (oa : OwnArg) : Prop :=
+  ∃ o, ownObj V (V.own k) oa = some o ∧
+    db' = db.setIxCB k o [] 0 none
+
+/-- Footprint of `ixRelease`: `{.ix k o, .alloc}`. -/
+def ixRelease_fp (k : Fin V.ni) (oa : OwnArg) (sl : Slot V) : Prop :=
+  ixOnly_fp V k oa sl ∨ sl = .alloc
+
+theorem ixRelease_spec_holds (k : Fin V.ni) (st : GState V) {oa : OwnArg}
+    (hpre : ixRelease_pre V k st.db oa = true) :
+    ixRelease_spec V k st.db (ixRelease_run V k st oa).db oa := by
+  unfold ixRelease_pre at hpre; unfold ixRelease_run ixRelease_spec
+  cases ho : ownObj V (V.own k) oa with
+  | none => simp [ho] at hpre
+  | some o => exact ⟨o, rfl, rfl⟩
+
+/-- `GWf` preservation for `ixRelease_run`. -/
+theorem ixRelease_run_gWf (k : Fin V.ni) {st : GState V} {oa : OwnArg}
+    (hwf : GWf V st) (hpre : ixRelease_pre V k st.db oa = true) :
+    GWf V (ixRelease_run V k st oa) := by
+  unfold ixRelease_pre at hpre; unfold ixRelease_run
+  cases ho : ownObj V (V.own k) oa with
+  | none => simp [ho] at hpre
+  | some o =>
+    simp only [ho, Bool.and_eq_true, List.isEmpty_iff] at hpre
+    dsimp only
+    have hdb : st.db.setIxCB k o [] 0 none = st.db.setIxCB k o (st.db.ix k o) 0 none := by
+      rw [hpre.2]
+    rw [hdb]
+    exact ⟨dbInv_setIxCB_cap V hwf.dbInv k o 0 none, hwf.ltNext⟩
+
+/-- Frame law for `ixRelease_run`: touches only `{.ix k o, .alloc}`. -/
+theorem ixRelease_frame (k : Fin V.ni) (st : GState V) (oa : OwnArg) :
+    SameOutside V (ixRelease_fp V k oa) st (ixRelease_run V k st oa) := by
+  unfold ixRelease_run ixRelease_fp
+  cases ho : ownObj V (V.own k) oa with
+  | none => exact SameOutside.refl _ _
+  | some o =>
+    intro sl hnot
+    have hnotIx : ¬ ixOnly_fp V k oa sl := fun h => hnot (Or.inl h)
+    have hnotAl : sl ≠ .alloc := fun h => hnot (Or.inr h)
+    cases sl with
+    | ix k' o' =>
+      have hne : ¬ (k' = k ∧ o' = o) := by
+        rintro ⟨rfl, rfl⟩; exact hnotIx (by simp [ixOnly_fp, ho])
+      simp [read, State.setIxCB, hne]
+    | alloc => exact absurd rfl hnotAl
+    | pool _ _ | val _ _ | sval _ _ | ary _ _ | oracle => rfl
+
+/-- **`Iface`-shaped trap-free `callAt` soundness for `ixRelease`**:
+holds for `Thash`, `ThashNu`, `Ohash`, and `Bheap` at depth `d + 1`, calling
+the generated `<Field>_Release` lifted along `ExtOf p q`. -/
+theorem ixRelease_shim_callAt {q : Program} {instTy : Ty}
+    {k : Fin V.ni} {rk : IxRsvKind} (hrsv : HasIxReserve V k rk)
+    {m : Mem} {st : GState V} {oa : OwnArg} {instV : Value}
+    (hE : ExtOf p q) (hN : V.NamesOk) (hA : GAbs V m st)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hlkS : lookupFun q (ixReleaseShimName V k) = .ok (ixReleaseShim V instTy k))
+    (hpre : ixRelease_pre V k st.db oa = true) (d : Nat) :
+    ∃ m', callAt q (d + 1) m (ixReleaseShimName V k)
+        (instV :: ownArgVals V (V.own k) oa) = .ok (m', none) ∧
+      GAbs V m' (ixRelease_run V k st oa) := by
+  unfold ixRelease_pre at hpre
+  cases ho : ownObj V (V.own k) oa with
+  | none => simp [ho] at hpre
+  | some o =>
+    simp only [ho, Bool.and_eq_true, isOwnerB_ix_iff, List.isEmpty_iff] at hpre
+    obtain ⟨hok, hempty⟩ := hpre
+    obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
+    have hcntRd : ∃ g, (rdP m o.path g).isSome = true := by
+      cases hrsv with
+      | thash _ _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V hAbs hcnt hok
+      | ohash _ _ _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V hAbs hcnt hok
+      | bheap _ _ _ _ _ hcnt _ _ _ _ _ _ _ => exact ix_inl_readable V hAbs hcnt hok
+    have hinner : ∃ m', callAt p d m ((V.ixc k).fn "Release") (argsV (V.ixc k) o.path) = .ok (m', none) ∧
+        V.Abs m' (st.db.setIxCB k o [] 0 none) ∧
+        m'.al = m.al ∧ m'.next = m.next ∧
+        m'.ah = (st.db.iblk k o).elim m.ah (fun ob => .free ob :: m.ah) := by
+      cases hrsv with
+      | thash t hc hv _ hlkRel _ hrep hrepBack hroom hblk haux hon hwn =>
+        obtain ⟨m', hcP, hAbs', hal', hnx', hah'⟩ :=
+          thash_release_callAt hN hAbs hc hv hrep hrepBack hroom hblk haux hon hwn hok hempty hlkRel d
+        exact ⟨m', by rw [hc]; exact hcP, hAbs', hal', hnx', hah'⟩
+      | ohash t hc hv _ _ hlkRel _ hrep hrepBack hroom hblk haux hon hwn =>
+        obtain ⟨m', hcP, hAbs', hal', hnx', hah'⟩ :=
+          ohash_release_callAt hN hAbs hc hv hrep hrepBack hroom hblk haux hon hwn hok hempty hlkRel d
+        exact ⟨m', by rw [hc]; exact hcP, hAbs', hal', hnx', hah'⟩
+      | bheap t hc hv _ hlkRel _ hrep hrepBack hroom hblk haux hon hwn =>
+        obtain ⟨m', hcP, hAbs', hal', hnx', hah'⟩ :=
+          bheap_release_callAt hN hAbs hc hv hrep hrepBack hroom hblk haux hon hwn hok hempty hlkRel d
+        exact ⟨m', by rw [hc]; exact hcP, hAbs', hal', hnx', hah'⟩
+    obtain ⟨m', hcP, hAbs', hal', hnx', hah'⟩ := hinner
+    have hcQ := callAt_extOf hE hcP
+    let baseLoc : Env := ("_inst", instV) :: ownEnv V (V.own k) oa ++ [] ++ ownLocEnv V (V.own k) oa
+    have hfr : buildFrame m (ixReleaseShim V instTy k) (instV :: ownArgVals V (V.own k) oa) =
+        .ok (baseLoc ++ []) := by
+      have h := buildFrame_own_shim V (m := m) (instTy := instTy) ho instV
+        (nm := ixReleaseShimName V k) (ret := none) (body := (ixReleaseShim V instTy k).body)
+        (extraP := []) (extraV := []) (extraE := []) rfl
+        (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
+      simpa [ixReleaseShim, baseLoc] using h
+    have hargs := eval_ownCallExprs_gen V (c := V.ixc k) (instV := instV)
+      (extraE := []) (extraInit := []) hgl ho rfl hcntRd
+    simp only [ixRelease_run, ho]
+    refine ⟨m', ?_, hAbs', hal'.trans hal, hah'.trans (by rw [hah]), hnx'.trans hnx, hae⟩
+    simp only [callAt, hlkS, hfr, bind, Except.bind]
+    have hbody : (ixReleaseShim V instTy k).body =
+        .call none ((V.ixc k).fn "Release") (ownCallExprs V (V.own k)) := rfl
+    rw [hbody, execStmt, x_call_none hargs hcQ]
     rfl
 
 end ShimCall

@@ -433,6 +433,7 @@ inductive GOp {p : Program} (V : VSch p) (cfg : StoreCfg V) where
   | rbLastLt        (k : Fin V.ni)
   | hashFind        (k : Fin V.ni)
   | ixReserveMaybe  (k : Fin V.ni)
+  | ixRelease       (k : Fin V.ni)
   deriving DecidableEq, Repr
 
 section StoreDefs
@@ -484,6 +485,7 @@ def GOp.args : GOp V cfg → List (GTy V.np)
       | none, none => ownArgTys (V.own k) ++ [.int]
     | none => ownArgTys (V.own k) ++ [.int]
   | .ixReserveMaybe k   => ownArgTys (V.own k) ++ [.int]
+  | .ixRelease k        => ownArgTys (V.own k)
 
 /-- Declared result type of every operation. -/
 def GOp.res : GOp V cfg → Option (GTy V.np)
@@ -518,6 +520,7 @@ def GOp.res : GOp V cfg → Option (GTy V.np)
   | .rbLastLt k        => some (.h (V.elem k))
   | .hashFind k        => some (.h (V.elem k))
   | .ixReserveMaybe _  => some .bool
+  | .ixRelease _       => none
 
 /-- Shim C function name for every operation. -/
 def GOp.shimName : GOp V cfg → Ident
@@ -552,6 +555,7 @@ def GOp.shimName : GOp V cfg → Ident
   | .rbLastLt k         => rbLastLtShimName V k
   | .hashFind k         => hashFindShimName V k
   | .ixReserveMaybe k   => ixReserveMaybeShimName V k
+  | .ixRelease k        => ixReleaseShimName V k
 
 /-- Pure cap-shim generator from `IxCapCfg` metadata (no `Prop` proof needed). -/
 def ixCapShimOfMeta (k : Fin V.ni) (src : IxCapCfg) : FunDef :=
@@ -697,6 +701,10 @@ def GOp.shim? : GOp V cfg → Option FunDef
     match cfg.ixMeta k with
     | some im => im.rsvKind.map (fun _ => ixReserveMaybeShim V cfg.instTy k)
     | none    => none
+  | .ixRelease k =>
+    match cfg.ixMeta k with
+    | some im => im.rsvKind.map (fun _ => ixReleaseShim V cfg.instTy k)
+    | none    => none
 
 /-- Finite enumeration of all operations in `GOp V cfg`. -/
 def allOps : List (GOp V cfg) :=
@@ -730,7 +738,8 @@ def allOps : List (GOp V cfg) :=
   (List.finRange V.ni).map .rbFirstGe ++
   (List.finRange V.ni).map .rbLastLt ++
   (List.finRange V.ni).map .hashFind ++
-  (List.finRange V.ni).map .ixReserveMaybe
+  (List.finRange V.ni).map .ixReserveMaybe ++
+  (List.finRange V.ni).map .ixRelease
 
 theorem mem_allOps (op : GOp V cfg) : op ∈ allOps V cfg := by
   cases op <;> simp [allOps]
@@ -885,6 +894,15 @@ theorem shim?_name {op : GOp V cfg} {fd : FunDef} (h : op.shim? V cfg = some fd)
         | none => simp [hs] at h
         | some kf => simp only [hs, Option.some.injEq] at h; subst h; rfl
   | ixReserveMaybe k =>
+    simp only [GOp.shim?, GOp.shimName] at h ⊢
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at h
+    | some im =>
+      simp only [hm] at h
+      cases hr : im.rsvKind with
+      | none => simp [hr] at h
+      | some rk => simp only [hr, Option.map_some, Option.some.injEq] at h; subst h; rfl
+  | ixRelease k =>
     simp only [GOp.shim?, GOp.shimName] at h ⊢
     cases hm : cfg.ixMeta k with
     | none => simp [hm] at h
@@ -1061,6 +1079,17 @@ theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
       | some rk =>
         simp only [hr, Option.map_some, Option.some.injEq] at hsh; subst hsh
         exact ixReserveMaybeShim_c17Ok V cfg.instTy k
+  | ixRelease k =>
+    simp only [GOp.shim?] at hsh
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at hsh
+    | some im =>
+      simp only [hm] at hsh
+      cases hr : im.rsvKind with
+      | none => simp [hr] at hsh
+      | some rk =>
+        simp only [hr, Option.map_some, Option.some.injEq] at hsh; subst hsh
+        exact ixReleaseShim_c17Ok V cfg.instTy k
 
 /-- **Universal `C17Ok` preservation for `storeProg V cfg`**. -/
 theorem c17Ok_storeProg (hc : C17Ok p = true) (hwf : (storeProg V cfg).wf = true) :
@@ -1314,6 +1343,16 @@ def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : B
         | _ => false
       | none => false
     | none => false
+  | .ixRelease k =>
+    match cfg.ixMeta k with
+    | some im =>
+      match im.rsvKind with
+      | some _ =>
+        match parseOwnArg (V.own k) vs with
+        | some (oa, []) => ixRelease_pre V k db oa
+        | _ => false
+      | none => false
+    | none => false
 
 /-- Unified deterministic execution on raw `GState V` (returns new state + optional `GVal`). -/
 def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
@@ -1530,6 +1569,16 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
         | _ => (st, some (.bool false))
       | none => (st, some (.bool false))
     | none => (st, some (.bool false))
+  | .ixRelease k =>
+    match cfg.ixMeta k with
+    | some im =>
+      match im.rsvKind with
+      | some _ =>
+        match parseOwnArg (V.own k) vs with
+        | some (oa, []) => (ixRelease_run V k st oa, none)
+        | _ => (st, none)
+      | none => (st, none)
+    | none => (st, none)
 
 /-- `runRaw` preserves `GWf V` whenever `pre` holds. -/
 theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List (GVal V.np))
@@ -1906,6 +1955,26 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
                 simp only [hp, hn] at hpre
                 simp only [runRaw, hm, hr, hp, hn]
                 exact ixReserveMaybe_run_gWf V k rk hwf hpre
+  | ixRelease k =>
+    simp only [pre] at hpre
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at hpre
+    | some im =>
+      simp only [hm] at hpre
+      cases hr : im.rsvKind with
+      | none => simp [hr] at hpre
+      | some rk =>
+        simp only [hr] at hpre
+        cases hp : parseOwnArg (V.own k) vs with
+        | none => simp [hp] at hpre
+        | some r =>
+          obtain ⟨oa, rest⟩ := r
+          cases rest with
+          | cons _ _ => simp [hp] at hpre
+          | nil =>
+            simp only [hp] at hpre
+            simp only [runRaw, hm, hr, hp]
+            exact ixRelease_run_gWf V k hwf hpre
 
 /-- Well-formed store transition on `WfState V`: when `pre` holds, runs `runRaw`
 and preserves `GWf` by construction; outside `pre`, leaves the state unchanged. -/
@@ -2037,6 +2106,8 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
   | .ixReserveMaybe k =>
     ∃ oa vn n b, parseOwnArg (V.own k) vs = some (oa, [vn]) ∧
       parseNatVal vn = some n ∧ res = some (.bool b) ∧ ixReserveMaybe_spec V k db db' oa n b
+  | .ixRelease k =>
+    res = none ∧ ∃ oa, parseOwnArg (V.own k) vs = some (oa, []) ∧ ixRelease_spec V k db db' oa
 
 /-- **Unconditional `Store.law` on `WfState V`**: for every well-formed store state
 `s : WfState V`, every operation `op`, and every runtime argument list `vs` meeting
@@ -2639,6 +2710,26 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
                 simp only [runRaw, spec, hm, hr, hp, hn]
                 exact ⟨oa, vn, n, (ixReserveMaybe_run V k rk s.1 oa n).2, rfl, hn, rfl,
                   ixReserveMaybe_spec_holds V k rk s.1 hpre⟩
+  | ixRelease k =>
+    simp only [pre] at hpre
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at hpre
+    | some im =>
+      simp only [hm] at hpre
+      cases hr : im.rsvKind with
+      | none => simp [hr] at hpre
+      | some rk =>
+        simp only [hr] at hpre
+        cases hp : parseOwnArg (V.own k) vs with
+        | none => simp [hp] at hpre
+        | some r =>
+          obtain ⟨oa, rest⟩ := r
+          cases rest with
+          | cons _ _ => simp [hp] at hpre
+          | nil =>
+            simp only [hp] at hpre
+            simp only [runRaw, spec, hm, hr, hp]
+            exact ⟨trivial, oa, rfl, ixRelease_spec_holds V k s.1 hpre⟩
 
 /-- Unified footprint predicate per operation (in terms of `Slot V`). -/
 def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Prop :=
@@ -2694,6 +2785,10 @@ def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Pro
   | .ixReserveMaybe k =>
     match parseOwnArg (V.own k) vs with
     | some (oa, [_]) => ixReserveMaybe_fp V k oa
+    | _ => fun _ => False
+  | .ixRelease k =>
+    match parseOwnArg (V.own k) vs with
+    | some (oa, []) => ixRelease_fp V k oa
     | _ => fun _ => False
   | .fieldGet _ | .strLen _ | .strGetByte _ | .strEq _ | .aryN _ | .aryGetField _ | .ixN _ | .ixCap _
   | .ixFirst _ | .ixNext _ | .rbLast _ | .rbPrev _ | .rbFind _ | .rbFirstGe _ | .rbLastLt _ | .hashFind _ =>
@@ -3034,6 +3129,23 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
                 cases parseNatVal vn with
                 | none => exact SameOutside.refl _ _
                 | some n => exact ixReserveMaybe_frame V k rk s.1 oa n
+    | ixRelease k =>
+      simp only [runRaw, fp]
+      cases cfg.ixMeta k with
+      | none => exact SameOutside.refl _ _
+      | some im =>
+        dsimp only
+        cases im.rsvKind with
+        | none => exact SameOutside.refl _ _
+        | some _ =>
+          dsimp only
+          cases parseOwnArg (V.own k) vs with
+          | none => exact SameOutside.refl _ _
+          | some r =>
+            obtain ⟨oa, rest⟩ := r
+            cases rest with
+            | cons _ _ => exact SameOutside.refl _ _
+            | nil => exact ixRelease_frame V k s.1 oa
   · exact SameOutside.refl _ _
 
 /-! ## 4. Per-schema proof bundle (`StoreProofs`) and unified `op_shim_callAt` -/
@@ -3251,6 +3363,7 @@ def ixProof_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k 
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ohash.reserveDef t.c))
     (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Ohash.absReserveDef t.c))
     (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Ohash.absReserveMaybeDef t.c))
+    (hlkRel : lookupFun p (t.c.fn "Release") = .ok (Ohash.releaseDef t.c))
     (hlkF : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
     (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Ohash.removeDef t.c))
     (hix : V.ix k = hc ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
@@ -3301,7 +3414,7 @@ def ixProof_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .ohash t hc hv hz hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .ohash t hc hv hz hlkAM hlkRel ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any unique chained `Thash` index with metadata `IxMeta.thash t`. -/
 def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = t.c)
@@ -3316,6 +3429,7 @@ def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k 
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
     (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
     (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
+    (hlkRel : lookupFun p (t.c.fn "Release") = .ok (Thash.releaseDef t.c))
     (hlkF : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
     (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
     (hix : V.ix k = hc ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
@@ -3366,7 +3480,7 @@ def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash t.toG hc hv hlkAM ops.hcnt
+      exact .thash t.toG hc hv hlkAM hlkRel ops.hcnt
         (fun key m o v h => t.rep_iff.mp (hR key m o v h))
         (fun key m o v h => hRBack key m o v (t.rep_iff.mpr h))
         hroom hblk hauxW hon hwn }
@@ -3381,6 +3495,7 @@ def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc 
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
     (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
     (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
+    (hlkRel : lookupFun p (t.c.fn "Release") = .ok (Thash.releaseDef t.c))
     (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
     (hix : V.ix k = hc ▸ thashNuV t p hv hkz hlkI hlkH hlkR hlkA hlkD) :
     IxProof V k (IxMeta.thashNu t) :=
@@ -3429,7 +3544,7 @@ def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash (t.toGU false) hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .thash (t.toGU false) hc hv hlkAM hlkRel ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any unique string-keyed chained `Thash` index with metadata
 `IxMeta.thashStr (ThashStr.strG c key) key`. -/
@@ -3444,6 +3559,7 @@ def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
     (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
     (hlkAM : lookupFun p (c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef c))
+    (hlkRel : lookupFun p (c.fn "Release") = .ok (Thash.releaseDef c))
     (hlkF : lookupFun p (c.fn "Find") = .ok (Thash.findStrDef c key))
     (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
     (hix : V.ix k = hc ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD) :
@@ -3495,7 +3611,7 @@ def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash (ThashStr.strG c key) hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .thash (ThashStr.strG c key) hc hv hlkAM hlkRel ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any non-unique string-keyed chained `Thash` index with metadata
 `IxMeta.thashStrNu (ThashStr.strG c key false)`. -/
@@ -3508,6 +3624,7 @@ def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
     (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
     (hlkAM : lookupFun p (c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef c))
+    (hlkRel : lookupFun p (c.fn "Release") = .ok (Thash.releaseDef c))
     (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
     (hix : V.ix k = hc ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD) :
     IxProof V k (IxMeta.thashStrNu (ThashStr.strG c key false)) :=
@@ -3555,7 +3672,7 @@ def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash (ThashStr.strG c key false) hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .thash (ThashStr.strG c key false) hc hv hlkAM hlkRel ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any `Bheap` index with metadata `IxMeta.bheap t`. -/
 def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k = t.c)
@@ -3565,6 +3682,7 @@ def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k 
     (hlkI : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
     (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Bheap.absReserveMaybeDef t.c))
+    (hlkRel : lookupFun p (t.c.fn "Release") = .ok (Bheap.releaseDef t.c))
     (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
     (hlkD : lookupFun p (t.c.fn "Downheap") = .ok (Bheap.downheapDef t.c t.key))
     (hlkM : lookupFun p (t.c.fn "Remove") = .ok (Bheap.removeDef t.c))
@@ -3606,7 +3724,7 @@ def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hR, hRBack, hroom, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .bheap t hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .bheap t hc hv hlkAM hlkRel ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- **Unified trap-free `Iface` theorem for all 25 operations of the generic store**,
 lifted along any `ExtOf (storeProg V cfg) q` (so compiled VLang/app code can be
@@ -4576,6 +4694,36 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
                 rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
                 simp only [runRaw, hm, hr, hp, hn, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
                 exact ⟨m', hc, hA', rfl, trivial⟩
+  | ixRelease k =>
+    simp only [pre] at hpre
+    cases hm : cfg.ixMeta k with
+    | none => simp [hm] at hpre
+    | some im =>
+      simp only [hm] at hpre
+      cases hr : im.rsvKind with
+      | none => simp [hr] at hpre
+      | some rk =>
+        simp only [hr] at hpre
+        cases hp : parseOwnArg (V.own k) vs with
+        | none => simp [hp] at hpre
+        | some r =>
+          obtain ⟨oa, rest⟩ := r
+          cases rest with
+          | cons _ _ => simp [hp] at hpre
+          | nil =>
+            simp only [hp] at hpre
+            have hAbi := parseOwnArg_toAbi V hp
+            simp only [List.map_nil, List.append_nil] at hAbi
+            have ip := pr.ix k im hm
+            have hrsv := ip.rsv? rk hr
+            have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .ixRelease k)
+              (by simp [GOp.shim?, hm, hr]; rfl)
+            obtain ⟨m', hc, hA'⟩ := ixRelease_shim_callAt V hrsv hE0 pr.hN hA ip.hgl hlkS hpre
+              (instV := instV) (d + (storeK V - 1))
+            have hsk5 := storeK_ge_5 V
+            rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+            simp only [runRaw, hm, hr, hp, hAbi, Option.map_none, GOp.res, gResOk]
+            exact ⟨m', hc, hA', trivial⟩
 
 end StoreDefs
 

@@ -1234,8 +1234,9 @@ theorem poolDeleteShim_c17Ok (instTy : Ty) (t : Fin V.np) :
 
 /-- Computable precondition for `poolDelete t` on `View.State`:
 owner argument resolves to a live owner `po`, row handle is non-null and live in
-`db.live t po`, outside every index, every index owned by it is empty, every `Tary`
-owned by it has no allocated block, and every pool owned by it is empty. -/
+`db.live t po`, outside every index, every index owned by it is empty and released
+(no allocated backing buffer), every `Tary` owned by it has no allocated block,
+and every pool owned by it is empty. -/
 def poolDelete_pre (t : Fin V.np) (db : View.State V.np V.ni) (oa : OwnArg) (mb : Option Nat) : Bool :=
   match ownObj V (V.poolOwn t) oa, mb with
   | some po, some b =>
@@ -1243,6 +1244,7 @@ def poolDelete_pre (t : Fin V.np) (db : View.State V.np V.ni) (oa : OwnArg) (mb 
     (db.live t po).contains b &&
     notInAnyIxB V db b &&
     ownedIxsEmptyB V db t b &&
+    ownedIxsUnallocB V db t b &&
     ownedTarysUnallocB V db t b &&
     ownedPoolsEmptyB V db t b
   | _, _ => false
@@ -1290,7 +1292,7 @@ theorem poolDelete_run_gWf (t : Fin V.np) {st : GState V} {oa : OwnArg} {mb : Op
     | none => simp [hpo] at hpre
     | some b =>
       simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-      obtain ⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, hun⟩, hownP0⟩ := hpre
+      obtain ⟨⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, _hownU⟩, hun⟩, hownP0⟩ := hpre
       have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hokB
       have hbAll : b ∈ V.allLive st.db t := hwf.dbInv.mem_allLive_of_live V hb
       simp only [poolDelete_run, hpo]
@@ -1338,10 +1340,26 @@ theorem poolDelete_pre_no_tary_leak {t : Fin V.np} {m : Mem} {st : GState V} {oa
   | some po =>
     simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
     have hok : V.OwnerK st.db (V.poolOwn t) po :=
-      (isOwnerB_iff V st.db (V.poolOwn t) po).mp hpre.1.1.1.1.1
+      (isOwnerB_iff V st.db (V.poolOwn t) po).mp hpre.1.1.1.1.1.1
     have hbAll : b ∈ V.allLive st.db t :=
-      (V.mem_allLive_iff hord st.db t b).mpr ⟨po, hok, hpre.1.1.1.1.2⟩
+      (V.mem_allLive_iff hord st.db t b).mpr ⟨po, hok, hpre.1.1.1.1.1.2⟩
     exact ownedTarysUnallocB_sound V hord hA.1 hbAll hpre.1.2
+
+/-- Leak-freedom guarantee of `poolDelete_pre`: every index owned by the
+deleted row has `iblk = none` (no live backing buffer). -/
+theorem poolDelete_pre_no_ix_leak {t : Fin V.np} {m : Mem} {st : GState V} {oa : OwnArg} {b : Nat}
+    (hord : V.PoolOrd) (hA : GAbs V m st) (hpre : poolDelete_pre V t st.db oa (some b) = true) :
+    ∀ k o, V.Owner st.db k o → OfRow b o → st.db.iblk k o = none := by
+  unfold poolDelete_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
+    have hok : V.OwnerK st.db (V.poolOwn t) po :=
+      (isOwnerB_iff V st.db (V.poolOwn t) po).mp hpre.1.1.1.1.1.1
+    have hbAll : b ∈ V.allLive st.db t :=
+      (V.mem_allLive_iff hord st.db t b).mpr ⟨po, hok, hpre.1.1.1.1.1.2⟩
+    exact ownedIxsUnallocB_sound V hord hA.1 hbAll hpre.1.1.2
 
 private theorem poolDelete_shim_wrap {q : Program} {instTy : Ty}
     {t : Fin V.np} {m m' : Mem} {db : View.State V.np V.ni}
@@ -1418,7 +1436,7 @@ theorem poolDelete_shim_callAt {q : Program} {instTy : Ty}
       have hwf := gAbs_gWf hN.poolOrd hA
       obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
       simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-      obtain ⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, hun⟩, hownP0⟩ := hpre
+      obtain ⟨⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, _hownU⟩, hun⟩, hownP0⟩ := hpre
       have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hokB
       have hbAll : b ∈ V.allLive st.db t := hwf.dbInv.mem_allLive_of_live V hb
       have hownP0' := ownedPoolsEmptyB_sound V hN.poolOrd hAbs hbAll hownP0
@@ -1457,7 +1475,7 @@ theorem poolDelete_noUnxref_shim_callAt {q : Program} {instTy : Ty}
       have hwf := gAbs_gWf hN.poolOrd hA
       obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
       simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-      obtain ⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, hun⟩, hownP0⟩ := hpre
+      obtain ⟨⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, _hownU⟩, hun⟩, hownP0⟩ := hpre
       have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hokB
       have hbAll : b ∈ V.allLive st.db t := hwf.dbInv.mem_allLive_of_live V hb
       have hownP0' := ownedPoolsEmptyB_sound V hN.poolOrd hAbs hbAll hownP0
