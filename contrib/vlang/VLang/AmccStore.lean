@@ -1,6 +1,8 @@
 import VLang.CompileEntry
 import Amcc.View.GStore
+import Amcc.View.Start
 import Amcc.Codegen.CCompileProof
+import Amcc.Codegen.CStart
 import Amcc.Codegen.FastCheck
 
 /-!
@@ -30,7 +32,7 @@ Bridges AMCC's schema-generic verified store (`Amcc.View.GStore`) to `VLang`:
 namespace VLang.AmccStore
 
 open Amcc.Logic Amcc.View Amcc.View.GStore VLang VLang.Compile
-  Codegen Codegen.CSem Codegen.CRep Codegen.CCompileProof Codegen.FastCheck
+  Codegen Codegen.CSem Codegen.CRep Codegen.CCompileProof Codegen.CStart Codegen.FastCheck
 
 /-! ## 1. Value and Type Isomorphism (`VLang` ↔ `GStore`) -/
 
@@ -629,5 +631,147 @@ theorem compile_correct_c17_normPrint {p q : CSubset.Program}
         (instV :: args.map (encV (amccEnc V cfg))) = .error (.trap k) := by
       rw [Codegen.PrintParseProof.normPrint_callAt]; exact htrap
     exact Or.inr ⟨k, htrapRef k htrapn, hsoft⟩
+
+/-! ## 6. Start-State Corollary (`compile_correct_c17_normPrint_start`) -/
+
+/-- The address of the root global (`&g_Root` / `&g_Db`) is well-typed as
+`ValTy.ptr cfg.instTy` at the empty start heap typing `startHeapTypes`. -/
+theorem rootPtr_valHasTy_start {p q : CSubset.Program} (V : VSch p) (cfg : StoreCfg V)
+    (hglob : (q.globals.find? (·.name == V.g)).map CSubset.GlobalDef.ty = some cfg.instTy) :
+    CRep.ValHasTy q startHeapTypes (.ptr ⟨.glob V.g, []⟩) (.ptr cfg.instTy) := by
+  simp only [CRep.ValHasTy, pathTy, rootTy, stepsTy]
+  cases hf : q.globals.find? (·.name == V.g) with
+  | none => simp [hf] at hglob
+  | some gd =>
+    simp only [hf, Option.map_some, Option.some.injEq] at hglob
+    simp [hglob]
+
+private theorem bindParams_start_htyargs {p q : CSubset.Program} (V : VSch p) (cfg : StoreCfg V)
+    (pfx : String) (m : CSubset.Mem) :
+    ∀ {ps : List (VLang.Ident × VLang.Ty (Fin V.np))} {args : List (VLang.Val (Fin V.np))}
+      {penv : List (VLang.Ident × VLang.Val (Fin V.np))},
+      VLang.bindParams (G := amccSig V cfg) ps args = .ok penv →
+      (∀ v ∈ args, ∀ t b, v ≠ .h t (some b)) →
+      Forall₂ (fun v vt => CRep.ValHasTy q startHeapTypes v vt.toTy ∧
+          (vt = .span → CSubset.SpanIn (m.toStore []) v))
+        (args.map (encV (amccEnc V cfg)))
+        ((ps.map fun x => (x.1, VLang.Compile.valTy (amccTarget V cfg pfx) x.2)).map Prod.snd)
+  | [], [], _, _, _ => .nil
+  | [], _ :: _, _, hp, _ => by simp [VLang.bindParams] at hp
+  | _ :: _, [], _, hp, _ => by simp [VLang.bindParams] at hp
+  | (x, t) :: ps, v :: args, penv, hp, hnoH => by
+    simp only [VLang.bindParams] at hp
+    split at hp
+    · rename_i hty
+      cases hrest : VLang.bindParams (G := amccSig V cfg) ps args with
+      | error _ => rw [hrest] at hp; cases hp
+      | ok penv' =>
+        simp only [List.map_cons]
+        refine .cons ?_ (bindParams_start_htyargs V cfg pfx m hrest
+          (fun w hw => hnoH w (List.mem_cons_of_mem _ hw)))
+        cases v with
+        | int n =>
+          cases t <;> simp only [VLang.Val.ty, reduceCtorEq] at hty
+          exact ⟨trivial, fun h => by cases h⟩
+        | bool b =>
+          cases t <;> simp only [VLang.Val.ty, reduceCtorEq] at hty
+          exact ⟨trivial, fun h => by cases h⟩
+        | h s mb =>
+          cases mb with
+          | none =>
+            cases t <;> simp only [VLang.Val.ty, reduceCtorEq] at hty
+            exact ⟨trivial, fun h => by cases h⟩
+          | some b =>
+            exact False.elim (hnoH (.h s (some b)) (List.mem_cons_self ..) s b rfl)
+    · cases hp
+
+private theorem cFun_params_eq {p : CSubset.Program} (V : VSch p) (cfg : StoreCfg V) (pfx : String)
+    {F : VLang.Compile.Sigs (G := amccSig V cfg)} {fd : VLang.FunDef (amccSig V cfg)}
+    {cfd : CSubset.FunDef}
+    (hcf : VLang.Compile.cFun (amccTarget V cfg pfx) F fd = some cfd) :
+    cfd.params = (("_inst", .ptr cfg.instTy) ::
+      fd.params.map fun x => (x.1, VLang.Compile.valTy (amccTarget V cfg pfx) x.2)) := by
+  unfold VLang.Compile.cFun at hcf
+  simp only [bind, Option.bind] at hcf
+  cases hcs : VLang.Compile.cStmt (amccTarget V cfg pfx) F fd.ret (fd.params ++ fd.locals) 0 fd.body with
+  | none => rw [hcs] at hcf; cases hcf
+  | some body =>
+    rw [hcs] at hcf
+    dsimp only at hcf
+    split at hcf
+    · cases hcf
+    · simp only [Option.some.injEq] at hcf
+      subst hcf
+      rfl
+
+/-- **Start-state corollary of `compile_correct_c17_normPrint`**:
+executes a compiled VLang entry function directly from the parsed ISO C17 program's
+start memory `cStartMem cp al CHost.none []` with **no memory hypotheses**
+(`hA`, `hht`, `hmr`, `hmt`, `has`, and `htyargs` are all discharged at start).
+
+What remains as hypotheses:
+- static schema/program checks (`storeBase_wf`, `view_startOk`, `q.wf`, `C17Ok`,
+  `PrintableOkFast (normPrint q)`, `q.globals = p.globals`, `q.ro = []`);
+- the VLang execution from `wfStartState … al`;
+- `hinst` (the `_inst` pointer is well-typed at start, e.g. `&g_Db` via `rootPtr_valHasTy_start`),
+  `hnoH` (no non-null heap handle is passed before any block exists), and
+  `hrargs` (representation of the caller's C17 arguments `cargs`). -/
+theorem compile_correct_c17_normPrint_start {p q : CSubset.Program}
+    (V : VSch p) (cfg : StoreCfg V) (pr : StoreProofs V cfg)
+    (hE : ExtOf (storeProg V cfg) q)
+    (hgl : q.globals = p.globals) (hro : q.ro = [])
+    (hwfP : p.wf = true) (hsok : V.startOkB = true)
+    (instV : CSubset.Value) (pfx : String := "vl_")
+    (al : CSubset.Alloc := CSubset.Alloc.always)
+    (hwf : q.wf = true) (hc17 : C17Ok q = true)
+    (hpr : PrintableOkFast (Codegen.PrintParseProof.normPrint q) = true)
+    {P : VLang.Program (amccSig V cfg)}
+    (hL : ProgLinked (amccTarget V cfg pfx) P q)
+    {fname : VLang.Ident} {fd : VLang.FunDef (amccSig V cfg)}
+    (hl : VLang.lookupFun P fname = .ok fd)
+    {args : List (VLang.Val (Fin V.np))} (hargs : ∀ v ∈ args, VOk (G := amccSig V cfg) v)
+    (hnoH : ∀ v ∈ args, ∀ t b, v ≠ .h t (some b))
+    {penv : List (VLang.Ident × VLang.Val (Fin V.np))}
+    (hp : VLang.bindParams fd.params args = .ok penv)
+    {s' : WfState V} {v : VLang.Val (Fin V.np)}
+    {f c : Nat} (hD : DepthOk P c f fd.body)
+    (hrun : VLang.runEntry P f fname args
+      (wfStartState V pr.hN.poolOrd hwfP hsok al) = .ok (v, s'))
+    {cargs : List CSem.Val} {cfd : CSubset.FunDef}
+    (hlk : CSubset.lookupFun q (pfx ++ fname) = .ok cfd)
+    (hinst : CRep.ValHasTy q startHeapTypes instV (.ptr cfg.instTy))
+    (hrargs : Forall₂ ValRep cargs (instV :: args.map (encV (amccEnc V cfg)))) :
+    ∃ cp, parseC q.hosts (Parse.headerBody (Codegen.header q))
+            (Parse.implBody q.structs (Codegen.impl q)) = some cp ∧
+      cStartMem? cp al CHost.none [] = some (cStartMem cp al CHost.none []) ∧
+      ((∃ m' cm' cr ht',
+          CCallFun cp (cStartMem cp al CHost.none []) (pfx ++ fname) cargs (.ok cm' cr) ∧
+          HtLe startHeapTypes ht' ∧ MemRep cm' m' ∧
+          OptValRep cr (some (encV (amccEnc V cfg) v)) ∧
+          MemTyped q ht' m' ∧ AllSizesOk q ht' ∧
+          GAbs V m' s'.1 ∧ VOk (G := amccSig V cfg) v) ∨
+       (∃ k, CCallFun cp (cStartMem cp al CHost.none []) (pfx ++ fname) cargs (.trap k) ∧ Soft k)) := by
+  obtain ⟨cp, hpc, _⟩ := parseC_of_printed_normPrint hwf hpr
+  obtain ⟨hcst, _, hmr, hmt, has, hht⟩ := cStartMem_of_printed_normPrint hwf hc17 hpr hpc hro al
+  have hstEq : q.structs = p.structs := hE.1
+  have hA : GAbs V (startMem q al CSubset.Host.none [])
+      (wfStartState V pr.hN.poolOrd hwfP hsok al).1 :=
+    gAbs_startMem_ext V hstEq hgl hwfP hsok al CSubset.Host.none []
+  have htyargs : Forall₂ (fun v vt => CRep.ValHasTy q startHeapTypes v vt.toTy ∧
+      (vt = .span → CSubset.SpanIn ((startMem q al CSubset.Host.none []).toStore []) v))
+      (instV :: args.map (encV (amccEnc V cfg))) (cfd.params.map Prod.snd) := by
+    obtain ⟨hmem, hname⟩ := lookupFun_mem_name hl
+    obtain ⟨cfd', hcf, hlk'⟩ := hL fd hmem
+    simp only [amccTarget] at hlk'
+    rw [hname, hlk] at hlk'
+    cases hlk'
+    rw [cFun_params_eq V cfg pfx hcf, List.map_cons]
+    exact .cons ⟨hinst, fun h => by cases h⟩
+      (bindParams_start_htyargs V cfg pfx (startMem q al CSubset.Host.none []) hp hnoH)
+  obtain ⟨cp', hpc', hres⟩ :=
+    compile_correct_c17_normPrint V cfg pr hE instV pfx hwf hc17 hpr hL hl hargs hp hA (d := 0) hD hrun
+      hlk hht hmr hmt has hrargs htyargs
+  rw [hpc] at hpc'; cases hpc'
+  exact ⟨cp, hpc, hcst, hres⟩
 
 end VLang.AmccStore

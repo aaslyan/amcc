@@ -40,7 +40,7 @@ namespace VLang.ExchangeStoreClient
 
 open Amcc.Logic Amcc.View Amcc.View.GStore VLang VLang.Compile VLang.AmccStore
   Generated.exchange Codegen Codegen.CSem Codegen.CRep Codegen.CCompileProof
-  Codegen.FastCheck
+  Codegen.CStart Codegen.FastCheck
 
 /-! ## 1. Generated Store Aliases (`Generated.ExchangeStore`) -/
 
@@ -731,5 +731,253 @@ theorem order_lifecycle_c17
       hargs hbp hA (c := 0) (d := 0) (Or.inr (by decide)) hrun linkedProg_lk_orderLifecycle
       hht hmr hmt has hrargs htyargs
   exact ⟨cp, hpc, v, s', hpost, hres⟩
+
+/-! ## 5. From-Start Client (`partition_new`): Zero Memory Hypotheses End-to-End -/
+
+def op_allocPart : ESig.Op := .poolAllocMaybe p_Partition
+
+/-- VLang function `partition_new`: allocates a `Partition` from the root pool
+`Db.partition` (`poolAllocMaybe p_Partition`) and returns whether it was granted. -/
+def partitionNewFn : VLang.FunDef ESig where
+  name   := "partition_new"
+  params := []
+  locals := [("p", .h p_Partition)]
+  ret    := .bool
+  body   := VLang.Stmt.block [
+    .op (some "p") op_allocPart [],
+    .ite (.isNull (.var "p")) (.ret (.blit false)) .skip,
+    .ret (.blit true)
+  ]
+
+def partitionProg : VLang.Program ESig := ⟨[partitionNewFn]⟩
+
+/-- Postcondition of `partition_new` starting from the empty database `(storeStart al).view`:
+- On allocator refusal (`al.grant [] ⟨.strct "Partition", none⟩ = false`):
+  returns `false` and the database is unchanged (`db' = (storeStart al).view`, everything empty).
+- On allocator grant (`al.grant [] ⟨.strct "Partition", none⟩ = true`):
+  returns `true`, there is **exactly one live `Partition`** (`db'.live p_Partition (.glob view.g) = [0]`),
+  every other pool/owner live list is empty, every free list is empty, every index is empty,
+  and every `Tary` is empty with capacity `0`. -/
+def PartitionNewPost (al : CSubset.Alloc)
+    (v : VLang.Val (Fin view.np)) (db' : Amcc.View.State view.np view.ni) : Prop :=
+  (al.grant [] ⟨.strct "Partition", none⟩ = false ∧
+    v = .bool false ∧
+    db' = (storeStart al).view) ∨
+  (al.grant [] ⟨.strct "Partition", none⟩ = true ∧
+    v = .bool true ∧
+    db'.live p_Partition (.glob view.g) = [0] ∧
+    (∀ t o, (t ≠ p_Partition ∨ o ≠ .glob view.g) → db'.live t o = []) ∧
+    (∀ t o, db'.free t o = []) ∧
+    (∀ k o, db'.ix k o = []) ∧
+    (∀ c o, db'.ary c o = [] ∧ db'.ablk c o = none ∧ db'.amax c o = 0))
+
+/-- View-level specification of `partition_new` starting from `storeStart al`. -/
+theorem partition_new_spec (al : CSubset.Alloc) :
+    ∃ v s',
+      VLang.runEntry partitionProg 10 "partition_new" [] (storeStart al) = .ok (v, s') ∧
+      PartitionNewPost al v s'.view := by
+  have hpre : Store.pre (G := ESig) (S := WfState view) (storeStart al).view op_allocPart [] = true := by
+    simp [Store.pre, GStore.pre, op_allocPart, storeCfg, poolOwn_Partition,
+      parseOwnArg, poolAllocMaybe_pre, ownObj, isOwnerB]
+  have helem : (view.pool p_Partition).elem = "Partition" := rfl
+  have hrun_eq :
+      let s0 := storeStart al
+      Store.run (G := ESig) s0 op_allocPart [] =
+        let r := GStore.run view storeCfg s0 op_allocPart []
+        (r.1, r.2.map ofGVal) := rfl
+  cases hrun : Store.run (G := ESig) (storeStart al) op_allocPart [] with
+  | mk s1 res1 =>
+    have hraw : s1.1 = (GStore.runRaw view storeCfg (storeStart al).1 op_allocPart []).1 ∧
+        res1 = (GStore.runRaw view storeCfg (storeStart al).1 op_allocPart []).2.map ofGVal := by
+      have h1 := congrArg Prod.fst (hrun_eq.symm.trans hrun)
+      have h2 := congrArg Prod.snd (hrun_eq.symm.trans hrun)
+      exact ⟨congrArg Subtype.val h1.symm, h2.symm⟩
+    have hraw_simp : GStore.runRaw view storeCfg (storeStart al).1 op_allocPart [] =
+        let r := poolAllocMaybe_run view p_Partition (storeStart al).1 .root
+        (r.1, some (.h p_Partition r.2)) := by
+      simp [GStore.runRaw, op_allocPart, poolOwn_Partition, parseOwnArg]
+    cases hg : al.grant [] ⟨.strct "Partition", none⟩ with
+    | false =>
+      have hpa : poolAllocMaybe_run view p_Partition (storeStart al).1 .root =
+          ({ (storeStart al).1 with ah := [.refuse ⟨.strct "Partition", none⟩] }, none) := by
+        simp [poolAllocMaybe_run, poolOwn_Partition, ownObj, storeStart, wfStartState,
+          startState, VSch.empty, helem, hg]
+      have hs1_db : s1.view = (storeStart al).view := by
+        show s1.1.db = (storeStart al).1.db
+        rw [hraw.1, hraw_simp, hpa]
+      have hres1 : res1 = some (.h p_Partition none) := by
+        rw [hraw.2, hraw_simp, hpa]; rfl
+      have hrunOp : VLang.runOp (G := ESig) (storeStart al) op_allocPart [] =
+          .ok (s1, some (.h p_Partition none)) :=
+        runOp_ok rfl hpre (hres1 ▸ hrun) rfl
+      refine ⟨.bool false, s1, ?_, Or.inl ⟨hg, rfl, hs1_db⟩⟩
+      simp [VLang.runEntry, partitionProg, VLang.lookupFun, partitionNewFn, VLang.bindParams,
+        Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt, VLang.evalExpr, VLang.lookupVar,
+        hrunOp, VLang.bindResult, VLang.setVar, VLang.asBool, bind, Except.bind]
+    | true =>
+      have hpa : poolAllocMaybe_run view p_Partition (storeStart al).1 .root =
+          ({ db   := view.allocAt (storeStart al).view p_Partition (.glob view.g) 0
+             al   := al
+             ah   := [.alloc ⟨.strct "Partition", none⟩ 0]
+             next := 1 },
+           some 0) := by
+        simp [poolAllocMaybe_run, poolOwn_Partition, ownObj, storeStart, wfStartState,
+          startState, WfState.view, VSch.empty, helem, hg]
+      have hs1_db : s1.view = view.allocAt (storeStart al).view p_Partition (.glob view.g) 0 := by
+        show s1.1.db = _
+        rw [hraw.1, hraw_simp, hpa]
+      have hres1 : res1 = some (.h p_Partition (some 0)) := by
+        rw [hraw.2, hraw_simp, hpa]; rfl
+      have hrunOp : VLang.runOp (G := ESig) (storeStart al) op_allocPart [] =
+          .ok (s1, some (.h p_Partition (some 0))) :=
+        runOp_ok rfl hpre (hres1 ▸ hrun) rfl
+      refine ⟨.bool true, s1, ?_, Or.inr ⟨hg, rfl, ?_, ?_, ?_, ?_, ?_⟩⟩
+      · simp [VLang.runEntry, partitionProg, VLang.lookupFun, partitionNewFn, VLang.bindParams,
+          Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt, VLang.evalExpr, VLang.lookupVar,
+          hrunOp, VLang.bindResult, VLang.setVar, VLang.asBool, bind, Except.bind]
+      · rw [hs1_db]; simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+      · intro t o hto
+        have hne : ¬ (t = p_Partition ∧ o = .glob view.g) := by
+          rintro ⟨rfl, rfl⟩; rcases hto with h | h <;> exact h rfl
+        rw [hs1_db]; simp [VSch.allocAt, hne, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+      · intro t o
+        rw [hs1_db]; by_cases hto : t = p_Partition ∧ o = .glob view.g
+        · obtain ⟨rfl, rfl⟩ := hto
+          simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+        · simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+      · intro k o
+        rw [hs1_db]; rfl
+      · intro c o
+        rw [hs1_db]
+        cases o with
+        | row _ | glob _ | elem _ _ =>
+          simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+        | inl r _ _ | sub r _ _ =>
+          cases r <;> simp [VSch.allocAt, storeStart, wfStartState, startState, WfState.view, VSch.empty]
+
+/-- Compiled CSubset function for `partition_new`. -/
+def compiledPartitionNewFun : CSubset.FunDef :=
+  (cFun (amccTarget view storeCfg) (progSigs partitionProg) partitionNewFn).get
+    (by decide)
+
+theorem cFun_partitionNew :
+    cFun (amccTarget view storeCfg) (progSigs partitionProg) partitionNewFn =
+      some compiledPartitionNewFun := by
+  decide
+
+/-- Full linked CSubset program: `exchange.ssim` + generated generic-store shims +
+`vl_partition_new`. -/
+def partitionLinkedProg : CSubset.Program :=
+  linkProg (storeProg view storeCfg) [compiledPartitionNewFun]
+
+theorem partitionLinkedProg_ext : ExtOf (storeProg view storeCfg) partitionLinkedProg :=
+  extOf_linkProg (storeProg view storeCfg) [compiledPartitionNewFun]
+
+theorem partitionLinkedProg_wf : partitionLinkedProg.wf = true :=
+  wf_of_wfFast (by decide)
+
+theorem partitionLinkedProg_lk_partitionNew :
+    CSubset.lookupFun partitionLinkedProg "vl_partition_new" = .ok compiledPartitionNewFun := by
+  have hpw := (wf_unpack partitionLinkedProg_wf).2.2.1
+  have hnm : compiledPartitionNewFun.name = "vl_partition_new" := by decide
+  rw [← hnm]
+  exact lookupFun_withShims_mem (p := storeProg view storeCfg)
+    (shims := [compiledPartitionNewFun]) hpw (by simp)
+
+theorem partitionLinkedProg_progLinked :
+    ProgLinked (amccTarget view storeCfg) partitionProg partitionLinkedProg := by
+  intro fd hmem
+  simp only [partitionProg, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  subst hmem
+  exact ⟨compiledPartitionNewFun, cFun_partitionNew, partitionLinkedProg_lk_partitionNew⟩
+
+theorem compiledPartitionNewFun_c17Ok : shimC17Ok compiledPartitionNewFun = true := by
+  decide
+
+theorem partitionLinkedProg_c17Ok : C17Ok partitionLinkedProg = true :=
+  c17Ok_withShims storeProg_c17Ok partitionLinkedProg_wf (by
+    intro fd hmem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+    subst hmem
+    exact compiledPartitionNewFun_c17Ok)
+
+theorem partitionLinkedProg_printable_normPrint :
+    PrintableOkFast (Codegen.PrintParseProof.normPrint partitionLinkedProg) = true := by
+  decide
+
+/-- **End-to-end ISO C17 theorem for `vl_partition_new` from the real start memory**:
+runs directly from `cStartMem cp al CHost.none []` with **zero memory hypotheses**
+(no `GAbs`, `MemRep`, `MemTyped`, `AllSizesOk`, `HostTyped`, or `htyargs` hypotheses).
+The only hypotheses are the allocator `al` and the C17 representation of the instance
+argument `&g_Db` (`hrargs`). -/
+theorem partition_new_c17_start
+    (al : CSubset.Alloc)
+    {cargs : List CSem.Val}
+    (hrargs : Forall₂ ValRep cargs [.ptr ⟨.glob view.g, []⟩]) :
+    ∃ cp, parseC partitionLinkedProg.hosts
+        (Parse.headerBody (Codegen.header partitionLinkedProg))
+        (Parse.implBody partitionLinkedProg.structs (Codegen.impl partitionLinkedProg)) = some cp ∧
+      cStartMem? cp al CHost.none [] = some (cStartMem cp al CHost.none []) ∧
+      ∃ (v : VLang.Val (Fin view.np)) (s' : WfState view),
+        PartitionNewPost al v s'.view ∧
+        ((∃ m' cm' cr ht',
+            CCallFun cp (cStartMem cp al CHost.none []) "vl_partition_new" cargs (.ok cm' cr) ∧
+            HtLe startHeapTypes ht' ∧ MemRep cm' m' ∧
+            OptValRep cr (some (encV (amccEnc view storeCfg) v)) ∧
+            MemTyped partitionLinkedProg ht' m' ∧
+            AllSizesOk partitionLinkedProg ht' ∧
+            GAbs view m' s'.1 ∧ VOk (G := ESig) v) ∨
+         (∃ k, CCallFun cp (cStartMem cp al CHost.none []) "vl_partition_new" cargs (.trap k) ∧
+            Soft k)) := by
+  obtain ⟨v, s', hrun, hpost⟩ := partition_new_spec al
+  have hinst : CRep.ValHasTy partitionLinkedProg startHeapTypes
+      (.ptr ⟨.glob view.g, []⟩) (.ptr storeCfg.instTy) :=
+    rootPtr_valHasTy_start view storeCfg rfl
+  obtain ⟨cp, hpc, hcst, hres⟩ :=
+    compile_correct_c17_normPrint_start view storeCfg storeProofs partitionLinkedProg_ext
+      rfl rfl storeBase_wf view_startOk (.ptr ⟨.glob view.g, []⟩) "vl_" al
+      partitionLinkedProg_wf partitionLinkedProg_c17Ok partitionLinkedProg_printable_normPrint
+      partitionLinkedProg_progLinked
+      (fname := "partition_new") (fd := partitionNewFn) (by rfl)
+      (fun _ h => by cases h) (fun _ h => by cases h) (by rfl)
+      (c := 0) (Or.inr (by decide)) hrun
+      partitionLinkedProg_lk_partitionNew hinst hrargs
+  exact ⟨cp, hpc, hcst, v, s', hpost, hres⟩
+
+/-- Specialization of `partition_new_c17_start` when the allocator grants the initial
+`Partition` request: `vl_partition_new(&g_Db)` returns `true` and leaves exactly one
+live `Partition` (row `0`) with every other pool, free list, index, and array empty. -/
+theorem partition_new_c17_start_granted
+    (al : CSubset.Alloc)
+    (hgrant : al.grant [] ⟨.strct "Partition", none⟩ = true)
+    {cargs : List CSem.Val}
+    (hrargs : Forall₂ ValRep cargs [.ptr ⟨.glob view.g, []⟩]) :
+    ∃ cp, parseC partitionLinkedProg.hosts
+        (Parse.headerBody (Codegen.header partitionLinkedProg))
+        (Parse.implBody partitionLinkedProg.structs (Codegen.impl partitionLinkedProg)) = some cp ∧
+      cStartMem? cp al CHost.none [] = some (cStartMem cp al CHost.none []) ∧
+      ∃ s' : WfState view,
+        s'.view.live p_Partition (.glob view.g) = [0] ∧
+        (∀ t o, (t ≠ p_Partition ∨ o ≠ .glob view.g) → s'.view.live t o = []) ∧
+        (∀ t o, s'.view.free t o = []) ∧
+        (∀ k o, s'.view.ix k o = []) ∧
+        (∀ c o, s'.view.ary c o = [] ∧ s'.view.ablk c o = none ∧ s'.view.amax c o = 0) ∧
+        ((∃ m' cm' cr ht',
+            CCallFun cp (cStartMem cp al CHost.none []) "vl_partition_new" cargs (.ok cm' cr) ∧
+            HtLe startHeapTypes ht' ∧ MemRep cm' m' ∧
+            OptValRep cr (some (.bool true)) ∧
+            MemTyped partitionLinkedProg ht' m' ∧
+            AllSizesOk partitionLinkedProg ht' ∧
+            GAbs view m' s'.1) ∨
+         (∃ k, CCallFun cp (cStartMem cp al CHost.none []) "vl_partition_new" cargs (.trap k) ∧
+            Soft k)) := by
+  obtain ⟨cp, hpc, hcst, v, s', hpost, hres⟩ := partition_new_c17_start al hrargs
+  rcases hpost with ⟨href, _, _⟩ | ⟨_, hv, hlive, hother, hfree, hix, hary⟩
+  · rw [hgrant] at href; cases href
+  · subst hv
+    refine ⟨cp, hpc, hcst, s', hlive, hother, hfree, hix, hary, ?_⟩
+    rcases hres with ⟨m', cm', cr, ht', hcc, hle, hmr, hcr, hmt, has, hA, _⟩ | htrap
+    · exact Or.inl ⟨m', cm', cr, ht', hcc, hle, hmr, hcr, hmt, has, hA⟩
+    · exact Or.inr htrap
 
 end VLang.ExchangeStoreClient
