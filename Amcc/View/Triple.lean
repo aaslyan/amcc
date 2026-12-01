@@ -131,7 +131,7 @@ theorem vex_svar {x : Ident} {e : Expr} {v : Value} (hx : (loc.get? x).isSome) (
 
 /-- **Calling an index's insert, with the index kind's exact length bound.** -/
 theorem vex_insert_exact (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (V.ix k).okBound (s.ix k o).length)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ (V.ix k).noGrow = true ∨
@@ -147,7 +147,7 @@ theorem vex_insert_exact (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.
 
 /-- **Calling an index's insert.** -/
 theorem vex_insert (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (s.ix k o).length + 3 < 2 ^ 29)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)
@@ -205,7 +205,7 @@ theorem vex_trap {k : Nat} (hT : T k) : V.VEx q c (.trap k :: as) s loc Q T :=
 
 /-- **Calling an index's insert that returns a value, with the index kind's exact length bound.** -/
 theorem vex_insertR_exact (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (V.ix k).okBound (s.ix k o).length)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ (V.ix k).noGrow = true ∨
@@ -226,7 +226,7 @@ theorem vex_insertR_exact (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V
 /-- **Calling an index's insert that returns a value** (the hashes' `InsertMaybe`):
 the local `x` holds what it returns. -/
 theorem vex_insertR (hN : V.NamesOk) (hE : ExtOf p q) {d : Nat} {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : ∀ m, V.Abs m s → (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (s.ix k o).length + 3 < 2 ^ 29)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)

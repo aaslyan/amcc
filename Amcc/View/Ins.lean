@@ -55,8 +55,8 @@ theorem ownerAt (hN : V.NamesOk) {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} 
   | inl t f n => rw [hN.nonrootI k t f n hk]; trivial
 
 /-- An owner and the live rows of its index's element pool are separate. -/
-theorem owner_sep (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → List Nat} (hA : V.AbsF m s F)
-    {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {a : Nat} (ha : a ∈ s.live (V.elem k)) :
+theorem owner_sep (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat} (hA : V.AbsF m s F)
+    {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) {a : Nat} (ha : a ∈ V.allLive s (V.elem k)) :
     Sep o.path (rowP a) := by
   unfold Owner at ho
   cases hk : V.own k with
@@ -65,21 +65,21 @@ theorem owner_sep (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → List 
   | inl t f n =>
     rw [hk] at ho
     obtain ⟨b, hb, i, -, rfl⟩ := ho
-    have hba : b ≠ a := fun e => hN.inlElem k t f n hk (V.live_apart hA.nodup ha (e ▸ hb))
+    have hba : b ≠ a := fun e => hN.inlElem k t f n hk (V.live_apart hN.poolOrd hA.nodup hA.pempty ha (e ▸ hb))
     exact Or.inr (overlaps_of_root_ne (by simp [rowP, hba]))
 
 end VSch
 
 section ops
 
-variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
+variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat}
 
 /-- **Insert into an index, on the database, with the index kind's exact length bound.**
 A live row of the element pool that is in no instance of index `k` goes in at the live
 owner `o`, which either has room or belongs to a non-growing index (`Llist`, `Rbtree`);
 the call returns. -/
 theorem ix_insert_exact (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (V.ix k).okBound (s.ix k o).length)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ (V.ix k).noGrow = true ∨
@@ -90,11 +90,11 @@ theorem ix_insert_exact (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o :
       V.AbsF m' (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) F := by
   have hRep := hA.rep k o ho
   have hrdy := hA.ready k b hb hout
-  have hv : ∀ r ∈ s.ix k o, r ∈ s.live (V.elem k) := fun r hr => hA.live k o r hr
+  have hv : ∀ r ∈ s.ix k o, r ∈ V.allLive s (V.elem k) := fun r hr => hA.live k o r hr
   have hok : (V.spec s k).Ok o.path (V.viewOf s k o) (rowP b) := by
     refine (V.ix k).okOfExact _ _ _ _ ?_ (by simpa using hlen)
     have hS : ∀ x, (x = o.path ∨ x = rowP b ∨ x ∈ (s.ix k o).map rowP) →
-        x = o.path ∨ ∃ a ∈ s.live (V.elem k), x = rowP a := by
+        x = o.path ∨ ∃ a ∈ V.allLive s (V.elem k), x = rowP a := by
       rintro x (rfl | rfl | hx)
       · exact Or.inl rfl
       · exact Or.inr ⟨b, hb, rfl⟩
@@ -154,7 +154,7 @@ theorem ix_insert_exact (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o :
 that is in no instance of index `k` goes in at the live owner `o`, which has
 room for it; the call returns. -/
 theorem ix_insert (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (s.ix k o).length + 3 < 2 ^ 29)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o ∨ ∃ c, (V.ix k).roomC = some c ∧ (s.ix k o).length + 1 ≤ c)

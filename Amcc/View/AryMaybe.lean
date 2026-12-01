@@ -22,7 +22,7 @@ namespace Amcc.View
 open CSubset Amcc.Logic Amcc.Gen Amcc.Exec
 open Amcc.Gen.Tpool (rowP Zw)
 
-variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
+variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat}
 
 /-- **`AbsReserveMaybe(n)`, on the database**: `false` and the database unchanged (the array had
 room for fewer than `n`), or `true` with the same rows and room for at least `n`. Never traps. -/

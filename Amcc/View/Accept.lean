@@ -16,7 +16,7 @@ open CSubset Amcc.Gen Amcc.View Amcc.Exec Amcc.Logic
 def push : List Stmt := [call "Book_zd_ord_Insert" [rv "b", rv "o"], set (fx "o" "p_book") (rv "b")]
 
 theorem push_spec {s : State view.np view.ni} {bk o d : Nat} {loc : Env}
-    (hbk : bk ∈ s.live p_Book) (ho : o ∈ s.live p_Ord) (hout : ∀ x, o ∉ s.ix i_Book_zd_ord x)
+    (hbk : bk ∈ s.live p_Book (.glob view.g)) (ho : o ∈ s.live p_Ord (.glob view.g)) (hout : ∀ x, o ∉ s.ix i_Book_zd_ord x)
     (hlen : (s.ix i_Book_zd_ord (.row bk)).length + 3 < 2 ^ 29)
     (hb : loc.get? "b" = some (.ptr (Tpool.rowP bk))) (ho' : loc.get? "o" = some (.ptr (Tpool.rowP o))) :
     view.VEx program (cl program (d + 0 + 1)) push s loc (fun s' _ _ =>

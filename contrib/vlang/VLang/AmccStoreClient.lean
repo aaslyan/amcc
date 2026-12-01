@@ -127,16 +127,16 @@ def ReserveAppendIndexPost (db : Amcc.View.State view.np view.ni)
   -- fresh segment was deleted back to seg_pool — ZERO live rows leaked, every live slot unchanged.
   (v = .h p_Seg none ∧
     (db' = db ∨
-      ∃ b, (∀ t', b ∉ db.live t') ∧ db' = view.dealloc (view.alloc db p_Seg b) p_Seg b) ∧
+      ∃ b, (∀ t', b ∉ view.allLive db t') ∧ db' = view.dealloc (view.alloc db p_Seg b) p_Seg b) ∧
     db'.live = db.live ∧
     db'.ix = db.ix ∧
-    (∀ o f, (∀ b, (∀ t', b ∉ db.live t') → ¬ OfRow b o) → db'.val o f = db.val o f) ∧
-    (∀ c o, (∀ b, (∀ t', b ∉ db.live t') → ¬ OfRow b o) →
+    (∀ o f, (∀ b, (∀ t', b ∉ view.allLive db t') → ¬ OfRow b o) → db'.val o f = db.val o f) ∧
+    (∀ c o, (∀ b, (∀ t', b ∉ view.allLive db t') → ¬ OfRow b o) →
       db'.ary c o = db.ary c o ∧ db'.ablk c o = db.ablk c o ∧ db'.amax c o = db.amax c o)) ∨
   -- Grant: fresh segment b with populated header, base field, sorted tree insertion, and full frame
   (∃ b, v = .h p_Seg (some b) ∧
-    (∀ t', b ∉ db.live t') ∧
-    b ∈ db'.live p_Seg ∧
+    (∀ t', b ∉ view.allLive db t') ∧
+    b ∈ db'.live p_Seg (.glob view.g) ∧
     db'.val (.row b) "base" = .u64 (UInt64.ofNat base) ∧
     (db'.ary ctx_Seg_hdr (.row b)).length = 1 ∧
     leafOf ctx_Seg_hdr view.structs (db'.ary ctx_Seg_hdr (.row b))[0]! "epoch" =
@@ -161,7 +161,7 @@ def ReleaseAndDeleteSegPost (db : Amcc.View.State view.np view.ni) (b : Nat)
     (v : VLang.Val (Fin view.np)) (db' : Amcc.View.State view.np view.ni) : Prop :=
   v = .bool true ∧
   db' = view.dealloc (view.tupd db ctx_Seg_hdr (.row b) [] none 0) p_Seg b ∧
-  b ∉ db'.live p_Seg ∧
+  b ∉ db'.live p_Seg (.glob view.g) ∧
   db'.ablk ctx_Seg_hdr (.row b) = none ∧
   db'.ary ctx_Seg_hdr (.row b) = [] ∧
   (∀ t', t' ≠ p_Seg → db'.live t' = db.live t') ∧
@@ -208,12 +208,17 @@ private theorem ownedTarysUnallocB_seg {db : Amcc.View.State view.np view.ni} {b
     ownedTarysUnallocB view db p_Seg b = true := by
   simp [ownedTarysUnallocB, view, ownedObjsOfRow, p_Seg, h]
 
+/-- `committer.ssim` has only root pools, so `Seg` owns no pools. -/
+private theorem ownedPoolsEmptyB_seg (db : Amcc.View.State view.np view.ni) (b : Nat) :
+    ownedPoolsEmptyB view db p_Seg b = true := by
+  simp [ownedPoolsEmptyB, view, ownedObjsOfRow]
+
 private theorem dealloc_alloc_live {db : Amcc.View.State view.np view.ni} {t : Fin view.np} {b : Nat} :
     (view.dealloc (view.alloc db t b) t b).live = db.live := by
-  funext t'
-  by_cases ht : t' = t
-  · subst ht; simp [VSch.dealloc, VSch.alloc]
-  · simp [VSch.dealloc, VSch.alloc, ht]
+  funext t' o
+  by_cases h : t' = t ∧ o = .glob view.g
+  · obtain ⟨rfl, rfl⟩ := h; simp [VSch.dealloc, VSch.alloc, VSch.deallocAt, VSch.allocAt]
+  · simp [VSch.dealloc, VSch.alloc, VSch.deallocAt, VSch.allocAt, h]
 
 private theorem ary_set_zrow_leaves (epoch stream_id payload_len : Nat) :
     let r0 := Amcc.Gen.Tary.zrow ctx_Seg_hdr view.structs
@@ -261,7 +266,7 @@ Proved strictly through `VLang.Store.law` and `amccStore_dbInv` — no C memory 
 On `Seg.hdr` reserve refusal, deletes the freshly allocated `Seg` via `poolDelete p_Seg` so zero
 live rows are leaked. -/
 theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id payload_len : Nat)
-    (hr : r ∈ s.view.live p_Replica)
+    (hr : r ∈ s.view.live p_Replica (.glob view.g))
     (hroom : (s.view.ix i_Replica_tr_seg (.row r)).length + 3 < 2 ^ 29)
     (hbase : base < 2 ^ 64) (hepoch : epoch < 2 ^ 64)
     (hstream : stream_id < 2 ^ 64) (hpay : payload_len < 2 ^ 32) :
@@ -272,12 +277,19 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
   have hInv0 : DbInv view s.view := amccStore_dbInv view storeCfg s
   -- Step 1: poolAllocMaybe p_Seg
   have hpre1 : Store.pre (G := CSig) (S := WfState view) s.view op_allocSeg [] = true := by
-    simp [Store.pre, GStore.pre, op_allocSeg, storeCfg]
+    simp [Store.pre, GStore.pre, op_allocSeg, storeCfg, view, parseOwnArg, poolAllocMaybe_pre,
+      ownObj, isOwnerB]
   have hlaw1 := Store.law (G := CSig) s op_allocSeg [] hpre1
   cases hr1 : Store.run (G := CSig) s op_allocSeg [] with
   | mk s1 res1 =>
     rw [hr1] at hlaw1; dsimp only [Store.view, amccStore] at hlaw1
-    obtain ⟨mb, hres1_eq, hspec1⟩ := hlaw1
+    obtain ⟨oa1, mb, hoa1, hres1_eq, hspec1⟩ := hlaw1
+    simp only [List.map_nil, show view.poolOwn p_Seg = .root from rfl, parseOwnArg,
+      Option.some.injEq, Prod.mk.injEq, and_true] at hoa1
+    subst hoa1
+    obtain ⟨po1, hpo1, hspec1⟩ := hspec1
+    simp only [show view.poolOwn p_Seg = .root from rfl, ownObj, Option.some.injEq] at hpo1
+    subst hpo1
     cases hres1 : res1 with
     | none => rw [hres1] at hres1_eq; cases hres1_eq
     | some v1 =>
@@ -303,16 +315,18 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
       | some b =>
         obtain ⟨hfresh, hs1_eq⟩ := hspec1
         have hrb : r ≠ b := fun h => hfresh p_Replica (h ▸ hr)
-        have hb_live1 : b ∈ s1.view.live p_Seg := by rw [hs1_eq]; simp [VSch.alloc]
-        have hr_live1 : r ∈ s1.view.live p_Replica := by
-          rw [hs1_eq]; simp [VSch.alloc, show p_Replica ≠ p_Seg by decide, hr]
+        have hb_live1 : b ∈ s1.view.live p_Seg (.glob view.g) := by
+          rw [hs1_eq]; simp [VSch.allocAt]
+        have hr_live1 : r ∈ s1.view.live p_Replica (.glob view.g) := by
+          rw [hs1_eq]; simp [VSch.allocAt, show p_Replica ≠ p_Seg by decide, hr]
         have hary1_b : s1.view.ary ctx_Seg_hdr (.row b) = [] := by
-          rw [hs1_eq]; simp [VSch.alloc]
+          rw [hs1_eq]; simp [VSch.allocAt]
         -- Step 2: aryReserveMaybe a_Seg_hdr (seg, 1)
         have hpre2 : Store.pre (G := CSig) (S := WfState view) s1.view op_resHdr
             [.h p_Seg (some b), .int 1] = true := by
           simp [Store.pre, GStore.pre, op_resHdr, aryOk_hdr, taryOwn_hdr, toGVal,
-            parseOwnArg, parseNatVal, aryReserveMaybe_pre, ownObj, isOwnerB, hb_live1]
+            parseOwnArg, parseNatVal, aryReserveMaybe_pre, ownObj, isOwnerB,
+            show view.allLive s1.view p_Seg = s1.view.live p_Seg (.glob view.g) from rfl, hb_live1]
         have hlaw2 := Store.law (G := CSig) s1 op_resHdr [.h p_Seg (some b), .int 1] hpre2
         cases hr2 : Store.run (G := CSig) s1 op_resHdr [.h p_Seg (some b), .int 1] with
         | mk s2 res2 =>
@@ -343,32 +357,40 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
               · cases habs
               -- Step 2b (refusal cleanup): poolDelete p_Seg seg
               have hs2_alloc : s2.view = view.alloc s.view p_Seg b := hs2_eq.trans hs1_eq
-              have hb_live2 : b ∈ s2.view.live p_Seg := hs2_eq ▸ hb_live1
+              have hb_live2 : b ∈ s2.view.live p_Seg (.glob view.g) := hs2_eq ▸ hb_live1
               have hb_not_ix2 : ∀ k o, b ∉ s2.view.ix k o := by
                 intro k o hmem
                 rw [hs2_alloc] at hmem
                 exact hfresh (view.elem k) (hInv0.ixLive k o b hmem)
               have habl2 : s2.view.ablk ctx_Seg_hdr (.row b) = none := by
-                rw [hs2_alloc]; simp [VSch.alloc]
+                rw [hs2_alloc]; simp [VSch.alloc, VSch.allocAt]
               have hpreDel : Store.pre (G := CSig) (S := WfState view) s2.view op_delSeg
                   [.h p_Seg (some b)] = true := by
                 have hni := notInAnyIxB_of_forall hb_not_ix2
                 have hoi := ownedIxsEmptyB_seg s2.view b
                 have hot := ownedTarysUnallocB_seg habl2
-                simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal, parseHandleVal,
-                  poolDelete_pre, hb_live2, hni, hoi, hot]
+                have hop := ownedPoolsEmptyB_seg s2.view b
+                simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal,
+                  show view.poolOwn p_Seg = .root from rfl, parseOwnArg, parseHandleVal,
+                  poolDelete_pre, ownObj, isOwnerB, hb_live2, hni, hoi, hot, hop]
               have hlawDel := Store.law (G := CSig) s2 op_delSeg [.h p_Seg (some b)] hpreDel
               cases hrDel : Store.run (G := CSig) s2 op_delSeg [.h p_Seg (some b)] with
               | mk sDel resDel =>
                 rw [hrDel] at hlawDel; dsimp only [Store.view, amccStore] at hlawDel
-                obtain ⟨hresDel_none, vDel, mbDel, hvDel, hmbDel, hspecDel⟩ := hlawDel
+                obtain ⟨hresDel_none, oaDel, vDel, mbDel, hoaDel, hmbDel, hspecDel⟩ := hlawDel
                 have hresDel : resDel = none := by cases resDel <;> simp at hresDel_none ⊢
-                simp only [List.map_cons, List.map_nil, toGVal, List.cons.injEq, and_true] at hvDel
-                subst hvDel
+                simp only [List.map_cons, List.map_nil, toGVal,
+                  show view.poolOwn p_Seg = .root from rfl, parseOwnArg,
+                  Option.some.injEq, Prod.mk.injEq, List.cons.injEq, and_true] at hoaDel
+                obtain ⟨rfl, rfl⟩ := hoaDel
                 simp only [parseHandleVal, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hmbDel
                 subst hmbDel
+                obtain ⟨poDel, hpoDel, hspecDel⟩ := hspecDel
+                simp only [show view.poolOwn p_Seg = .root from rfl, ownObj,
+                  Option.some.injEq] at hpoDel
+                subst hpoDel
                 have hsDel_eq : sDel.view = view.dealloc (view.alloc s.view p_Seg b) p_Seg b := by
-                  simpa [poolDelete_spec, hs2_alloc] using hspecDel
+                  simpa [hs2_alloc] using hspecDel
                 have hrunOpDel : VLang.runOp (G := CSig) s2 op_delSeg [.h p_Seg (some b)] =
                     .ok (sDel, none) :=
                   runOp_ok rfl hpreDel (hresDel ▸ hrDel) trivial
@@ -382,16 +404,16 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                 · rw [hsDel_eq]; exact dealloc_alloc_live
                 · rw [hsDel_eq]; rfl
                 · intro o f ho
-                  rw [hsDel_eq]; simp only [VSch.dealloc]
+                  rw [hsDel_eq]; simp only [VSch.dealloc, VSch.deallocAt]
                   exact val_alloc_other (ho b hfresh) f
                 · intro c o ho
-                  rw [hsDel_eq]; simp only [VSch.dealloc]
+                  rw [hsDel_eq]; simp only [VSch.dealloc, VSch.deallocAt]
                   exact ary_alloc_other (ho b hfresh) c
             | true =>
               obtain ⟨o2, ho2, ⟨_, B2, mx2, hs2_eq, hmx2_ge, _⟩ | ⟨habs, _⟩⟩ := hspec2
               · simp only [taryOwn_hdr, ownObj, Option.some.injEq] at ho2; subst ho2
                 simp only [taryCtx_hdr] at hs2_eq
-                have hb_live2 : b ∈ s2.view.live p_Seg := by rw [hs2_eq]; simpa using hb_live1
+                have hb_live2 : b ∈ s2.view.live p_Seg (.glob view.g) := by rw [hs2_eq]; simpa using hb_live1
                 have hary2_b : s2.view.ary ctx_Seg_hdr (.row b) = [] := by
                   rw [hs2_eq]; simp [VSch.tupd, hary1_b]
                 have hamax2_b : 1 ≤ s2.view.amax ctx_Seg_hdr (.row b) := by
@@ -400,7 +422,9 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                 have hpre3 : Store.pre (G := CSig) (S := WfState view) s2.view op_allocHdr
                     [.h p_Seg (some b)] = true := by
                   simp [Store.pre, GStore.pre, op_allocHdr, aryOk_hdr, taryOwn_hdr, taryCtx_hdr,
-                    toGVal, parseOwnArg, aryAllocRoom_pre, ownObj, isOwnerB, hb_live2, hary2_b]
+                    toGVal, parseOwnArg, aryAllocRoom_pre, ownObj, isOwnerB,
+                    show view.allLive s2.view p_Seg = s2.view.live p_Seg (.glob view.g) from rfl,
+                    hb_live2, hary2_b]
                   omega
                 have hlaw3 := Store.law (G := CSig) s2 op_allocHdr [.h p_Seg (some b)] hpre3
                 cases hr3 : Store.run (G := CSig) s2 op_allocHdr [.h p_Seg (some b)] with
@@ -428,7 +452,7 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                     have hrunOp3 : VLang.runOp (G := CSig) s2 op_allocHdr [.h p_Seg (some b)] =
                         .ok (s3, some (.int 0)) :=
                       runOp_ok rfl hpre3 (hres3 ▸ hr3) rfl
-                    have hb_live3 : b ∈ s3.view.live p_Seg := by rw [hs3_eq]; simpa using hb_live2
+                    have hb_live3 : b ∈ s3.view.live p_Seg (.glob view.g) := by rw [hs3_eq]; simpa using hb_live2
                     have hary3_b : s3.view.ary ctx_Seg_hdr (.row b) =
                         [Amcc.Gen.Tary.zrow ctx_Seg_hdr view.structs] := by
                       rw [hs3_eq]; simp [VSch.tupd]
@@ -438,7 +462,9 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                       have hleaf : hasTaryLeafB view ctx_Seg_hdr "epoch" = true := by decide
                       simp [Store.pre, GStore.pre, op_setEpoch, getAry_epoch, aryOk_hdr,
                         taryOwn_hdr, taryCtx_hdr, toGVal, parseOwnArg, parseNatVal, GVal.toFVal,
-                        arySetField_pre, ownObj, isOwnerB, hb_live3, hary3_b, hleaf, fitsFTB, hepoch]
+                        arySetField_pre, ownObj, isOwnerB,
+                        show view.allLive s3.view p_Seg = s3.view.live p_Seg (.glob view.g) from rfl,
+                        hb_live3, hary3_b, hleaf, fitsFTB, hepoch]
                     have hlaw4 := Store.law (G := CSig) s3 op_setEpoch
                       [.h p_Seg (some b), .int 0, .int epoch] hpre4
                     cases hr4 : Store.run (G := CSig) s3 op_setEpoch
@@ -462,7 +488,7 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                       have hrunOp4 : VLang.runOp (G := CSig) s3 op_setEpoch
                           [.h p_Seg (some b), .int 0, .int epoch] = .ok (s4, none) :=
                         runOp_ok rfl hpre4 (hres4 ▸ hr4) trivial
-                      have hb_live4 : b ∈ s4.view.live p_Seg := by rw [hs4_eq]; simpa using hb_live3
+                      have hb_live4 : b ∈ s4.view.live p_Seg (.glob view.g) := by rw [hs4_eq]; simpa using hb_live3
                       have hary4_b : s4.view.ary ctx_Seg_hdr (.row b) =
                           [Amcc.Gen.Tary.setLeaf ctx_Seg_hdr view.structs
                             (Amcc.Gen.Tary.zrow ctx_Seg_hdr view.structs) "epoch" (.u64 (UInt64.ofNat epoch))] := by
@@ -473,7 +499,9 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                         have hleaf : hasTaryLeafB view ctx_Seg_hdr "stream_id" = true := by decide
                         simp [Store.pre, GStore.pre, op_setStreamId, getAry_stream, aryOk_hdr,
                           taryOwn_hdr, taryCtx_hdr, toGVal, parseOwnArg, parseNatVal, GVal.toFVal,
-                          arySetField_pre, ownObj, isOwnerB, hb_live4, hary4_b, hleaf, fitsFTB, hstream]
+                          arySetField_pre, ownObj, isOwnerB,
+                          show view.allLive s4.view p_Seg = s4.view.live p_Seg (.glob view.g) from rfl,
+                          hb_live4, hary4_b, hleaf, fitsFTB, hstream]
                       have hlaw5 := Store.law (G := CSig) s4 op_setStreamId
                         [.h p_Seg (some b), .int 0, .int stream_id] hpre5
                       cases hr5 : Store.run (G := CSig) s4 op_setStreamId
@@ -497,7 +525,7 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                         have hrunOp5 : VLang.runOp (G := CSig) s4 op_setStreamId
                             [.h p_Seg (some b), .int 0, .int stream_id] = .ok (s5, none) :=
                           runOp_ok rfl hpre5 (hres5 ▸ hr5) trivial
-                        have hb_live5 : b ∈ s5.view.live p_Seg := by rw [hs5_eq]; simpa using hb_live4
+                        have hb_live5 : b ∈ s5.view.live p_Seg (.glob view.g) := by rw [hs5_eq]; simpa using hb_live4
                         have hary5_b : s5.view.ary ctx_Seg_hdr (.row b) =
                             [Amcc.Gen.Tary.setLeaf ctx_Seg_hdr view.structs
                               (Amcc.Gen.Tary.setLeaf ctx_Seg_hdr view.structs
@@ -510,7 +538,9 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                           have hleaf : hasTaryLeafB view ctx_Seg_hdr "payload_len" = true := by decide
                           simp [Store.pre, GStore.pre, op_setPayLen, getAry_pay, aryOk_hdr,
                             taryOwn_hdr, taryCtx_hdr, toGVal, parseOwnArg, parseNatVal, GVal.toFVal,
-                            arySetField_pre, ownObj, isOwnerB, hb_live5, hary5_b, hleaf, fitsFTB, hpay]
+                            arySetField_pre, ownObj, isOwnerB,
+                            show view.allLive s5.view p_Seg = s5.view.live p_Seg (.glob view.g) from rfl,
+                            hb_live5, hary5_b, hleaf, fitsFTB, hpay]
                         have hlaw6 := Store.law (G := CSig) s5 op_setPayLen
                           [.h p_Seg (some b), .int 0, .int payload_len] hpre6
                         cases hr6 : Store.run (G := CSig) s5 op_setPayLen
@@ -537,7 +567,7 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                           have hs6_live : s6.view.live = s1.view.live := by
                             rw [hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq]; simp
                           have hs6_ix : s6.view.ix = s.view.ix := by
-                            rw [hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; simp [VSch.alloc]
+                            rw [hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; simp [VSch.allocAt]
                           have hs6_val : s6.view.val = s1.view.val := by
                             rw [hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq]; simp
                           have hb_not_ix6 : ∀ k o, b ∉ s6.view.ix k o := by
@@ -559,10 +589,11 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                             have hkw : keyWriteScalarB view .u64 "base" = true := by decide
                             have hwk : writeKeyOkB view s6.view "base" b = true :=
                               writeKeyOkB_of_not_in_any hb_not_ix6
-                            have hbl : b ∈ s6.view.live p_Seg := by rw [hs6_live]; exact hb_live1
+                            have hbl : b ∈ s6.view.live p_Seg (.glob view.g) := by rw [hs6_live]; exact hb_live1
                             simp [Store.pre, GStore.pre, op_setBase, getField_base, toGVal,
-                              parseTgtArg, GVal.toFVal, fieldSet_pre, hhf, tgtLiveB, hbl, fitsFTB,
-                              hbase, hkw, hwk]
+                              parseTgtArg, GVal.toFVal, fieldSet_pre, hhf, tgtLiveB,
+                              show view.allLive s6.view p_Seg = s6.view.live p_Seg (.glob view.g) from rfl,
+                              hbl, fitsFTB, hbase, hkw, hwk]
                           have hlaw7 := Store.law (G := CSig) s6 op_setBase
                             [.h p_Seg (some b), .int base] hpre7
                           cases hr7 : Store.run (G := CSig) s6 op_setBase
@@ -593,8 +624,8 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                                 [.h p_Replica (some r), .h p_Seg (some b)] = true := by
                               have hfit : fitB view s7.view i_Replica_tr_seg (.row r) b = true :=
                                 fitB_triv_eq_true view s7.view i_Replica_tr_seg (.row r) b rfl rfl
-                              have hrl : r ∈ s7.view.live p_Replica := by rw [hs7_live]; exact hr_live1
-                              have hbl : b ∈ s7.view.live p_Seg := by rw [hs7_live]; exact hb_live1
+                              have hrl : r ∈ s7.view.live p_Replica (.glob view.g) := by rw [hs7_live]; exact hr_live1
+                              have hbl : b ∈ s7.view.live p_Seg (.glob view.g) := by rw [hs7_live]; exact hb_live1
                               have hni : notInIxB view s7.view i_Replica_tr_seg b = true :=
                                 notInIxB_of_forall (fun o => by
                                   rw [hs7_ix]
@@ -602,7 +633,10 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                               have hnoGrow : (view.ix i_Replica_tr_seg).noGrow = true := by decide
                               simp [Store.pre, GStore.pre, op_insSeg, ixMeta_tr_seg, own_tr_seg,
                                 elem_tr_seg, toGVal, parseOwnArg, parseHandleVal, ixInsert_pre,
-                                ownObj, isOwnerB, hrl, hbl, hni, okBoundB, hnoGrow, hs7_ix,
+                                ownObj, isOwnerB,
+                                show view.allLive s7.view p_Replica = s7.view.live p_Replica (.glob view.g) from rfl,
+                                show view.allLive s7.view p_Seg = s7.view.live p_Seg (.glob view.g) from rfl,
+                                hrl, hbl, hni, okBoundB, hnoGrow, hs7_ix,
                                 hroom, hfit]
                             have hlaw8 := Store.law (G := CSig) s7 op_insSeg
                               [.h p_Replica (some r), .h p_Seg (some b)] hpre8
@@ -679,7 +713,8 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                                 exact Amcc.Gen.Rbtree.Side.mem_insertBy.mpr (Or.inl rfl)
                               · -- Frame: other pools
                                 intro t' ht'
-                                rw [hs8_eq, State.setIx_live, hs7_live, hs1_eq]; simp [VSch.alloc, ht']
+                                funext o
+                                rw [hs8_eq, State.setIx_live, hs7_live, hs1_eq]; simp [VSch.allocAt, ht']
                               · -- Frame: other tree owners/indexes
                                 intro k o hko
                                 rw [hs8_eq]; simp only [State.setIx, State.setIxC]
@@ -705,18 +740,20 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
 releasing `Seg.hdr` via `aryRelease` establishes `ownedTarysUnallocB`, enabling `poolDelete p_Seg`
 even on a segment whose `Seg.hdr` `Tary` block was allocated. -/
 theorem release_and_delete_seg_spec (s : WfState view) (b : Nat)
-    (hb : b ∈ s.view.live p_Seg)
+    (hb : b ∈ s.view.live p_Seg (.glob view.g))
     (hout : ∀ k o, b ∉ s.view.ix k o) :
     ∃ v s',
       VLang.runEntry clientProg 20 "release_and_delete_seg" [.h p_Seg (some b)] s = .ok (v, s') ∧
       ReleaseAndDeleteSegPost s.view b v s'.view := by
   have hInv0 : DbInv view s.view := amccStore_dbInv view storeCfg s
-  have hnodupSeg : (s.view.live p_Seg).Nodup := DbInv.live_nodup view hInv0 p_Seg
+  have hnodupSeg : (s.view.live p_Seg (.glob view.g)).Nodup :=
+    DbInv.live_nodup view hInv0 p_Seg (.glob view.g)
   -- Step 1: aryRelease a_Seg_hdr (seg)
   have hpre1 : Store.pre (G := CSig) (S := WfState view) s.view op_relHdr
       [.h p_Seg (some b)] = true := by
     simp [Store.pre, GStore.pre, op_relHdr, aryOk_hdr, taryOwn_hdr, toGVal,
-      parseOwnArg, aryRelease_pre, ownObj, isOwnerB, hb]
+      parseOwnArg, aryRelease_pre, ownObj, isOwnerB,
+      show view.allLive s.view p_Seg = s.view.live p_Seg (.glob view.g) from rfl, hb]
   have hlaw1 := Store.law (G := CSig) s op_relHdr [.h p_Seg (some b)] hpre1
   cases hr1 : Store.run (G := CSig) s op_relHdr [.h p_Seg (some b)] with
   | mk s1 res1 =>
@@ -731,7 +768,7 @@ theorem release_and_delete_seg_spec (s : WfState view) (b : Nat)
     simp only [taryCtx_hdr] at hs1_eq
     have hrunOp1 : VLang.runOp (G := CSig) s op_relHdr [.h p_Seg (some b)] = .ok (s1, none) :=
       runOp_ok rfl hpre1 (hres1 ▸ hr1) trivial
-    have hb_live1 : b ∈ s1.view.live p_Seg := by rw [hs1_eq]; exact hb
+    have hb_live1 : b ∈ s1.view.live p_Seg (.glob view.g) := by rw [hs1_eq]; exact hb
     have habl1 : s1.view.ablk ctx_Seg_hdr (.row b) = none := by rw [hs1_eq]; simp [VSch.tupd]
     have hb_not_ix1 : ∀ k o, b ∉ s1.view.ix k o := by rw [hs1_eq]; exact hout
     -- Step 2: poolDelete p_Seg (seg)
@@ -740,20 +777,27 @@ theorem release_and_delete_seg_spec (s : WfState view) (b : Nat)
       have hni := notInAnyIxB_of_forall hb_not_ix1
       have hoi := ownedIxsEmptyB_seg s1.view b
       have hot := ownedTarysUnallocB_seg habl1
-      simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal, parseHandleVal,
-        poolDelete_pre, hb_live1, hni, hoi, hot]
+      have hop := ownedPoolsEmptyB_seg s1.view b
+      simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal,
+        show view.poolOwn p_Seg = .root from rfl, parseOwnArg, parseHandleVal,
+        poolDelete_pre, ownObj, isOwnerB, hb_live1, hni, hoi, hot, hop]
     have hlaw2 := Store.law (G := CSig) s1 op_delSeg [.h p_Seg (some b)] hpre2
     cases hr2 : Store.run (G := CSig) s1 op_delSeg [.h p_Seg (some b)] with
     | mk s2 res2 =>
       rw [hr2] at hlaw2; dsimp only [Store.view, amccStore] at hlaw2
-      obtain ⟨hres2_none, v2, mb2, hv2, hmb2, hspec2⟩ := hlaw2
+      obtain ⟨hres2_none, oa2, v2, mb2, hoa2, hmb2, hspec2⟩ := hlaw2
       have hres2 : res2 = none := by cases res2 <;> simp at hres2_none ⊢
-      simp only [List.map_cons, List.map_nil, toGVal, List.cons.injEq, and_true] at hv2
-      subst hv2
+      simp only [List.map_cons, List.map_nil, toGVal,
+        show view.poolOwn p_Seg = .root from rfl, parseOwnArg,
+        Option.some.injEq, Prod.mk.injEq, List.cons.injEq, and_true] at hoa2
+      obtain ⟨rfl, rfl⟩ := hoa2
       simp only [parseHandleVal, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hmb2
       subst hmb2
+      obtain ⟨po2, hpo2, hspec2⟩ := hspec2
+      simp only [show view.poolOwn p_Seg = .root from rfl, ownObj, Option.some.injEq] at hpo2
+      subst hpo2
       have hs2_eq : s2.view = view.dealloc (view.tupd s.view ctx_Seg_hdr (.row b) [] none 0) p_Seg b := by
-        simpa [poolDelete_spec, hs1_eq] using hspec2
+        simpa [hs1_eq] using hspec2
       have hrunOp2 : VLang.runOp (G := CSig) s1 op_delSeg [.h p_Seg (some b)] = .ok (s2, none) :=
         runOp_ok rfl hpre2 (hres2 ▸ hr2) trivial
       refine ⟨.bool true, s2, ?_, rfl, hs2_eq, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -761,17 +805,17 @@ theorem release_and_delete_seg_spec (s : WfState view) (b : Nat)
           reserveAppendIndexFn, VLang.bindParams, Val.ty, Ty.default, VLang.Stmt.block,
           VLang.execStmt, VLang.evalExpr, VLang.lookupVar, hrunOp1, hrunOp2, VLang.bindResult,
           bind, Except.bind, Functor.map, Except.map]
-      · rw [hs2_eq]; simp only [VSch.dealloc, VSch.tupd, ↓reduceIte]
+      · rw [hs2_eq]; simp only [VSch.dealloc, VSch.deallocAt, VSch.tupd, and_self, ↓reduceIte]
         exact List.Nodup.not_mem_erase hnodupSeg
-      · rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd]
-      · rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd]
-      · intro t' ht'; rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd, ht']
+      · rw [hs2_eq]; simp [VSch.dealloc, VSch.deallocAt, VSch.tupd]
+      · rw [hs2_eq]; simp [VSch.dealloc, VSch.deallocAt, VSch.tupd]
+      · intro t' ht'; funext o; rw [hs2_eq]; simp [VSch.dealloc, VSch.deallocAt, VSch.tupd, ht']
       · rw [hs2_eq]; rfl
       · rw [hs2_eq]; rfl
       · intro c o hco
         have hne : ¬ (c = ctx_Seg_hdr ∧ o = .row b) := by
           rintro ⟨rfl, rfl⟩; rcases hco with h | h <;> exact h rfl
-        rw [hs2_eq]; simp [VSch.dealloc, VSch.tupd, hne]
+        rw [hs2_eq]; simp [VSch.dealloc, VSch.deallocAt, VSch.tupd, hne]
 
 /-! ## 4. Compilation, `Iface.liftExt`, `C17Ok`, `FastCheck` (`normPrint`), and ISO C17 Transfer -/
 
@@ -865,7 +909,7 @@ theorem reserve_append_index_c17
     (instV : CSubset.Value) (s : WfState view) (m : CSubset.Mem)
     (r base epoch stream_id payload_len : Nat)
     (hA : GAbs view m s.1)
-    (hr : r ∈ s.view.live p_Replica)
+    (hr : r ∈ s.view.live p_Replica (.glob view.g))
     (hroom : (s.view.ix i_Replica_tr_seg (.row r)).length + 3 < 2 ^ 29)
     (hbase : base < 2 ^ 64) (hepoch : epoch < 2 ^ 64)
     (hstream : stream_id < 2 ^ 64) (hpay : payload_len < 2 ^ 32)
@@ -924,7 +968,7 @@ from `seg_pool`. -/
 theorem release_and_delete_seg_c17
     (instV : CSubset.Value) (s : WfState view) (m : CSubset.Mem) (b : Nat)
     (hA : GAbs view m s.1)
-    (hb : b ∈ s.view.live p_Seg)
+    (hb : b ∈ s.view.live p_Seg (.glob view.g))
     (hout : ∀ k o, b ∉ s.view.ix k o)
     {ht : HeapTypes} {cm : CMem} {cargs : List CSem.Val}
     (hht : HostTyped linkedProg m.host)

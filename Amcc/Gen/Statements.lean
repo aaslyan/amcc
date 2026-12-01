@@ -2000,12 +2000,46 @@ def vixTerm (d : Dmmeta.Db) (ix : Indexed) : String :=
     s!"thashV th_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"llistV ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
 
+/-- Discover all `Tpool` fields reachable from the root in topological order
+(root pools first, then pools owned by rows or inline-array elements of
+already-discovered pools). Returns `(pool, ownExpr)` pairs where every parent
+pool index is strictly smaller than the child pool index (`VSch.PoolOrd`). -/
+private def discoverPools (d : Dmmeta.Db) (ixs : List Indexed) : List (Indexed × String) := Id.run do
+  let allPools := ixs.filter (fun ix => ix.field.reftype == .Tpool)
+  let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
+  let mut found : List (Indexed × String) := []
+  for q in allPools do
+    if q.ctx.glob.isSome then
+      found := found ++ [(q, ".root")]
+  let mut progress := true
+  while progress do
+    progress := false
+    for q in allPools do
+      if !found.any (fun (r, _) => r.ctx == q.ctx) then
+        let poolIdx (e : CSubset.Ident) : Option Nat :=
+          (found.zipIdx.find? (fun ((r, _), _) => r.ctx.elem == e)).map (·.2)
+        let own? : Option String :=
+          match poolIdx q.ctx.owner with
+          | some i => some s!".rows ⟨{i}, by decide⟩"
+          | none => inlaries.findSome? fun j =>
+              if j.ctx.elem == q.ctx.owner then
+                match poolIdx j.ctx.owner, inlaryBound d j with
+                | some i, some n => some s!".inl ⟨{i}, by decide⟩ {j.ctx.fld.quote} {n}"
+                | _, _ => none
+              else none
+        if let some ow := own? then
+          found := found ++ [(q, ow)]
+          progress := true
+  return found
+
 /-- **The schema's view file**: its `VSch`, the names check, and the pools and indexes by name. -/
 def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String := Id.run do
   let M := (String.singleton (stem.get 0).toUpper) ++ stem.drop 1
   let root := (d.root.bind (fun r => d.find? r))
   let g := match d.root with | some r => rootGlobal r | none => ""
-  let pools := ixs.filter (fun ix => ix.field.reftype == .Tpool && ix.ctx.glob.isSome)
+  let poolPairs := discoverPools d ixs
+  let pools := poolPairs.map (·.1)
+  let hasNonRootPool := poolPairs.any (fun (_, ow) => ow != ".root")
   let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
   let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
   let ownOf (ix : Indexed) : Option String :=
@@ -2053,11 +2087,15 @@ open CSubset Amcc.Gen Amcc.View
 "
   out := out ++ finEqs "vixc" s!"Fin {ni} → FieldCtx" (vixs.map (fun ix => s!"ctx_{tag ix}"))
   out := out ++ "\n" ++ finEqs "vixv" s!"(k : Fin {ni}) → VIx program (vixc k)" (vixs.map (vixTerm d))
+  let poolOwnLine :=
+    if hasNonRootPool then
+      s!"\n  poolOwn := {finFun (poolPairs.map (fun (_, ow) => s!"({ow} : Own {np})")) s!"(.root : Own {np})"}"
+    else ""
   out := out ++ s!"
 def view : VSch program where
   g := {g.quote}
   np := {np}
-  pool := {finFun (pools.map (fun q => s!"ctx_{tag q}")) (match pools.getLast? with | some q => s!"ctx_{tag q}" | none => "default")}
+  pool := {finFun (pools.map (fun q => s!"ctx_{tag q}")) (match pools.getLast? with | some q => s!"ctx_{tag q}" | none => "default")}{poolOwnLine}
   structs := structs
   ni := {ni}
   ixc := vixc
@@ -2108,7 +2146,8 @@ def storeFile (stem pre : String) (d : Dmmeta.Db) (p : Program) (ixs : List Inde
   let M := modName stem
   let root := d.root.bind (fun r => d.find? r)
   let g := match d.root with | some r => rootGlobal r | none => ""
-  let pools := ixs.filter (fun ix => ix.field.reftype == .Tpool && ix.ctx.glob.isSome)
+  let poolPairs := discoverPools d ixs
+  let pools := poolPairs.map (·.1)
   let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
   let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
   let ownOf (ix : Indexed) : Option String :=
@@ -2417,7 +2456,8 @@ records (`<Row>Row`), typed field get/set lenses, pure index operations
 the typed getters, and one named `callAt` spec per generated C function. -/
 def modelFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String := Id.run do
   let M := modName stem
-  let pools := ixs.filter (fun ix => ix.field.reftype == .Tpool && ix.ctx.glob.isSome)
+  let poolPairs := discoverPools d ixs
+  let pools := poolPairs.map (·.1)
   let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
   let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
   let ownOf (ix : Indexed) : Option String :=
@@ -2531,14 +2571,15 @@ def set{e}_{fn} (s : Db) (b : {e}Id) (x : {tyStr}) : Db :=
   simp only [get{e2}, set{e1}_{fn}, State.setVal_row_ne _ h]
 
 "
-  for q in pools do
-    let pt := tag q
-    let e := q.ctx.elem
-    out := out ++ s!"/-- `{pt}_Alloc`: allocate row `b` from the free list of `p_{e}`. -/
+  for (q, ow) in poolPairs do
+    if ow == ".root" then
+      let pt := tag q
+      let e := q.ctx.elem
+      out := out ++ s!"/-- `{pt}_Alloc`: allocate row `b` from the free list of `p_{e}`. -/
 theorem {pt}_Alloc_spec \{m : Mem} \{s : Db} (hA : view.Abs m s)
-    \{b : {e}Id} \{rest : List {e}Id} (hf : s.free p_{e} = b :: rest) (d : Nat) :
+    \{b : {e}Id} \{rest : List {e}Id} (hf : s.free p_{e} (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m \"{pt}_Alloc\" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_{e} b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_{e} b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_{e}) hf {pt}_lk_AllocMaybe {pt}_lk_Alloc {pt}_zok d
 
 "
@@ -2551,7 +2592,7 @@ theorem {pt}_Alloc_spec \{m : Mem} \{s : Db} (hA : view.Abs m s)
       | some _ =>
         let ownId := s!"{ix.ctx.owner}Id"
         some (s!" (ob : {ownId})", " ob", "(.row ob)",
-          s!" \{ob : {ownId}} (ho : ob ∈ s.live p_{ix.ctx.owner})",
+          s!" \{ob : {ownId}} (ho : ob ∈ view.allLive s p_{ix.ctx.owner})",
           s!"(⟨ob, ho, rfl⟩ : view.Owner s i_{t} (.row ob))",
           "[.ptr (rowP ob)]", "rows")
       | none => inlaries.findSome? (fun j =>
@@ -2561,7 +2602,7 @@ theorem {pt}_Alloc_spec \{m : Mem} \{s : Db} (hA : view.Abs m s)
               let ownId := s!"{j.ctx.owner}Id"
               some (s!" (ob : {ownId}) (idx : UInt32)", " ob idx",
                 s!"(.inl (.blk ob) {j.ctx.fld.quote} idx.toNat)",
-                s!" \{ob : {ownId}} \{idx : UInt32} (ho : ob ∈ s.live p_{j.ctx.owner}) (hidx : idx.toNat < {n})",
+                s!" \{ob : {ownId}} \{idx : UInt32} (ho : ob ∈ view.allLive s p_{j.ctx.owner}) (hidx : idx.toNat < {n})",
                 s!"(⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_{t} (.inl (.blk ob) {j.ctx.fld.quote} idx.toNat))",
                 s!"[.ptr (Obj.inl (.blk ob) {j.ctx.fld.quote} idx.toNat).path]", "inl")
             | _, _ => none
@@ -2672,7 +2713,7 @@ theorem {t}_Next_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
 
 /-- `{t}_Insert`: append row `b` to `{ix.ownerName}.{ix.field.name}`. -/
 theorem {t}_Insert_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
-    \{b : {elemId}} (hb : b ∈ s.live p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
+    \{b : {elemId}} (hb : b ∈ view.allLive s p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
     (hlen : (ix_{t} s{ownArgs}).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m \"{t}_Insert\" {callArgsWith ".ptr (rowP b)"} = .ok (m', none) ∧
       view.Abs m' (ins_{t} s{ownArgs} b) :=
@@ -2755,7 +2796,7 @@ theorem {t}_Find_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
 
 /-- `{t}_Insert`: ordered insert of row `b` into `{ix.ownerName}.{ix.field.name}`. -/
 theorem {t}_Insert_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
-    \{b : {elemId}} (hb : b ∈ s.live p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
+    \{b : {elemId}} (hb : b ∈ view.allLive s p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
     (hlen : (ix_{t} s{ownArgs}).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m \"{t}_Insert\" {callArgsWith ".ptr (rowP b)"} = .ok (m', none) ∧
       view.Abs m' (ins_{t} s{ownArgs} b) :=
@@ -2785,7 +2826,7 @@ theorem {t}_Next_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
 
 /-- `{t}_Insert`: ordered insert of row `b` into `{ix.ownerName}.{ix.field.name}`. -/
 theorem {t}_Insert_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
-    \{b : {elemId}} (hb : b ∈ s.live p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
+    \{b : {elemId}} (hb : b ∈ view.allLive s p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
     (hlen : (ix_{t} s{ownArgs}).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m \"{t}_Insert\" {callArgsWith ".ptr (rowP b)"} = .ok (m', none) ∧
       view.Abs m' (ins_{t} s{ownArgs} b) :=
@@ -2853,7 +2894,7 @@ theorem {t}_Find_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
 
 /-- `{t}_InsertMaybe`: insert row `b` with a fresh key into reserved `{ix.ownerName}.{ix.field.name}`. -/
 theorem {t}_InsertMaybe_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
-    \{b : {elemId}} (hb : b ∈ s.live p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
+    \{b : {elemId}} (hb : b ∈ view.allLive s p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
     (huniq : ∀ r ∈ ix_{t} s{ownArgs}, (get{elem} s r).{kf} ≠ (get{elem} s b).{kf})
     (hlen : (ix_{t} s{ownArgs}).length + 3 < 2 ^ 29)
     (hroom : (ix_{t} s{ownArgs}).length + 1 ≤ s.cap i_{t} {ownObj}) (d : Nat) :
@@ -2874,7 +2915,7 @@ theorem {t}_Remove_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
       else if ix.field.reftype == .Bheap then
         out := out ++ s!"/-- `{t}_Insert`: insert row `b` into reserved `{ix.ownerName}.{ix.field.name}`. -/
 theorem {t}_Insert_spec \{m : Mem} \{s : Db} (hA : view.Abs m s){ownHyps}
-    \{b : {elemId}} (hb : b ∈ s.live p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
+    \{b : {elemId}} (hb : b ∈ view.allLive s p_{elem}) (hout : ∀ o', b ∉ s.ix i_{t} o')
     (hlen : (ix_{t} s{ownArgs}).length + 3 < 2 ^ 29)
     (hroom : (ix_{t} s{ownArgs}).length + 1 ≤ s.cap i_{t} {ownObj}) (d : Nat) :
     ∃ m', callAt program (d + 1) m \"{t}_Insert\" {callArgsWith ".ptr (rowP b)"} = .ok (m', none) ∧

@@ -232,6 +232,410 @@ private theorem u32_toUInt64_eq_ofNat (x : UInt32) :
   rw [UInt32.toBitVec_toUInt64, BitVec.toNat_setWidth]
   rfl
 
+/-! ## 2B. Shared owner-argument plumbing (`OwnArg`) -/
+
+/-- Runtime owner argument matching `w : Own np`:
+* `.root`      ↦ `.root` (0 runtime args)
+* `.rows t`    ↦ `.row mb` (1 runtime arg: row handle)
+* `.inl t f n` ↦ `.inl mb j` (2 runtime args: row handle and inline index `j`) -/
+inductive OwnArg where
+  | root
+  | row (mb : Option Nat)
+  | inl (mb : Option Nat) (j : Nat)
+  deriving DecidableEq
+
+section OwnPlumbing
+
+variable {p : Program} (V : VSch p)
+
+/-- Resolve an owner argument to its `Obj` (checking `j < n` and `j < 2^32` for `.inl`). -/
+def ownObj : Own V.np → OwnArg → Option Obj
+  | .root,      .root         => some (.glob V.g)
+  | .rows _,    .row (some b) => some (.row b)
+  | .inl _ f n, .inl (some b) j =>
+    if j < n ∧ j < 2 ^ 32 then some (.inl (.blk b) f j) else none
+  | _,          _             => none
+
+/-- C-subset parameters after `_inst` for an owner of kind `w`. -/
+def ownParams : Own V.np → List (Ident × ValTy)
+  | .root       => []
+  | .rows t     => [("own", .ptr (.strct (V.pool t).elem))]
+  | .inl t _ _  => [("own", .ptr (.strct (V.pool t).elem)), ("oidx", .scalar .u64)]
+
+/-- Local variables needed by shims to narrow an `.inl` index `oidx : u64` to `_oi : u32`. -/
+def ownLocals : Own V.np → List LocalDef
+  | .inl _ _ _ => [{ name := "_oi", ty := .scalar .u32, init := .cast .u32 (rv "oidx") }]
+  | _          => []
+
+/-- Runtime ABI values after `instV` for an owner of kind `w`. -/
+def ownArgVals : Own V.np → OwnArg → List Value
+  | .root,      .root     => []
+  | .rows _,    .row mb   => [encR mb]
+  | .inl _ _ _, .inl mb j => [encR mb, .u64 (UInt64.ofNat j)]
+  | _,          _         => []
+
+/-- Argument expressions passed to AMCC's generated `<Owner>_<fld>_*` function. -/
+def ownCallExprs : Own V.np → List Expr
+  | .root      => []
+  | .rows _    => [rv "own"]
+  | .inl _ f _ => [.addr (.idx (.fld (.deref "own") f) (.var "_oi"))]
+
+/-- Static check that `c.glob` agrees with owner kind `w` (`some V.g` for `.root`, `none` otherwise). -/
+def ownGlobOk (c : FieldCtx) : Own V.np → Bool
+  | .root      => c.glob == some V.g
+  | .rows _    => c.glob.isNone
+  | .inl _ _ _ => c.glob.isNone
+
+theorem ownGlobOk_ownerAt {c : FieldCtx} {w : Own V.np} {oa : OwnArg} {o : Obj}
+    (hg : ownGlobOk V c w = true) (ho : ownObj V w oa = some o) :
+    OwnerAt c o.path := by
+  unfold OwnerAt
+  cases w with
+  | root =>
+    cases oa <;> simp [ownObj] at ho
+    subst ho
+    simp only [ownGlobOk, beq_iff_eq] at hg
+    rw [hg]; rfl
+  | rows t =>
+    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
+    rw [hg]; trivial
+  | inl t f n =>
+    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
+    rw [hg]; trivial
+
+theorem ownGlobOk_argsV {c : FieldCtx} {w : Own V.np} {o : Obj}
+    (hg : ownGlobOk V c w = true) :
+    argsV c o.path = match w with | .root => [] | _ => [.ptr o.path] := by
+  unfold argsV
+  cases w with
+  | root =>
+    simp only [ownGlobOk, beq_iff_eq] at hg
+    rw [hg]
+  | rows t =>
+    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
+    rw [hg]
+  | inl t f n =>
+    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
+    rw [hg]
+
+theorem ownGlobOk_pool (hZ : V.ZeroOk) (t : Fin V.np) :
+    ownGlobOk V (V.pool t) (V.poolOwn t) = true := by
+  have hg := hZ.poolGlob t
+  cases hw : V.poolOwn t <;> rw [hw] at hg <;> simp [ownGlobOk, hg]
+
+theorem u32_ofNat_eq_toUInt32_u64 (j : Nat) :
+    (UInt64.ofNat j).toUInt32 = UInt32.ofNat j := by
+  apply UInt32.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  rw [UInt64.toBitVec_toUInt32, BitVec.toNat_setWidth]
+  change (j % 2 ^ 64) % 2 ^ 32 = j % 2 ^ 32
+  exact Nat.mod_mod_of_dvd j (by decide)
+
+theorem u32_toNat_ofNat_lt {j : Nat} (hj : j < 2 ^ 32) :
+    (UInt32.ofNat j).toNat = j := by
+  change j % 2 ^ 32 = j
+  exact Nat.mod_eq_of_lt hj
+
+theorem u32_toUInt64_ofNat (x : UInt32) :
+    x.toUInt64 = UInt64.ofNat x.toNat := by
+  apply UInt64.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  rw [UInt32.toBitVec_toUInt64, BitVec.toNat_setWidth]
+  rfl
+
+theorem u8_toUInt64_ofNat (x : UInt8) :
+    x.toUInt64 = UInt64.ofNat x.toNat := by
+  apply UInt64.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  rw [UInt8.toBitVec_toUInt64, BitVec.toNat_setWidth]
+  rfl
+
+theorem u8_ofNat_eq_toUInt8_u64 (n : Nat) :
+    (UInt64.ofNat n).toUInt8 = UInt8.ofNat n := by
+  apply UInt8.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  rw [UInt64.toBitVec_toUInt8, BitVec.toNat_setWidth]
+  change (n % 2 ^ 64) % 2 ^ 8 = n % 2 ^ 8
+  exact Nat.mod_mod_of_dvd n (by decide)
+
+/-- Helper: if some field of `.inl (.blk b) f j` is readable in `m`, then
+`.addr (.idx (.fld (.deref "own") f) (.var "_oi"))` evaluates to `.ptr ⟨.blk b, [.fld f, .idx j]⟩`. -/
+theorem eval_inl_addr {m : Mem} {loc : Env} {b j : Nat} {f g : Ident}
+    (hown : loc.get? "own" = some (.ptr (rowP b)))
+    (hoi : loc.get? "_oi" = some (.u32 (UInt32.ofNat j)))
+    (hj : j < 2 ^ 32)
+    (hrd : (rdP m (Obj.inl (.blk b) f j).path g).isSome = true) :
+    evalExpr (m.toStore loc) (.addr (.idx (.fld (.deref "own") f) (.var "_oi"))) =
+      .ok (.ptr (Obj.inl (.blk b) f j).path) := by
+  have hmem : ((m.toStore []).readPath ⟨.blk b, [.fld f, .idx j, .fld g]⟩).isSome = true := by
+    simpa [rdP, readMem, fldPath, Obj.path] using hrd
+  simp only [Store.readPath, Store.rootVal, Mem.toStore] at hmem
+  cases hhp : m.hp.get? b with
+  | none => simp [hhp] at hmem
+  | some rv =>
+    simp only [hhp] at hmem
+    simp only [Value.getPath] at hmem
+    cases hf1 : rv.getStep (.fld f) with
+    | none => simp [hf1] at hmem
+    | some rv1 =>
+      simp only [hf1] at hmem
+      cases rv1 with
+      | arr vs =>
+        simp only [Value.getStep] at hmem
+        split at hmem
+        · rename_i hlt
+          have hjlt : j < vs.length := (List.getElem?_eq_some_iff.mp hlt).1
+          have hjN : (UInt32.ofNat j).toNat = j := u32_toNat_ofNat_lt hj
+          have hresDeref : resolve (m.toStore loc) (.deref "own") = .ok (.glb (rowP b)) := by
+            simp [resolve, Store.getLocal, Mem.toStore, hown, rowP, Store.rootVal, hhp]
+          have hreadF : (m.toStore loc).readPath ⟨.blk b, [.fld f]⟩ = some (.arr vs) := by
+            simp [Store.readPath, Store.rootVal, Mem.toStore, hhp, Value.getPath, hf1]
+          have hresFld : resolve (m.toStore loc) (.fld (.deref "own") f) =
+              .ok (.glb ⟨.blk b, [.fld f]⟩) := by
+            unfold resolve
+            rw [hresDeref]
+            simp [rowP, hreadF, bind, Except.bind]
+          have hevIdx : evalIndex (m.toStore loc) (.var "_oi") = .ok j := by
+            simp [evalIndex, Store.getLocal, Mem.toStore, hoi, hjN]
+          simp only [evalExpr, Obj.path]
+          have hresIdx : resolve (m.toStore loc) (.idx (.fld (.deref "own") f) (.var "_oi")) =
+              .ok (.glb ⟨.blk b, [.fld f, .idx j]⟩) := by
+            unfold resolve
+            rw [hevIdx, hresFld]
+            simp [hreadF, hjlt, bind, Except.bind]
+          rw [hresIdx]
+          rfl
+        · simp at hmem
+      | u8 _ | u32 _ | u64 _ | bool _ | null | ptr _ | strct _ | span _ _ _ =>
+        simp [Value.getStep] at hmem
+
+/-- Owner parameter bindings produced for any `w` and valid `oa`. -/
+def ownEnv (w : Own V.np) (oa : OwnArg) : Env :=
+  match w, oa with
+  | .root,      .root     => []
+  | .rows _,    .row mb   => [("own", encR mb)]
+  | .inl _ _ _, .inl mb j => [("own", encR mb), ("oidx", .u64 (UInt64.ofNat j))]
+  | _,          _         => []
+
+/-- Owner local bindings produced by `ownLocals` for any `w` and `oa`. -/
+def ownLocEnv (w : Own V.np) (oa : OwnArg) : Env :=
+  match w, oa with
+  | .inl _ _ _, .inl _ j => [("_oi", .u32 (UInt32.ofNat j))]
+  | _,          _        => []
+
+theorem env_get?_append_left {e1 e2 : Env} {x : Ident} {v : Value}
+    (h : e1.get? x = some v) : (e1 ++ e2).get? x = some v := by
+  induction e1 with
+  | nil => cases h
+  | cons p rest ih =>
+    simp only [List.cons_append, Env.get?] at h ⊢
+    by_cases heq : p.fst = x
+    · simp only [heq, if_true] at h ⊢; exact h
+    · simp only [heq, if_false] at h ⊢; exact ih h
+
+theorem env_get?_append_right {e1 e2 : Env} {x : Ident}
+    (h : e1.get? x = none) : (e1 ++ e2).get? x = e2.get? x := by
+  induction e1 with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [List.cons_append, Env.get?] at h ⊢
+    by_cases heq : p.fst = x
+    · simp only [heq, if_true] at h; cases h
+    · simp only [heq, if_false] at h ⊢; exact ih h
+
+theorem bindParams_own (instTy : Ty) (w : Own V.np) (oa : OwnArg) (o : Obj)
+    (ho : ownObj V w oa = some o) (instV : Value)
+    (extraP : List (Ident × ValTy)) (extraV : List Value) (extraE : Env)
+    (hex : bindParams extraP extraV = .ok extraE) :
+    bindParams (("_inst", .ptr instTy) :: ownParams V w ++ extraP)
+      (instV :: ownArgVals V w oa ++ extraV) =
+      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE) := by
+  cases w with
+  | root =>
+    cases oa <;> simp [ownObj] at ho
+    simp [bindParams, ownParams, ownArgVals, ownEnv, hex, bind, Except.bind]
+  | rows t =>
+    cases oa with
+    | row mb =>
+      cases mb <;> simp [ownObj] at ho
+      simp [bindParams, ownParams, ownArgVals, ownEnv, hex, bind, Except.bind]
+    | root | inl _ _ => simp [ownObj] at ho
+  | inl t f n =>
+    cases oa with
+    | inl mb j =>
+      cases mb <;> simp [ownObj] at ho
+      simp [bindParams, ownParams, ownArgVals, ownEnv, hex, bind, Except.bind]
+    | root | row _ => simp [ownObj] at ho
+
+theorem foldl_ownLocals (m : Mem) (w : Own V.np) (oa : OwnArg) (o : Obj)
+    (ho : ownObj V w oa = some o) (instV : Value) (extraE : Env) :
+    (ownLocals V w).foldlM
+      (fun acc ld => do let v ← evalExpr (m.toStore acc) ld.init; .ok (acc ++ [(ld.name, v)]))
+      (("_inst", instV) :: ownEnv V w oa ++ extraE) =
+      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa) := by
+  cases w with
+  | root =>
+    cases oa <;> simp [ownObj] at ho
+    simp [ownLocals, ownLocEnv, pure, Except.pure]
+  | rows t =>
+    cases oa <;> simp [ownObj] at ho
+    simp [ownLocals, ownLocEnv, pure, Except.pure]
+  | inl t f n =>
+    cases oa with
+    | inl mb j =>
+      cases mb with
+      | none => simp [ownObj] at ho
+      | some b =>
+        simp only [ownLocals, ownEnv, ownLocEnv, List.foldlM_cons, List.foldlM_nil]
+        let e0 : Env := ("_inst", instV) :: [("own", encR (some b)), ("oidx", .u64 (UInt64.ofNat j))] ++ extraE
+        have hget : e0.get? "oidx" = some (.u64 (UInt64.ofNat j)) := by
+          simp [e0, Env.get?]
+        have hev : evalExpr (m.toStore e0) (.cast .u32 (rv "oidx")) = .ok (.u32 (UInt32.ofNat j)) := by
+          have hv : evalExpr (m.toStore e0) (rv "oidx") = .ok (.u64 (UInt64.ofNat j)) := ev_var hget
+          change (evalExpr _ (rv "oidx") >>= evalCast .u32) = _
+          rw [hv]; simp [bind, Except.bind, evalCast]
+        change (do let v ← evalExpr (m.toStore e0) (.cast .u32 (rv "oidx")); .ok (e0 ++ [("_oi", v)])) = _
+        rw [hev]; rfl
+    | root | row _ => simp [ownObj] at ho
+
+/-- Build a shim frame with owner params/locals plus optional extra params and constant-init locals. -/
+theorem buildFrame_own_shim {m : Mem} {instTy : Ty} {w : Own V.np} {oa : OwnArg} {o : Obj}
+    (ho : ownObj V w oa = some o) (instV : Value)
+    {nm : Ident} {ret : Option ValTy} {body : Stmt}
+    {extraP : List (Ident × ValTy)} {extraV : List Value} {extraE : Env}
+    (hexP : bindParams extraP extraV = .ok extraE)
+    {extraL : List LocalDef} {extraInit : Env}
+    (hexL : extraL.foldlM
+      (fun acc ld => do let v ← evalExpr (m.toStore acc) ld.init; .ok (acc ++ [(ld.name, v)]))
+      (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa) =
+      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit)) :
+    buildFrame m
+      { name   := nm
+        params := ("_inst", .ptr instTy) :: ownParams V w ++ extraP
+        ret    := ret
+        locals := ownLocals V w ++ extraL
+        body   := body }
+      (instV :: ownArgVals V w oa ++ extraV) =
+      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit) := by
+  unfold buildFrame
+  rw [bindParams_own V instTy w oa o ho instV extraP extraV extraE hexP]
+  change (ownLocals V w ++ extraL).foldlM
+      (fun acc ld => do let v ← evalExpr (m.toStore acc) ld.init; .ok (acc ++ [(ld.name, v)]))
+      (("_inst", instV) :: ownEnv V w oa ++ extraE) = _
+  rw [List.foldlM_append, foldl_ownLocals V m w oa o ho instV extraE]
+  exact hexL
+
+/-- Evaluate `ownCallExprs V w` to `argsV c o.path` in any shim frame containing `ownEnv` + `ownLocEnv`. -/
+theorem eval_ownCallExprs_gen {c : FieldCtx} {w : Own V.np} {oa : OwnArg} {o : Obj}
+    {m : Mem} {instV : Value} {extraE extraInit : Env}
+    (hg : ownGlobOk V c w = true) (ho : ownObj V w oa = some o)
+    (hnoOi : extraE.get? "_oi" = none)
+    (hrd : ∀ t f n b j, w = .inl t f n → oa = .inl (some b) j →
+      ∃ g, (rdP m (Obj.inl (.blk b) f j).path g).isSome = true) :
+    (ownCallExprs V w).mapM
+      (evalExpr (m.toStore (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit))) =
+      .ok (argsV c o.path) := by
+  rw [ownGlobOk_argsV V hg]
+  cases w with
+  | root => rfl
+  | rows t =>
+    cases oa with
+    | row mb =>
+      cases mb with
+      | none => simp [ownObj] at ho
+      | some b =>
+        simp only [ownObj, Option.some.injEq] at ho
+        subst ho
+        let loc : Env := ("_inst", instV) :: ownEnv V (.rows t) (.row (some b)) ++ extraE ++
+            ownLocEnv V (.rows t) (.row (some b)) ++ extraInit
+        have hown : loc.get? "own" = some (.ptr (rowP b)) := by
+          simp [loc, ownEnv, Env.get?, encR]
+        exact mapM_evalExpr_cons (ev_var hown) rfl
+    | root | inl _ _ => simp [ownObj] at ho
+  | inl t f n =>
+    cases oa with
+    | inl mb j =>
+      cases mb with
+      | none => simp [ownObj] at ho
+      | some b =>
+        simp only [ownObj] at ho
+        split at ho
+        · rename_i hjn
+          simp only [Option.some.injEq] at ho
+          subst ho
+          let loc : Env := ("_inst", instV) :: ownEnv V (.inl t f n) (.inl (some b) j) ++ extraE ++
+              ownLocEnv V (.inl t f n) (.inl (some b) j) ++ extraInit
+          have hown : loc.get? "own" = some (.ptr (rowP b)) := by
+            simp [loc, ownEnv, Env.get?, encR]
+          have hoi : loc.get? "_oi" = some (.u32 (UInt32.ofNat j)) := by
+            have hpre : Env.get? (("_inst", instV) :: ownEnv V (.inl t f n) (.inl (some b) j) ++ extraE) "_oi" = none := by
+              simp only [ownEnv, List.cons_append, Env.get?]
+              simpa using hnoOi
+            show Env.get? ((("_inst", instV) :: ownEnv V (.inl t f n) (.inl (some b) j) ++ extraE) ++
+                ownLocEnv V (.inl t f n) (.inl (some b) j) ++ extraInit) "_oi" = _
+            rw [List.append_assoc, env_get?_append_right hpre]
+            simp [ownLocEnv, Env.get?]
+          obtain ⟨g, hrg⟩ := hrd t f n b j rfl rfl
+          exact mapM_evalExpr_cons (eval_inl_addr hown hoi hjn.2 hrg) rfl
+        · cases ho
+    | root | row _ => simp [ownObj] at ho
+
+theorem ownEnv_get?_ne_own_oidx {w : Own V.np} {oa : OwnArg} {x : Ident}
+    (h1 : x ≠ "own") (h2 : x ≠ "oidx") :
+    (ownEnv V w oa).get? x = none := by
+  cases w <;> cases oa <;> simp [ownEnv, Env.get?, h1.symm, h2.symm]
+
+theorem ownLocEnv_get?_ne_oi {w : Own V.np} {oa : OwnArg} {x : Ident} (h : x ≠ "_oi") :
+    (ownLocEnv V w oa).get? x = none := by
+  cases w <;> cases oa <;> simp [ownLocEnv, Env.get?, h.symm]
+
+theorem ownParams_noSpan (w : Own V.np) :
+    (ownParams V w).any (fun p => p.2 == .span) = false := by
+  cases w <;> rfl
+
+theorem ownLocals_noSpan (w : Own V.np) :
+    (ownLocals V w).any (fun l => l.ty == .span) = false := by
+  cases w <;> rfl
+
+theorem ownLocals_idxOk (w : Own V.np) :
+    (ownLocals V w).all (fun l => exprIdxOk l.init) = true := by
+  cases w <;> rfl
+
+theorem ownCallExprs_idxOk (w : Own V.np) :
+    (ownCallExprs V w).all exprIdxOk = true := by
+  cases w <;> rfl
+
+theorem ownEnv_set_last {e : Env} {x : Ident} {v0 v : Value}
+    (hno : e.get? x = none) :
+    (e ++ [(x, v0)]).set x v = e ++ [(x, v)] := by
+  induction e with
+  | nil => simp [Env.set]
+  | cons p rest ih =>
+    simp only [Env.get?] at hno
+    split at hno
+    · cases hno
+    · rename_i hne
+      simp only [List.cons_append, Env.set, hne, if_false, ih hno]
+
+private theorem pool_inl_readable {t : Fin V.np} {oa : OwnArg} {po : Obj}
+    {m : Mem} {db : View.State V.np V.ni}
+    (hA : V.Abs m db) (ho : ownObj V (V.poolOwn t) oa = some po)
+    (hok : V.OwnerK db (V.poolOwn t) po) :
+    ∀ pt f n b j, V.poolOwn t = .inl pt f n → oa = .inl (some b) j →
+      ∃ g, (rdP m (Obj.inl (.blk b) f j).path g).isSome = true := by
+  obtain ⟨F, hAF⟩ := hA
+  have hRep := hAF.pool t po hok
+  intro pt f n b j hw hoa
+  rw [hw, hoa] at ho
+  simp only [ownObj] at ho
+  split at ho
+  · simp only [Option.some.injEq] at ho
+    subst ho
+    exact ⟨Tpool.freeF (V.pool t), by rw [hRep.head]; rfl⟩
+  · cases ho
+
+end OwnPlumbing
+
 /-! ## 3. Operation 1: `poolAllocMaybe` -/
 
 section PoolAllocMaybe
@@ -242,121 +646,155 @@ variable {p : Program} (V : VSch p)
 def poolAllocMaybeShimName (t : Fin V.np) : Ident :=
   s!"gs_{(V.pool t).fn "AllocMaybe"}"
 
-/-- Calling-convention shim for `poolAllocMaybe t`: takes `_inst`, calls
-`Tpool.AllocMaybe()`, and returns the row pointer (or `NULL`). -/
+/-- Calling-convention shim for `poolAllocMaybe t`: takes `_inst` + owner args,
+calls `Tpool.AllocMaybe(own...)`, and returns the row pointer (or `NULL`). -/
 def poolAllocMaybeShim (instTy : Ty) (t : Fin V.np) : FunDef :=
+  let w := V.poolOwn t
   { name   := poolAllocMaybeShimName V t
-    params := [("_inst", .ptr instTy)]
+    params := ("_inst", .ptr instTy) :: ownParams V w
     ret    := some (.ptr (.strct (V.pool t).elem))
-    locals := [ptrL "_r" (V.pool t).elem]
+    locals := ownLocals V w ++ [ptrL "_r" (V.pool t).elem]
     body   := Stmt.block [
-      .call (some "_r") ((V.pool t).fn "AllocMaybe") [],
+      .call (some "_r") ((V.pool t).fn "AllocMaybe") (ownCallExprs V w),
       .ret (some (rv "_r"))
     ] }
 
 theorem poolAllocMaybeShim_c17Ok (instTy : Ty) (t : Fin V.np) :
-    shimC17Ok (poolAllocMaybeShim V instTy t) = true := rfl
+    shimC17Ok (poolAllocMaybeShim V instTy t) = true := by
+  simp only [shimC17Ok, poolAllocMaybeShim, funHasSpan, List.any_cons, List.any_append,
+    List.all_append, ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, ownCallExprs_idxOk,
+    Stmt.block, stmtLoopOk, stmtIdxOk, ptrL, nul]
+  rfl
 
-/-- Computable precondition for `poolAllocMaybe` (always `true`). -/
-def poolAllocMaybe_pre (_ : View.State V.np V.ni) : Bool := true
+/-- Computable precondition for `poolAllocMaybe t`: owner argument resolves to a live owner. -/
+def poolAllocMaybe_pre (t : Fin V.np) (db : View.State V.np V.ni) (oa : OwnArg) : Bool :=
+  match ownObj V (V.poolOwn t) oa with
+  | some po => isOwnerB V db (V.poolOwn t) po
+  | none    => false
 
 /-- Deterministic state transition for `poolAllocMaybe t` on `GState V`. -/
-def poolAllocMaybe_run (t : Fin V.np) (st : GState V) : GState V × Option Nat :=
-  match st.db.free t with
-  | b :: _ =>
-    ({ st with db := V.alloc st.db t b }, some b)
-  | [] =>
-    let req : AllocReq := ⟨.strct (V.pool t).elem, none⟩
-    if st.al.grant st.ah req then
-      ({ db   := V.alloc st.db t st.next
-         al   := st.al
-         ah   := .alloc req st.next :: st.ah
-         next := st.next + 1 },
-       some st.next)
-    else
-      ({ st with ah := .refuse req :: st.ah }, none)
+def poolAllocMaybe_run (t : Fin V.np) (st : GState V) (oa : OwnArg) : GState V × Option Nat :=
+  match ownObj V (V.poolOwn t) oa with
+  | none => (st, none)
+  | some po =>
+    match st.db.free t po with
+    | b :: _ =>
+      ({ st with db := V.allocAt st.db t po b }, some b)
+    | [] =>
+      let req : AllocReq := ⟨.strct (V.pool t).elem, none⟩
+      if st.al.grant st.ah req then
+        ({ db   := V.allocAt st.db t po st.next
+           al   := st.al
+           ah   := .alloc req st.next :: st.ah
+           next := st.next + 1 },
+         some st.next)
+      else
+        ({ st with ah := .refuse req :: st.ah }, none)
 
 /-- Allocator-free relational specification of `poolAllocMaybe t` on `View.State`. -/
-def poolAllocMaybe_spec (t : Fin V.np) (db db' : View.State V.np V.ni) (res : Option Nat) : Prop :=
-  match res with
-  | some b => (∀ t', b ∉ db.live t') ∧ db' = V.alloc db t b
-  | none   => db' = db ∧ db.free t = []
+def poolAllocMaybe_spec (t : Fin V.np) (db db' : View.State V.np V.ni)
+    (oa : OwnArg) (res : Option Nat) : Prop :=
+  ∃ po, ownObj V (V.poolOwn t) oa = some po ∧
+    match res with
+    | some b => (∀ t', b ∉ V.allLive db t') ∧ db' = V.allocAt db t po b
+    | none   => db' = db ∧ db.free t po = []
 
-/-- Footprint of `poolAllocMaybe t` given its result handle `res`.
-Excludes `.oracle`, and touches only `pool t`, slots owned by the freshly
+/-- Footprint of `poolAllocMaybe t` given its owner argument `oa` and result handle `res`.
+Excludes `.oracle`, and touches only `pool t po`, slots owned by the freshly
 allocated row `b` (`OfRow b o`), and `.alloc`. -/
-def poolAllocMaybe_fp (t : Fin V.np) (res : Option Nat) (sl : Slot V) : Prop :=
-  match res with
-  | some b =>
-    sl = .pool t ∨
+def poolAllocMaybe_fp (t : Fin V.np) (oa : OwnArg) (res : Option Nat) (sl : Slot V) : Prop :=
+  match ownObj V (V.poolOwn t) oa, res with
+  | some po, some b =>
+    sl = .pool t po ∨
     (∃ o f, sl = .val o f ∧ OfRow b o) ∨
     (∃ k o, sl = .ix k o ∧ OfRow b o) ∨
     (∃ c o, sl = .ary c o ∧ OfRow b o) ∨
     sl = .alloc
-  | none =>
+  | some _, none =>
     sl = .alloc
+  | none, _ =>
+    False
 
-/-- Spec law: on any well-formed state (`GWf V st`), `poolAllocMaybe_run` satisfies
-`poolAllocMaybe_spec` including freshness (`∀ t', b ∉ st.db.live t'`). -/
-theorem poolAllocMaybe_spec_holds (t : Fin V.np) {st : GState V} (hwf : GWf V st) :
-    poolAllocMaybe_spec V t st.db (poolAllocMaybe_run V t st).1.db (poolAllocMaybe_run V t st).2 := by
-  unfold poolAllocMaybe_run
-  cases hf : st.db.free t with
-  | cons b rest =>
-    exact ⟨hwf.dbInv.free_not_live V (hf ▸ List.mem_cons_self ..), rfl⟩
-  | nil =>
-    dsimp only
-    split
-    · exact ⟨hwf.next_not_live V, rfl⟩
-    · exact ⟨rfl, hf⟩
+/-- Spec law: on any well-formed state (`GWf V st`) satisfying `poolAllocMaybe_pre`,
+`poolAllocMaybe_run` satisfies `poolAllocMaybe_spec` including global freshness. -/
+theorem poolAllocMaybe_spec_holds (t : Fin V.np) {st : GState V} {oa : OwnArg}
+    (hwf : GWf V st) (hpre : poolAllocMaybe_pre V t st.db oa = true) :
+    poolAllocMaybe_spec V t st.db (poolAllocMaybe_run V t st oa).1.db oa
+      (poolAllocMaybe_run V t st oa).2 := by
+  unfold poolAllocMaybe_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    refine ⟨po, hpo, ?_⟩
+    simp only [poolAllocMaybe_run, hpo]
+    cases hf : st.db.free t po with
+    | cons b rest =>
+      exact ⟨hwf.dbInv.free_not_allLive V (hf ▸ List.mem_cons_self ..), rfl⟩
+    | nil =>
+      dsimp only
+      cases st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ with
+      | true => exact ⟨hwf.next_not_allLive V, rfl⟩
+      | false => exact ⟨rfl, rfl⟩
 
 /-- `GWf` preservation for `poolAllocMaybe_run`. -/
-theorem poolAllocMaybe_run_gWf (t : Fin V.np) {st : GState V} (hwf : GWf V st) :
-    GWf V (poolAllocMaybe_run V t st).1 := by
-  unfold poolAllocMaybe_run
-  cases hf : st.db.free t with
-  | cons b rest =>
-    refine ⟨dbInv_alloc_head V hwf.dbInv hf, fun t' r hr => ?_⟩
-    simp only [VSch.alloc] at hr
-    by_cases ht : t' = t
-    · subst ht; simp only [if_true, hf, List.tail_cons, List.mem_cons] at hr
-      rcases hr with hr | rfl | hr
-      · exact hwf.ltNext t' r (Or.inl (hf ▸ List.mem_cons_of_mem _ hr))
-      · exact hwf.ltNext t' r (Or.inl (hf ▸ List.mem_cons_self ..))
-      · exact hwf.ltNext t' r (Or.inr hr)
-    · simp only [ht, if_false] at hr; exact hwf.ltNext t' r hr
-  | nil =>
-    dsimp only
-    split
-    · refine ⟨dbInv_alloc_fresh V hwf.dbInv hf (fun t' => ⟨hwf.next_not_free V t', hwf.next_not_live V t'⟩),
-        fun t' r hr => ?_⟩
-      simp only [VSch.alloc] at hr
-      by_cases ht : t' = t
-      · subst ht; simp only [if_true, hf, List.tail_nil, List.not_mem_nil, false_or, List.mem_cons] at hr
-        rcases hr with rfl | hr
-        · exact Nat.lt_succ_self _
-        · exact Nat.lt_trans (hwf.ltNext t' r (Or.inr hr)) (Nat.lt_succ_self _)
-      · simp only [ht, if_false] at hr
-        exact Nat.lt_trans (hwf.ltNext t' r hr) (Nat.lt_succ_self _)
-    · exact ⟨hwf.dbInv, hwf.ltNext⟩
+theorem poolAllocMaybe_run_gWf (t : Fin V.np) {st : GState V} {oa : OwnArg}
+    (hwf : GWf V st) (hpre : poolAllocMaybe_pre V t st.db oa = true) :
+    GWf V (poolAllocMaybe_run V t st oa).1 := by
+  unfold poolAllocMaybe_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    simp only [hpo] at hpre
+    have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hpre
+    simp only [poolAllocMaybe_run, hpo]
+    cases hf : st.db.free t po with
+    | cons b rest =>
+      refine ⟨dbInv_allocAt_head V hwf.dbInv hok hf, fun t' o' r hr => ?_⟩
+      simp only [VSch.allocAt] at hr
+      by_cases he : t' = t ∧ o' = po
+      · obtain ⟨rfl, rfl⟩ := he
+        simp only [and_self, if_true, hf, List.tail_cons, List.mem_cons] at hr
+        rcases hr with hr | rfl | hr
+        · exact hwf.ltNext t' o' r (Or.inl (hf ▸ List.mem_cons_of_mem _ hr))
+        · exact hwf.ltNext t' o' r (Or.inl (hf ▸ List.mem_cons_self ..))
+        · exact hwf.ltNext t' o' r (Or.inr hr)
+      · simp only [he, if_false] at hr; exact hwf.ltNext t' o' r hr
+    | nil =>
+      dsimp only
+      split
+      · refine ⟨dbInv_allocAt_fresh V hwf.dbInv hok hf
+            (fun t' o' => ⟨hwf.next_not_free V t' o', hwf.next_not_live V t' o'⟩),
+          fun t' o' r hr => ?_⟩
+        simp only [VSch.allocAt] at hr
+        by_cases he : t' = t ∧ o' = po
+        · obtain ⟨rfl, rfl⟩ := he
+          simp only [and_self, if_true, hf, List.tail_nil, List.not_mem_nil, false_or, List.mem_cons] at hr
+          rcases hr with rfl | hr
+          · exact Nat.lt_succ_self _
+          · exact Nat.lt_trans (hwf.ltNext t' o' r (Or.inr hr)) (Nat.lt_succ_self _)
+        · simp only [he, if_false] at hr
+          exact Nat.lt_trans (hwf.ltNext t' o' r hr) (Nat.lt_succ_self _)
+      · exact ⟨hwf.dbInv, hwf.ltNext⟩
 
-/-- Helper: `V.alloc db t b` leaves every slot outside `pool t` and `OfRow b _` unchanged. -/
-private theorem alloc_sameOutside_core (t : Fin V.np) (b : Nat) (st : GState V)
+/-- Helper: `V.allocAt db t po b` leaves every slot outside `pool t po` and `OfRow b _` unchanged. -/
+private theorem allocAt_sameOutside_core (t : Fin V.np) (oa : OwnArg) (po : Obj) (b : Nat)
+    (hpo : ownObj V (V.poolOwn t) oa = some po) (st : GState V)
     (ah' : List AllocEv) (next' : Nat) :
-    SameOutside V (poolAllocMaybe_fp V t (some b)) st
-      { db := V.alloc st.db t b, al := st.al, ah := ah', next := next' } := by
+    SameOutside V (poolAllocMaybe_fp V t oa (some b)) st
+      { db := V.allocAt st.db t po b, al := st.al, ah := ah', next := next' } := by
   intro sl hnot
+  simp only [poolAllocMaybe_fp, hpo] at hnot
   cases sl with
-  | pool t' =>
-    have hne : t' ≠ t := fun h => hnot (Or.inl (by rw [h]))
-    simp [read, VSch.alloc, hne]
+  | pool t' o' =>
+    have hne : ¬ (t' = t ∧ o' = po) := fun ⟨e1, e2⟩ => hnot (Or.inl (by rw [e1, e2]))
+    simp [read, VSch.allocAt, hne]
   | val o f =>
     have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inl ⟨o, f, rfl, h⟩))
     simp only [read, SlotVal.val.injEq]
     exact val_alloc_other hno f
   | ix k o =>
     have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inl ⟨k, o, rfl, h⟩)))
-    simp only [read, VSch.alloc, SlotVal.ix.injEq, true_and]
+    simp only [read, VSch.allocAt, SlotVal.ix.injEq, true_and]
     cases o with
     | row b' =>
       have hne : b' ≠ b := hno
@@ -370,7 +808,7 @@ private theorem alloc_sameOutside_core (t : Fin V.np) (b : Nat) (st : GState V)
     | glob _ | elem _ _ => rfl
   | ary c o =>
     have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, o, rfl, h⟩))))
-    simp only [read, VSch.alloc, SlotVal.ary.injEq]
+    simp only [read, VSch.allocAt, SlotVal.ary.injEq]
     cases o with
     | row b' =>
       have hne : b' ≠ b := hno
@@ -386,121 +824,174 @@ private theorem alloc_sameOutside_core (t : Fin V.np) (b : Nat) (st : GState V)
   | oracle => rfl
 
 /-- Frame law for `poolAllocMaybe`: every slot outside `poolAllocMaybe_fp` is preserved. -/
-theorem poolAllocMaybe_frame (t : Fin V.np) (st : GState V) :
-    SameOutside V (poolAllocMaybe_fp V t (poolAllocMaybe_run V t st).2)
-      st (poolAllocMaybe_run V t st).1 := by
-  unfold poolAllocMaybe_run
-  cases hf : st.db.free t with
-  | cons b rest =>
-    exact alloc_sameOutside_core V t b st st.ah st.next
-  | nil =>
-    dsimp only
-    split
-    · exact alloc_sameOutside_core V t st.next st _ _
-    · intro sl hnot
-      cases sl with
-      | alloc => exact absurd rfl hnot
-      | pool _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+theorem poolAllocMaybe_frame (t : Fin V.np) (st : GState V) (oa : OwnArg) :
+    SameOutside V (poolAllocMaybe_fp V t oa (poolAllocMaybe_run V t st oa).2)
+      st (poolAllocMaybe_run V t st oa).1 := by
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none =>
+    simp only [poolAllocMaybe_run, hpo]
+    exact SameOutside.refl _ _
+  | some po =>
+    simp only [poolAllocMaybe_run, hpo]
+    cases hf : st.db.free t po with
+    | cons b rest =>
+      exact allocAt_sameOutside_core V t oa po b hpo st st.ah st.next
+    | nil =>
+      dsimp only
+      split
+      · exact allocAt_sameOutside_core V t oa po st.next hpo st _ _
+      · intro sl hnot
+        simp only [poolAllocMaybe_fp, hpo] at hnot
+        cases sl with
+        | alloc => exact absurd rfl hnot
+        | pool _ _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
 
 /-! ### Run-level exact progress laws for `poolAllocMaybe` -/
 
-theorem poolAllocMaybe_run_free (t : Fin V.np) (st : GState V) {b : Nat} {rest : List Nat}
-    (hf : st.db.free t = b :: rest) :
-    poolAllocMaybe_run V t st = ({ st with db := V.alloc st.db t b }, some b) := by
-  simp [poolAllocMaybe_run, hf]
+theorem poolAllocMaybe_run_free (t : Fin V.np) (st : GState V) {oa : OwnArg} {po : Obj}
+    {b : Nat} {rest : List Nat}
+    (hpo : ownObj V (V.poolOwn t) oa = some po) (hf : st.db.free t po = b :: rest) :
+    poolAllocMaybe_run V t st oa = ({ st with db := V.allocAt st.db t po b }, some b) := by
+  simp [poolAllocMaybe_run, hpo, hf]
 
-theorem poolAllocMaybe_run_empty_grant (t : Fin V.np) (st : GState V)
-    (hf : st.db.free t = [])
+theorem poolAllocMaybe_run_empty_grant (t : Fin V.np) (st : GState V) {oa : OwnArg} {po : Obj}
+    (hpo : ownObj V (V.poolOwn t) oa = some po) (hf : st.db.free t po = [])
     (hg : st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ = true) :
-    poolAllocMaybe_run V t st =
-      ({ db   := V.alloc st.db t st.next
+    poolAllocMaybe_run V t st oa =
+      ({ db   := V.allocAt st.db t po st.next
          al   := st.al
          ah   := .alloc ⟨.strct (V.pool t).elem, none⟩ st.next :: st.ah
          next := st.next + 1 },
        some st.next) := by
-  simp [poolAllocMaybe_run, hf, hg]
+  simp [poolAllocMaybe_run, hpo, hf, hg]
 
-theorem poolAllocMaybe_run_empty_refuse (t : Fin V.np) (st : GState V)
-    (hf : st.db.free t = [])
+theorem poolAllocMaybe_run_empty_refuse (t : Fin V.np) (st : GState V) {oa : OwnArg} {po : Obj}
+    (hpo : ownObj V (V.poolOwn t) oa = some po) (hf : st.db.free t po = [])
     (hg : st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ = false) :
-    poolAllocMaybe_run V t st =
+    poolAllocMaybe_run V t st oa =
       ({ st with ah := .refuse ⟨.strct (V.pool t).elem, none⟩ :: st.ah }, none) := by
-  simp [poolAllocMaybe_run, hf, hg]
+  simp [poolAllocMaybe_run, hpo, hf, hg]
 
-theorem poolAllocMaybe_granted_iff (t : Fin V.np) (st : GState V) :
-    (poolAllocMaybe_run V t st).2.isSome = true ↔
-      st.db.free t ≠ [] ∨ st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ = true := by
-  unfold poolAllocMaybe_run
-  cases hf : st.db.free t with
+theorem poolAllocMaybe_granted_iff (t : Fin V.np) (st : GState V) {oa : OwnArg} {po : Obj}
+    (hpo : ownObj V (V.poolOwn t) oa = some po) :
+    (poolAllocMaybe_run V t st oa).2.isSome = true ↔
+      st.db.free t po ≠ [] ∨ st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ = true := by
+  simp only [poolAllocMaybe_run, hpo]
+  cases hf : st.db.free t po with
   | cons b rest => simp
   | nil =>
     dsimp only
     cases hg : st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ <;> simp
 
 /-- **First op's `Iface`-shaped theorem (`poolAllocMaybe`)**:
-calling the shim `gs_<Pool>_AllocMaybe(_inst)` in any program `q` extending `p`
-always succeeds without trapping, returns `encR (run st).2`, and preserves `GAbs`. -/
+calling the shim `gs_<Pool>_AllocMaybe(_inst, own...)` in any program `q` extending `p`
+always succeeds without trapping, returns `encR (run st oa).2`, and preserves `GAbs`. -/
 theorem poolAllocMaybe_shim_callAt {q : Program} {instTy : Ty}
-    {t : Fin V.np} {m : Mem} {st : GState V} {instV : Value}
+    {t : Fin V.np} {m : Mem} {st : GState V} {oa : OwnArg} {instV : Value}
     (hE : ExtOf p q)
     (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : GAbs V m st)
     (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hlkS : lookupFun q (poolAllocMaybeShimName V t) = .ok (poolAllocMaybeShim V instTy t))
-    (hz : ZOk (V.pool t) V.structs p) (d : Nat) :
-    ∃ m', callAt q (d + 1) m (poolAllocMaybeShimName V t) [instV] =
-        .ok (m', some (encR (poolAllocMaybe_run V t st).2)) ∧
-      GAbs V m' (poolAllocMaybe_run V t st).1 := by
-  obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
-  -- Step 1: exact `callAt p d` on AMCC's `AllocMaybe`, lifted to `q` via `ExtOf`
-  have hinner : ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") [] =
-      .ok (m', some (encR (poolAllocMaybe_run V t st).2)) ∧
-      GAbs V m' (poolAllocMaybe_run V t st).1 := by
-    cases hf : st.db.free t with
-    | cons b rest =>
-      rw [poolAllocMaybe_run_free V t st hf]
-      obtain ⟨m', hc, _, hA', hal', hah', hnx'⟩ :=
-        pool_allocMaybe_head_exact hN hZ hAbs hf hlkM hz d
-      exact ⟨m', hc, hA', hal'.trans hal, hah'.trans hah, hnx'.trans hnx, aryEmpty_alloc V hae⟩
-    | nil =>
-      cases hg : st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ with
-      | true =>
-        rw [poolAllocMaybe_run_empty_grant V t st hf hg]
-        have hgm : m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = true := by
-          rw [hal, hah]; exact hg
+    (hz : ZOk (V.pool t) V.structs p)
+    (hpre : poolAllocMaybe_pre V t st.db oa = true) (d : Nat) :
+    ∃ m', callAt q (d + 1) m (poolAllocMaybeShimName V t) (instV :: ownArgVals V (V.poolOwn t) oa) =
+        .ok (m', some (encR (poolAllocMaybe_run V t st oa).2)) ∧
+      GAbs V m' (poolAllocMaybe_run V t st oa).1 := by
+  unfold poolAllocMaybe_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    simp only [hpo] at hpre
+    have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hpre
+    have hwf := gAbs_gWf hN.poolOrd hA
+    obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
+    have hpo_nd : (V.ownersOf st.db (V.poolOwn t)).Nodup :=
+      V.ownersOf_nodup hN.poolOrd hwf.dbInv.nodup (V.poolOwn t)
+    have hpeL : ∀ t'' o, ¬ V.OwnerK st.db (V.poolOwn t'') o → st.db.live t'' o = [] :=
+      fun t'' o hno => (hwf.dbInv.poolEmpty t'' o hno).1
+    -- Step 1: exact `callAt p d` on AMCC's `AllocMaybe`, lifted to `q` via `ExtOf`
+    have hinner : ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) po.path) =
+        .ok (m', some (encR (poolAllocMaybe_run V t st oa).2)) ∧
+        GAbs V m' (poolAllocMaybe_run V t st oa).1 := by
+      cases hf : st.db.free t po with
+      | cons b rest =>
+        rw [poolAllocMaybe_run_free V t st hpo hf]
         obtain ⟨m', hc, _, hA', hal', hah', hnx'⟩ :=
-          pool_allocMaybe_empty_grant_exact hN hZ hAbs hf hlkM hz hgm d
-        rw [hnx] at hc hA' hah' hnx'
-        exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx', aryEmpty_alloc V hae⟩
-      | false =>
-        rw [poolAllocMaybe_run_empty_refuse V t st hf hg]
-        have hgm : m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = false := by
-          rw [hal, hah]; exact hg
-        obtain ⟨m', hc, hA', hal', hah', hnx'⟩ :=
-          pool_allocMaybe_empty_refuse_exact hZ hAbs hf hlkM hz hgm d
-        exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx'.trans hnx, hae⟩
-  obtain ⟨m', hcP, hG'⟩ := hinner
-  have hcQ : callAt q d m ((V.pool t).fn "AllocMaybe") [] =
-      .ok (m', some (encR (poolAllocMaybe_run V t st).2)) :=
-    callAt_extOf hE hcP
-  -- Step 2: step through the 2-line shim body in `q`
-  have hfr : buildFrame m (poolAllocMaybeShim V instTy t) [instV] =
-      .ok [("_inst", instV), ("_r", .null)] := by
-    simp [buildFrame, bindParams, poolAllocMaybeShim, ptrL, nul, evalExpr, bind, Except.bind, pure, Except.pure]
-  refine ⟨m', ?_, hG'⟩
-  simp only [callAt, hlkS, hfr, bind, Except.bind]
-  have hbody : (poolAllocMaybeShim V instTy t).body =
-      .seq (.call (some "_r") ((V.pool t).fn "AllocMaybe") []) (.ret (some (rv "_r"))) := rfl
-  rw [hbody, execStmt, execAt_seq']
-  have hcallStep : execAt q (execStmt q d) (.call (some "_r") ((V.pool t).fn "AllocMaybe") [])
-      (m.toStore [("_inst", instV), ("_r", .null)]) =
-      .ok (m'.toStore [("_inst", instV), ("_r", encR (poolAllocMaybe_run V t st).2)], .normal) := by
-    have hstep := x_call_some (p := q) (d := d) (m := m) (loc := [("_inst", instV), ("_r", .null)])
-      (x := "_r") (f := (V.pool t).fn "AllocMaybe") (args := []) (vs := []) (v0 := .null)
-      (by simp [Env.get?]) rfl hcQ
-    simpa [Env.set] using hstep
-  rw [hcallStep]
-  simp only [bind, Except.bind, execAt]
-  rfl
+          pool_allocMaybe_head_exact hN hZ hAbs hok hf hlkM hz d
+        have hbl := hwf.dbInv.free_not_allLive V (hf ▸ List.mem_cons_self ..)
+        exact ⟨m', hc, hA', hal'.trans hal, hah'.trans hah, hnx'.trans hnx,
+          aryEmpty_allocAt V hN.poolOrd hok hpo_nd hbl hpeL hae⟩
+      | nil =>
+        cases hg : st.al.grant st.ah ⟨.strct (V.pool t).elem, none⟩ with
+        | true =>
+          rw [poolAllocMaybe_run_empty_grant V t st hpo hf hg]
+          have hgm : m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = true := by
+            rw [hal, hah]; exact hg
+          obtain ⟨m', hc, _, hA', hal', hah', hnx'⟩ :=
+            pool_allocMaybe_empty_grant_exact hN hZ hAbs hok hf hlkM hz hgm d
+          rw [hnx] at hc hA' hah' hnx'
+          have hbl := hwf.next_not_allLive V
+          exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx',
+            aryEmpty_allocAt V hN.poolOrd hok hpo_nd hbl hpeL hae⟩
+        | false =>
+          rw [poolAllocMaybe_run_empty_refuse V t st hpo hf hg]
+          have hgm : m.al.grant m.ah ⟨.strct (V.pool t).elem, none⟩ = false := by
+            rw [hal, hah]; exact hg
+          obtain ⟨m', hc, hA', hal', hah', hnx'⟩ :=
+            pool_allocMaybe_empty_refuse_exact hZ hAbs hok hf hlkM hz hgm d
+          exact ⟨m', hc, hA', hal'.trans hal, hah'.trans (by rw [hah]), hnx'.trans hnx, hae⟩
+    obtain ⟨m', hcP, hG'⟩ := hinner
+    have hcQ : callAt q d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) po.path) =
+        .ok (m', some (encR (poolAllocMaybe_run V t st oa).2)) :=
+      callAt_extOf hE hcP
+    -- Step 2: step through the shim body in `q`
+    let baseLoc : Env := ("_inst", instV) :: ownEnv V (V.poolOwn t) oa ++ [] ++ ownLocEnv V (V.poolOwn t) oa
+    have hfr : buildFrame m (poolAllocMaybeShim V instTy t)
+        (instV :: ownArgVals V (V.poolOwn t) oa) =
+        .ok (baseLoc ++ [("_r", .null)]) := by
+      simpa [poolAllocMaybeShim, baseLoc] using
+        buildFrame_own_shim V (m := m) (instTy := instTy) hpo instV
+          (nm := poolAllocMaybeShimName V t) (ret := some (.ptr (.strct (V.pool t).elem)))
+          (body := (poolAllocMaybeShim V instTy t).body)
+          (extraP := []) (extraV := []) (extraE := []) rfl
+          (extraL := [ptrL "_r" (V.pool t).elem]) (extraInit := [("_r", .null)])
+          (by simp [ptrL, nul, evalExpr, bind, Except.bind, pure, Except.pure])
+    have hnoR : baseLoc.get? "_r" = none := by
+      have h1 : (ownEnv V (V.poolOwn t) oa).get? "_r" = none :=
+        ownEnv_get?_ne_own_oidx V (by decide) (by decide)
+      have h2 : (ownLocEnv V (V.poolOwn t) oa).get? "_r" = none :=
+        ownLocEnv_get?_ne_oi V (by decide)
+      simp only [baseLoc, List.append_nil, List.cons_append, Env.get?]
+      split
+      · rename_i heq; exact absurd heq (by decide)
+      · rw [env_get?_append_right h1]; exact h2
+    have hgetR : (baseLoc ++ [("_r", Value.null)]).get? "_r" = some Value.null := by
+      rw [env_get?_append_right hnoR]; rfl
+    have hargsEv : (ownCallExprs V (V.poolOwn t)).mapM (evalExpr (m.toStore (baseLoc ++ [("_r", Value.null)]))) =
+        .ok (argsV (V.pool t) po.path) :=
+      eval_ownCallExprs_gen V (ownGlobOk_pool V hZ t) hpo rfl (pool_inl_readable V hAbs hpo hok)
+    refine ⟨m', ?_, hG'⟩
+    simp only [callAt, hlkS, hfr, bind, Except.bind]
+    have hbody : (poolAllocMaybeShim V instTy t).body =
+        .seq (.call (some "_r") ((V.pool t).fn "AllocMaybe") (ownCallExprs V (V.poolOwn t)))
+             (.ret (some (rv "_r"))) := rfl
+    rw [hbody, execStmt, execAt_seq']
+    have hcallStep : execAt q (execStmt q d)
+        (.call (some "_r") ((V.pool t).fn "AllocMaybe") (ownCallExprs V (V.poolOwn t)))
+        (m.toStore (baseLoc ++ [("_r", Value.null)])) =
+        .ok (m'.toStore (baseLoc ++ [("_r", encR (poolAllocMaybe_run V t st oa).2)]), .normal) := by
+      have hstep := x_call_some (p := q) (d := d) (m := m) (loc := baseLoc ++ [("_r", Value.null)])
+        (x := "_r") (f := (V.pool t).fn "AllocMaybe") (args := ownCallExprs V (V.poolOwn t))
+        (vs := argsV (V.pool t) po.path) (v0 := Value.null) hgetR hargsEv hcQ
+      rwa [ownEnv_set_last hnoR] at hstep
+    rw [hcallStep]
+    have hretGet : (baseLoc ++ [("_r", encR (poolAllocMaybe_run V t st oa).2)]).get? "_r" =
+        some (encR (poolAllocMaybe_run V t st oa).2) := by
+      rw [env_get?_append_right hnoR]; rfl
+    have hretEv : evalExpr (m'.toStore (baseLoc ++ [("_r", encR (poolAllocMaybe_run V t st oa).2)]))
+        (rv "_r") = .ok (encR (poolAllocMaybe_run V t st oa).2) := ev_var hretGet
+    simp only [bind, Except.bind, execAt, hretEv]
+    rfl
 
 end PoolAllocMaybe
 
@@ -514,119 +1005,186 @@ variable {p : Program} (V : VSch p)
 def poolDeleteShimName (t : Fin V.np) : Ident :=
   s!"gs_{(V.pool t).fn "Delete"}"
 
-/-- Calling-convention shim for `poolDelete t`: takes `_inst` and `row`, calls
-`Tpool.Delete(row)`. -/
+/-- Calling-convention shim for `poolDelete t`: takes `_inst`, owner args, and `row`,
+calls `Tpool.Delete(own..., row)`. -/
 def poolDeleteShim (instTy : Ty) (t : Fin V.np) : FunDef :=
+  let w := V.poolOwn t
   { name   := poolDeleteShimName V t
-    params := [("_inst", .ptr instTy), ("row", .ptr (.strct (V.pool t).elem))]
+    params := ("_inst", .ptr instTy) :: ownParams V w ++ [("row", .ptr (.strct (V.pool t).elem))]
     ret    := none
-    locals := []
-    body   := .call none ((V.pool t).fn "Delete") [rv "row"] }
+    locals := ownLocals V w
+    body   := .call none ((V.pool t).fn "Delete") (ownCallExprs V w ++ [rv "row"]) }
 
 theorem poolDeleteShim_c17Ok (instTy : Ty) (t : Fin V.np) :
-    shimC17Ok (poolDeleteShim V instTy t) = true := rfl
+    shimC17Ok (poolDeleteShim V instTy t) = true := by
+  simp only [shimC17Ok, poolDeleteShim, funHasSpan, List.any_cons, List.any_append,
+    List.all_append, ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, ownCallExprs_idxOk,
+    stmtLoopOk, stmtIdxOk]
+  rfl
 
 /-- Computable precondition for `poolDelete t` on `View.State`:
-row handle is non-null, live in pool `t`, outside every index, every index
-owned by it is empty, and every `Tary` owned by it has no allocated block
-(preventing leaks since AMCC's `Delete` never frees `Tary` blocks). -/
-def poolDelete_pre (t : Fin V.np) (db : View.State V.np V.ni) (mb : Option Nat) : Bool :=
-  match mb with
-  | none   => false
-  | some b =>
-    (db.live t).contains b &&
+owner argument resolves to a live owner `po`, row handle is non-null and live in
+`db.live t po`, outside every index, every index owned by it is empty, every `Tary`
+owned by it has no allocated block, and every pool owned by it is empty. -/
+def poolDelete_pre (t : Fin V.np) (db : View.State V.np V.ni) (oa : OwnArg) (mb : Option Nat) : Bool :=
+  match ownObj V (V.poolOwn t) oa, mb with
+  | some po, some b =>
+    isOwnerB V db (V.poolOwn t) po &&
+    (db.live t po).contains b &&
     notInAnyIxB V db b &&
     ownedIxsEmptyB V db t b &&
-    ownedTarysUnallocB V db t b
+    ownedTarysUnallocB V db t b &&
+    ownedPoolsEmptyB V db t b
+  | _, _ => false
 
 /-- Deterministic state transition for `poolDelete t` on `GState V`. -/
-def poolDelete_run (t : Fin V.np) (st : GState V) (mb : Option Nat) : GState V :=
-  match mb with
-  | some b => { st with db := V.dealloc st.db t b }
-  | none   => st
+def poolDelete_run (t : Fin V.np) (st : GState V) (oa : OwnArg) (mb : Option Nat) : GState V :=
+  match ownObj V (V.poolOwn t) oa, mb with
+  | some po, some b => { st with db := V.deallocAt st.db t po b }
+  | _, _ => st
 
 /-- Allocator-free relational specification of `poolDelete t`. -/
-def poolDelete_spec (t : Fin V.np) (db db' : View.State V.np V.ni) (mb : Option Nat) : Prop :=
-  match mb with
-  | some b => db' = V.dealloc db t b
-  | none   => False
+def poolDelete_spec (t : Fin V.np) (db db' : View.State V.np V.ni)
+    (oa : OwnArg) (mb : Option Nat) : Prop :=
+  ∃ po, ownObj V (V.poolOwn t) oa = some po ∧
+    match mb with
+    | some b => db' = V.deallocAt db t po b
+    | none   => False
 
-/-- Footprint of `poolDelete t`: only `{pool t}`. -/
-def poolDelete_fp (t : Fin V.np) (sl : Slot V) : Prop :=
-  sl = .pool t
+/-- Footprint of `poolDelete t`: only `{pool t po}` for the owning object `po`. -/
+def poolDelete_fp (t : Fin V.np) (oa : OwnArg) (sl : Slot V) : Prop :=
+  match ownObj V (V.poolOwn t) oa with
+  | some po => sl = .pool t po
+  | none    => False
 
-theorem poolDelete_spec_holds (t : Fin V.np) (st : GState V) {mb : Option Nat}
-    (hpre : poolDelete_pre V t st.db mb = true) :
-    poolDelete_spec V t st.db (poolDelete_run V t st mb).db mb := by
-  cases mb with
-  | none => cases hpre
-  | some b => rfl
+theorem poolDelete_spec_holds (t : Fin V.np) (st : GState V) {oa : OwnArg} {mb : Option Nat}
+    (hpre : poolDelete_pre V t st.db oa mb = true) :
+    poolDelete_spec V t st.db (poolDelete_run V t st oa mb).db oa mb := by
+  unfold poolDelete_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    cases mb with
+    | none => simp [hpo] at hpre
+    | some b => exact ⟨po, hpo, by simp [poolDelete_run, hpo]⟩
 
 /-- `GWf` preservation for `poolDelete_run` under `poolDelete_pre`. -/
-theorem poolDelete_run_gWf (t : Fin V.np) {st : GState V} {mb : Option Nat}
-    (hwf : GWf V st) (hpre : poolDelete_pre V t st.db mb = true) :
-    GWf V (poolDelete_run V t st mb) := by
-  cases mb with
-  | none => cases hpre
-  | some b =>
-    simp only [poolDelete_pre, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, hun⟩ := hpre
-    refine ⟨dbInv_dealloc V hwf.dbInv hb
-      (notInAnyIxB_of_dbInv V hwf.dbInv hnot)
-      (ownedIxsEmptyB_of_dbInv V hwf.dbInv hb hown0) hun, fun t' r hr => ?_⟩
-    simp only [poolDelete_run, VSch.dealloc] at hr
-    by_cases ht : t' = t
-    · subst ht; simp only [if_true, List.mem_cons] at hr
-      rcases hr with (rfl | hr) | hr
-      · exact hwf.ltNext t' r (Or.inr hb)
-      · exact hwf.ltNext t' r (Or.inl hr)
-      · exact hwf.ltNext t' r (Or.inr (List.mem_of_mem_erase hr))
-    · simp only [ht, if_false] at hr; exact hwf.ltNext t' r hr
+theorem poolDelete_run_gWf (t : Fin V.np) {st : GState V} {oa : OwnArg} {mb : Option Nat}
+    (hwf : GWf V st) (hpre : poolDelete_pre V t st.db oa mb = true) :
+    GWf V (poolDelete_run V t st oa mb) := by
+  unfold poolDelete_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    cases mb with
+    | none => simp [hpo] at hpre
+    | some b =>
+      simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
+      obtain ⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, hun⟩, hownP0⟩ := hpre
+      have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hokB
+      have hbAll : b ∈ V.allLive st.db t := hwf.dbInv.mem_allLive_of_live V hb
+      simp only [poolDelete_run, hpo]
+      refine ⟨dbInv_deallocAt V hwf.dbInv hok hb
+        (notInAnyIxB_of_dbInv V hwf.dbInv hnot)
+        (ownedIxsEmptyB_of_dbInv V hwf.dbInv hbAll hown0)
+        hun
+        (ownedPoolsEmptyB_of_dbInv V hwf.dbInv hbAll hownP0), fun t' o' r hr => ?_⟩
+      simp only [VSch.deallocAt] at hr
+      by_cases he : t' = t ∧ o' = po
+      · obtain ⟨rfl, rfl⟩ := he
+        simp only [and_self, if_true, List.mem_cons] at hr
+        rcases hr with (rfl | hr) | hr
+        · exact hwf.ltNext t' o' r (Or.inr hb)
+        · exact hwf.ltNext t' o' r (Or.inl hr)
+        · exact hwf.ltNext t' o' r (Or.inr (List.mem_of_mem_erase hr))
+      · simp only [he, if_false] at hr; exact hwf.ltNext t' o' r hr
 
-/-- Frame law for `poolDelete`: only `pool t` changes; every other pool, all
+/-- Frame law for `poolDelete`: only `pool t po` changes; every other pool/owner, all
 fields, all indexes, all arrays, `alloc` (`ah`/`next`), and `oracle` (`al`) are preserved. -/
-theorem poolDelete_frame (t : Fin V.np) (st : GState V) (mb : Option Nat) :
-    SameOutside V (poolDelete_fp V t) st (poolDelete_run V t st mb) := by
-  cases mb with
+theorem poolDelete_frame (t : Fin V.np) (st : GState V) (oa : OwnArg) (mb : Option Nat) :
+    SameOutside V (poolDelete_fp V t oa) st (poolDelete_run V t st oa mb) := by
+  unfold poolDelete_run poolDelete_fp
+  cases hpo : ownObj V (V.poolOwn t) oa with
   | none => exact SameOutside.refl _ _
-  | some b =>
-    intro sl hnot
-    cases sl with
-    | pool t' =>
-      have hne : t' ≠ t := fun h => hnot (by rw [h]; rfl)
-      simp [poolDelete_run, read, VSch.dealloc, hne]
-    | val _ _ | ix _ _ | ary _ _ | alloc | oracle => rfl
+  | some po =>
+    cases mb with
+    | none => exact SameOutside.refl _ _
+    | some b =>
+      intro sl hnot
+      cases sl with
+      | pool t' o' =>
+        have hne : ¬ (t' = t ∧ o' = po) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
+        simp [read, VSch.deallocAt, hne]
+      | val _ _ | ix _ _ | ary _ _ | alloc | oracle => rfl
 
 /-- Leak-freedom guarantee of `poolDelete_pre`: every `Tary` owned by the
 deleted row has `ablk = none`. -/
-theorem poolDelete_pre_no_tary_leak {t : Fin V.np} {m : Mem} {st : GState V} {b : Nat}
-    (hA : GAbs V m st) (hpre : poolDelete_pre V t st.db (some b) = true) :
+theorem poolDelete_pre_no_tary_leak {t : Fin V.np} {m : Mem} {st : GState V} {oa : OwnArg} {b : Nat}
+    (hord : V.PoolOrd) (hA : GAbs V m st) (hpre : poolDelete_pre V t st.db oa (some b) = true) :
     ∀ c w o, (c, w) ∈ V.tarys → V.OwnerK st.db w o → OfRow b o → st.db.ablk c o = none := by
-  simp only [poolDelete_pre, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-  exact ownedTarysUnallocB_sound V hA.1 hpre.1.1.1 hpre.2
+  unfold poolDelete_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
+    have hok : V.OwnerK st.db (V.poolOwn t) po :=
+      (isOwnerB_iff V st.db (V.poolOwn t) po).mp hpre.1.1.1.1.1
+    have hbAll : b ∈ V.allLive st.db t :=
+      (V.mem_allLive_iff hord st.db t b).mpr ⟨po, hok, hpre.1.1.1.1.2⟩
+    exact ownedTarysUnallocB_sound V hord hA.1 hbAll hpre.1.2
 
 private theorem poolDelete_shim_wrap {q : Program} {instTy : Ty}
-    {t : Fin V.np} {m m' : Mem} {b : Nat} {instV : Value} {k : Nat}
+    {t : Fin V.np} {m m' : Mem} {db : View.State V.np V.ni}
+    {oa : OwnArg} {po : Obj} {b : Nat} {instV : Value} {k : Nat}
+    (hZ : V.ZeroOk) (hAbs : V.Abs m db)
+    (hpo : ownObj V (V.poolOwn t) oa = some po)
+    (hok : V.OwnerK db (V.poolOwn t) po)
     (hlkS : lookupFun q (poolDeleteShimName V t) = .ok (poolDeleteShim V instTy t))
-    (hcQ : callAt q k m ((V.pool t).fn "Delete") [.ptr (rowP b)] = .ok (m', none)) :
-    callAt q (k + 1) m (poolDeleteShimName V t) [instV, encR (some b)] = .ok (m', none) := by
-  have hfr : buildFrame m (poolDeleteShim V instTy t) [instV, encR (some b)] =
-      .ok [("_inst", instV), ("row", .ptr (rowP b))] := by
-    simp [buildFrame, bindParams, poolDeleteShim, encR, bind, Except.bind, pure, Except.pure]
+    (hcQ : callAt q k m ((V.pool t).fn "Delete") (argsV (V.pool t) po.path ++ [.ptr (rowP b)]) = .ok (m', none)) :
+    callAt q (k + 1) m (poolDeleteShimName V t)
+      (instV :: ownArgVals V (V.poolOwn t) oa ++ [encR (some b)]) = .ok (m', none) := by
+  let loc : Env := ("_inst", instV) :: ownEnv V (V.poolOwn t) oa ++ [("row", encR (some b))] ++
+      ownLocEnv V (V.poolOwn t) oa ++ []
+  have hfr : buildFrame m (poolDeleteShim V instTy t)
+      (instV :: ownArgVals V (V.poolOwn t) oa ++ [encR (some b)]) = .ok loc := by
+    simpa [poolDeleteShim, loc] using
+      buildFrame_own_shim V (m := m) (instTy := instTy) hpo instV
+        (nm := poolDeleteShimName V t) (ret := none) (body := (poolDeleteShim V instTy t).body)
+        (extraP := [("row", .ptr (.strct (V.pool t).elem))])
+        (extraV := [encR (some b)])
+        (extraE := [("row", encR (some b))])
+        rfl
+        (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
+  have hownEv : (ownCallExprs V (V.poolOwn t)).mapM (evalExpr (m.toStore loc)) =
+      .ok (argsV (V.pool t) po.path) :=
+    eval_ownCallExprs_gen V (ownGlobOk_pool V hZ t) hpo (by simp [Env.get?])
+      (pool_inl_readable V hAbs hpo hok)
+  have hrowGet : loc.get? "row" = some (.ptr (rowP b)) := by
+    have h1 : (ownEnv V (V.poolOwn t) oa).get? "row" = none :=
+      ownEnv_get?_ne_own_oidx V (by decide) (by decide)
+    have hpre : Env.get? (("_inst", instV) :: ownEnv V (V.poolOwn t) oa) "row" = none := by
+      simp [Env.get?, h1]
+    have hre : loc = (("_inst", instV) :: ownEnv V (V.poolOwn t) oa) ++
+        ([("row", encR (some b))] ++ ownLocEnv V (V.poolOwn t) oa ++ []) := by
+      simp [loc, List.append_assoc]
+    rw [hre, env_get?_append_right hpre]
+    simp [Env.get?, encR]
+  have hargs : (ownCallExprs V (V.poolOwn t) ++ [rv "row"]).mapM (evalExpr (m.toStore loc)) =
+      .ok (argsV (V.pool t) po.path ++ [.ptr (rowP b)]) := by
+    rw [List.mapM_append, hownEv]
+    have hrowEv : ([rv "row"] : List Expr).mapM (evalExpr (m.toStore loc)) = .ok [.ptr (rowP b)] :=
+      mapM_evalExpr_cons (ev_var hrowGet) rfl
+    rw [hrowEv]; rfl
   simp only [callAt, hlkS, hfr, bind, Except.bind]
-  have hbody : (poolDeleteShim V instTy t).body = .call none ((V.pool t).fn "Delete") [rv "row"] := rfl
-  rw [hbody, execStmt]
-  have harg : ([rv "row"] : List Expr).mapM
-      (evalExpr (m.toStore [("_inst", instV), ("row", .ptr (rowP b))])) =
-      .ok [.ptr (rowP b)] :=
-    mapM_evalExpr_cons (ev_var (by simp [Env.get?])) rfl
-  rw [x_call_none harg hcQ]
+  have hbody : (poolDeleteShim V instTy t).body =
+      .call none ((V.pool t).fn "Delete") (ownCallExprs V (V.poolOwn t) ++ [rv "row"]) := rfl
+  rw [hbody, execStmt, x_call_none hargs hcQ]
   rfl
 
 /-- **`Iface`-shaped theorem for `poolDelete` (with `Unxref`)**:
 never traps, preserves `GAbs`, and keeps `(al, ah, next)` unchanged. -/
 theorem poolDelete_shim_callAt {q : Program} {instTy : Ty}
-    {t : Fin V.np} {m : Mem} {st : GState V} {mb : Option Nat} {instV : Value}
+    {t : Fin V.np} {m : Mem} {st : GState V} {oa : OwnArg} {mb : Option Nat} {instV : Value}
     (hE : ExtOf p q)
     (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : GAbs V m st)
     (hflat : V.flatB t = true) (hn : NextIn (V.pool t) V.structs) (hz : ZOk (V.pool t) V.structs p)
@@ -636,52 +1194,74 @@ theorem poolDelete_shim_callAt {q : Program} {instTy : Ty}
     (hlkS : lookupFun q (poolDeleteShimName V t) = .ok (poolDeleteShim V instTy t))
     (hxs : ∀ x ∈ xs, ∃ k, V.ixc k = x.ix.ctx ∧ V.elem k = t)
     (hvs : ∀ x ∈ xs, ∀ v, x.via = some v → v ∈ V.rowVals t)
-    (hpre : poolDelete_pre V t st.db mb = true) (d : Nat) :
-    ∃ m', callAt q (d + 2) m (poolDeleteShimName V t) [instV, encR mb] = .ok (m', none) ∧
-      GAbs V m' (poolDelete_run V t st mb) := by
-  cases mb with
-  | none => cases hpre
-  | some b =>
-    have hwf := gAbs_gWf hA
-    obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
-    simp only [poolDelete_pre, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, hun⟩ := hpre
-    obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
-      pool_delete_exact hN hZ hAbs hflat hn hz hb
-        (notInAnyIxB_sound V hAbs hnot)
-        (ownedIxsEmptyB_sound V hAbs hb hown0)
-        hlkU hlkD hxs hvs d
-    have hcQ := callAt_extOf hE hcP
-    exact ⟨m', poolDelete_shim_wrap V hlkS hcQ,
-      hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx, aryEmpty_dealloc V hwf.dbInv hb hun⟩
+    (hpre : poolDelete_pre V t st.db oa mb = true) (d : Nat) :
+    ∃ m', callAt q (d + 2) m (poolDeleteShimName V t)
+        (instV :: ownArgVals V (V.poolOwn t) oa ++ [encR mb]) = .ok (m', none) ∧
+      GAbs V m' (poolDelete_run V t st oa mb) := by
+  unfold poolDelete_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    cases mb with
+    | none => simp [hpo] at hpre
+    | some b =>
+      have hwf := gAbs_gWf hN.poolOrd hA
+      obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
+      simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
+      obtain ⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, hun⟩, hownP0⟩ := hpre
+      have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hokB
+      have hbAll : b ∈ V.allLive st.db t := hwf.dbInv.mem_allLive_of_live V hb
+      have hownP0' := ownedPoolsEmptyB_sound V hN.poolOrd hAbs hbAll hownP0
+      obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
+        pool_delete_exact hN hZ hAbs hok hflat hn hz hb
+          (notInAnyIxB_sound V hAbs hnot)
+          (ownedIxsEmptyB_sound V hN.poolOrd hAbs hbAll hown0)
+          hownP0'
+          hlkU hlkD hxs hvs d
+      have hcQ := callAt_extOf hE hcP
+      simp only [poolDelete_run, hpo]
+      exact ⟨m', poolDelete_shim_wrap V hZ hAbs hpo hok hlkS hcQ,
+        hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx,
+        aryEmpty_deallocAt V hwf.dbInv hok hb hun hownP0'⟩
 
 /-- **`Iface`-shaped theorem for `poolDelete` (without `Unxref`)**:
 for pools whose element struct has no xrefs. -/
 theorem poolDelete_noUnxref_shim_callAt {q : Program} {instTy : Ty}
-    {t : Fin V.np} {m : Mem} {st : GState V} {mb : Option Nat} {instV : Value}
+    {t : Fin V.np} {m : Mem} {st : GState V} {oa : OwnArg} {mb : Option Nat} {instV : Value}
     (hE : ExtOf p q)
     (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : GAbs V m st)
     (hflat : V.flatB t = true) (hn : NextIn (V.pool t) V.structs) (hz : ZOk (V.pool t) V.structs p)
     (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) none))
     (hlkS : lookupFun q (poolDeleteShimName V t) = .ok (poolDeleteShim V instTy t))
-    (hpre : poolDelete_pre V t st.db mb = true) (d : Nat) :
-    ∃ m', callAt q (d + 1) m (poolDeleteShimName V t) [instV, encR mb] = .ok (m', none) ∧
-      GAbs V m' (poolDelete_run V t st mb) := by
-  cases mb with
-  | none => cases hpre
-  | some b =>
-    have hwf := gAbs_gWf hA
-    obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
-    simp only [poolDelete_pre, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
-    obtain ⟨⟨⟨hb, hnot⟩, hown0⟩, hun⟩ := hpre
-    obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
-      pool_delete_noUnxref_exact hN hZ hAbs hflat hn hz hb
-        (notInAnyIxB_sound V hAbs hnot)
-        (ownedIxsEmptyB_sound V hAbs hb hown0)
-        hlkD d
-    have hcQ := callAt_extOf hE hcP
-    exact ⟨m', poolDelete_shim_wrap V hlkS hcQ,
-      hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx, aryEmpty_dealloc V hwf.dbInv hb hun⟩
+    (hpre : poolDelete_pre V t st.db oa mb = true) (d : Nat) :
+    ∃ m', callAt q (d + 1) m (poolDeleteShimName V t)
+        (instV :: ownArgVals V (V.poolOwn t) oa ++ [encR mb]) = .ok (m', none) ∧
+      GAbs V m' (poolDelete_run V t st oa mb) := by
+  unfold poolDelete_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    cases mb with
+    | none => simp [hpo] at hpre
+    | some b =>
+      have hwf := gAbs_gWf hN.poolOrd hA
+      obtain ⟨hAbs, hal, hah, hnx, -⟩ := hA
+      simp only [hpo, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hpre
+      obtain ⟨⟨⟨⟨⟨hokB, hb⟩, hnot⟩, hown0⟩, hun⟩, hownP0⟩ := hpre
+      have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hokB
+      have hbAll : b ∈ V.allLive st.db t := hwf.dbInv.mem_allLive_of_live V hb
+      have hownP0' := ownedPoolsEmptyB_sound V hN.poolOrd hAbs hbAll hownP0
+      obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
+        pool_delete_noUnxref_exact hN hZ hAbs hok hflat hn hz hb
+          (notInAnyIxB_sound V hAbs hnot)
+          (ownedIxsEmptyB_sound V hN.poolOrd hAbs hbAll hown0)
+          hownP0'
+          hlkD d
+      have hcQ := callAt_extOf hE hcP
+      simp only [poolDelete_run, hpo]
+      exact ⟨m', poolDelete_shim_wrap V hZ hAbs hpo hok hlkS hcQ,
+        hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx,
+        aryEmpty_deallocAt V hwf.dbInv hok hb hun hownP0'⟩
 
 end PoolDelete
 
@@ -695,165 +1275,255 @@ variable {p : Program} (V : VSch p)
 def poolReserveShimName (t : Fin V.np) : Ident :=
   s!"gs_{(V.pool t).fn "Reserve"}"
 
-/-- Calling-convention shim for `poolReserve t`: takes `(_inst, n : u64)`, calls
-`Tpool.Reserve((uint32_t) n)`, and returns `(uint64_t) k`. -/
+/-- Calling-convention shim for `poolReserve t`: takes `(_inst, own..., n : u64)`, calls
+`Tpool.Reserve(own..., (uint32_t) n)`, and returns `(uint64_t) k`. -/
 def poolReserveShim (instTy : Ty) (t : Fin V.np) : FunDef :=
+  let w := V.poolOwn t
   { name   := poolReserveShimName V t
-    params := [("_inst", .ptr instTy), ("n", .scalar .u64)]
+    params := ("_inst", .ptr instTy) :: ownParams V w ++ [("n", .scalar .u64)]
     ret    := some (.scalar .u64)
-    locals := [u32L "_k"]
+    locals := ownLocals V w ++ [u32L "_k"]
     body   := Stmt.block [
-      .call (some "_k") ((V.pool t).fn "Reserve") [.cast .u32 (rv "n")],
+      .call (some "_k") ((V.pool t).fn "Reserve") (ownCallExprs V w ++ [.cast .u32 (rv "n")]),
       .ret (some (.cast .u64 (rv "_k")))
     ] }
 
 theorem poolReserveShim_c17Ok (instTy : Ty) (t : Fin V.np) :
-    shimC17Ok (poolReserveShim V instTy t) = true := rfl
+    shimC17Ok (poolReserveShim V instTy t) = true := by
+  simp only [shimC17Ok, poolReserveShim, funHasSpan, List.any_cons, List.any_append,
+    List.all_append, ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, ownCallExprs_idxOk,
+    Stmt.block, stmtLoopOk, stmtIdxOk, exprIdxOk, u32L, LocalDef.zeroed]
+  rfl
 
-/-- Computable precondition for `poolReserve t`: `n < 2^32`. -/
-def poolReserve_pre (n : Nat) : Bool :=
-  decide (n < 2 ^ 32)
+/-- Computable precondition for `poolReserve t`: owner is live and `n < 2^32`. -/
+def poolReserve_pre (t : Fin V.np) (db : View.State V.np V.ni) (oa : OwnArg) (n : Nat) : Bool :=
+  match ownObj V (V.poolOwn t) oa with
+  | some po => isOwnerB V db (V.poolOwn t) po && decide (n < 2 ^ 32)
+  | none    => false
 
-/-- Deterministic state transition for `poolReserve t n`: pushes `k ≤ n` fresh rows
-(`freshRows st.next k`) onto `st.db.free t` and returns `(st', k)`. -/
-def poolReserve_run (t : Fin V.np) (st : GState V) (n : Nat) : GState V × Nat :=
-  let res := poolReserveSim st.al (V.pool t).elem n st.ah st.next
-  let fresh := freshRows st.next res.1
-  ({ db   := poolReserveDb V st.db t fresh
-     al   := st.al
-     ah   := res.2.1
-     next := res.2.2 },
-   res.1)
+/-- Deterministic state transition for `poolReserve t oa n`: pushes `k ≤ n` fresh rows
+(`freshRows st.next k`) onto `st.db.free t po` and returns `(st', k)`. -/
+def poolReserve_run (t : Fin V.np) (st : GState V) (oa : OwnArg) (n : Nat) : GState V × Nat :=
+  match ownObj V (V.poolOwn t) oa with
+  | none => (st, 0)
+  | some po =>
+    let res := poolReserveSim st.al (V.pool t).elem n st.ah st.next
+    let fresh := freshRows st.next res.1
+    ({ db   := poolReserveDb V st.db t po fresh
+       al   := st.al
+       ah   := res.2.1
+       next := res.2.2 },
+     res.1)
 
-/-- Allocator-free postcondition of `poolReserve t n`: returns `k ≤ n` and prepends
-`k` distinct fresh rows (not in any pool's free or live list) onto `db.free t`. -/
-def poolReserve_spec (t : Fin V.np) (db db' : View.State V.np V.ni) (n k : Nat) : Prop :=
-  k ≤ n ∧
-  ∃ fresh : List Nat,
-    fresh.length = k ∧
-    fresh.Nodup ∧
-    (∀ b ∈ fresh, ∀ t', b ∉ db.free t' ∧ b ∉ db.live t') ∧
-    db' = poolReserveDb V db t fresh
+/-- Allocator-free postcondition of `poolReserve t oa n`: returns `k ≤ n` and prepends
+`k` distinct fresh rows (not in any pool's free or live list) onto `db.free t po`. -/
+def poolReserve_spec (t : Fin V.np) (db db' : View.State V.np V.ni)
+    (oa : OwnArg) (n k : Nat) : Prop :=
+  ∃ po, ownObj V (V.poolOwn t) oa = some po ∧
+    k ≤ n ∧
+    ∃ fresh : List Nat,
+      fresh.length = k ∧
+      fresh.Nodup ∧
+      (∀ b ∈ fresh, ∀ t' o', b ∉ db.free t' o' ∧ b ∉ db.live t' o') ∧
+      db' = poolReserveDb V db t po fresh
 
-/-- Footprint of `poolReserve t`: `{.pool t, .alloc}`. -/
-def poolReserve_fp (t : Fin V.np) (sl : Slot V) : Prop :=
-  sl = .pool t ∨ sl = .alloc
+/-- Footprint of `poolReserve t oa`: `{.pool t po, .alloc}`. -/
+def poolReserve_fp (t : Fin V.np) (oa : OwnArg) (sl : Slot V) : Prop :=
+  match ownObj V (V.poolOwn t) oa with
+  | some po => sl = .pool t po ∨ sl = .alloc
+  | none    => False
 
-theorem poolReserve_spec_holds (t : Fin V.np) {st : GState V} (hwf : GWf V st) (n : Nat) :
-    poolReserve_spec V t st.db (poolReserve_run V t st n).1.db n (poolReserve_run V t st n).2 := by
-  simp only [poolReserve_run, poolReserve_spec]
-  refine ⟨poolReserveSim_le st.al (V.pool t).elem n st.ah st.next,
-    freshRows st.next (poolReserveSim st.al (V.pool t).elem n st.ah st.next).1,
-    freshRows_length _ _, freshRows_nodup _ _, fun b hb t' => ?_, rfl⟩
-  have hge := (mem_freshRows_iff.mp hb).1
-  exact ⟨fun hf => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inl hf)),
-         fun hl => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inr hl))⟩
-
-theorem poolReserve_run_gWf (t : Fin V.np) {st : GState V} (hwf : GWf V st) (n : Nat) :
-    GWf V (poolReserve_run V t st n).1 := by
-  simp only [poolReserve_run]
-  let res := poolReserveSim st.al (V.pool t).elem n st.ah st.next
-  have hnx : res.2.2 = st.next + res.1 := poolReserveSim_next st.al (V.pool t).elem n st.ah st.next
-  have hfresh : ∀ b ∈ freshRows st.next res.1, ∀ t', b ∉ st.db.free t' ∧ b ∉ st.db.live t' := by
-    intro b hb t'
+theorem poolReserve_spec_holds (t : Fin V.np) {st : GState V} {oa : OwnArg}
+    (hwf : GWf V st) (n : Nat) (hpre : poolReserve_pre V t st.db oa n = true) :
+    poolReserve_spec V t st.db (poolReserve_run V t st oa n).1.db oa n
+      (poolReserve_run V t st oa n).2 := by
+  unfold poolReserve_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    simp only [poolReserve_run, poolReserve_spec, hpo]
+    refine ⟨po, rfl, poolReserveSim_le st.al (V.pool t).elem n st.ah st.next,
+      freshRows st.next (poolReserveSim st.al (V.pool t).elem n st.ah st.next).1,
+      freshRows_length _ _, freshRows_nodup _ _, fun b hb t' o' => ?_, rfl⟩
     have hge := (mem_freshRows_iff.mp hb).1
-    exact ⟨fun hf => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inl hf)),
-           fun hl => Nat.not_lt.mpr hge (hwf.ltNext t' b (Or.inr hl))⟩
-  refine ⟨dbInv_poolReserve V hwf.dbInv (freshRows_nodup _ _) hfresh, fun t' b hb => ?_⟩
-  dsimp only
-  rw [hnx]
-  rcases hb with hf | hl
-  · simp only [poolReserveDb] at hf
-    by_cases he : t' = t
-    · subst he
-      simp only [beq_self_eq_true, if_true, List.mem_append] at hf
-      rcases hf with h1 | h2
-      · exact (mem_freshRows_iff.mp h1).2
-      · have := hwf.ltNext t' b (Or.inl h2); omega
-    · simp only [beq_eq_false_iff_ne.mpr he, Bool.false_eq_true, if_false] at hf
-      have := hwf.ltNext t' b (Or.inl hf); omega
-  · have := hwf.ltNext t' b (Or.inr hl); omega
+    exact ⟨fun hf => Nat.not_lt.mpr hge (hwf.ltNext t' o' b (Or.inl hf)),
+           fun hl => Nat.not_lt.mpr hge (hwf.ltNext t' o' b (Or.inr hl))⟩
 
-theorem poolReserve_frame (t : Fin V.np) (st : GState V) (n : Nat) :
-    SameOutside V (poolReserve_fp V t) st (poolReserve_run V t st n).1 := by
-  intro sl hnot
-  cases sl with
-  | pool t' =>
-    have hne : t' ≠ t := fun h => hnot (Or.inl (by rw [h]))
-    simp [read, poolReserve_run, poolReserveDb, hne]
-  | alloc => exact absurd (Or.inr rfl) hnot
-  | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+theorem poolReserve_run_gWf (t : Fin V.np) {st : GState V} {oa : OwnArg}
+    (hwf : GWf V st) (n : Nat) (hpre : poolReserve_pre V t st.db oa n = true) :
+    GWf V (poolReserve_run V t st oa n).1 := by
+  unfold poolReserve_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    simp only [hpo, Bool.and_eq_true] at hpre
+    have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hpre.1
+    simp only [poolReserve_run, hpo]
+    let res := poolReserveSim st.al (V.pool t).elem n st.ah st.next
+    have hnx : res.2.2 = st.next + res.1 := poolReserveSim_next st.al (V.pool t).elem n st.ah st.next
+    have hfresh : ∀ b ∈ freshRows st.next res.1, ∀ t' o', b ∉ st.db.free t' o' ∧ b ∉ st.db.live t' o' := by
+      intro b hb t' o'
+      have hge := (mem_freshRows_iff.mp hb).1
+      exact ⟨fun hf => Nat.not_lt.mpr hge (hwf.ltNext t' o' b (Or.inl hf)),
+             fun hl => Nat.not_lt.mpr hge (hwf.ltNext t' o' b (Or.inr hl))⟩
+    refine ⟨dbInv_poolReserve V hwf.dbInv hok (freshRows_nodup _ _) hfresh, fun t' o' b hb => ?_⟩
+    dsimp only
+    rw [hnx]
+    rcases hb with hf | hl
+    · simp only [poolReserveDb] at hf
+      by_cases he : t' = t ∧ o' = po
+      · obtain ⟨rfl, rfl⟩ := he
+        simp only [beq_self_eq_true, Bool.and_self, if_true, List.mem_append] at hf
+        rcases hf with h1 | h2
+        · exact (mem_freshRows_iff.mp h1).2
+        · have := hwf.ltNext t' o' b (Or.inl h2); omega
+      · have hbeq : (t' == t && o' == po) = false := by
+          by_cases ht : t' = t
+          · subst ht; have ho : o' ≠ po := fun e => he ⟨rfl, e⟩
+            simp [beq_eq_false_iff_ne.mpr ho]
+          · simp [beq_eq_false_iff_ne.mpr ht]
+        simp only [hbeq, Bool.false_eq_true, if_false] at hf
+        have := hwf.ltNext t' o' b (Or.inl hf); omega
+    · have := hwf.ltNext t' o' b (Or.inr hl); omega
 
-/-- **`Iface`-shaped theorem for `poolReserve t n`**: always succeeds without trapping,
+theorem poolReserve_frame (t : Fin V.np) (st : GState V) (oa : OwnArg) (n : Nat) :
+    SameOutside V (poolReserve_fp V t oa) st (poolReserve_run V t st oa n).1 := by
+  unfold poolReserve_run poolReserve_fp
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => exact SameOutside.refl _ _
+  | some po =>
+    intro sl hnot
+    cases sl with
+    | pool t' o' =>
+      have hne : ¬ (t' = t ∧ o' = po) := fun ⟨e1, e2⟩ => hnot (Or.inl (by rw [e1, e2]))
+      simp only [read, poolReserveDb, SlotVal.pool.injEq, true_and]
+      split
+      · rename_i heq
+        simp only [Bool.and_eq_true, beq_iff_eq] at heq
+        exact absurd heq hne
+      · rfl
+    | alloc => exact absurd (Or.inr rfl) hnot
+    | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+
+/-- **`Iface`-shaped theorem for `poolReserve t oa n`**: always succeeds without trapping,
 returns `(uint64_t) k`, and preserves `GAbs`. -/
 theorem poolReserve_shim_callAt {q : Program} {instTy : Ty}
-    {t : Fin V.np} {m : Mem} {st : GState V} {n : Nat} {instV : Value}
+    {t : Fin V.np} {m : Mem} {st : GState V} {oa : OwnArg} {n : Nat} {instV : Value}
     (hE : ExtOf p q) (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : GAbs V m st)
     (hn : NextIn (V.pool t) V.structs) (hz : ZOk (V.pool t) V.structs p)
     (hlkR : lookupFun p ((V.pool t).fn "Reserve") = .ok (Tpool.reserveDef (V.pool t)))
     (hlkS : lookupFun q (poolReserveShimName V t) = .ok (poolReserveShim V instTy t))
-    (hpre : poolReserve_pre n = true) (d : Nat) :
-    ∃ m', callAt q (d + 1) m (poolReserveShimName V t) [instV, .u64 (UInt64.ofNat n)] =
-        .ok (m', some (.u64 (UInt64.ofNat (poolReserve_run V t st n).2))) ∧
-      GAbs V m' (poolReserve_run V t st n).1 := by
-  simp only [poolReserve_pre, decide_eq_true_eq] at hpre
-  obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
-  have hn32 : (UInt32.ofNat n).toNat = n := by
-    rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt hpre
-  obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
-    pool_reserve_exact hN hZ hAbs hn hz hlkR (UInt32.ofNat n) d
-  rw [hal, hah, hnx, hn32] at hcP hAbs' hah' hnx'
-  have hcQ := callAt_extOf hE hcP
-  have hfr : buildFrame m (poolReserveShim V instTy t) [instV, .u64 (UInt64.ofNat n)] =
-      .ok [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)] := by
-    simp [buildFrame, bindParams, poolReserveShim, u32L, LocalDef.zeroed, evalExpr,
-      bind, Except.bind, pure, Except.pure]
-  have hcastArg : ([.cast .u32 (rv "n")] : List Expr).mapM
-      (evalExpr (m.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)])) =
-      .ok [.u32 (UInt32.ofNat n)] := by
-    have hgn : Env.get? [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)] "n" =
-        some (.u64 (UInt64.ofNat n)) := rfl
-    have hev : evalExpr (m.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)])
-        (.cast .u32 (rv "n")) = .ok (.u32 (UInt32.ofNat n)) := by
-      change (evalExpr _ (.rd (.var "n")) >>= evalCast .u32) = _
-      rw [ev_var hgn]
-      simp only [bind, Except.bind, evalCast, UInt64.toUInt32, UInt64.toNat_ofNat',
-        Nat.mod_eq_of_lt (Nat.lt_trans hpre (by decide : 2 ^ 32 < 2 ^ 64))]
-    exact mapM_evalExpr_cons hev rfl
-  let k := (poolReserveSim st.al (V.pool t).elem n st.ah st.next).1
-  have hkLe : k ≤ n := poolReserveSim_le st.al (V.pool t).elem n st.ah st.next
-  have hk32 : (UInt32.ofNat k).toNat = k := by
-    rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  refine ⟨m', ?_, hAbs', hal'.trans hal, hah', hnx', hae⟩
-  simp only [callAt, hlkS, hfr, bind, Except.bind]
-  have hbody : (poolReserveShim V instTy t).body =
-      .seq (.call (some "_k") ((V.pool t).fn "Reserve") [.cast .u32 (rv "n")])
-           (.ret (some (.cast .u64 (rv "_k")))) := rfl
-  rw [hbody, execStmt, execAt_seq']
-  have hcallStep : execAt q (execStmt q d)
-      (.call (some "_k") ((V.pool t).fn "Reserve") [.cast .u32 (rv "n")])
-      (m.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)]) =
-      .ok (m'.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 (UInt32.ofNat k))], .normal) := by
-    have hstep := x_call_some (p := q) (d := d) (m := m)
-      (loc := [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 0)])
-      (x := "_k") (f := (V.pool t).fn "Reserve") (args := [.cast .u32 (rv "n")])
-      (vs := [.u32 (UInt32.ofNat n)]) (v0 := .u32 0)
-      (by simp [Env.get?]) hcastArg hcQ
-    simpa [Env.set] using hstep
-  rw [hcallStep]
-  have hretEv : evalExpr (m'.toStore [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 (UInt32.ofNat k))])
-      (.cast .u64 (rv "_k")) = .ok (.u64 (UInt64.ofNat k)) := by
-    have hgk : Env.get? [("_inst", instV), ("n", .u64 (UInt64.ofNat n)), ("_k", .u32 (UInt32.ofNat k))] "_k" =
-        some (.u32 (UInt32.ofNat k)) := rfl
-    change (evalExpr _ (.rd (.var "_k")) >>= evalCast .u64) = _
-    rw [ev_var hgk]
-    simp only [bind, Except.bind, evalCast]
-    congr 1; congr 1
-    apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-    simp only [UInt32.toUInt64, hk32]
-    exact (Nat.mod_eq_of_lt (show k < 2 ^ 64 by omega)).symm
-  simp only [bind, Except.bind, execAt, hretEv]
-  rfl
+    (hpre : poolReserve_pre V t st.db oa n = true) (d : Nat) :
+    ∃ m', callAt q (d + 1) m (poolReserveShimName V t)
+        (instV :: ownArgVals V (V.poolOwn t) oa ++ [.u64 (UInt64.ofNat n)]) =
+        .ok (m', some (.u64 (UInt64.ofNat (poolReserve_run V t st oa n).2))) ∧
+      GAbs V m' (poolReserve_run V t st oa n).1 := by
+  unfold poolReserve_pre at hpre
+  cases hpo : ownObj V (V.poolOwn t) oa with
+  | none => simp [hpo] at hpre
+  | some po =>
+    simp only [hpo, Bool.and_eq_true, decide_eq_true_eq] at hpre
+    obtain ⟨hokB, hnLt⟩ := hpre
+    have hok : V.OwnerK st.db (V.poolOwn t) po := (isOwnerB_iff V st.db (V.poolOwn t) po).mp hokB
+    obtain ⟨hAbs, hal, hah, hnx, hae⟩ := hA
+    have hn32 : (UInt32.ofNat n).toNat = n := by
+      rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt hnLt
+    obtain ⟨m', hcP, hAbs', hal', hah', hnx'⟩ :=
+      pool_reserve_exact hN hZ hAbs hok hn hz hlkR (UInt32.ofNat n) d
+    rw [hal, hah, hnx, hn32] at hcP hAbs' hah' hnx'
+    have hcQ := callAt_extOf hE hcP
+    let baseLoc : Env := ("_inst", instV) :: ownEnv V (V.poolOwn t) oa ++
+        [("n", Value.u64 (UInt64.ofNat n))] ++ ownLocEnv V (V.poolOwn t) oa
+    have hfr : buildFrame m (poolReserveShim V instTy t)
+        (instV :: ownArgVals V (V.poolOwn t) oa ++ [Value.u64 (UInt64.ofNat n)]) =
+        .ok (baseLoc ++ [("_k", Value.u32 0)]) :=
+      buildFrame_own_shim V hpo instV
+        (extraP := [("n", .scalar .u64)])
+        (extraV := [Value.u64 (UInt64.ofNat n)])
+        (extraE := [("n", Value.u64 (UInt64.ofNat n))])
+        rfl
+        (extraL := [u32L "_k"]) (extraInit := [("_k", Value.u32 0)])
+        (by simp [u32L, LocalDef.zeroed, evalExpr, bind, Except.bind, pure, Except.pure])
+    have hnoK : baseLoc.get? "_k" = none := by
+      have h1 : (ownEnv V (V.poolOwn t) oa).get? "_k" = none :=
+        ownEnv_get?_ne_own_oidx V (by decide) (by decide)
+      have h2 : (ownLocEnv V (V.poolOwn t) oa).get? "_k" = none :=
+        ownLocEnv_get?_ne_oi V (by decide)
+      have hp : Env.get? (("_inst", instV) :: ownEnv V (V.poolOwn t) oa ++
+          [("n", Value.u64 (UInt64.ofNat n))]) "_k" = none := by
+        simp only [List.cons_append, Env.get?]
+        split
+        · rename_i heq; exact absurd heq (by decide)
+        · rw [env_get?_append_right h1]; rfl
+      show Env.get? ((("_inst", instV) :: ownEnv V (V.poolOwn t) oa ++
+          [("n", Value.u64 (UInt64.ofNat n))]) ++ ownLocEnv V (V.poolOwn t) oa) "_k" = none
+      rw [env_get?_append_right hp]; exact h2
+    have hgetK : (baseLoc ++ [("_k", Value.u32 0)]).get? "_k" = some (Value.u32 0) := by
+      rw [env_get?_append_right hnoK]; rfl
+    have hgetN : (baseLoc ++ [("_k", Value.u32 0)]).get? "n" = some (Value.u64 (UInt64.ofNat n)) := by
+      have h1 : (ownEnv V (V.poolOwn t) oa).get? "n" = none :=
+        ownEnv_get?_ne_own_oidx V (by decide) (by decide)
+      have hp : Env.get? (("_inst", instV) :: ownEnv V (V.poolOwn t) oa) "n" = none := by
+        simp [Env.get?, h1]
+      have hre : baseLoc ++ [("_k", Value.u32 0)] =
+          (("_inst", instV) :: ownEnv V (V.poolOwn t) oa) ++
+            ([("n", Value.u64 (UInt64.ofNat n))] ++ ownLocEnv V (V.poolOwn t) oa ++ [("_k", Value.u32 0)]) := by
+        simp [baseLoc, List.append_assoc]
+      rw [hre, env_get?_append_right hp]; rfl
+    have hownEv : (ownCallExprs V (V.poolOwn t)).mapM (evalExpr (m.toStore (baseLoc ++ [("_k", Value.u32 0)]))) =
+        .ok (argsV (V.pool t) po.path) :=
+      eval_ownCallExprs_gen V (ownGlobOk_pool V hZ t) hpo (by simp [Env.get?])
+        (pool_inl_readable V hAbs hpo hok)
+    have hcastArg : ([Expr.cast .u32 (rv "n")] : List Expr).mapM
+        (evalExpr (m.toStore (baseLoc ++ [("_k", Value.u32 0)]))) =
+        .ok [Value.u32 (UInt32.ofNat n)] := by
+      have hev : evalExpr (m.toStore (baseLoc ++ [("_k", Value.u32 0)]))
+          (Expr.cast .u32 (rv "n")) = .ok (Value.u32 (UInt32.ofNat n)) := by
+        change (evalExpr _ (.rd (.var "n")) >>= evalCast .u32) = _
+        rw [ev_var hgetN]
+        simp only [bind, Except.bind, evalCast, UInt64.toUInt32, UInt64.toNat_ofNat',
+          Nat.mod_eq_of_lt (Nat.lt_trans hnLt (by decide : 2 ^ 32 < 2 ^ 64))]
+      exact mapM_evalExpr_cons hev rfl
+    have hargsEv : (ownCallExprs V (V.poolOwn t) ++ [Expr.cast .u32 (rv "n")]).mapM
+        (evalExpr (m.toStore (baseLoc ++ [("_k", Value.u32 0)]))) =
+        .ok (argsV (V.pool t) po.path ++ [Value.u32 (UInt32.ofNat n)]) := by
+      rw [List.mapM_append, hownEv, hcastArg]; rfl
+    let k := (poolReserveSim st.al (V.pool t).elem n st.ah st.next).1
+    have hkLe : k ≤ n := poolReserveSim_le st.al (V.pool t).elem n st.ah st.next
+    have hk32 : (UInt32.ofNat k).toNat = k := by
+      rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+    simp only [poolReserve_run, hpo]
+    refine ⟨m', ?_, hAbs', hal'.trans hal, hah', hnx', hae⟩
+    simp only [callAt, hlkS, hfr, bind, Except.bind]
+    have hbody : (poolReserveShim V instTy t).body =
+        .seq (.call (some "_k") ((V.pool t).fn "Reserve") (ownCallExprs V (V.poolOwn t) ++ [Expr.cast .u32 (rv "n")]))
+             (.ret (some (Expr.cast .u64 (rv "_k")))) := rfl
+    rw [hbody, execStmt, execAt_seq']
+    have hcallStep : execAt q (execStmt q d)
+        (.call (some "_k") ((V.pool t).fn "Reserve") (ownCallExprs V (V.poolOwn t) ++ [Expr.cast .u32 (rv "n")]))
+        (m.toStore (baseLoc ++ [("_k", Value.u32 0)])) =
+        .ok (m'.toStore (baseLoc ++ [("_k", Value.u32 (UInt32.ofNat k))]), .normal) := by
+      have hstep := x_call_some (p := q) (d := d) (m := m) (loc := baseLoc ++ [("_k", Value.u32 0)])
+        (x := "_k") (f := (V.pool t).fn "Reserve")
+        (args := ownCallExprs V (V.poolOwn t) ++ [Expr.cast .u32 (rv "n")])
+        (vs := argsV (V.pool t) po.path ++ [Value.u32 (UInt32.ofNat n)]) (v0 := Value.u32 0)
+        hgetK hargsEv hcQ
+      rwa [ownEnv_set_last hnoK] at hstep
+    rw [hcallStep]
+    have hgk : (baseLoc ++ [("_k", Value.u32 (UInt32.ofNat k))]).get? "_k" =
+        some (Value.u32 (UInt32.ofNat k)) := by
+      rw [env_get?_append_right hnoK]; rfl
+    have hretEv : evalExpr (m'.toStore (baseLoc ++ [("_k", Value.u32 (UInt32.ofNat k))]))
+        (Expr.cast .u64 (rv "_k")) = .ok (Value.u64 (UInt64.ofNat k)) := by
+      change (evalExpr _ (.rd (.var "_k")) >>= evalCast .u64) = _
+      rw [ev_var hgk]
+      simp only [bind, Except.bind, evalCast]
+      congr 1; congr 1
+      apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+      simp only [UInt32.toUInt64, hk32]
+      exact (Nat.mod_eq_of_lt (show k < 2 ^ 64 by omega)).symm
+    simp only [bind, Except.bind, execAt, hretEv]
+    rfl
 
 end PoolReserve
 
@@ -882,7 +1552,7 @@ def tgtHasFieldB : FTgt V.np → Ident → Bool
 /-- Computable liveness check for `tgt` on `View.State`. -/
 def tgtLiveB (db : View.State V.np V.ni) : FTgt V.np → Option Nat → Bool
   | .root,  _      => true
-  | .row t, some b => (db.live t).contains b
+  | .row t, some b => (V.allLive db t).contains b
   | .row _, none   => false
 
 /-- Target `LVal` used inside `fieldGet`/`fieldSet` shims. -/
@@ -1303,7 +1973,7 @@ theorem fieldSet_frame (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
       | val o' f' =>
         have hne : ¬ (o' = o ∧ f' = f) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
         simp [read, State.setVal, hne]
-      | pool _ | ix _ _ | ary _ _ | alloc | oracle => rfl
+      | pool _ _ | ix _ _ | ary _ _ | alloc | oracle => rfl
 
 private theorem eval_fieldSetRhs {m : Mem} {loc : Env} {ft : FieldTy V.np} {fv : FVal} {v : Value}
     (hvLoc : loc.get? "v" = some fv.toAbi) (hv : encFieldVal ft fv = some v) :

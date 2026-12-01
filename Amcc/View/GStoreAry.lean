@@ -30,388 +30,6 @@ open CSubset Amcc.Logic Amcc.Gen Amcc.Exec Amcc.View Amcc.View.ExactAlloc
 open Amcc.Gen.Tpool (rowP encR ZOk Zw)
 open Codegen.CRep Codegen.CCompileProof
 
-/-! ## 1. Shared owner-argument plumbing (`OwnArg`) -/
-
-/-- Runtime owner argument matching `w : Own np`:
-* `.root`      ↦ `.root` (0 runtime args)
-* `.rows t`    ↦ `.row mb` (1 runtime arg: row handle)
-* `.inl t f n` ↦ `.inl mb j` (2 runtime args: row handle and inline index `j`) -/
-inductive OwnArg where
-  | root
-  | row (mb : Option Nat)
-  | inl (mb : Option Nat) (j : Nat)
-  deriving DecidableEq
-
-section OwnPlumbing
-
-variable {p : Program} (V : VSch p)
-
-/-- Resolve an owner argument to its `Obj` (checking `j < n` and `j < 2^32` for `.inl`). -/
-def ownObj : Own V.np → OwnArg → Option Obj
-  | .root,      .root         => some (.glob V.g)
-  | .rows _,    .row (some b) => some (.row b)
-  | .inl _ f n, .inl (some b) j =>
-    if j < n ∧ j < 2 ^ 32 then some (.inl (.blk b) f j) else none
-  | _,          _             => none
-
-/-- C-subset parameters after `_inst` for an owner of kind `w`. -/
-def ownParams : Own V.np → List (Ident × ValTy)
-  | .root       => []
-  | .rows t     => [("own", .ptr (.strct (V.pool t).elem))]
-  | .inl t _ _  => [("own", .ptr (.strct (V.pool t).elem)), ("oidx", .scalar .u64)]
-
-/-- Local variables needed by shims to narrow an `.inl` index `oidx : u64` to `_oi : u32`. -/
-def ownLocals : Own V.np → List LocalDef
-  | .inl _ _ _ => [{ name := "_oi", ty := .scalar .u32, init := .cast .u32 (rv "oidx") }]
-  | _          => []
-
-/-- Runtime ABI values after `instV` for an owner of kind `w`. -/
-def ownArgVals : Own V.np → OwnArg → List Value
-  | .root,      .root     => []
-  | .rows _,    .row mb   => [encR mb]
-  | .inl _ _ _, .inl mb j => [encR mb, .u64 (UInt64.ofNat j)]
-  | _,          _         => []
-
-/-- Argument expressions passed to AMCC's generated `<Owner>_<fld>_*` function. -/
-def ownCallExprs : Own V.np → List Expr
-  | .root      => []
-  | .rows _    => [rv "own"]
-  | .inl _ f _ => [.addr (.idx (.fld (.deref "own") f) (.var "_oi"))]
-
-/-- Static check that `c.glob` agrees with owner kind `w` (`some V.g` for `.root`, `none` otherwise). -/
-def ownGlobOk (c : FieldCtx) : Own V.np → Bool
-  | .root      => c.glob == some V.g
-  | .rows _    => c.glob.isNone
-  | .inl _ _ _ => c.glob.isNone
-
-theorem ownGlobOk_ownerAt {c : FieldCtx} {w : Own V.np} {oa : OwnArg} {o : Obj}
-    (hg : ownGlobOk V c w = true) (ho : ownObj V w oa = some o) :
-    OwnerAt c o.path := by
-  unfold OwnerAt
-  cases w with
-  | root =>
-    cases oa <;> simp [ownObj] at ho
-    subst ho
-    simp only [ownGlobOk, beq_iff_eq] at hg
-    rw [hg]; rfl
-  | rows t =>
-    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
-    rw [hg]; trivial
-  | inl t f n =>
-    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
-    rw [hg]; trivial
-
-theorem ownGlobOk_argsV {c : FieldCtx} {w : Own V.np} {o : Obj}
-    (hg : ownGlobOk V c w = true) :
-    argsV c o.path = match w with | .root => [] | _ => [.ptr o.path] := by
-  unfold argsV
-  cases w with
-  | root =>
-    simp only [ownGlobOk, beq_iff_eq] at hg
-    rw [hg]
-  | rows t =>
-    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
-    rw [hg]
-  | inl t f n =>
-    simp only [ownGlobOk, Option.isNone_iff_eq_none] at hg
-    rw [hg]
-
-theorem u32_ofNat_eq_toUInt32_u64 (j : Nat) :
-    (UInt64.ofNat j).toUInt32 = UInt32.ofNat j := by
-  apply UInt32.eq_of_toBitVec_eq
-  apply BitVec.eq_of_toNat_eq
-  rw [UInt64.toBitVec_toUInt32, BitVec.toNat_setWidth]
-  change (j % 2 ^ 64) % 2 ^ 32 = j % 2 ^ 32
-  exact Nat.mod_mod_of_dvd j (by decide)
-
-theorem u32_toNat_ofNat_lt {j : Nat} (hj : j < 2 ^ 32) :
-    (UInt32.ofNat j).toNat = j := by
-  change j % 2 ^ 32 = j
-  exact Nat.mod_eq_of_lt hj
-
-theorem u32_toUInt64_ofNat (x : UInt32) :
-    x.toUInt64 = UInt64.ofNat x.toNat := by
-  apply UInt64.eq_of_toBitVec_eq
-  apply BitVec.eq_of_toNat_eq
-  rw [UInt32.toBitVec_toUInt64, BitVec.toNat_setWidth]
-  rfl
-
-theorem u8_toUInt64_ofNat (x : UInt8) :
-    x.toUInt64 = UInt64.ofNat x.toNat := by
-  apply UInt64.eq_of_toBitVec_eq
-  apply BitVec.eq_of_toNat_eq
-  rw [UInt8.toBitVec_toUInt64, BitVec.toNat_setWidth]
-  rfl
-
-theorem u8_ofNat_eq_toUInt8_u64 (n : Nat) :
-    (UInt64.ofNat n).toUInt8 = UInt8.ofNat n := by
-  apply UInt8.eq_of_toBitVec_eq
-  apply BitVec.eq_of_toNat_eq
-  rw [UInt64.toBitVec_toUInt8, BitVec.toNat_setWidth]
-  change (n % 2 ^ 64) % 2 ^ 8 = n % 2 ^ 8
-  exact Nat.mod_mod_of_dvd n (by decide)
-
-/-- Helper: if some field of `.inl (.blk b) f j` is readable in `m`, then
-`.addr (.idx (.fld (.deref "own") f) (.var "_oi"))` evaluates to `.ptr ⟨.blk b, [.fld f, .idx j]⟩`. -/
-theorem eval_inl_addr {m : Mem} {loc : Env} {b j : Nat} {f g : Ident}
-    (hown : loc.get? "own" = some (.ptr (rowP b)))
-    (hoi : loc.get? "_oi" = some (.u32 (UInt32.ofNat j)))
-    (hj : j < 2 ^ 32)
-    (hrd : (rdP m (Obj.inl (.blk b) f j).path g).isSome = true) :
-    evalExpr (m.toStore loc) (.addr (.idx (.fld (.deref "own") f) (.var "_oi"))) =
-      .ok (.ptr (Obj.inl (.blk b) f j).path) := by
-  have hmem : ((m.toStore []).readPath ⟨.blk b, [.fld f, .idx j, .fld g]⟩).isSome = true := by
-    simpa [rdP, readMem, fldPath, Obj.path] using hrd
-  simp only [Store.readPath, Store.rootVal, Mem.toStore] at hmem
-  cases hhp : m.hp.get? b with
-  | none => simp [hhp] at hmem
-  | some rv =>
-    simp only [hhp] at hmem
-    simp only [Value.getPath] at hmem
-    cases hf1 : rv.getStep (.fld f) with
-    | none => simp [hf1] at hmem
-    | some rv1 =>
-      simp only [hf1] at hmem
-      cases rv1 with
-      | arr vs =>
-        simp only [Value.getStep] at hmem
-        split at hmem
-        · rename_i hlt
-          have hjlt : j < vs.length := (List.getElem?_eq_some_iff.mp hlt).1
-          have hjN : (UInt32.ofNat j).toNat = j := u32_toNat_ofNat_lt hj
-          have hresDeref : resolve (m.toStore loc) (.deref "own") = .ok (.glb (rowP b)) := by
-            simp [resolve, Store.getLocal, Mem.toStore, hown, rowP, Store.rootVal, hhp]
-          have hreadF : (m.toStore loc).readPath ⟨.blk b, [.fld f]⟩ = some (.arr vs) := by
-            simp [Store.readPath, Store.rootVal, Mem.toStore, hhp, Value.getPath, hf1]
-          have hresFld : resolve (m.toStore loc) (.fld (.deref "own") f) =
-              .ok (.glb ⟨.blk b, [.fld f]⟩) := by
-            unfold resolve
-            rw [hresDeref]
-            simp [rowP, hreadF, bind, Except.bind]
-          have hevIdx : evalIndex (m.toStore loc) (.var "_oi") = .ok j := by
-            simp [evalIndex, Store.getLocal, Mem.toStore, hoi, hjN]
-          simp only [evalExpr, Obj.path]
-          have hresIdx : resolve (m.toStore loc) (.idx (.fld (.deref "own") f) (.var "_oi")) =
-              .ok (.glb ⟨.blk b, [.fld f, .idx j]⟩) := by
-            unfold resolve
-            rw [hevIdx, hresFld]
-            simp [hreadF, hjlt, bind, Except.bind]
-          rw [hresIdx]
-          rfl
-        · simp at hmem
-      | u8 _ | u32 _ | u64 _ | bool _ | null | ptr _ | strct _ | span _ _ _ =>
-        simp [Value.getStep] at hmem
-
-/-- Owner parameter bindings produced for any `w` and valid `oa`. -/
-def ownEnv (w : Own V.np) (oa : OwnArg) : Env :=
-  match w, oa with
-  | .root,      .root     => []
-  | .rows _,    .row mb   => [("own", encR mb)]
-  | .inl _ _ _, .inl mb j => [("own", encR mb), ("oidx", .u64 (UInt64.ofNat j))]
-  | _,          _         => []
-
-/-- Owner local bindings produced by `ownLocals` for any `w` and `oa`. -/
-def ownLocEnv (w : Own V.np) (oa : OwnArg) : Env :=
-  match w, oa with
-  | .inl _ _ _, .inl _ j => [("_oi", .u32 (UInt32.ofNat j))]
-  | _,          _        => []
-
-theorem env_get?_append_left {e1 e2 : Env} {x : Ident} {v : Value}
-    (h : e1.get? x = some v) : (e1 ++ e2).get? x = some v := by
-  induction e1 with
-  | nil => cases h
-  | cons p rest ih =>
-    simp only [List.cons_append, Env.get?] at h ⊢
-    by_cases heq : p.fst = x
-    · simp only [heq, if_true] at h ⊢; exact h
-    · simp only [heq, if_false] at h ⊢; exact ih h
-
-theorem env_get?_append_right {e1 e2 : Env} {x : Ident}
-    (h : e1.get? x = none) : (e1 ++ e2).get? x = e2.get? x := by
-  induction e1 with
-  | nil => rfl
-  | cons p rest ih =>
-    simp only [List.cons_append, Env.get?] at h ⊢
-    by_cases heq : p.fst = x
-    · simp only [heq, if_true] at h; cases h
-    · simp only [heq, if_false] at h ⊢; exact ih h
-
-theorem bindParams_own (instTy : Ty) (w : Own V.np) (oa : OwnArg) (o : Obj)
-    (ho : ownObj V w oa = some o) (instV : Value)
-    (extraP : List (Ident × ValTy)) (extraV : List Value) (extraE : Env)
-    (hex : bindParams extraP extraV = .ok extraE) :
-    bindParams (("_inst", .ptr instTy) :: ownParams V w ++ extraP)
-      (instV :: ownArgVals V w oa ++ extraV) =
-      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE) := by
-  cases w with
-  | root =>
-    cases oa <;> simp [ownObj] at ho
-    simp [bindParams, ownParams, ownArgVals, ownEnv, hex, bind, Except.bind]
-  | rows t =>
-    cases oa with
-    | row mb =>
-      cases mb <;> simp [ownObj] at ho
-      simp [bindParams, ownParams, ownArgVals, ownEnv, hex, bind, Except.bind]
-    | root | inl _ _ => simp [ownObj] at ho
-  | inl t f n =>
-    cases oa with
-    | inl mb j =>
-      cases mb <;> simp [ownObj] at ho
-      simp [bindParams, ownParams, ownArgVals, ownEnv, hex, bind, Except.bind]
-    | root | row _ => simp [ownObj] at ho
-
-theorem foldl_ownLocals (m : Mem) (w : Own V.np) (oa : OwnArg) (o : Obj)
-    (ho : ownObj V w oa = some o) (instV : Value) (extraE : Env) :
-    (ownLocals V w).foldlM
-      (fun acc ld => do let v ← evalExpr (m.toStore acc) ld.init; .ok (acc ++ [(ld.name, v)]))
-      (("_inst", instV) :: ownEnv V w oa ++ extraE) =
-      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa) := by
-  cases w with
-  | root =>
-    cases oa <;> simp [ownObj] at ho
-    simp [ownLocals, ownLocEnv, pure, Except.pure]
-  | rows t =>
-    cases oa <;> simp [ownObj] at ho
-    simp [ownLocals, ownLocEnv, pure, Except.pure]
-  | inl t f n =>
-    cases oa with
-    | inl mb j =>
-      cases mb with
-      | none => simp [ownObj] at ho
-      | some b =>
-        simp only [ownLocals, ownEnv, ownLocEnv, List.foldlM_cons, List.foldlM_nil]
-        let e0 : Env := ("_inst", instV) :: [("own", encR (some b)), ("oidx", .u64 (UInt64.ofNat j))] ++ extraE
-        have hget : e0.get? "oidx" = some (.u64 (UInt64.ofNat j)) := by
-          simp [e0, Env.get?]
-        have hev : evalExpr (m.toStore e0) (.cast .u32 (rv "oidx")) = .ok (.u32 (UInt32.ofNat j)) := by
-          have hv : evalExpr (m.toStore e0) (rv "oidx") = .ok (.u64 (UInt64.ofNat j)) := ev_var hget
-          change (evalExpr _ (rv "oidx") >>= evalCast .u32) = _
-          rw [hv]; simp [bind, Except.bind, evalCast]
-        change (do let v ← evalExpr (m.toStore e0) (.cast .u32 (rv "oidx")); .ok (e0 ++ [("_oi", v)])) = _
-        rw [hev]; rfl
-    | root | row _ => simp [ownObj] at ho
-
-/-- Build a shim frame with owner params/locals plus optional extra params and constant-init locals. -/
-theorem buildFrame_own_shim {m : Mem} {instTy : Ty} {w : Own V.np} {oa : OwnArg} {o : Obj}
-    (ho : ownObj V w oa = some o) (instV : Value)
-    {nm : Ident} {ret : Option ValTy} {body : Stmt}
-    {extraP : List (Ident × ValTy)} {extraV : List Value} {extraE : Env}
-    (hexP : bindParams extraP extraV = .ok extraE)
-    {extraL : List LocalDef} {extraInit : Env}
-    (hexL : extraL.foldlM
-      (fun acc ld => do let v ← evalExpr (m.toStore acc) ld.init; .ok (acc ++ [(ld.name, v)]))
-      (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa) =
-      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit)) :
-    buildFrame m
-      { name   := nm
-        params := ("_inst", .ptr instTy) :: ownParams V w ++ extraP
-        ret    := ret
-        locals := ownLocals V w ++ extraL
-        body   := body }
-      (instV :: ownArgVals V w oa ++ extraV) =
-      .ok (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit) := by
-  unfold buildFrame
-  rw [bindParams_own V instTy w oa o ho instV extraP extraV extraE hexP]
-  change (ownLocals V w ++ extraL).foldlM
-      (fun acc ld => do let v ← evalExpr (m.toStore acc) ld.init; .ok (acc ++ [(ld.name, v)]))
-      (("_inst", instV) :: ownEnv V w oa ++ extraE) = _
-  rw [List.foldlM_append, foldl_ownLocals V m w oa o ho instV extraE]
-  exact hexL
-
-/-- Evaluate `ownCallExprs V w` to `argsV c o.path` in any shim frame containing `ownEnv` + `ownLocEnv`. -/
-theorem eval_ownCallExprs_gen {c : FieldCtx} {w : Own V.np} {oa : OwnArg} {o : Obj}
-    {m : Mem} {instV : Value} {extraE extraInit : Env}
-    (hg : ownGlobOk V c w = true) (ho : ownObj V w oa = some o)
-    (hnoOi : extraE.get? "_oi" = none)
-    (hrd : ∀ t f n b j, w = .inl t f n → oa = .inl (some b) j →
-      ∃ g, (rdP m (Obj.inl (.blk b) f j).path g).isSome = true) :
-    (ownCallExprs V w).mapM
-      (evalExpr (m.toStore (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit))) =
-      .ok (argsV c o.path) := by
-  rw [ownGlobOk_argsV V hg]
-  cases w with
-  | root => rfl
-  | rows t =>
-    cases oa with
-    | row mb =>
-      cases mb with
-      | none => simp [ownObj] at ho
-      | some b =>
-        simp only [ownObj, Option.some.injEq] at ho
-        subst ho
-        let loc : Env := ("_inst", instV) :: ownEnv V (.rows t) (.row (some b)) ++ extraE ++
-            ownLocEnv V (.rows t) (.row (some b)) ++ extraInit
-        have hown : loc.get? "own" = some (.ptr (rowP b)) := by
-          simp [loc, ownEnv, Env.get?, encR]
-        exact mapM_evalExpr_cons (ev_var hown) rfl
-    | root | inl _ _ => simp [ownObj] at ho
-  | inl t f n =>
-    cases oa with
-    | inl mb j =>
-      cases mb with
-      | none => simp [ownObj] at ho
-      | some b =>
-        simp only [ownObj] at ho
-        split at ho
-        · rename_i hjn
-          simp only [Option.some.injEq] at ho
-          subst ho
-          let loc : Env := ("_inst", instV) :: ownEnv V (.inl t f n) (.inl (some b) j) ++ extraE ++
-              ownLocEnv V (.inl t f n) (.inl (some b) j) ++ extraInit
-          have hown : loc.get? "own" = some (.ptr (rowP b)) := by
-            simp [loc, ownEnv, Env.get?, encR]
-          have hoi : loc.get? "_oi" = some (.u32 (UInt32.ofNat j)) := by
-            have hpre : Env.get? (("_inst", instV) :: ownEnv V (.inl t f n) (.inl (some b) j) ++ extraE) "_oi" = none := by
-              simp only [ownEnv, List.cons_append, Env.get?]
-              simpa using hnoOi
-            show Env.get? ((("_inst", instV) :: ownEnv V (.inl t f n) (.inl (some b) j) ++ extraE) ++
-                ownLocEnv V (.inl t f n) (.inl (some b) j) ++ extraInit) "_oi" = _
-            rw [List.append_assoc, env_get?_append_right hpre]
-            simp [ownLocEnv, Env.get?]
-          obtain ⟨g, hrg⟩ := hrd t f n b j rfl rfl
-          exact mapM_evalExpr_cons (eval_inl_addr hown hoi hjn.2 hrg) rfl
-        · cases ho
-    | root | row _ => simp [ownObj] at ho
-
-theorem ownEnv_get?_ne_own_oidx {w : Own V.np} {oa : OwnArg} {x : Ident}
-    (h1 : x ≠ "own") (h2 : x ≠ "oidx") :
-    (ownEnv V w oa).get? x = none := by
-  cases w <;> cases oa <;> simp [ownEnv, Env.get?, h1.symm, h2.symm]
-
-theorem ownLocEnv_get?_ne_oi {w : Own V.np} {oa : OwnArg} {x : Ident} (h : x ≠ "_oi") :
-    (ownLocEnv V w oa).get? x = none := by
-  cases w <;> cases oa <;> simp [ownLocEnv, Env.get?, h.symm]
-
-theorem ownParams_noSpan (w : Own V.np) :
-    (ownParams V w).any (fun p => p.2 == .span) = false := by
-  cases w <;> rfl
-
-theorem ownLocals_noSpan (w : Own V.np) :
-    (ownLocals V w).any (fun l => l.ty == .span) = false := by
-  cases w <;> rfl
-
-theorem ownLocals_idxOk (w : Own V.np) :
-    (ownLocals V w).all (fun l => exprIdxOk l.init) = true := by
-  cases w <;> rfl
-
-theorem ownCallExprs_idxOk (w : Own V.np) :
-    (ownCallExprs V w).all exprIdxOk = true := by
-  cases w <;> rfl
-
-theorem ownEnv_set_last {e : Env} {x : Ident} {v0 v : Value}
-    (hno : e.get? x = none) :
-    (e ++ [(x, v0)]).set x v = e ++ [(x, v)] := by
-  induction e with
-  | nil => simp [Env.set]
-  | cons p rest ih =>
-    simp only [Env.get?] at hno
-    split at hno
-    · cases hno
-    · rename_i hne
-      simp only [List.cons_append, Env.set, hne, if_false, ih hno]
-
-end OwnPlumbing
-
 /-! ## 2. Common `Tary` helpers -/
 
 section TaryCommon
@@ -470,7 +88,7 @@ private theorem tupd_sameOutside {c : FieldCtx} {o : Obj} {st : GState V}
   | ary c' o' =>
     have hne : ¬ (c' = c ∧ o' = o) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
     simp [read, VSch.tupd, hne]
-  | pool _ | val _ _ | ix _ _ | alloc | oracle => rfl
+  | pool _ _ | val _ _ | ix _ _ | alloc | oracle => rfl
 
 private theorem tset_sameOutside {c : FieldCtx} {o : Obj} {st : GState V}
     (i : Nat) (f : Ident) (v : Value) :
@@ -481,7 +99,7 @@ private theorem tset_sameOutside {c : FieldCtx} {o : Obj} {st : GState V}
   | ary c' o' =>
     have hne : ¬ (c' = c ∧ o' = o) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
     simp [read, VSch.tset, hne]
-  | pool _ | val _ _ | ix _ _ | alloc | oracle => rfl
+  | pool _ _ | val _ _ | ix _ _ | alloc | oracle => rfl
 
 end TaryCommon
 
@@ -601,7 +219,7 @@ theorem aryReserveMaybe_run_gWf (ai : Fin V.tarys.length) {st : GState V}
             (fun h => by cases h)
             (fun _ _ => by unfold taryGrowthCap; omega)
             (by have := hwf.dbInv.aryLe _ _ (tary_mem V ai) o hpre.1; unfold taryGrowthCap; omega),
-          fun t r hr => Nat.lt_trans (hwf.ltNext t r hr) (Nat.lt_succ_self _)⟩
+          fun t o' r hr => Nat.lt_trans (hwf.ltNext t o' r hr) (Nat.lt_succ_self _)⟩
       · exact ⟨hwf.dbInv, hwf.ltNext⟩
 
 /-- Frame law for `aryReserveMaybe`: only `{ary c o, alloc}` can change. -/
@@ -622,11 +240,11 @@ theorem aryReserveMaybe_frame (ai : Fin V.tarys.length) (st : GState V)
           have hne : ¬ (c' = taryCtx V ai ∧ o' = o) := fun ⟨e1, e2⟩ => hnot (Or.inl (by rw [e1, e2]))
           simp [read, VSch.tupd, hne]
         | alloc => exact absurd (Or.inr rfl) hnot
-        | pool _ | val _ _ | ix _ _ | oracle => rfl
+        | pool _ _ | val _ _ | ix _ _ | oracle => rfl
       · intro sl hnot
         cases sl with
         | alloc => exact absurd (Or.inr rfl) hnot
-        | pool _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+        | pool _ _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
 
 /-! ### Run-level exact progress laws for `aryReserveMaybe` -/
 
@@ -1820,7 +1438,7 @@ theorem aryRelease_frame (ai : Fin V.tarys.length) (st : GState V) (oa : OwnArg)
     intro sl hnot
     cases sl with
     | alloc => exact absurd rfl hnot
-    | pool _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+    | pool _ _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
   | some o =>
     intro sl hnot
     cases sl with
@@ -1829,7 +1447,7 @@ theorem aryRelease_frame (ai : Fin V.tarys.length) (st : GState V) (oa : OwnArg)
         rintro ⟨rfl, rfl⟩; exact hnot (Or.inl rfl)
       simp [read, VSch.tupd, hne]
     | alloc => exact absurd (Or.inr rfl) hnot
-    | pool _ | val _ _ | ix _ _ | oracle => rfl
+    | pool _ _ | val _ _ | ix _ _ | oracle => rfl
 
 theorem aryRelease_shim_callAt {q : Program} {instTy : Ty}
     {ai : Fin V.tarys.length} {m : Mem} {st : GState V} {oa : OwnArg} {instV : Value}

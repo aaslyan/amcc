@@ -56,21 +56,23 @@ def GAbs {p : Program} (V : VSch p) (m : Mem) (st : GState V) : Prop :=
 * non-owners hold empty array state, unallocated arrays are empty with `amax = 0`,
   allocated arrays have `0 < amax`, and `ary.length ≤ amax`. -/
 structure DbInv {p : Program} (V : VSch p) (db : View.State V.np V.ni) : Prop where
-  nodup    : ((List.finRange V.np).flatMap fun t => db.free t ++ db.live t).Nodup
-  ixLive   : ∀ k o b, b ∈ db.ix k o → b ∈ db.live (V.elem k)
-  ixUniq   : ∀ k o o' b, b ∈ db.ix k o → b ∈ db.ix k o' → o = o'
-  ixEmpty  : ∀ k o, ¬ V.Owner db k o → db.ix k o = []
-  aryEmpty : AryEmpty V db
-  aryNoBlk : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → db.ablk c o = none →
-               db.ary c o = [] ∧ db.amax c o = 0
-  aryPos   : ∀ c w, (c, w) ∈ V.tarys → ∀ o b, V.OwnerK db w o → db.ablk c o = some b → 0 < db.amax c o
-  aryLe    : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → (db.ary c o).length ≤ db.amax c o
+  poolOrd   : V.PoolOrd
+  nodup     : (V.poolRows db db.free).Nodup
+  poolEmpty : ∀ t o, ¬ V.OwnerK db (V.poolOwn t) o → db.live t o = [] ∧ db.free t o = []
+  ixLive    : ∀ k o b, b ∈ db.ix k o → b ∈ V.allLive db (V.elem k)
+  ixUniq    : ∀ k o o' b, b ∈ db.ix k o → b ∈ db.ix k o' → o = o'
+  ixEmpty   : ∀ k o, ¬ V.Owner db k o → db.ix k o = []
+  aryEmpty  : AryEmpty V db
+  aryNoBlk  : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → db.ablk c o = none →
+                db.ary c o = [] ∧ db.amax c o = 0
+  aryPos    : ∀ c w, (c, w) ∈ V.tarys → ∀ o b, V.OwnerK db w o → db.ablk c o = some b → 0 < db.amax c o
+  aryLe     : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK db w o → (db.ary c o).length ≤ db.amax c o
 
 /-- Store-level well-formedness: `DbInv V st.db` plus every free or live row id
 is strictly below `st.next`. -/
 structure GWf {p : Program} (V : VSch p) (st : GState V) : Prop where
   dbInv  : DbInv V st.db
-  ltNext : ∀ t b, b ∈ st.db.free t ∨ b ∈ st.db.live t → b < st.next
+  ltNext : ∀ t o b, b ∈ st.db.free t o ∨ b ∈ st.db.live t o → b < st.next
 
 /-- Well-formed generic store state (the state type used to instantiate `VLang.Store`). -/
 abbrev WfState {p : Program} (V : VSch p) := { st : GState V // GWf V st }
@@ -83,14 +85,17 @@ theorem WfState.dbInv {p : Program} {V : VSch p} (s : WfState V) : DbInv V s.vie
 
 /-- Coupling implies store well-formedness. -/
 theorem gAbs_gWf {p : Program} {V : VSch p} {m : Mem} {st : GState V}
-    (hA : GAbs V m st) : GWf V st := by
+    (hord : V.PoolOrd) (hA : GAbs V m st) : GWf V st := by
   obtain ⟨⟨F, hAF⟩, -, -, hnx, hae⟩ := hA
-  have hnd : ((List.finRange V.np).flatMap fun t => st.db.free t ++ st.db.live t).Nodup := by
-    have h := hAF.nodup
-    have hfun : (fun t => F t ++ st.db.live t) = (fun t => st.db.free t ++ st.db.live t) := by
-      funext t; rw [hAF.freeN t]
-    rwa [hfun] at h
-  refine ⟨⟨hnd, hAF.live, hAF.uniq, hAF.empty, hae, ?_, hAF.apos, ?_⟩, ?_⟩
+  have hFeq : F = st.db.free := funext fun t => funext fun o => hAF.freeN t o
+  have hnd : (V.poolRows st.db st.db.free).Nodup := by
+    rw [← hFeq]; exact hAF.nodup
+  have hpe : ∀ t o, ¬ V.OwnerK st.db (V.poolOwn t) o → st.db.live t o = [] ∧ st.db.free t o = [] := by
+    intro t o hno
+    have ⟨hf, hl⟩ := hAF.pempty t o hno
+    rw [hAF.freeN t o] at hf
+    exact ⟨hl, hf⟩
+  refine ⟨⟨hord, hnd, hpe, hAF.live, hAF.uniq, hAF.empty, hae, ?_, hAF.apos, ?_⟩, ?_⟩
   · intro c w hcw o ho hnone
     have hr := hAF.ary c w hcw o ho
     have hmx0 : st.db.amax c o = 0 := hr.none hnone
@@ -99,11 +104,16 @@ theorem gAbs_gWf {p : Program} {V : VSch p} {m : Mem} {st : GState V}
     exact ⟨List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero hle), hmx0⟩
   · intro c w hcw o ho
     exact (hAF.ary c w hcw o ho).le
-  · intro t b hb
-    rw [← hnx]
-    have hmem : b ∈ F t ++ st.db.live t := by
-      rw [hAF.freeN t, List.mem_append]; exact hb
-    exact (hAF.pool t).lt b hmem
+  · intro t o b hb
+    by_cases ho : V.OwnerK st.db (V.poolOwn t) o
+    · rw [← hnx]
+      have hmem : b ∈ F t o ++ st.db.live t o := by
+        rw [hAF.freeN t o, List.mem_append]; exact hb
+      exact (hAF.pool t o ho).lt b hmem
+    · have ⟨hl0, hf0⟩ := hpe t o ho
+      rcases hb with h1 | h2
+      · rw [hf0] at h1; cases h1
+      · rw [hl0] at h2; cases h2
 
 /-! ## 2. Footprint abstraction (`Slot`, `SlotVal`, `read`, `SameOutside`) -/
 
@@ -111,7 +121,7 @@ theorem gAbs_gWf {p : Program} {V : VSch p} {m : Mem} {st : GState V}
 kind adds a constructor here, to `SlotVal`, and to `read` without changing
 `SameOutside` or any existing frame theorem. -/
 inductive Slot {p : Program} (V : VSch p) where
-  | pool   (t : Fin V.np)
+  | pool   (t : Fin V.np) (o : Obj)
   | val    (o : Obj) (f : Ident)
   | ix     (k : Fin V.ni) (o : Obj)
   | ary    (c : FieldCtx) (o : Obj)
@@ -129,7 +139,7 @@ inductive SlotVal where
 
 /-- Read the current value of a slot from `GState V`. -/
 def read {p : Program} (V : VSch p) : Slot V → GState V → SlotVal
-  | .pool t,   st => .pool (st.db.live t) (st.db.free t)
+  | .pool t o, st => .pool (st.db.live t o) (st.db.free t o)
   | .val o f,  st => .val (st.db.val o f)
   | .ix k o,   st => .ix (st.db.ix k o) (st.db.cap k o)
   | .ary c o,  st => .ary (st.db.ary c o) (st.db.ablk c o) (st.db.amax c o)
@@ -158,8 +168,8 @@ theorem sameOutside_empty {st st' : GState V}
       | mk live free val ix cap ary ablk amax =>
         cases db' with
         | mk live' free' val' ix' cap' ary' ablk' amax' =>
-          have hpool : ∀ t, live' t = live t ∧ free' t = free t := fun t => by
-            have := h (.pool t) id
+          have hpool : ∀ t o, live' t o = live t o ∧ free' t o = free t o := fun t o => by
+            have := h (.pool t o) id
             simp only [read, SlotVal.pool.injEq] at this
             exact this
           have hval : ∀ o f, val' o f = val o f := fun o f => by
@@ -182,8 +192,8 @@ theorem sameOutside_empty {st st' : GState V}
             have := h .oracle id
             simp only [read, SlotVal.oracle.injEq] at this
             exact this
-          have hlive : live' = live := funext fun t => (hpool t).1
-          have hfree : free' = free := funext fun t => (hpool t).2
+          have hlive : live' = live := funext fun t => funext fun o => (hpool t o).1
+          have hfree : free' = free := funext fun t => funext fun o => (hpool t o).2
           have hvalF : val' = val := funext fun o => funext fun f => hval o f
           have hixF  : ix' = ix := funext fun k => funext fun o => (hix k o).1
           have hcapF : cap' = cap := funext fun k => funext fun o => (hix k o).2
@@ -221,14 +231,14 @@ theorem SameOutside.union_trans {fp1 fp2 : Slot V → Prop} {s1 s2 s3 : GState V
 /-! ### Field projections from `SameOutside` -/
 
 theorem SameOutside.live {fp : Slot V → Prop} {st st' : GState V}
-    (h : SameOutside V fp st st') {t : Fin V.np} (hn : ¬ fp (.pool t)) :
-    st'.db.live t = st.db.live t := by
-  have := h (.pool t) hn; simp only [read, SlotVal.pool.injEq] at this; exact this.1
+    (h : SameOutside V fp st st') {t : Fin V.np} {o : Obj} (hn : ¬ fp (.pool t o)) :
+    st'.db.live t o = st.db.live t o := by
+  have := h (.pool t o) hn; simp only [read, SlotVal.pool.injEq] at this; exact this.1
 
 theorem SameOutside.free {fp : Slot V → Prop} {st st' : GState V}
-    (h : SameOutside V fp st st') {t : Fin V.np} (hn : ¬ fp (.pool t)) :
-    st'.db.free t = st.db.free t := by
-  have := h (.pool t) hn; simp only [read, SlotVal.pool.injEq] at this; exact this.2
+    (h : SameOutside V fp st st') {t : Fin V.np} {o : Obj} (hn : ¬ fp (.pool t o)) :
+    st'.db.free t o = st.db.free t o := by
+  have := h (.pool t o) hn; simp only [read, SlotVal.pool.injEq] at this; exact this.2
 
 theorem SameOutside.val {fp : Slot V → Prop} {st st' : GState V}
     (h : SameOutside V fp st st') {o : Obj} {f : Ident} (hn : ¬ fp (.val o f)) :
@@ -284,23 +294,12 @@ section PreHelpers
 variable {p : Program} (V : VSch p)
 
 /-- Finite list of live owners of kind `w` in `db`. -/
-def ownersOf (db : View.State V.np V.ni) : Own V.np → List Obj
-  | .root      => [.glob V.g]
-  | .rows t    => (db.live t).map .row
-  | .inl t f n => (db.live t).flatMap fun b => (List.range n).map fun i => .inl (.blk b) f i
+abbrev ownersOf (db : View.State V.np V.ni) (w : Own V.np) : List Obj :=
+  V.ownersOf db w
 
 theorem mem_ownersOf_iff (db : View.State V.np V.ni) (w : Own V.np) (o : Obj) :
-    o ∈ ownersOf V db w ↔ V.OwnerK db w o := by
-  cases w with
-  | root => simp [ownersOf, VSch.OwnerK]
-  | rows t =>
-    simp only [ownersOf, VSch.OwnerK, List.mem_map]
-    exact ⟨fun ⟨b, hb, h⟩ => ⟨b, hb, h.symm⟩, fun ⟨b, hb, h⟩ => ⟨b, hb, h.symm⟩⟩
-  | inl t f n =>
-    simp only [ownersOf, VSch.OwnerK, List.mem_flatMap, List.mem_map, List.mem_range]
-    constructor
-    · rintro ⟨b, hb, i, hi, h⟩; exact ⟨b, hb, i, hi, h.symm⟩
-    · rintro ⟨b, hb, i, hi, h⟩; exact ⟨b, hb, i, hi, h.symm⟩
+    o ∈ ownersOf V db w ↔ V.OwnerK db w o :=
+  V.mem_ownersOf_iff' db w o
 
 theorem owner_eq_ownerK (db : View.State V.np V.ni) (k : Fin V.ni) (o : Obj) :
     V.Owner db k o ↔ V.OwnerK db (V.own k) o := by
@@ -312,10 +311,10 @@ theorem mem_ownersOf_ix_iff (db : View.State V.np V.ni) (k : Fin V.ni) (o : Obj)
 
 /-- Computable decision of `V.OwnerK db w o`. -/
 def isOwnerB (db : View.State V.np V.ni) : Own V.np → Obj → Bool
-  | .root,      o               => decide (o = .glob V.g)
-  | .rows t,    .row b          => (db.live t).contains b
-  | .inl t f n, .inl (.blk b) f' i => (db.live t).contains b && decide (f' = f) && decide (i < n)
-  | _,          _               => false
+  | .root,      o                  => decide (o = .glob V.g)
+  | .rows t,    .row b             => (V.allLive db t).contains b
+  | .inl t f n, .inl (.blk b) f' i => (V.allLive db t).contains b && decide (f' = f) && decide (i < n)
+  | _,          _                  => false
 
 theorem isOwnerB_iff (db : View.State V.np V.ni) (w : Own V.np) (o : Obj) :
     isOwnerB V db w o = true ↔ V.OwnerK db w o := by
@@ -376,7 +375,7 @@ def ownedObjsOfRow (t : Fin V.np) (b : Nat) : Own V.np → List Obj
   | .inl t' f n => if t' == t then (List.range n).map fun i => .inl (.blk b) f i else []
 
 theorem ownedObjsOfRow_iff {m : Mem} {db : View.State V.np V.ni}
-    (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t)
+    (hord : V.PoolOrd) (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t)
     (w : Own V.np) (o : Obj) :
     o ∈ ownedObjsOfRow V t b w ↔ V.OwnerK db w o ∧ OfRow b o := by
   obtain ⟨F, hAF⟩ := hA
@@ -400,7 +399,7 @@ theorem ownedObjsOfRow_iff {m : Mem} {db : View.State V.np V.ni}
     · rintro ⟨⟨b', hb', rfl⟩, hof⟩
       have hbb : b' = b := hof
       subst hbb
-      have ht : t' = t := V.live_apart hAF.nodup hb' hb
+      have ht : t' = t := V.live_apart hord hAF.nodup hAF.pempty hb' hb
       subst ht
       simp
   | inl t' f n =>
@@ -418,7 +417,7 @@ theorem ownedObjsOfRow_iff {m : Mem} {db : View.State V.np V.ni}
     · rintro ⟨⟨b', hb', i, hi, rfl⟩, hof⟩
       have hbb : b' = b := hof
       subst hbb
-      have ht : t' = t := V.live_apart hAF.nodup hb' hb
+      have ht : t' = t := V.live_apart hord hAF.nodup hAF.pempty hb' hb
       subst ht
       simp only [beq_self_eq_true, if_true, List.mem_map, List.mem_range]
       exact ⟨i, hi, rfl⟩
@@ -430,7 +429,7 @@ def ownedIxsEmptyB (db : View.State V.np V.ni) (t : Fin V.np) (b : Nat) : Bool :
     (ownedObjsOfRow V t b (V.own k)).all fun o => (db.ix k o).isEmpty
 
 theorem ownedIxsEmptyB_sound {m : Mem} {db : View.State V.np V.ni}
-    (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t)
+    (hord : V.PoolOrd) (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t)
     (h : ownedIxsEmptyB V db t b = true) :
     ∀ k o, OfRow b o → db.ix k o = [] := by
   obtain ⟨F, hAF⟩ := hA
@@ -439,7 +438,7 @@ theorem ownedIxsEmptyB_sound {m : Mem} {db : View.State V.np V.ni}
   intro k o hof
   by_cases ho : V.Owner db k o
   · have hmem : o ∈ ownedObjsOfRow V t b (V.own k) :=
-      (ownedObjsOfRow_iff V ⟨F, hAF⟩ hb (V.own k) o).mpr ⟨(owner_eq_ownerK V db k o).mp ho, hof⟩
+      (ownedObjsOfRow_iff V hord ⟨F, hAF⟩ hb (V.own k) o).mpr ⟨(owner_eq_ownerK V db k o).mp ho, hof⟩
     exact h k o hmem
   · exact hAF.empty k o ho
 
@@ -451,12 +450,34 @@ def ownedTarysUnallocB (db : View.State V.np V.ni) (t : Fin V.np) (b : Nat) : Bo
     (ownedObjsOfRow V t b cw.2).all fun o => (db.ablk cw.1 o).isNone
 
 theorem ownedTarysUnallocB_sound {m : Mem} {db : View.State V.np V.ni}
-    (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t)
+    (hord : V.PoolOrd) (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t)
     (h : ownedTarysUnallocB V db t b = true) :
     ∀ c w o, (c, w) ∈ V.tarys → V.OwnerK db w o → OfRow b o → db.ablk c o = none := by
   simp only [ownedTarysUnallocB, List.all_eq_true, Option.isNone_iff_eq_none] at h
   intro c w o hcw ho hof
-  exact h (c, w) hcw o ((ownedObjsOfRow_iff V hA hb w o).mpr ⟨ho, hof⟩)
+  exact h (c, w) hcw o ((ownedObjsOfRow_iff V hord hA hb w o).mpr ⟨ho, hof⟩)
+
+/-- Computable check that every pool owned by row `b` (or its inline elements)
+has empty live and free lists. Required by `poolDelete`, since generated
+`Tpool.Delete` does not free child-pool free lists and preserves `DbInv.poolEmpty`. -/
+def ownedPoolsEmptyB (db : View.State V.np V.ni) (t : Fin V.np) (b : Nat) : Bool :=
+  (List.finRange V.np).all fun t' =>
+    (ownedObjsOfRow V t b (V.poolOwn t')).all fun o =>
+      (db.live t' o).isEmpty && (db.free t' o).isEmpty
+
+theorem ownedPoolsEmptyB_sound {m : Mem} {db : View.State V.np V.ni}
+    (hord : V.PoolOrd) (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t)
+    (h : ownedPoolsEmptyB V db t b = true) :
+    ∀ t' o, OfRow b o → db.live t' o = [] ∧ db.free t' o = [] := by
+  obtain ⟨F, hAF⟩ := hA
+  simp only [ownedPoolsEmptyB, List.all_eq_true, List.mem_finRange, forall_const,
+    Bool.and_eq_true, List.isEmpty_iff] at h
+  intro t' o hof
+  by_cases ho : V.OwnerK db (V.poolOwn t') o
+  · exact h t' o ((ownedObjsOfRow_iff V hord ⟨F, hAF⟩ hb (V.poolOwn t') o).mpr ⟨ho, hof⟩)
+  · have ⟨hf, hl⟩ := hAF.pempty t' o ho
+    rw [hAF.freeN t' o] at hf
+    exact ⟨hl, hf⟩
 
 /-- Computable check that row `b` is outside every index whose row-read set
 contains `f` (allowing `f` to be updated as a key field). -/
@@ -546,7 +567,7 @@ def fitB (db : View.State V.np V.ni) (k : Fin V.ni) (o : Obj) (b : Nat) : Bool :
 implies `(V.spec db k).Fit m o.path (V.viewOf db k o) (rowP b)`. -/
 def FitSound (k : Fin V.ni) : Prop :=
   ∀ {m : Mem} {db : View.State V.np V.ni} {o : Obj} {b : Nat},
-    V.Abs m db → V.Owner db k o → b ∈ db.live (V.elem k) →
+    V.Abs m db → V.Owner db k o → b ∈ V.allLive db (V.elem k) →
     (∀ o', b ∉ db.ix k o') → fitB V db k o b = true →
     (V.spec db k).Fit m o.path (V.viewOf db k o) (rowP b)
 
@@ -587,7 +608,7 @@ theorem fitSound_of_uniqKey {k : Fin V.ni} {kf : Ident} {kt : ScalarTy}
   rw [hfit_iff]
   intro r hr heq
   obtain ⟨rb, hrb, rfl⟩ := List.mem_map.mp hr
-  have hrLive : rb ∈ db.live (V.elem k) := hAF.live k o rb hrb
+  have hrLive : rb ∈ V.allLive db (V.elem k) := hAF.live k o rb hrb
   have hrRd : rdP m (rowP rb) kf = some (db.val (.row rb) kf) :=
     hAF.val (.row rb) kf ⟨V.elem k, hrLive, hval⟩
   have hbRd : rdP m (rowP b) kf = some (db.val (.row b) kf) :=
@@ -654,29 +675,88 @@ theorem inIxB_iff_exists {db : View.State V.np V.ni} {k : Fin V.ni} {b : Nat} :
 
 /-! ## 4. Pure `DbInv` / `GWf` derived facts and preservation lemmas -/
 
+theorem DbInv.owner_of_mem_free {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {o : Obj} {b : Nat} (hf : b ∈ db.free t o) :
+    V.OwnerK db (V.poolOwn t) o :=
+  Classical.byContradiction fun hno => by
+    rw [(h.poolEmpty t o hno).2] at hf; cases hf
+
+theorem DbInv.owner_of_mem_live {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {o : Obj} {b : Nat} (hl : b ∈ db.live t o) :
+    V.OwnerK db (V.poolOwn t) o :=
+  Classical.byContradiction fun hno => by
+    rw [(h.poolEmpty t o hno).1] at hl; cases hl
+
+theorem DbInv.mem_allLive_of_live {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {o : Obj} {b : Nat} (hl : b ∈ db.live t o) :
+    b ∈ V.allLive db t :=
+  (V.mem_allLive_iff h.poolOrd db t b).mpr ⟨o, h.owner_of_mem_live V hl, hl⟩
+
 theorem DbInv.free_not_live {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} (hf : b ∈ db.free t) : ∀ t', b ∉ db.live t' :=
-  fun _ hl => V.live_not_free h.nodup hl hf
+    {t : Fin V.np} {o : Obj} {b : Nat} (hf : b ∈ db.free t o) :
+    ∀ t' o', b ∉ db.live t' o' := fun _ _ hl =>
+  V.live_not_free h.poolOrd h.nodup
+    (fun t'' o'' hno => ⟨(h.poolEmpty t'' o'' hno).2, (h.poolEmpty t'' o'' hno).1⟩)
+    (h.mem_allLive_of_live V hl) hf
+
+theorem DbInv.free_not_allLive {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {o : Obj} {b : Nat} (hf : b ∈ db.free t o) :
+    ∀ t', b ∉ V.allLive db t' := fun t' hl => by
+  obtain ⟨o', -, hlo'⟩ := (V.mem_allLive_iff h.poolOrd db t' b).mp hl
+  exact h.free_not_live V hf t' o' hlo'
+
+theorem DbInv.live_apart_at {db : View.State V.np V.ni} (h : DbInv V db)
+    {t t' : Fin V.np} {o o' : Obj} {b : Nat}
+    (hb : b ∈ db.live t o) (hb' : b ∈ db.live t' o') : t = t' ∧ o = o' :=
+  V.live_apart_at h.nodup
+    (fun t'' o'' hno => ⟨(h.poolEmpty t'' o'' hno).2, (h.poolEmpty t'' o'' hno).1⟩)
+    hb hb'
 
 theorem DbInv.live_apart {db : View.State V.np V.ni} (h : DbInv V db)
-    {t t' : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (hb' : b ∈ db.live t') : t = t' :=
-  V.live_apart h.nodup hb hb'
+    {t t' : Fin V.np} {b : Nat}
+    (hb : b ∈ V.allLive db t) (hb' : b ∈ V.allLive db t') : t = t' :=
+  V.live_apart h.poolOrd h.nodup
+    (fun t'' o'' hno => ⟨(h.poolEmpty t'' o'' hno).2, (h.poolEmpty t'' o'' hno).1⟩)
+    hb hb'
 
-theorem DbInv.live_nodup {db : View.State V.np V.ni} (h : DbInv V db) (t : Fin V.np) :
-    (db.live t).Nodup :=
-  (List.nodup_append.mp (nodup_of_flatMap (f := fun t => db.free t ++ db.live t)
-    (List.mem_finRange t) h.nodup)).2.1
+theorem DbInv.live_nodup {db : View.State V.np V.ni} (h : DbInv V db) (t : Fin V.np) (o : Obj) :
+    (db.live t o).Nodup := by
+  by_cases ho : V.OwnerK db (V.poolOwn t) o
+  · have ht := nodup_of_flatMap
+      (f := fun t => (V.ownersOf db (V.poolOwn t)).flatMap fun o => db.free t o ++ db.live t o)
+      (List.mem_finRange t) h.nodup
+    have hto := nodup_of_flatMap (f := fun o => db.free t o ++ db.live t o)
+      ((V.mem_ownersOf_iff' db (V.poolOwn t) o).mpr ho) ht
+    exact (List.nodup_append.mp hto).2.1
+  · rw [(h.poolEmpty t o ho).1]; exact List.nodup_nil
 
-theorem DbInv.free_nodup {db : View.State V.np V.ni} (h : DbInv V db) (t : Fin V.np) :
-    (db.free t).Nodup :=
-  (List.nodup_append.mp (nodup_of_flatMap (f := fun t => db.free t ++ db.live t)
-    (List.mem_finRange t) h.nodup)).1
+theorem DbInv.allLive_nodup {db : View.State V.np V.ni} (h : DbInv V db) (t : Fin V.np) :
+    (V.allLive db t).Nodup :=
+  V.allLive_nodup h.poolOrd h.nodup t
 
-theorem GWf.next_not_live {st : GState V} (h : GWf V st) : ∀ t', st.next ∉ st.db.live t' :=
-  fun t' hl => Nat.lt_irrefl _ (h.ltNext t' st.next (Or.inr hl))
+theorem DbInv.free_nodup {db : View.State V.np V.ni} (h : DbInv V db) (t : Fin V.np) (o : Obj) :
+    (db.free t o).Nodup := by
+  by_cases ho : V.OwnerK db (V.poolOwn t) o
+  · have ht := nodup_of_flatMap
+      (f := fun t => (V.ownersOf db (V.poolOwn t)).flatMap fun o => db.free t o ++ db.live t o)
+      (List.mem_finRange t) h.nodup
+    have hto := nodup_of_flatMap (f := fun o => db.free t o ++ db.live t o)
+      ((V.mem_ownersOf_iff' db (V.poolOwn t) o).mpr ho) ht
+    exact (List.nodup_append.mp hto).1
+  · rw [(h.poolEmpty t o ho).2]; exact List.nodup_nil
 
-theorem GWf.next_not_free {st : GState V} (h : GWf V st) : ∀ t', st.next ∉ st.db.free t' :=
-  fun t' hf => Nat.lt_irrefl _ (h.ltNext t' st.next (Or.inl hf))
+theorem GWf.next_not_live {st : GState V} (h : GWf V st) :
+    ∀ t' o', st.next ∉ st.db.live t' o' :=
+  fun t' o' hl => Nat.lt_irrefl _ (h.ltNext t' o' st.next (Or.inr hl))
+
+theorem GWf.next_not_allLive {st : GState V} (h : GWf V st) :
+    ∀ t', st.next ∉ V.allLive st.db t' := fun t' hl => by
+  obtain ⟨o', -, hlo'⟩ := (V.mem_allLive_iff h.dbInv.poolOrd st.db t' st.next).mp hl
+  exact h.next_not_live V t' o' hlo'
+
+theorem GWf.next_not_free {st : GState V} (h : GWf V st) :
+    ∀ t' o', st.next ∉ st.db.free t' o' :=
+  fun t' o' hf => Nat.lt_irrefl _ (h.ltNext t' o' st.next (Or.inl hf))
 
 theorem notInIxB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
     {k : Fin V.ni} {b : Nat} (hb : notInIxB V db k b = true) : ∀ o, b ∉ db.ix k o := by
@@ -694,7 +774,7 @@ theorem notInAnyIxB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
   intro k; exact notInIxB_of_dbInv V h (hb k)
 
 theorem ownedObjsOfRow_iff_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (w : Own V.np) (o : Obj) :
+    {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t) (w : Own V.np) (o : Obj) :
     o ∈ ownedObjsOfRow V t b w ↔ V.OwnerK db w o ∧ OfRow b o := by
   cases w with
   | root =>
@@ -728,7 +808,7 @@ theorem ownedObjsOfRow_iff_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
       exact ⟨i, hi, rfl⟩
 
 theorem ownedIxsEmptyB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (he : ownedIxsEmptyB V db t b = true) :
+    {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t) (he : ownedIxsEmptyB V db t b = true) :
     ∀ k o, OfRow b o → db.ix k o = [] := by
   simp only [ownedIxsEmptyB, List.all_eq_true, List.mem_finRange, forall_const,
     List.isEmpty_iff] at he
@@ -739,11 +819,21 @@ theorem ownedIxsEmptyB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
   · exact h.ixEmpty k o ho
 
 theorem ownedTarysUnallocB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t) (he : ownedTarysUnallocB V db t b = true) :
+    {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t) (he : ownedTarysUnallocB V db t b = true) :
     ∀ c w o, (c, w) ∈ V.tarys → V.OwnerK db w o → OfRow b o → db.ablk c o = none := by
   simp only [ownedTarysUnallocB, List.all_eq_true, Option.isNone_iff_eq_none] at he
   intro c w o hcw ho hof
   exact he (c, w) hcw o ((ownedObjsOfRow_iff_of_dbInv V h hb w o).mpr ⟨ho, hof⟩)
+
+theorem ownedPoolsEmptyB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t) (he : ownedPoolsEmptyB V db t b = true) :
+    ∀ t' o, OfRow b o → db.live t' o = [] ∧ db.free t' o = [] := by
+  simp only [ownedPoolsEmptyB, List.all_eq_true, List.mem_finRange, forall_const,
+    Bool.and_eq_true, List.isEmpty_iff] at he
+  intro t' o hof
+  by_cases ho : V.OwnerK db (V.poolOwn t') o
+  · exact he t' o ((ownedObjsOfRow_iff_of_dbInv V h hb (V.poolOwn t') o).mpr ⟨ho, hof⟩)
+  · exact h.poolEmpty t' o ho
 
 theorem ownerOfRow_eq_some_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
     {k : Fin V.ni} {o : Obj} {b : Nat} (hb : b ∈ db.ix k o) :
@@ -762,133 +852,136 @@ theorem ownerOfRow_eq_some_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
 
 /-! ### `AryEmpty` and `DbInv` preservation across all view state transitions -/
 
-private theorem ownerK_alloc_of_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+private theorem ownerK_allocAt_of_not_ofRow {db : View.State V.np V.ni}
+    (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup)
+    (hbl : ∀ t', b ∉ V.allLive db t')
+    (hpe : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.live t'' o = [])
     {w : Own V.np} {o : Obj} (hno : ¬ OfRow b o) :
-    V.OwnerK (V.alloc db t b) w o ↔ V.OwnerK db w o := by
+    V.OwnerK (V.allocAt db t po b) w o ↔ V.OwnerK db w o := by
   cases w with
   | root => rfl
   | rows t' =>
-    simp only [VSch.OwnerK, VSch.alloc]
-    by_cases ht : t' = t
-    · subst ht; simp only [if_true, List.mem_cons]
-      constructor
-      · rintro ⟨b', rfl | hb', rfl⟩
-        · exact absurd rfl hno
-        · exact ⟨b', hb', rfl⟩
-      · rintro ⟨b', hb', rfl⟩; exact ⟨b', Or.inr hb', rfl⟩
-    · simp [ht]
+    simp only [VSch.OwnerK]
+    constructor
+    · rintro ⟨b', hb', rfl⟩
+      rcases (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mp hb' with ⟨_, rfl⟩ | hb0
+      · exact absurd rfl hno
+      · exact ⟨b', hb0, rfl⟩
+    · rintro ⟨b', hb', rfl⟩
+      exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), rfl⟩
   | inl t' f n =>
-    simp only [VSch.OwnerK, VSch.alloc]
-    by_cases ht : t' = t
-    · subst ht; simp only [if_true, List.mem_cons]
-      constructor
-      · rintro ⟨b', rfl | hb', i, hi, rfl⟩
-        · exact absurd rfl hno
-        · exact ⟨b', hb', i, hi, rfl⟩
-      · rintro ⟨b', hb', i, hi, rfl⟩; exact ⟨b', Or.inr hb', i, hi, rfl⟩
-    · simp [ht]
+    simp only [VSch.OwnerK]
+    constructor
+    · rintro ⟨b', hb', i, hi, rfl⟩
+      rcases (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mp hb' with ⟨_, rfl⟩ | hb0
+      · exact absurd rfl hno
+      · exact ⟨b', hb0, i, hi, rfl⟩
+    · rintro ⟨b', hb', i, hi, rfl⟩
+      exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), i, hi, rfl⟩
 
-private theorem ownerK_alloc_imp {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+private theorem ownerK_allocAt_imp {db : View.State V.np V.ni}
+    (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup)
+    (hbl : ∀ t', b ∉ V.allLive db t')
+    (hpe : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.live t'' o = [])
     {w : Own V.np} {o : Obj} (ho : V.OwnerK db w o) :
-    V.OwnerK (V.alloc db t b) w o := by
+    V.OwnerK (V.allocAt db t po b) w o := by
   cases w with
   | root => exact ho
   | rows t' =>
     obtain ⟨b', hb', rfl⟩ := ho
-    refine ⟨b', ?_, rfl⟩
-    simp only [VSch.alloc]
-    by_cases ht : t' = t
-    · subst ht; simp [hb']
-    · simp [ht, hb']
+    exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), rfl⟩
   | inl t' f n =>
     obtain ⟨b', hb', i, hi, rfl⟩ := ho
-    refine ⟨b', ?_, i, hi, rfl⟩
-    simp only [VSch.alloc]
-    by_cases ht : t' = t
-    · subst ht; simp [hb']
-    · simp [ht, hb']
+    exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), i, hi, rfl⟩
 
-private theorem alloc_ary_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+private theorem allocAt_ary_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {po : Obj} {b : Nat}
     {c : FieldCtx} {o : Obj} (hof : OfRow b o) :
-    (V.alloc db t b).ary c o = [] ∧ (V.alloc db t b).ablk c o = none ∧ (V.alloc db t b).amax c o = 0 := by
+    (V.allocAt db t po b).ary c o = [] ∧
+    (V.allocAt db t po b).ablk c o = none ∧
+    (V.allocAt db t po b).amax c o = 0 := by
   cases o with
   | row b' =>
-    have hbb : b' = b := hof; subst hbb; simp [VSch.alloc]
+    have hbb : b' = b := hof; subst hbb; simp [VSch.allocAt]
   | inl r a i =>
     cases r with
-    | blk b' => have hbb : b' = b := hof; subst hbb; simp [VSch.alloc]
+    | blk b' => have hbb : b' = b := hof; subst hbb; simp [VSch.allocAt]
     | glob _ | ro _ => cases hof
   | glob _ | elem _ _ => cases hof
 
-private theorem alloc_ary_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+private theorem allocAt_ary_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {po : Obj} {b : Nat}
     {c : FieldCtx} {o : Obj} (hno : ¬ OfRow b o) :
-    (V.alloc db t b).ary c o = db.ary c o ∧
-    (V.alloc db t b).ablk c o = db.ablk c o ∧
-    (V.alloc db t b).amax c o = db.amax c o := by
+    (V.allocAt db t po b).ary c o = db.ary c o ∧
+    (V.allocAt db t po b).ablk c o = db.ablk c o ∧
+    (V.allocAt db t po b).amax c o = db.amax c o := by
   cases o with
   | row b' =>
-    have hne : b' ≠ b := hno; simp [VSch.alloc, hne]
+    have hne : b' ≠ b := hno; simp [VSch.allocAt, hne]
   | inl r a i =>
     cases r with
-    | blk b' => have hne : b' ≠ b := hno; simp [VSch.alloc, hne]
+    | blk b' => have hne : b' ≠ b := hno; simp [VSch.allocAt, hne]
     | glob _ | ro _ => exact ⟨rfl, rfl, rfl⟩
   | glob _ | elem _ _ => exact ⟨rfl, rfl, rfl⟩
 
-theorem aryEmpty_alloc {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
-    (h : AryEmpty V db) : AryEmpty V (V.alloc db t b) := by
+theorem aryEmpty_allocAt {db : View.State V.np V.ni}
+    (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup)
+    (hbl : ∀ t', b ∉ V.allLive db t')
+    (hpe : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.live t'' o = [])
+    (h : AryEmpty V db) : AryEmpty V (V.allocAt db t po b) := by
   intro c o hno
   by_cases hof : OfRow b o
-  · exact alloc_ary_ofRow V hof
-  · rw [(alloc_ary_not_ofRow V hof).1, (alloc_ary_not_ofRow V hof).2.1, (alloc_ary_not_ofRow V hof).2.2]
-    exact h c o fun w hcw ho => hno w hcw (ownerK_alloc_imp V ho)
+  · exact allocAt_ary_ofRow V hof
+  · rw [(allocAt_ary_not_ofRow V hof).1, (allocAt_ary_not_ofRow V hof).2.1, (allocAt_ary_not_ofRow V hof).2.2]
+    exact h c o fun w hcw ho => hno w hcw (ownerK_allocAt_imp V hord hpo hpo_nd hbl hpe ho)
 
-private theorem ownerK_dealloc_imp {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
-    {w : Own V.np} {o : Obj} (ho : V.OwnerK (V.dealloc db t b) w o) :
+private theorem ownerK_deallocAt_imp {db : View.State V.np V.ni}
+    (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup)
+    (hnd_t : (V.allLive db t).Nodup) (hnd_po : (db.live t po).Nodup) (hb : b ∈ db.live t po)
+    (hpeL : ∀ t' o, OfRow b o → db.live t' o = [])
+    {w : Own V.np} {o : Obj} (ho : V.OwnerK (V.deallocAt db t po b) w o) :
     V.OwnerK db w o := by
   cases w with
   | root => exact ho
   | rows t' =>
     obtain ⟨b', hb', rfl⟩ := ho
-    simp only [VSch.dealloc] at hb'
-    refine ⟨b', ?_, rfl⟩
-    by_cases ht : t' = t
-    · subst ht; simp only [if_true] at hb'; exact List.mem_of_mem_erase hb'
-    · simpa [ht] using hb'
+    exact ⟨b', ((mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mp hb').1, rfl⟩
   | inl t' f n =>
     obtain ⟨b', hb', i, hi, rfl⟩ := ho
-    simp only [VSch.dealloc] at hb'
-    refine ⟨b', ?_, i, hi, rfl⟩
-    by_cases ht : t' = t
-    · subst ht; simp only [if_true] at hb'; exact List.mem_of_mem_erase hb'
-    · simpa [ht] using hb'
+    exact ⟨b', ((mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mp hb').1, i, hi, rfl⟩
 
-private theorem ownerK_dealloc_of_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {b : Nat}
+private theorem ownerK_deallocAt_of_not_ofRow {db : View.State V.np V.ni}
+    (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup)
+    (hnd_t : (V.allLive db t).Nodup) (hnd_po : (db.live t po).Nodup) (hb : b ∈ db.live t po)
+    (hpeL : ∀ t' o, OfRow b o → db.live t' o = [])
     {w : Own V.np} {o : Obj} (hno : ¬ OfRow b o) :
-    V.OwnerK (V.dealloc db t b) w o ↔ V.OwnerK db w o := by
-  refine ⟨ownerK_dealloc_imp V, fun ho => ?_⟩
+    V.OwnerK (V.deallocAt db t po b) w o ↔ V.OwnerK db w o := by
+  refine ⟨ownerK_deallocAt_imp V hord hpo hpo_nd hnd_t hnd_po hb hpeL, fun ho => ?_⟩
   cases w with
   | root => exact ho
   | rows t' =>
     obtain ⟨b', hb', rfl⟩ := ho
     have hne : b' ≠ b := hno
-    refine ⟨b', ?_, rfl⟩
-    simp only [VSch.dealloc]
-    by_cases ht : t' = t
-    · subst ht; simp [List.mem_erase_of_ne hne, hb']
-    · simp [ht, hb']
+    exact ⟨b', (mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mpr ⟨hb', fun ⟨_, e⟩ => hne e⟩, rfl⟩
   | inl t' f n =>
     obtain ⟨b', hb', i, hi, rfl⟩ := ho
     have hne : b' ≠ b := hno
-    refine ⟨b', ?_, i, hi, rfl⟩
-    simp only [VSch.dealloc]
-    by_cases ht : t' = t
-    · subst ht; simp [List.mem_erase_of_ne hne, hb']
-    · simp [ht, hb']
+    exact ⟨b', (mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mpr ⟨hb', fun ⟨_, e⟩ => hne e⟩, i, hi, rfl⟩
 
-theorem aryEmpty_dealloc {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t)
-    (hun : ownedTarysUnallocB V db t b = true) :
-    AryEmpty V (V.dealloc db t b) := by
+theorem aryEmpty_deallocAt {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hb : b ∈ db.live t po)
+    (hun : ownedTarysUnallocB V db t b = true)
+    (hownP0 : ∀ t' o, OfRow b o → db.live t' o = [] ∧ db.free t' o = []) :
+    AryEmpty V (V.deallocAt db t po b) := by
+  have hbAll : b ∈ V.allLive db t := h.mem_allLive_of_live V hb
+  have hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup := V.ownersOf_nodup h.poolOrd h.nodup (V.poolOwn t)
+  have hnd_t : (V.allLive db t).Nodup := h.allLive_nodup V t
+  have hnd_po : (db.live t po).Nodup := h.live_nodup V t po
+  have hpeL : ∀ t' o, OfRow b o → db.live t' o = [] := fun t' o hof => (hownP0 t' o hof).1
   intro c o hno
   by_cases hall : ∀ w, (c, w) ∈ V.tarys → ¬ V.OwnerK db w o
   · exact h.aryEmpty c o hall
@@ -896,8 +989,8 @@ theorem aryEmpty_dealloc {db : View.State V.np V.ni} (h : DbInv V db)
       Classical.byContradiction fun hne => hall fun w hcw ho => hne ⟨w, hcw, ho⟩
     obtain ⟨w, hcw, ho⟩ := hex
     have hof : OfRow b o := Classical.byContradiction fun hnot =>
-      hno w hcw ((ownerK_dealloc_of_not_ofRow V hnot).mpr ho)
-    have hnone : db.ablk c o = none := ownedTarysUnallocB_of_dbInv V h hb hun c w o hcw ho hof
+      hno w hcw ((ownerK_deallocAt_of_not_ofRow V h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL hnot).mpr ho)
+    have hnone : db.ablk c o = none := ownedTarysUnallocB_of_dbInv V h hbAll hun c w o hcw ho hof
     have ⟨hary0, hmax0⟩ := h.aryNoBlk c w hcw o ho hnone
     exact ⟨hary0, hnone, hmax0⟩
 
@@ -933,121 +1026,231 @@ private theorem flatMap_perm_of_pointwise {α β : Type} {f g : α → List β} 
   | a :: rest, h =>
     (h a (by simp)).append (flatMap_perm_of_pointwise rest fun x hx => h x (by simp [hx]))
 
-private theorem dbInv_alloc_common {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat}
-    (hnd' : ((List.finRange V.np).flatMap fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t').Nodup) :
-    DbInv V (V.alloc db t b) := by
-  refine ⟨hnd', ?_, h.ixUniq, ?_, aryEmpty_alloc V h.aryEmpty, ?_, ?_, ?_⟩
+private theorem dbInv_allocAt_common {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po)
+    (hbl : ∀ t', b ∉ V.allLive db t')
+    (hnd' : (V.poolRows (V.allocAt db t po b) (V.allocAt db t po b).free).Nodup) :
+    DbInv V (V.allocAt db t po b) := by
+  have hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup := V.ownersOf_nodup h.poolOrd h.nodup (V.poolOwn t)
+  have hpeL : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.live t'' o = [] :=
+    fun t'' o hno => (h.poolEmpty t'' o hno).1
+  refine ⟨h.poolOrd, hnd', ?_, ?_, h.ixUniq, ?_,
+    aryEmpty_allocAt V h.poolOrd hpo hpo_nd hbl hpeL h.aryEmpty, ?_, ?_, ?_⟩
+  · intro t' o hno
+    have hno0 : ¬ V.OwnerK db (V.poolOwn t') o :=
+      fun ho0 => hno (ownerK_allocAt_imp V h.poolOrd hpo hpo_nd hbl hpeL ho0)
+    have hne : ¬ (t' = t ∧ o = po) := by
+      rintro ⟨rfl, rfl⟩; exact hno0 hpo
+    simp only [VSch.allocAt, hne, if_false]
+    exact h.poolEmpty t' o hno0
   · intro k o r hr
-    have hrl := h.ixLive k o r hr
-    simp only [VSch.alloc]
-    by_cases ht : V.elem k = t
-    · rw [ht, if_pos rfl]; exact List.mem_cons_of_mem _ (ht ▸ hrl)
-    · rw [if_neg ht]; exact hrl
+    exact (mem_allLive_allocAt h.poolOrd hpo hpo_nd hbl hpeL (V.elem k) r).mpr (Or.inr (h.ixLive k o r hr))
   · intro k o hno
-    exact h.ixEmpty k o fun ho => hno ((owner_eq_ownerK V _ k o).mpr (ownerK_alloc_imp V ((owner_eq_ownerK V db k o).mp ho)))
+    exact h.ixEmpty k o fun ho => hno ((owner_eq_ownerK V _ k o).mpr
+      (ownerK_allocAt_imp V h.poolOrd hpo hpo_nd hbl hpeL ((owner_eq_ownerK V db k o).mp ho)))
   · intro c w hcw o ho hnone
     by_cases hof : OfRow b o
-    · exact ⟨(alloc_ary_ofRow V hof).1, (alloc_ary_ofRow V hof).2.2⟩
-    · have ho0 := (ownerK_alloc_of_not_ofRow V hof).mp ho
-      rw [(alloc_ary_not_ofRow V hof).1, (alloc_ary_not_ofRow V hof).2.2]
-      rw [(alloc_ary_not_ofRow V hof).2.1] at hnone
+    · exact ⟨(allocAt_ary_ofRow V hof).1, (allocAt_ary_ofRow V hof).2.2⟩
+    · have ho0 := (ownerK_allocAt_of_not_ofRow V h.poolOrd hpo hpo_nd hbl hpeL hof).mp ho
+      rw [(allocAt_ary_not_ofRow V hof).1, (allocAt_ary_not_ofRow V hof).2.2]
+      rw [(allocAt_ary_not_ofRow V hof).2.1] at hnone
       exact h.aryNoBlk c w hcw o ho0 hnone
   · intro c w hcw o ob ho hsome
     by_cases hof : OfRow b o
-    · rw [(alloc_ary_ofRow V hof).2.1] at hsome; cases hsome
-    · have ho0 := (ownerK_alloc_of_not_ofRow V hof).mp ho
-      rw [(alloc_ary_not_ofRow V hof).2.2]
-      rw [(alloc_ary_not_ofRow V hof).2.1] at hsome
+    · rw [(allocAt_ary_ofRow V hof).2.1] at hsome; cases hsome
+    · have ho0 := (ownerK_allocAt_of_not_ofRow V h.poolOrd hpo hpo_nd hbl hpeL hof).mp ho
+      rw [(allocAt_ary_not_ofRow V hof).2.2]
+      rw [(allocAt_ary_not_ofRow V hof).2.1] at hsome
       exact h.aryPos c w hcw o ob ho0 hsome
   · intro c w hcw o ho
     by_cases hof : OfRow b o
-    · rw [(alloc_ary_ofRow V hof).1, (alloc_ary_ofRow V hof).2.2]; exact Nat.le_refl 0
-    · have ho0 := (ownerK_alloc_of_not_ofRow V hof).mp ho
-      rw [(alloc_ary_not_ofRow V hof).1, (alloc_ary_not_ofRow V hof).2.2]
+    · rw [(allocAt_ary_ofRow V hof).1, (allocAt_ary_ofRow V hof).2.2]; exact Nat.le_refl 0
+    · have ho0 := (ownerK_allocAt_of_not_ofRow V h.poolOrd hpo hpo_nd hbl hpeL hof).mp ho
+      rw [(allocAt_ary_not_ofRow V hof).1, (allocAt_ary_not_ofRow V hof).2.2]
       exact h.aryLe c w hcw o ho0
 
-/-- `DbInv` preservation when popping the head `b` of `db.free t`. -/
-theorem dbInv_alloc_head {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} {rest : List Nat} (hf : db.free t = b :: rest) :
-    DbInv V (V.alloc db t b) := by
-  refine dbInv_alloc_common V h ?_
-  have hperm : ((List.finRange V.np).flatMap fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t').Perm
-      ((List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
+/-- `DbInv` preservation when popping the head `b` of `db.free t po`. -/
+theorem dbInv_allocAt_head {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {po : Obj} {b : Nat} {rest : List Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hf : db.free t po = b :: rest) :
+    DbInv V (V.allocAt db t po b) := by
+  have hbl : ∀ t', b ∉ V.allLive db t' := h.free_not_allLive V (hf ▸ List.mem_cons_self ..)
+  have hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup := V.ownersOf_nodup h.poolOrd h.nodup (V.poolOwn t)
+  have hpeFL : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.free t'' o = [] ∧ db.live t'' o = [] :=
+    fun t'' o hno => ⟨(h.poolEmpty t'' o hno).2, (h.poolEmpty t'' o hno).1⟩
+  have hpeL : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.live t'' o = [] :=
+    fun t'' o hno => (h.poolEmpty t'' o hno).1
+  refine dbInv_allocAt_common V h hpo hbl ?_
+  have hperm : (V.poolRows (V.allocAt db t po b) (V.allocAt db t po b).free).Perm (V.poolRows db db.free) := by
+    unfold VSch.poolRows
     refine flatMap_perm_of_pointwise (List.finRange V.np) fun t' _ => ?_
-    simp only [VSch.alloc]
     by_cases ht : t' = t
-    · subst ht; simp only [if_true, hf, List.tail_cons]
-      exact List.perm_middle
-    · simp [ht]
+    · subst ht
+      have hown_eq : V.ownersOf (V.allocAt db t' po b) (V.poolOwn t') = V.ownersOf db (V.poolOwn t') :=
+        ownersOf_allocAt_eq h.poolOrd hpo hpo_nd hbl hpeL (fun e => Nat.lt_irrefl t'.val (h.poolOrd t' t' e))
+      rw [hown_eq]
+      refine flatMap_perm_of_pointwise _ fun o _ => ?_
+      by_cases ho : o = po
+      · subst ho
+        simp only [VSch.allocAt, and_self, if_true, hf, List.tail_cons]
+        exact List.perm_middle
+      · simp [VSch.allocAt, ho]
+    · rw [poolRows_allocAt_inner_ne h.poolOrd hpo hpo_nd hbl hpeFL
+        (fun t'' o hne => by
+          have hne' : ¬ (t'' = t ∧ o = po) := fun ⟨e1, e2⟩ => hne (by rw [e1, e2])
+          simp [VSch.allocAt, hne']) ht]
   exact hperm.nodup_iff.mpr h.nodup
 
-/-- `DbInv` preservation when allocating a fresh row `b` (not in any `free t' ++ live t'`). -/
-theorem dbInv_alloc_fresh {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} (hf : db.free t = [])
-    (hfresh : ∀ t', b ∉ db.free t' ∧ b ∉ db.live t') :
-    DbInv V (V.alloc db t b) := by
-  refine dbInv_alloc_common V h ?_
-  have hperm : ((List.finRange V.np).flatMap fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t').Perm
-      (b :: (List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
-    have hstep : (fun t' => (V.alloc db t b).free t' ++ (V.alloc db t b).live t') =
-        (fun t' => if t' = t then b :: (db.free t' ++ db.live t') else db.free t' ++ db.live t') := by
-      funext t'
-      simp only [VSch.alloc]
+/-- `DbInv` preservation when allocating a fresh row `b` (not in any `free t' o' ++ live t' o'`). -/
+theorem dbInv_allocAt_fresh {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hf : db.free t po = [])
+    (hfresh : ∀ t' o', b ∉ db.free t' o' ∧ b ∉ db.live t' o') :
+    DbInv V (V.allocAt db t po b) := by
+  have hbl : ∀ t', b ∉ V.allLive db t' := fun t' hl => by
+    obtain ⟨o', -, hlo'⟩ := (V.mem_allLive_iff h.poolOrd db t' b).mp hl
+    exact (hfresh t' o').2 hlo'
+  have hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup := V.ownersOf_nodup h.poolOrd h.nodup (V.poolOwn t)
+  have hpeFL : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.free t'' o = [] ∧ db.live t'' o = [] :=
+    fun t'' o hno => ⟨(h.poolEmpty t'' o hno).2, (h.poolEmpty t'' o hno).1⟩
+  have hpeL : ∀ t'' o, ¬ V.OwnerK db (V.poolOwn t'') o → db.live t'' o = [] :=
+    fun t'' o hno => (h.poolEmpty t'' o hno).1
+  refine dbInv_allocAt_common V h hpo hbl ?_
+  have hperm : (V.poolRows (V.allocAt db t po b) (V.allocAt db t po b).free).Perm
+      (b :: V.poolRows db db.free) := by
+    have hstep : (V.poolRows (V.allocAt db t po b) (V.allocAt db t po b).free).Perm
+        ((List.finRange V.np).flatMap fun t' =>
+          if t' = t then b :: (V.ownersOf db (V.poolOwn t')).flatMap (fun o => db.free t' o ++ db.live t' o)
+          else (V.ownersOf db (V.poolOwn t')).flatMap (fun o => db.free t' o ++ db.live t' o)) := by
+      unfold VSch.poolRows
+      refine flatMap_perm_of_pointwise (List.finRange V.np) fun t' _ => ?_
       by_cases ht : t' = t
-      · subst ht; simp [hf]
-      · simp [ht]
-    rw [hstep]
-    exact flatMap_insert_perm (finRange_nodup V.np) (List.mem_finRange t)
+      · subst ht
+        simp only [if_true]
+        have hown_eq : V.ownersOf (V.allocAt db t' po b) (V.poolOwn t') = V.ownersOf db (V.poolOwn t') :=
+          ownersOf_allocAt_eq h.poolOrd hpo hpo_nd hbl hpeL (fun e => Nat.lt_irrefl t'.val (h.poolOrd t' t' e))
+        rw [hown_eq]
+        have hinner : (fun o => (V.allocAt db t' po b).free t' o ++ (V.allocAt db t' po b).live t' o) =
+            (fun o => if o = po then b :: (db.free t' o ++ db.live t' o) else db.free t' o ++ db.live t' o) := by
+          funext o
+          by_cases ho : o = po
+          · subst ho; simp [VSch.allocAt, hf]
+          · simp [VSch.allocAt, ho]
+        rw [hinner]
+        exact flatMap_insert_perm hpo_nd ((V.mem_ownersOf_iff' db (V.poolOwn t') po).mpr hpo)
+      · simp only [ht, if_false]
+        rw [poolRows_allocAt_inner_ne h.poolOrd hpo hpo_nd hbl hpeFL
+          (fun t'' o hne => by
+            have hne' : ¬ (t'' = t ∧ o = po) := fun ⟨e1, e2⟩ => hne (by rw [e1, e2])
+            simp [VSch.allocAt, hne']) ht]
+    exact hstep.trans (flatMap_insert_perm (finRange_nodup V.np) (List.mem_finRange t))
   rw [hperm.nodup_iff, List.nodup_cons]
   refine ⟨?_, h.nodup⟩
+  unfold VSch.poolRows
   simp only [List.mem_flatMap, List.mem_finRange, true_and, List.mem_append, not_exists]
-  intro t' hmem
-  exact hmem.elim (hfresh t').1 (hfresh t').2
+  intro t' o' hmem
+  exact hmem.2.elim (hfresh t' o').1 (hfresh t' o').2
 
-/-- `DbInv` preservation for `V.dealloc` under `poolDelete` preconditions. -/
-theorem dbInv_dealloc {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {b : Nat} (hb : b ∈ db.live t)
+/-- `DbInv` preservation for `V.deallocAt` under `poolDelete` preconditions. -/
+theorem dbInv_deallocAt {db : View.State V.np V.ni} (h : DbInv V db)
+    {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po) (hb : b ∈ db.live t po)
     (hout : ∀ k o, b ∉ db.ix k o)
     (hown0 : ∀ k o, OfRow b o → db.ix k o = [])
-    (hun : ownedTarysUnallocB V db t b = true) :
-    DbInv V (V.dealloc db t b) := by
-  have hnd' : ((List.finRange V.np).flatMap fun t' => (V.dealloc db t b).free t' ++ (V.dealloc db t b).live t').Nodup := by
-    have hperm : ((List.finRange V.np).flatMap fun t' => (V.dealloc db t b).free t' ++ (V.dealloc db t b).live t').Perm
-        ((List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
+    (hun : ownedTarysUnallocB V db t b = true)
+    (hownP0 : ∀ t' o, OfRow b o → db.live t' o = [] ∧ db.free t' o = []) :
+    DbInv V (V.deallocAt db t po b) := by
+  have hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup := V.ownersOf_nodup h.poolOrd h.nodup (V.poolOwn t)
+  have hnd_t : (V.allLive db t).Nodup := h.allLive_nodup V t
+  have hnd_po : (db.live t po).Nodup := h.live_nodup V t po
+  have hpeL : ∀ t' o, OfRow b o → db.live t' o = [] := fun t' o hof => (hownP0 t' o hof).1
+  have hnd' : (V.poolRows (V.deallocAt db t po b) (V.deallocAt db t po b).free).Nodup := by
+    have hperm : (V.poolRows (V.deallocAt db t po b) (V.deallocAt db t po b).free).Perm
+        (V.poolRows db db.free) := by
+      unfold VSch.poolRows
       refine flatMap_perm_of_pointwise (List.finRange V.np) fun t' _ => ?_
-      simp only [VSch.dealloc]
       by_cases ht : t' = t
-      · subst ht; simp only [if_true]
-        have h1 : (b :: db.free t' ++ (db.live t').erase b).Perm (db.free t' ++ b :: (db.live t').erase b) :=
-          List.perm_middle.symm
-        exact h1.trans ((List.Perm.refl _).append (List.perm_cons_erase hb).symm)
-      · simp [ht]
+      · subst ht
+        have hown_eq : V.ownersOf (V.deallocAt db t' po b) (V.poolOwn t') = V.ownersOf db (V.poolOwn t') :=
+          ownersOf_deallocAt_eq h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
+            (fun e => Nat.lt_irrefl t'.val (h.poolOrd t' t' e))
+        rw [hown_eq]
+        refine flatMap_perm_of_pointwise _ fun o _ => ?_
+        by_cases ho : o = po
+        · subst ho
+          simp only [VSch.deallocAt, and_self, if_true]
+          have h1 : (b :: db.free t' o ++ (db.live t' o).erase b).Perm
+              (db.free t' o ++ b :: (db.live t' o).erase b) := List.perm_middle.symm
+          exact h1.trans ((List.Perm.refl _).append (List.perm_cons_erase hb).symm)
+        · simp [VSch.deallocAt, ho]
+      · have hfg : ∀ o, (V.deallocAt db t po b).free t' o ++ (V.deallocAt db t po b).live t' o =
+            db.free t' o ++ db.live t' o := fun o => by simp [VSch.deallocAt, ht]
+        have hsp := allLive_deallocAt_split h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
+        cases hw : V.poolOwn t' with
+        | root => simp [VSch.ownersOf, hfg]
+        | rows pt =>
+          by_cases ept : pt = t
+          · subst ept
+            obtain ⟨l1, l2, hl1, hl2⟩ := hsp
+            simp only [VSch.ownersOf, List.flatMap_map, hl1, hl2, List.flatMap_append, List.flatMap_cons]
+            rw [(hownP0 t' (.row b) rfl).1, (hownP0 t' (.row b) rfl).2]
+            simp [hfg]
+          · have hown_eq := ownersOf_deallocAt_eq h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
+              (w := .rows pt) (by simp [Own.parentPool, ept])
+            rw [hown_eq]; simp [hfg]
+        | inl pt f n =>
+          by_cases ept : pt = t
+          · subst ept
+            obtain ⟨l1, l2, hl1, hl2⟩ := hsp
+            simp only [VSch.ownersOf, List.flatMap_assoc, List.flatMap_map, hl1, hl2,
+              List.flatMap_append, List.flatMap_cons]
+            have hzero : ((List.range n).flatMap fun i =>
+                (db.free t' (.inl (.blk b) f i) ++ db.live t' (.inl (.blk b) f i))) = [] := by
+              rw [List.flatMap_eq_nil_iff]
+              intro i _
+              rw [(hownP0 t' (.inl (.blk b) f i) rfl).1, (hownP0 t' (.inl (.blk b) f i) rfl).2]; rfl
+            simp [hfg, hzero]
+          · have hown_eq := ownersOf_deallocAt_eq h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
+              (w := .inl pt f n) (by simp [Own.parentPool, ept])
+            rw [hown_eq]; simp [hfg]
     exact hperm.nodup_iff.mpr h.nodup
-  refine ⟨hnd', ?_, h.ixUniq, ?_, aryEmpty_dealloc V h hb hun, ?_, ?_, ?_⟩
+  refine ⟨h.poolOrd, hnd', ?_, ?_, h.ixUniq, ?_,
+    aryEmpty_deallocAt V h hpo hb hun hownP0, ?_, ?_, ?_⟩
+  · intro t' o hno
+    have hnotPo : ¬ (t' = t ∧ o = po) := by
+      rintro ⟨rfl, rfl⟩
+      have hown_eq := ownersOf_deallocAt_eq h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
+        (fun e => Nat.lt_irrefl t'.val (h.poolOrd t' t' e))
+      have hpo' : V.OwnerK (V.deallocAt db t' o b) (V.poolOwn t') o :=
+        (V.mem_ownersOf_iff' _ _ _).mp (hown_eq ▸ (V.mem_ownersOf_iff' db _ _).mpr hpo)
+      exact hno hpo'
+    simp only [VSch.deallocAt, hnotPo, if_false]
+    by_cases hof : OfRow b o
+    · exact hownP0 t' o hof
+    · exact h.poolEmpty t' o fun ho => hno
+        ((ownerK_deallocAt_of_not_ofRow V h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL hof).mpr ho)
   · intro k o r hr
     have hrl := h.ixLive k o r hr
     have hne : r ≠ b := fun e => hout k o (e ▸ hr)
-    simp only [VSch.dealloc]
-    by_cases ht : V.elem k = t
-    · rw [ht, if_pos rfl]; exact (List.mem_erase_of_ne hne).mpr (ht ▸ hrl)
-    · rw [if_neg ht]; exact hrl
+    exact (mem_allLive_deallocAt h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL (V.elem k) r).mpr ⟨hrl, fun ⟨_, e⟩ => hne e⟩
   · intro k o hno
     by_cases hof : OfRow b o
     · exact hown0 k o hof
     · exact h.ixEmpty k o fun ho => hno ((owner_eq_ownerK V _ k o).mpr
-        ((ownerK_dealloc_of_not_ofRow V hof).mpr ((owner_eq_ownerK V db k o).mp ho)))
+        ((ownerK_deallocAt_of_not_ofRow V h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL hof).mpr
+          ((owner_eq_ownerK V db k o).mp ho)))
   · intro c w hcw o ho hnone
-    exact h.aryNoBlk c w hcw o (ownerK_dealloc_imp V ho) hnone
+    exact h.aryNoBlk c w hcw o (ownerK_deallocAt_imp V h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL ho) hnone
   · intro c w hcw o ob ho hsome
-    exact h.aryPos c w hcw o ob (ownerK_dealloc_imp V ho) hsome
+    exact h.aryPos c w hcw o ob (ownerK_deallocAt_imp V h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL ho) hsome
   · intro c w hcw o ho
-    exact h.aryLe c w hcw o (ownerK_dealloc_imp V ho)
+    exact h.aryLe c w hcw o (ownerK_deallocAt_imp V h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL ho)
 
 /-- `DbInv` preservation for `State.setVal` (only `val` changes). -/
 theorem dbInv_setVal {db : View.State V.np V.ni} (h : DbInv V db)
     (o : Obj) (f : Ident) (v : Value) : DbInv V (db.setVal o f v) :=
-  ⟨h.nodup, h.ixLive, h.ixUniq, h.ixEmpty, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+  ⟨h.poolOrd, h.nodup, h.poolEmpty, h.ixLive, h.ixUniq, h.ixEmpty, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
 
 /-- `DbInv` preservation for `V.tupd` at a live owner `(c, w) ∈ V.tarys`. -/
 theorem dbInv_tupd {db : View.State V.np V.ni} (h : DbInv V db)
@@ -1057,7 +1260,8 @@ theorem dbInv_tupd {db : View.State V.np V.ni} (h : DbInv V db)
     (hpos : ∀ b, B = some b → 0 < mx)
     (hle : es.length ≤ mx) :
     DbInv V (V.tupd db c o es B mx) := by
-  refine ⟨h.nodup, h.ixLive, h.ixUniq, h.ixEmpty, aryEmpty_tupd V hcw ho h.aryEmpty es B mx, ?_, ?_, ?_⟩
+  refine ⟨h.poolOrd, h.nodup, h.poolEmpty, h.ixLive, h.ixUniq, h.ixEmpty,
+    aryEmpty_tupd V hcw ho h.aryEmpty es B mx, ?_, ?_, ?_⟩
   · intro c' w' hcw' o' ho' hn'
     by_cases heq : c' = c ∧ o' = o
     · obtain ⟨rfl, rfl⟩ := heq
@@ -1085,7 +1289,8 @@ theorem dbInv_tset {db : View.State V.np V.ni} (h : DbInv V db)
     {c : FieldCtx} {w : Own V.np} {o : Obj} (hcw : (c, w) ∈ V.tarys) (ho : V.OwnerK db w o)
     {i : Nat} (hi : i < (db.ary c o).length) (f : Ident) (v : Value) :
     DbInv V (V.tset db c o i f v) := by
-  refine ⟨h.nodup, h.ixLive, h.ixUniq, h.ixEmpty, aryEmpty_tset V hcw ho h.aryEmpty i f v, ?_, ?_, ?_⟩
+  refine ⟨h.poolOrd, h.nodup, h.poolEmpty, h.ixLive, h.ixUniq, h.ixEmpty,
+    aryEmpty_tset V hcw ho h.aryEmpty i f v, ?_, ?_, ?_⟩
   · intro c' w' hcw' o' ho' hn'
     by_cases heq : c' = c ∧ o' = o
     · obtain ⟨rfl, rfl⟩ := heq
@@ -1105,9 +1310,9 @@ theorem dbInv_tset {db : View.State V.np V.ni} (h : DbInv V db)
 /-- `DbInv` preservation for `State.setIx` on insert at live owner `o` of live row `b` outside index `k`. -/
 theorem dbInv_setIx_insert {db : View.State V.np V.ni} (h : DbInv V db)
     {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner db k o) (hb : b ∈ db.live (V.elem k)) (hout : ∀ o', b ∉ db.ix k o') :
+    (ho : V.Owner db k o) (hb : b ∈ V.allLive db (V.elem k)) (hout : ∀ o', b ∉ db.ix k o') :
     DbInv V (db.setIx k o ((V.ix k).insN (V.key db k) (db.ix k o) b)) := by
-  refine ⟨h.nodup, ?_, ?_, ?_, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+  refine ⟨h.poolOrd, h.nodup, h.poolEmpty, ?_, ?_, ?_, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
   · intro k' o' r hr
     by_cases heq : k' = k ∧ o' = o
     · obtain ⟨rfl, rfl⟩ := heq
@@ -1154,7 +1359,7 @@ theorem dbInv_setIx_remove {db : View.State V.np V.ni} (h : DbInv V db)
       simp only [State.setIx, State.setIxC, and_self, if_true] at hr
       exact List.mem_of_mem_erase hr
     · simp only [State.setIx, State.setIxC, heq, if_false] at hr; exact hr
-  refine ⟨h.nodup, fun k' o' r hr => h.ixLive k' o' r (hsub k' o' r hr),
+  refine ⟨h.poolOrd, h.nodup, h.poolEmpty, fun k' o' r hr => h.ixLive k' o' r (hsub k' o' r hr),
     fun k' o1 o2 r h1 h2 => h.ixUniq k' o1 o2 r (hsub k' o1 r h1) (hsub k' o2 r h2),
     ?_, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
   intro k' o' hno
@@ -1166,33 +1371,64 @@ theorem dbInv_setIx_remove {db : View.State V.np V.ni} (h : DbInv V db)
 /-- `DbInv` preservation for `poolReserveDb`: prepending fresh, nodup row ids disjoint from
 all existing free/live rows preserves `DbInv`. -/
 theorem dbInv_poolReserve {db : View.State V.np V.ni} (h : DbInv V db)
-    {t : Fin V.np} {fresh : List Nat}
+    {t : Fin V.np} {po : Obj} {fresh : List Nat}
+    (hpo : V.OwnerK db (V.poolOwn t) po)
     (hndF : fresh.Nodup)
-    (hfresh : ∀ b ∈ fresh, ∀ t', b ∉ db.free t' ∧ b ∉ db.live t') :
-    DbInv V (ExactAlloc.poolReserveDb V db t fresh) := by
-  have hnd' : ((List.finRange V.np).flatMap fun t' =>
-      (ExactAlloc.poolReserveDb V db t fresh).free t' ++ (ExactAlloc.poolReserveDb V db t fresh).live t').Nodup := by
-    have hEq : ((List.finRange V.np).flatMap fun t' =>
-          (ExactAlloc.poolReserveDb V db t fresh).free t' ++ (ExactAlloc.poolReserveDb V db t fresh).live t') =
+    (hfresh : ∀ b ∈ fresh, ∀ t' o', b ∉ db.free t' o' ∧ b ∉ db.live t' o') :
+    DbInv V (ExactAlloc.poolReserveDb V db t po fresh) := by
+  have hpo_nd : (V.ownersOf db (V.poolOwn t)).Nodup := V.ownersOf_nodup h.poolOrd h.nodup (V.poolOwn t)
+  have hnd' : (V.poolRows (ExactAlloc.poolReserveDb V db t po fresh)
+      (ExactAlloc.poolReserveDb V db t po fresh).free).Nodup := by
+    have hstep : (V.poolRows (ExactAlloc.poolReserveDb V db t po fresh)
+          (ExactAlloc.poolReserveDb V db t po fresh).free).Perm
         ((List.finRange V.np).flatMap fun t' =>
-          if t' == t then fresh ++ (db.free t' ++ db.live t') else db.free t' ++ db.live t') := by
-      congr 1; funext t'
+          if t' == t then fresh ++ (V.ownersOf db (V.poolOwn t')).flatMap (fun o => db.free t' o ++ db.live t' o)
+          else (V.ownersOf db (V.poolOwn t')).flatMap (fun o => db.free t' o ++ db.live t' o)) := by
+      unfold VSch.poolRows
+      refine flatMap_perm_of_pointwise (List.finRange V.np) fun t' _ => ?_
       by_cases he : t' = t
-      · subst he; simp [ExactAlloc.poolReserveDb, List.append_assoc]
-      · simp [ExactAlloc.poolReserveDb, he]
-    have hperm : ((List.finRange V.np).flatMap fun t' =>
-          (ExactAlloc.poolReserveDb V db t fresh).free t' ++ (ExactAlloc.poolReserveDb V db t fresh).live t').Perm
-        (fresh ++ (List.finRange V.np).flatMap fun t' => db.free t' ++ db.live t') := by
-      rw [hEq]
-      exact ExactAlloc.flatMap_prepend_perm (finRange_nodup V.np) (List.mem_finRange t) fresh
+      · subst he
+        simp only [beq_self_eq_true, if_true]
+        have hinner : ((V.ownersOf db (V.poolOwn t')).flatMap fun o =>
+              (ExactAlloc.poolReserveDb V db t' po fresh).free t' o ++ db.live t' o) =
+            ((V.ownersOf db (V.poolOwn t')).flatMap fun o =>
+              if o == po then fresh ++ (db.free t' o ++ db.live t' o) else db.free t' o ++ db.live t' o) := by
+          congr 1; funext o
+          by_cases ho : o = po
+          · subst ho; simp [ExactAlloc.poolReserveDb, List.append_assoc]
+          · simp [ExactAlloc.poolReserveDb, ho]
+        change ((V.ownersOf db (V.poolOwn t')).flatMap fun o =>
+          (ExactAlloc.poolReserveDb V db t' po fresh).free t' o ++ db.live t' o).Perm _
+        rw [hinner]
+        exact ExactAlloc.flatMap_prepend_perm hpo_nd ((V.mem_ownersOf_iff' db (V.poolOwn t') po).mpr hpo) fresh
+      · simp only [beq_eq_false_iff_ne.mpr he, Bool.false_eq_true, if_false]
+        have hinner : ∀ o, (ExactAlloc.poolReserveDb V db t po fresh).free t' o = db.free t' o := fun o => by
+          simp [ExactAlloc.poolReserveDb, he]
+        change ((V.ownersOf db (V.poolOwn t')).flatMap fun o =>
+          (ExactAlloc.poolReserveDb V db t po fresh).free t' o ++ db.live t' o).Perm _
+        simp only [hinner]; exact List.Perm.refl _
+    have hperm := hstep.trans
+      (ExactAlloc.flatMap_prepend_perm (finRange_nodup V.np) (List.mem_finRange t) fresh)
     rw [hperm.nodup_iff, List.nodup_append]
     refine ⟨hndF, h.nodup, fun a ha b hb heq => ?_⟩
     subst heq
-    obtain ⟨t', -, hmem⟩ := List.mem_flatMap.mp hb
-    rcases List.mem_append.mp hmem with hf | hl
-    · exact (hfresh a ha t').1 hf
-    · exact (hfresh a ha t').2 hl
-  exact ⟨hnd', h.ixLive, h.ixUniq, h.ixEmpty, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+    obtain ⟨t', -, hmem1⟩ := List.mem_flatMap.mp hb
+    obtain ⟨o', -, hmem2⟩ := List.mem_flatMap.mp hmem1
+    rcases List.mem_append.mp hmem2 with hf | hl
+    · exact (hfresh a ha t' o').1 hf
+    · exact (hfresh a ha t' o').2 hl
+  refine ⟨h.poolOrd, hnd', ?_, h.ixLive, h.ixUniq, h.ixEmpty, h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
+  intro t' o hno
+  have hne : ¬ (t' = t ∧ o = po) := by
+    rintro ⟨rfl, rfl⟩; exact hno hpo
+  simp only [ExactAlloc.poolReserveDb]
+  have hbeq : (t' == t && o == po) = false := by
+    by_cases ht : t' = t
+    · subst ht; have ho : o ≠ po := fun e => hne ⟨rfl, e⟩
+      simp [beq_eq_false_iff_ne.mpr ho]
+    · simp [beq_eq_false_iff_ne.mpr ht]
+  simp only [hbeq, Bool.false_eq_true, if_false]
+  exact h.poolEmpty t' o hno
 
 end PreHelpers
 

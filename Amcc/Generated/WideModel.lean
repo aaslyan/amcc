@@ -602,30 +602,30 @@ def setFill_p_slot (s : Db) (b : FillId) (x : Option Nat) : Db :=
 
 /-- `Exch_order_pool_Alloc`: allocate row `b` from the free list of `p_Order`. -/
 theorem Exch_order_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OrderId} {rest : List OrderId} (hf : s.free p_Order = b :: rest) (d : Nat) :
+    {b : OrderId} {rest : List OrderId} (hf : s.free p_Order (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Exch_order_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Order b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Order b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Order) hf Exch_order_pool_lk_AllocMaybe Exch_order_pool_lk_Alloc Exch_order_pool_zok d
 
 /-- `Exch_desk_pool_Alloc`: allocate row `b` from the free list of `p_Desk`. -/
 theorem Exch_desk_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : DeskId} {rest : List DeskId} (hf : s.free p_Desk = b :: rest) (d : Nat) :
+    {b : DeskId} {rest : List DeskId} (hf : s.free p_Desk (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Exch_desk_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Desk b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Desk b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Desk) hf Exch_desk_pool_lk_AllocMaybe Exch_desk_pool_lk_Alloc Exch_desk_pool_zok d
 
 /-- `Exch_acct_pool_Alloc`: allocate row `b` from the free list of `p_Account`. -/
 theorem Exch_acct_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : AccountId} {rest : List AccountId} (hf : s.free p_Account = b :: rest) (d : Nat) :
+    {b : AccountId} {rest : List AccountId} (hf : s.free p_Account (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Exch_acct_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Account b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Account b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Account) hf Exch_acct_pool_lk_AllocMaybe Exch_acct_pool_lk_Alloc Exch_acct_pool_zok d
 
 /-- `Exch_fill_pool_Alloc`: allocate row `b` from the free list of `p_Fill`. -/
 theorem Exch_fill_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : FillId} {rest : List FillId} (hf : s.free p_Fill = b :: rest) (d : Nat) :
+    {b : FillId} {rest : List FillId} (hf : s.free p_Fill (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Exch_fill_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Fill b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Fill b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Fill) hf Exch_fill_pool_lk_AllocMaybe Exch_fill_pool_lk_Alloc Exch_fill_pool_zok d
 
 /-! ## 2. Index model operations, algebraic laws, and named `callAt` specs -/
@@ -707,28 +707,28 @@ theorem first_Slot_zd_fill_ins_ne_nil (s : Db) (ob : DeskId) (idx : UInt32) (b :
   rw [ix_Slot_zd_fill_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Slot_zd_fill_First`: return the head of `Slot.zd_fill`, leaving memory unchanged. -/
-theorem Slot_zd_fill_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3) (d : Nat) :
+theorem Slot_zd_fill_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3) (d : Nat) :
     callAt program d m "Slot_zd_fill_First" [.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] =
       .ok (m, some (encR (ix_Slot_zd_fill s ob idx).head?)) :=
   llist_first_callAt view_names (k := i_Slot_zd_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_zd_fill (.inl (.blk ob) "slot" idx.toNat)) d (fun _ _ _ _ h => h) Slot_zd_fill_lk_First hA
 
 /-- `Slot_zd_fill_Next`: return the row after `b` in `Slot.zd_fill`, leaving memory unchanged. -/
-theorem Slot_zd_fill_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_zd_fill_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     {b : FillId} (hb : b ∈ ix_Slot_zd_fill s ob idx) (d : Nat) :
     callAt program d m "Slot_zd_fill_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Slot_zd_fill s ob idx) b))) :=
   llist_next_callAt view_names (k := i_Slot_zd_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_zd_fill (.inl (.blk ob) "slot" idx.toNat)) d (fun _ _ _ _ h => h) Slot_zd_fill_lk_Next hb hA
 
 /-- `Slot_zd_fill_Insert`: append row `b` to `Slot.zd_fill`. -/
-theorem Slot_zd_fill_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
-    {b : FillId} (hb : b ∈ s.live p_Fill) (hout : ∀ o', b ∉ s.ix i_Slot_zd_fill o')
+theorem Slot_zd_fill_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
+    {b : FillId} (hb : b ∈ view.allLive s p_Fill) (hout : ∀ o', b ∉ s.ix i_Slot_zd_fill o')
     (hlen : (ix_Slot_zd_fill s ob idx).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Slot_zd_fill_Insert" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Slot_zd_fill s ob idx b) :=
   ix_insert_const_callAt view_names hA (k := i_Slot_zd_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_zd_fill (.inl (.blk ob) "slot" idx.toNat)) hb hout trivial rfl hlen d
 
 /-- `Slot_zd_fill_Remove`: remove row `b` from `Slot.zd_fill`. -/
-theorem Slot_zd_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_zd_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     {b : FillId} (hb : b ∈ ix_Slot_zd_fill s ob idx) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Slot_zd_fill_Remove" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Slot_zd_fill s ob idx b) :=
@@ -849,20 +849,20 @@ theorem sorted_Slot_tr_fill_ins (s : Db) (ob : DeskId) (idx : UInt32) (b : FillI
   exact insertBy_u64_sorted (fun r => (getFill s r).qty) b h
 
 /-- `Slot_tr_fill_First`: return the minimum-key row of `Slot.tr_fill`, leaving memory unchanged. -/
-theorem Slot_tr_fill_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3) (d : Nat) :
+theorem Slot_tr_fill_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3) (d : Nat) :
     callAt program d m "Slot_tr_fill_First" [.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] =
       .ok (m, some (encR (ix_Slot_tr_fill s ob idx).head?)) :=
   rbtree_first_callAt view_names (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) d (t := tr_Slot_tr_fill) rfl (fun _ _ _ _ h => h) Slot_tr_fill_lk_First hA
 
 /-- `Slot_tr_fill_Next`: return the next row after `b` in `Slot.tr_fill`, leaving memory unchanged. -/
-theorem Slot_tr_fill_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_tr_fill_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     {b : FillId} (hb : b ∈ ix_Slot_tr_fill s ob idx) (d : Nat) :
     callAt program d m "Slot_tr_fill_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Slot_tr_fill s ob idx) b))) :=
   rbtree_next_callAt view_names (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) d (t := tr_Slot_tr_fill) rfl (fun _ _ _ _ h => h) Slot_tr_fill_lk_Next hb hA
 
 /-- `Slot_tr_fill_Find`: look up key `k` in `Slot.tr_fill`, leaving memory unchanged. -/
-theorem Slot_tr_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_tr_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     (k : UInt64) (d : Nat) :
     callAt program (d + 1) m "Slot_tr_fill_Find" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.u64 k]) =
       .ok (m, some (encR (find_Slot_tr_fill s ob idx k))) :=
@@ -870,15 +870,15 @@ theorem Slot_tr_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : Desk
     (key_Slot_tr_fill_eq s) (fun _ _ _ _ h => h) Slot_tr_fill_valid Slot_tr_fill_names Slot_tr_fill_lk_Find k hA
 
 /-- `Slot_tr_fill_Insert`: ordered insert of row `b` into `Slot.tr_fill`. -/
-theorem Slot_tr_fill_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
-    {b : FillId} (hb : b ∈ s.live p_Fill) (hout : ∀ o', b ∉ s.ix i_Slot_tr_fill o')
+theorem Slot_tr_fill_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
+    {b : FillId} (hb : b ∈ view.allLive s p_Fill) (hout : ∀ o', b ∉ s.ix i_Slot_tr_fill o')
     (hlen : (ix_Slot_tr_fill s ob idx).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Slot_tr_fill_Insert" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Slot_tr_fill s ob idx b) :=
   ix_insert_const_callAt view_names hA (k := i_Slot_tr_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_tr_fill (.inl (.blk ob) "slot" idx.toNat)) hb hout trivial rfl hlen d
 
 /-- `Slot_tr_fill_Remove`: remove row `b` from `Slot.tr_fill`. -/
-theorem Slot_tr_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_tr_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     {b : FillId} (hb : b ∈ ix_Slot_tr_fill s ob idx) (d : Nat) :
     ∃ m', callAt program (d + 4) m "Slot_tr_fill_Remove" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Slot_tr_fill s ob idx b) :=
@@ -999,20 +999,20 @@ theorem sorted_Slot_rb_fill_ins (s : Db) (ob : DeskId) (idx : UInt32) (b : FillI
   exact insertBy_u64_sorted (fun r => (getFill s r).qty) b h
 
 /-- `Slot_rb_fill_First`: return the minimum-key row of `Slot.rb_fill`, leaving memory unchanged. -/
-theorem Slot_rb_fill_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3) (d : Nat) :
+theorem Slot_rb_fill_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3) (d : Nat) :
     callAt program d m "Slot_rb_fill_First" [.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] =
       .ok (m, some (encR (ix_Slot_rb_fill s ob idx).head?)) :=
   rbtree_first_callAt view_names (k := i_Slot_rb_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_rb_fill (.inl (.blk ob) "slot" idx.toNat)) d (t := tr_Slot_rb_fill) rfl (fun _ _ _ _ h => h) Slot_rb_fill_lk_First hA
 
 /-- `Slot_rb_fill_Next`: return the next row after `b` in `Slot.rb_fill`, leaving memory unchanged. -/
-theorem Slot_rb_fill_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_rb_fill_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     {b : FillId} (hb : b ∈ ix_Slot_rb_fill s ob idx) (d : Nat) :
     callAt program d m "Slot_rb_fill_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Slot_rb_fill s ob idx) b))) :=
   rbtree_next_callAt view_names (k := i_Slot_rb_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_rb_fill (.inl (.blk ob) "slot" idx.toNat)) d (t := tr_Slot_rb_fill) rfl (fun _ _ _ _ h => h) Slot_rb_fill_lk_Next hb hA
 
 /-- `Slot_rb_fill_Find`: look up key `k` in `Slot.rb_fill`, leaving memory unchanged. -/
-theorem Slot_rb_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_rb_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     (k : UInt64) (d : Nat) :
     callAt program (d + 1) m "Slot_rb_fill_Find" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.u64 k]) =
       .ok (m, some (encR (find_Slot_rb_fill s ob idx k))) :=
@@ -1020,15 +1020,15 @@ theorem Slot_rb_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : Desk
     (key_Slot_rb_fill_eq s) (fun _ _ _ _ h => h) Slot_rb_fill_valid Slot_rb_fill_names Slot_rb_fill_lk_Find k hA
 
 /-- `Slot_rb_fill_Insert`: ordered insert of row `b` into `Slot.rb_fill`. -/
-theorem Slot_rb_fill_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
-    {b : FillId} (hb : b ∈ s.live p_Fill) (hout : ∀ o', b ∉ s.ix i_Slot_rb_fill o')
+theorem Slot_rb_fill_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
+    {b : FillId} (hb : b ∈ view.allLive s p_Fill) (hout : ∀ o', b ∉ s.ix i_Slot_rb_fill o')
     (hlen : (ix_Slot_rb_fill s ob idx).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Slot_rb_fill_Insert" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Slot_rb_fill s ob idx b) :=
   ix_insert_const_callAt view_names hA (k := i_Slot_rb_fill) (⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_Slot_rb_fill (.inl (.blk ob) "slot" idx.toNat)) hb hout trivial rfl hlen d
 
 /-- `Slot_rb_fill_Remove`: remove row `b` from `Slot.rb_fill`. -/
-theorem Slot_rb_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ s.live p_Desk) (hidx : idx.toNat < 3)
+theorem Slot_rb_fill_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} {idx : UInt32} (ho : ob ∈ view.allLive s p_Desk) (hidx : idx.toNat < 3)
     {b : FillId} (hb : b ∈ ix_Slot_rb_fill s ob idx) (d : Nat) :
     ∃ m', callAt program (d + 4) m "Slot_rb_fill_Remove" ([.ptr (Obj.inl (.blk ob) "slot" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Slot_rb_fill s ob idx b) :=
@@ -1119,28 +1119,28 @@ theorem first_Desk_zd_order_ins_ne_nil (s : Db) (ob : DeskId) (b : OrderId) (h :
   rw [ix_Desk_zd_order_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Desk_zd_order_First`: return the head of `Desk.zd_order`, leaving memory unchanged. -/
-theorem Desk_zd_order_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk) (d : Nat) :
+theorem Desk_zd_order_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk) (d : Nat) :
     callAt program d m "Desk_zd_order_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Desk_zd_order s ob).head?)) :=
   llist_first_callAt view_names (k := i_Desk_zd_order) (⟨ob, ho, rfl⟩ : view.Owner s i_Desk_zd_order (.row ob)) d (fun _ _ _ _ h => h) Desk_zd_order_lk_First hA
 
 /-- `Desk_zd_order_Next`: return the row after `b` in `Desk.zd_order`, leaving memory unchanged. -/
-theorem Desk_zd_order_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
+theorem Desk_zd_order_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
     {b : OrderId} (hb : b ∈ ix_Desk_zd_order s ob) (d : Nat) :
     callAt program d m "Desk_zd_order_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Desk_zd_order s ob) b))) :=
   llist_next_callAt view_names (k := i_Desk_zd_order) (⟨ob, ho, rfl⟩ : view.Owner s i_Desk_zd_order (.row ob)) d (fun _ _ _ _ h => h) Desk_zd_order_lk_Next hb hA
 
 /-- `Desk_zd_order_Insert`: append row `b` to `Desk.zd_order`. -/
-theorem Desk_zd_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Desk_zd_order o')
+theorem Desk_zd_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Desk_zd_order o')
     (hlen : (ix_Desk_zd_order s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Desk_zd_order_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Desk_zd_order s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Desk_zd_order) (⟨ob, ho, rfl⟩ : view.Owner s i_Desk_zd_order (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Desk_zd_order_Remove`: remove row `b` from `Desk.zd_order`. -/
-theorem Desk_zd_order_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
+theorem Desk_zd_order_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
     {b : OrderId} (hb : b ∈ ix_Desk_zd_order s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Desk_zd_order_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Desk_zd_order s ob b) :=
@@ -1231,28 +1231,28 @@ theorem first_Desk_zd_spare_ins_ne_nil (s : Db) (ob : DeskId) (b : OrderId) (h :
   rw [ix_Desk_zd_spare_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Desk_zd_spare_First`: return the head of `Desk.zd_spare`, leaving memory unchanged. -/
-theorem Desk_zd_spare_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk) (d : Nat) :
+theorem Desk_zd_spare_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk) (d : Nat) :
     callAt program d m "Desk_zd_spare_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Desk_zd_spare s ob).head?)) :=
   llist_first_callAt view_names (k := i_Desk_zd_spare) (⟨ob, ho, rfl⟩ : view.Owner s i_Desk_zd_spare (.row ob)) d (fun _ _ _ _ h => h) Desk_zd_spare_lk_First hA
 
 /-- `Desk_zd_spare_Next`: return the row after `b` in `Desk.zd_spare`, leaving memory unchanged. -/
-theorem Desk_zd_spare_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
+theorem Desk_zd_spare_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
     {b : OrderId} (hb : b ∈ ix_Desk_zd_spare s ob) (d : Nat) :
     callAt program d m "Desk_zd_spare_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Desk_zd_spare s ob) b))) :=
   llist_next_callAt view_names (k := i_Desk_zd_spare) (⟨ob, ho, rfl⟩ : view.Owner s i_Desk_zd_spare (.row ob)) d (fun _ _ _ _ h => h) Desk_zd_spare_lk_Next hb hA
 
 /-- `Desk_zd_spare_Insert`: append row `b` to `Desk.zd_spare`. -/
-theorem Desk_zd_spare_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Desk_zd_spare o')
+theorem Desk_zd_spare_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Desk_zd_spare o')
     (hlen : (ix_Desk_zd_spare s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Desk_zd_spare_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Desk_zd_spare s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Desk_zd_spare) (⟨ob, ho, rfl⟩ : view.Owner s i_Desk_zd_spare (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Desk_zd_spare_Remove`: remove row `b` from `Desk.zd_spare`. -/
-theorem Desk_zd_spare_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
+theorem Desk_zd_spare_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
     {b : OrderId} (hb : b ∈ ix_Desk_zd_spare s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Desk_zd_spare_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Desk_zd_spare s ob b) :=
@@ -1335,8 +1335,8 @@ theorem mem_ins_Desk_bh_spare (s : Db) (ob : DeskId) (b r : OrderId) :
     getFill (rem_Desk_bh_spare s ob b) r = getFill s r := rfl
 
 /-- `Desk_bh_spare_Insert`: insert row `b` into reserved `Desk.bh_spare`. -/
-theorem Desk_bh_spare_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Desk_bh_spare o')
+theorem Desk_bh_spare_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Desk_bh_spare o')
     (hlen : (ix_Desk_bh_spare s ob).length + 3 < 2 ^ 29)
     (hroom : (ix_Desk_bh_spare s ob).length + 1 ≤ s.cap i_Desk_bh_spare (.row ob)) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Desk_bh_spare_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
@@ -1344,7 +1344,7 @@ theorem Desk_bh_spare_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : D
   ix_insert_cap_callAt view_names hA (k := i_Desk_bh_spare) (⟨ob, ho, rfl⟩ : view.Owner s i_Desk_bh_spare (.row ob)) hb hout trivial hlen hroom d
 
 /-- `Desk_bh_spare_Remove`: remove row `b` from `Desk.bh_spare`. -/
-theorem Desk_bh_spare_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ s.live p_Desk)
+theorem Desk_bh_spare_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : DeskId} (ho : ob ∈ view.allLive s p_Desk)
     {b : OrderId} (hb : b ∈ ix_Desk_bh_spare s ob) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Desk_bh_spare_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Desk_bh_spare s ob b) :=
@@ -1465,7 +1465,7 @@ theorem Exch_ind_order_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Exch_ind_order_InsertMaybe`: insert row `b` with a fresh key into reserved `Exch.ind_order`. -/
 theorem Exch_ind_order_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_ind_order o')
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_ind_order o')
     (huniq : ∀ r ∈ ix_Exch_ind_order s, (getOrder s r).id ≠ (getOrder s b).id)
     (hlen : (ix_Exch_ind_order s).length + 3 < 2 ^ 29)
     (hroom : (ix_Exch_ind_order s).length + 1 ≤ s.cap i_Exch_ind_order (.glob view.g)) (d : Nat) :
@@ -1597,7 +1597,7 @@ theorem Exch_ind_acct_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Exch_ind_acct_InsertMaybe`: insert row `b` with a fresh key into reserved `Exch.ind_acct`. -/
 theorem Exch_ind_acct_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : AccountId} (hb : b ∈ s.live p_Account) (hout : ∀ o', b ∉ s.ix i_Exch_ind_acct o')
+    {b : AccountId} (hb : b ∈ view.allLive s p_Account) (hout : ∀ o', b ∉ s.ix i_Exch_ind_acct o')
     (huniq : ∀ r ∈ ix_Exch_ind_acct s, (getAccount s r).id ≠ (getAccount s b).id)
     (hlen : (ix_Exch_ind_acct s).length + 3 < 2 ^ 29)
     (hroom : (ix_Exch_ind_acct s).length + 1 ≤ s.cap i_Exch_ind_acct (.glob view.g)) (d : Nat) :
@@ -1729,7 +1729,7 @@ theorem Exch_ind_fill_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Exch_ind_fill_InsertMaybe`: insert row `b` with a fresh key into reserved `Exch.ind_fill`. -/
 theorem Exch_ind_fill_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : FillId} (hb : b ∈ s.live p_Fill) (hout : ∀ o', b ∉ s.ix i_Exch_ind_fill o')
+    {b : FillId} (hb : b ∈ view.allLive s p_Fill) (hout : ∀ o', b ∉ s.ix i_Exch_ind_fill o')
     (huniq : ∀ r ∈ ix_Exch_ind_fill s, (getFill s r).id ≠ (getFill s b).id)
     (hlen : (ix_Exch_ind_fill s).length + 3 < 2 ^ 29)
     (hroom : (ix_Exch_ind_fill s).length + 1 ≤ s.cap i_Exch_ind_fill (.glob view.g)) (d : Nat) :
@@ -1837,7 +1837,7 @@ theorem Exch_zd_live_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Exch_zd_live_Insert`: append row `b` to `Exch.zd_live`. -/
 theorem Exch_zd_live_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_zd_live o')
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_zd_live o')
     (hlen : (ix_Exch_zd_live s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Exch_zd_live_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Exch_zd_live s b) :=
@@ -1987,7 +1987,7 @@ theorem Exch_tr_order_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Exch_tr_order_Insert`: ordered insert of row `b` into `Exch.tr_order`. -/
 theorem Exch_tr_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_tr_order o')
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_tr_order o')
     (hlen : (ix_Exch_tr_order s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Exch_tr_order_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Exch_tr_order s b) :=
@@ -2137,7 +2137,7 @@ theorem Exch_rb_order_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Exch_rb_order_Insert`: ordered insert of row `b` into `Exch.rb_order`. -/
 theorem Exch_rb_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_rb_order o')
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_rb_order o')
     (hlen : (ix_Exch_rb_order s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Exch_rb_order_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Exch_rb_order s b) :=
@@ -2220,7 +2220,7 @@ theorem mem_ins_Exch_bh_order (s : Db) (b r : OrderId) :
 
 /-- `Exch_bh_order_Insert`: insert row `b` into reserved `Exch.bh_order`. -/
 theorem Exch_bh_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_bh_order o')
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Exch_bh_order o')
     (hlen : (ix_Exch_bh_order s).length + 3 < 2 ^ 29)
     (hroom : (ix_Exch_bh_order s).length + 1 ≤ s.cap i_Exch_bh_order (.glob view.g)) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Exch_bh_order_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
@@ -2319,28 +2319,28 @@ theorem first_Account_zd_order_ins_ne_nil (s : Db) (ob : AccountId) (b : OrderId
   rw [ix_Account_zd_order_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Account_zd_order_First`: return the head of `Account.zd_order`, leaving memory unchanged. -/
-theorem Account_zd_order_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account) (d : Nat) :
+theorem Account_zd_order_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account) (d : Nat) :
     callAt program d m "Account_zd_order_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Account_zd_order s ob).head?)) :=
   llist_first_callAt view_names (k := i_Account_zd_order) (⟨ob, ho, rfl⟩ : view.Owner s i_Account_zd_order (.row ob)) d (fun _ _ _ _ h => h) Account_zd_order_lk_First hA
 
 /-- `Account_zd_order_Next`: return the row after `b` in `Account.zd_order`, leaving memory unchanged. -/
-theorem Account_zd_order_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account)
+theorem Account_zd_order_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account)
     {b : OrderId} (hb : b ∈ ix_Account_zd_order s ob) (d : Nat) :
     callAt program d m "Account_zd_order_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Account_zd_order s ob) b))) :=
   llist_next_callAt view_names (k := i_Account_zd_order) (⟨ob, ho, rfl⟩ : view.Owner s i_Account_zd_order (.row ob)) d (fun _ _ _ _ h => h) Account_zd_order_lk_Next hb hA
 
 /-- `Account_zd_order_Insert`: append row `b` to `Account.zd_order`. -/
-theorem Account_zd_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Account_zd_order o')
+theorem Account_zd_order_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account)
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Account_zd_order o')
     (hlen : (ix_Account_zd_order s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Account_zd_order_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Account_zd_order s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Account_zd_order) (⟨ob, ho, rfl⟩ : view.Owner s i_Account_zd_order (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Account_zd_order_Remove`: remove row `b` from `Account.zd_order`. -/
-theorem Account_zd_order_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account)
+theorem Account_zd_order_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account)
     {b : OrderId} (hb : b ∈ ix_Account_zd_order s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Account_zd_order_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Account_zd_order s ob b) :=
@@ -2431,28 +2431,28 @@ theorem first_Account_zd_hold_ins_ne_nil (s : Db) (ob : AccountId) (b : OrderId)
   rw [ix_Account_zd_hold_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Account_zd_hold_First`: return the head of `Account.zd_hold`, leaving memory unchanged. -/
-theorem Account_zd_hold_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account) (d : Nat) :
+theorem Account_zd_hold_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account) (d : Nat) :
     callAt program d m "Account_zd_hold_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Account_zd_hold s ob).head?)) :=
   llist_first_callAt view_names (k := i_Account_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Account_zd_hold (.row ob)) d (fun _ _ _ _ h => h) Account_zd_hold_lk_First hA
 
 /-- `Account_zd_hold_Next`: return the row after `b` in `Account.zd_hold`, leaving memory unchanged. -/
-theorem Account_zd_hold_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account)
+theorem Account_zd_hold_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account)
     {b : OrderId} (hb : b ∈ ix_Account_zd_hold s ob) (d : Nat) :
     callAt program d m "Account_zd_hold_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Account_zd_hold s ob) b))) :=
   llist_next_callAt view_names (k := i_Account_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Account_zd_hold (.row ob)) d (fun _ _ _ _ h => h) Account_zd_hold_lk_Next hb hA
 
 /-- `Account_zd_hold_Insert`: append row `b` to `Account.zd_hold`. -/
-theorem Account_zd_hold_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account)
-    {b : OrderId} (hb : b ∈ s.live p_Order) (hout : ∀ o', b ∉ s.ix i_Account_zd_hold o')
+theorem Account_zd_hold_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account)
+    {b : OrderId} (hb : b ∈ view.allLive s p_Order) (hout : ∀ o', b ∉ s.ix i_Account_zd_hold o')
     (hlen : (ix_Account_zd_hold s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Account_zd_hold_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Account_zd_hold s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Account_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Account_zd_hold (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Account_zd_hold_Remove`: remove row `b` from `Account.zd_hold`. -/
-theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ s.live p_Account)
+theorem Account_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : AccountId} (ho : ob ∈ view.allLive s p_Account)
     {b : OrderId} (hb : b ∈ ix_Account_zd_hold s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Account_zd_hold_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Account_zd_hold s ob b) :=

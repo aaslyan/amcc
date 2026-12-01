@@ -496,23 +496,23 @@ def setOwner_id (s : Db) (b : OwnerId) (x : UInt64) : Db :=
 
 /-- `Root_item_pool_Alloc`: allocate row `b` from the free list of `p_Item`. -/
 theorem Root_item_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ItemId} {rest : List ItemId} (hf : s.free p_Item = b :: rest) (d : Nat) :
+    {b : ItemId} {rest : List ItemId} (hf : s.free p_Item (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Root_item_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Item b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Item b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Item) hf Root_item_pool_lk_AllocMaybe Root_item_pool_lk_Alloc Root_item_pool_zok d
 
 /-- `Root_bucket_pool_Alloc`: allocate row `b` from the free list of `p_Bucket`. -/
 theorem Root_bucket_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : BucketId} {rest : List BucketId} (hf : s.free p_Bucket = b :: rest) (d : Nat) :
+    {b : BucketId} {rest : List BucketId} (hf : s.free p_Bucket (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Root_bucket_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Bucket b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Bucket b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Bucket) hf Root_bucket_pool_lk_AllocMaybe Root_bucket_pool_lk_Alloc Root_bucket_pool_zok d
 
 /-- `Root_owner_pool_Alloc`: allocate row `b` from the free list of `p_Owner`. -/
 theorem Root_owner_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OwnerId} {rest : List OwnerId} (hf : s.free p_Owner = b :: rest) (d : Nat) :
+    {b : OwnerId} {rest : List OwnerId} (hf : s.free p_Owner (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Root_owner_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Owner b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Owner b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Owner) hf Root_owner_pool_lk_AllocMaybe Root_owner_pool_lk_Alloc Root_owner_pool_zok d
 
 /-! ## 2. Index model operations, algebraic laws, and named `callAt` specs -/
@@ -596,28 +596,28 @@ theorem first_Bucket_zd_item_ins_ne_nil (s : Db) (ob : BucketId) (b : ItemId) (h
   rw [ix_Bucket_zd_item_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Bucket_zd_item_First`: return the head of `Bucket.zd_item`, leaving memory unchanged. -/
-theorem Bucket_zd_item_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ s.live p_Bucket) (d : Nat) :
+theorem Bucket_zd_item_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ view.allLive s p_Bucket) (d : Nat) :
     callAt program d m "Bucket_zd_item_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Bucket_zd_item s ob).head?)) :=
   llist_first_callAt view_names (k := i_Bucket_zd_item) (⟨ob, ho, rfl⟩ : view.Owner s i_Bucket_zd_item (.row ob)) d (fun _ _ _ _ h => h) Bucket_zd_item_lk_First hA
 
 /-- `Bucket_zd_item_Next`: return the row after `b` in `Bucket.zd_item`, leaving memory unchanged. -/
-theorem Bucket_zd_item_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ s.live p_Bucket)
+theorem Bucket_zd_item_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ view.allLive s p_Bucket)
     {b : ItemId} (hb : b ∈ ix_Bucket_zd_item s ob) (d : Nat) :
     callAt program d m "Bucket_zd_item_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Bucket_zd_item s ob) b))) :=
   llist_next_callAt view_names (k := i_Bucket_zd_item) (⟨ob, ho, rfl⟩ : view.Owner s i_Bucket_zd_item (.row ob)) d (fun _ _ _ _ h => h) Bucket_zd_item_lk_Next hb hA
 
 /-- `Bucket_zd_item_Insert`: append row `b` to `Bucket.zd_item`. -/
-theorem Bucket_zd_item_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ s.live p_Bucket)
-    {b : ItemId} (hb : b ∈ s.live p_Item) (hout : ∀ o', b ∉ s.ix i_Bucket_zd_item o')
+theorem Bucket_zd_item_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ view.allLive s p_Bucket)
+    {b : ItemId} (hb : b ∈ view.allLive s p_Item) (hout : ∀ o', b ∉ s.ix i_Bucket_zd_item o')
     (hlen : (ix_Bucket_zd_item s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Bucket_zd_item_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Bucket_zd_item s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Bucket_zd_item) (⟨ob, ho, rfl⟩ : view.Owner s i_Bucket_zd_item (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Bucket_zd_item_Remove`: remove row `b` from `Bucket.zd_item`. -/
-theorem Bucket_zd_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ s.live p_Bucket)
+theorem Bucket_zd_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BucketId} (ho : ob ∈ view.allLive s p_Bucket)
     {b : ItemId} (hb : b ∈ ix_Bucket_zd_item s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Bucket_zd_item_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Bucket_zd_item s ob b) :=
@@ -702,28 +702,28 @@ theorem first_Owner_zd_item_ins_ne_nil (s : Db) (ob : OwnerId) (b : ItemId) (h :
   rw [ix_Owner_zd_item_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Owner_zd_item_First`: return the head of `Owner.zd_item`, leaving memory unchanged. -/
-theorem Owner_zd_item_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ s.live p_Owner) (d : Nat) :
+theorem Owner_zd_item_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ view.allLive s p_Owner) (d : Nat) :
     callAt program d m "Owner_zd_item_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Owner_zd_item s ob).head?)) :=
   llist_first_callAt view_names (k := i_Owner_zd_item) (⟨ob, ho, rfl⟩ : view.Owner s i_Owner_zd_item (.row ob)) d (fun _ _ _ _ h => h) Owner_zd_item_lk_First hA
 
 /-- `Owner_zd_item_Next`: return the row after `b` in `Owner.zd_item`, leaving memory unchanged. -/
-theorem Owner_zd_item_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ s.live p_Owner)
+theorem Owner_zd_item_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ view.allLive s p_Owner)
     {b : ItemId} (hb : b ∈ ix_Owner_zd_item s ob) (d : Nat) :
     callAt program d m "Owner_zd_item_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Owner_zd_item s ob) b))) :=
   llist_next_callAt view_names (k := i_Owner_zd_item) (⟨ob, ho, rfl⟩ : view.Owner s i_Owner_zd_item (.row ob)) d (fun _ _ _ _ h => h) Owner_zd_item_lk_Next hb hA
 
 /-- `Owner_zd_item_Insert`: append row `b` to `Owner.zd_item`. -/
-theorem Owner_zd_item_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ s.live p_Owner)
-    {b : ItemId} (hb : b ∈ s.live p_Item) (hout : ∀ o', b ∉ s.ix i_Owner_zd_item o')
+theorem Owner_zd_item_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ view.allLive s p_Owner)
+    {b : ItemId} (hb : b ∈ view.allLive s p_Item) (hout : ∀ o', b ∉ s.ix i_Owner_zd_item o')
     (hlen : (ix_Owner_zd_item s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Owner_zd_item_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Owner_zd_item s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Owner_zd_item) (⟨ob, ho, rfl⟩ : view.Owner s i_Owner_zd_item (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Owner_zd_item_Remove`: remove row `b` from `Owner.zd_item`. -/
-theorem Owner_zd_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ s.live p_Owner)
+theorem Owner_zd_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : OwnerId} (ho : ob ∈ view.allLive s p_Owner)
     {b : ItemId} (hb : b ∈ ix_Owner_zd_item s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Owner_zd_item_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Owner_zd_item s ob b) :=
@@ -838,7 +838,7 @@ theorem Root_ind_item_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Root_ind_item_InsertMaybe`: insert row `b` with a fresh key into reserved `Root.ind_item`. -/
 theorem Root_ind_item_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ItemId} (hb : b ∈ s.live p_Item) (hout : ∀ o', b ∉ s.ix i_Root_ind_item o')
+    {b : ItemId} (hb : b ∈ view.allLive s p_Item) (hout : ∀ o', b ∉ s.ix i_Root_ind_item o')
     (huniq : ∀ r ∈ ix_Root_ind_item s, (getItem s r).id ≠ (getItem s b).id)
     (hlen : (ix_Root_ind_item s).length + 3 < 2 ^ 29)
     (hroom : (ix_Root_ind_item s).length + 1 ≤ s.cap i_Root_ind_item (.glob view.g)) (d : Nat) :
@@ -964,7 +964,7 @@ theorem Root_ind_owner_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Root_ind_owner_InsertMaybe`: insert row `b` with a fresh key into reserved `Root.ind_owner`. -/
 theorem Root_ind_owner_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OwnerId} (hb : b ∈ s.live p_Owner) (hout : ∀ o', b ∉ s.ix i_Root_ind_owner o')
+    {b : OwnerId} (hb : b ∈ view.allLive s p_Owner) (hout : ∀ o', b ∉ s.ix i_Root_ind_owner o')
     (huniq : ∀ r ∈ ix_Root_ind_owner s, (getOwner s r).id ≠ (getOwner s b).id)
     (hlen : (ix_Root_ind_owner s).length + 3 < 2 ^ 29)
     (hroom : (ix_Root_ind_owner s).length + 1 ≤ s.cap i_Root_ind_owner (.glob view.g)) (d : Nat) :
@@ -1090,7 +1090,7 @@ theorem Root_ind_oitem_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Root_ind_oitem_InsertMaybe`: insert row `b` with a fresh key into reserved `Root.ind_oitem`. -/
 theorem Root_ind_oitem_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ItemId} (hb : b ∈ s.live p_Item) (hout : ∀ o', b ∉ s.ix i_Root_ind_oitem o')
+    {b : ItemId} (hb : b ∈ view.allLive s p_Item) (hout : ∀ o', b ∉ s.ix i_Root_ind_oitem o')
     (huniq : ∀ r ∈ ix_Root_ind_oitem s, (getItem s r).id ≠ (getItem s b).id)
     (hlen : (ix_Root_ind_oitem s).length + 3 < 2 ^ 29)
     (hroom : (ix_Root_ind_oitem s).length + 1 ≤ s.cap i_Root_ind_oitem (.glob view.g)) (d : Nat) :
@@ -1192,7 +1192,7 @@ theorem Root_zd_parked_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Root_zd_parked_Insert`: append row `b` to `Root.zd_parked`. -/
 theorem Root_zd_parked_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ItemId} (hb : b ∈ s.live p_Item) (hout : ∀ o', b ∉ s.ix i_Root_zd_parked o')
+    {b : ItemId} (hb : b ∈ view.allLive s p_Item) (hout : ∀ o', b ∉ s.ix i_Root_zd_parked o')
     (hlen : (ix_Root_zd_parked s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Root_zd_parked_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Root_zd_parked s b) :=
@@ -1269,7 +1269,7 @@ theorem mem_ins_Root_bh_item (s : Db) (b r : ItemId) :
 
 /-- `Root_bh_item_Insert`: insert row `b` into reserved `Root.bh_item`. -/
 theorem Root_bh_item_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ItemId} (hb : b ∈ s.live p_Item) (hout : ∀ o', b ∉ s.ix i_Root_bh_item o')
+    {b : ItemId} (hb : b ∈ view.allLive s p_Item) (hout : ∀ o', b ∉ s.ix i_Root_bh_item o')
     (hlen : (ix_Root_bh_item s).length + 3 < 2 ^ 29)
     (hroom : (ix_Root_bh_item s).length + 1 ≤ s.cap i_Root_bh_item (.glob view.g)) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Root_bh_item_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
@@ -1414,7 +1414,7 @@ theorem Root_rb_item_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Root_rb_item_Insert`: ordered insert of row `b` into `Root.rb_item`. -/
 theorem Root_rb_item_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ItemId} (hb : b ∈ s.live p_Item) (hout : ∀ o', b ∉ s.ix i_Root_rb_item o')
+    {b : ItemId} (hb : b ∈ view.allLive s p_Item) (hout : ∀ o', b ∉ s.ix i_Root_rb_item o')
     (hlen : (ix_Root_rb_item s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Root_rb_item_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Root_rb_item s b) :=

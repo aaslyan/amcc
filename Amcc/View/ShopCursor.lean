@@ -71,7 +71,7 @@ def countOrdersFrame (cust : CustomerId) (nV oV cV iV : Value) : Env :=
 theorem Shop_CountOrders_spec {q : Program} (hE : ExtOf program q)
     (hlk : lookupFun q "Shop_CountOrders" = .ok countOrdersDef)
     {m : Mem} {s : Db} (hA : view.Abs m s)
-    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer)
+    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer (.glob view.g))
     (hlen : (ix_Customer_zd_ord s cust).length < 2 ^ 32) (d : Nat) :
     callAt q (d + 2) m "Shop_CountOrders" [.ptr (rowP cust)] =
       .ok (m, some (.u32 (UInt32.ofNat (ix_Customer_zd_ord s cust).length))) := by
@@ -136,7 +136,7 @@ the customer's cart can be served (`checkCartList`), changing nothing. -/
 theorem Shop_CheckCart_Cursor_spec {q : Program} (hE : ExtOf program q)
     (hlk : lookupFun q "Shop_CheckCart_Cursor" = .ok checkCartCursorDef)
     {m : Mem} {s : Db} (hA : view.Abs m s) (hT : DbTyped s)
-    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer)
+    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer (.glob view.g))
     (hlen : (ix_Customer_zd_cart s cust).length ≤ 2 ^ 29) (d : Nat) :
     callAt q (d + 2) m "Shop_CheckCart_Cursor" [.ptr (rowP cust)] =
       .ok (m, some (.bool (checkCartList s (ix_Customer_zd_cart s cust)))) := by
@@ -185,7 +185,7 @@ theorem Shop_CheckCart_Cursor_spec {q : Program} (hE : ExtOf program q)
       refine vexr_nil ⟨rfl, rfl, iV, .null, ?_⟩
       simp [checkCartCursorFrame, Env.set, htake, cartItemOk, hfind]
     | some pr =>
-      have hpr_live : pr ∈ s.live p_Product :=
+      have hpr_live : pr ∈ s.live p_Product (.glob view.g) :=
         abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hfind)
       have := hT.prod_stock pr hpr_live
       simp only [encR]

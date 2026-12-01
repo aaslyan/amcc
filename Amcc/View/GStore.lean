@@ -377,9 +377,9 @@ variable {p : Program} (V : VSch p) (cfg : StoreCfg V)
 
 /-- Declared argument types of every operation. -/
 def GOp.args : GOp V cfg → List (GTy V.np)
-  | .poolAllocMaybe _  => []
-  | .poolDelete t      => [.h t]
-  | .poolReserve _     => [.int]
+  | .poolAllocMaybe t  => ownArgTys (V.poolOwn t)
+  | .poolDelete t      => ownArgTys (V.poolOwn t) ++ [.h t]
+  | .poolReserve t     => ownArgTys (V.poolOwn t) ++ [.int]
   | .fieldGet i =>
     match (cfg.getField i).1 with
     | .root  => []
@@ -939,16 +939,19 @@ theorem parseTgtArg_toAbi {p : Program} (V : VSch p) {tgt : FTgt V.np}
 def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : Bool :=
   match op with
   | .poolAllocMaybe t =>
-    cfg.poolAllocOk t && vs.isEmpty
+    cfg.poolAllocOk t &&
+      match parseOwnArg (V.poolOwn t) vs with
+      | some (oa, []) => poolAllocMaybe_pre V t db oa
+      | _ => false
   | .poolDelete t =>
     cfg.poolDelOk t &&
-      match vs with
-      | [v] => match parseHandleVal t v with | some mb => poolDelete_pre V t db mb | none => false
+      match parseOwnArg (V.poolOwn t) vs with
+      | some (oa, [v]) => match parseHandleVal t v with | some mb => poolDelete_pre V t db oa mb | none => false
       | _ => false
   | .poolReserve t =>
     cfg.poolRsvOk t &&
-      match vs with
-      | [vn] => match parseNatVal vn with | some n => poolReserve_pre n | none => false
+      match parseOwnArg (V.poolOwn t) vs with
+      | some (oa, [vn]) => match parseNatVal vn with | some n => poolReserve_pre V t db oa n | none => false
       | _ => false
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
@@ -1117,20 +1120,21 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
     GState V × Option (GVal V.np) :=
   match op with
   | .poolAllocMaybe t =>
-    let r := poolAllocMaybe_run V t st
-    (r.1, some (.h t r.2))
+    match parseOwnArg (V.poolOwn t) vs with
+    | some (oa, []) => let r := poolAllocMaybe_run V t st oa; (r.1, some (.h t r.2))
+    | _ => (st, some (.h t none))
   | .poolDelete t =>
-    match vs with
-    | [v] =>
+    match parseOwnArg (V.poolOwn t) vs with
+    | some (oa, [v]) =>
       match parseHandleVal t v with
-      | some mb => (poolDelete_run V t st mb, none)
+      | some mb => (poolDelete_run V t st oa mb, none)
       | none    => (st, none)
     | _ => (st, none)
   | .poolReserve t =>
-    match vs with
-    | [vn] =>
+    match parseOwnArg (V.poolOwn t) vs with
+    | some (oa, [vn]) =>
       match parseNatVal vn with
-      | some n => let r := poolReserve_run V t st n; (r.1, some (.int (Int.ofNat r.2)))
+      | some n => let r := poolReserve_run V t st oa n; (r.1, some (.int (Int.ofNat r.2)))
       | none   => (st, some (.int 0))
     | _ => (st, some (.int 0))
   | .fieldGet i =>
@@ -1267,33 +1271,54 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
     (hpre : pre V cfg st.db op vs = true) :
     GWf V (runRaw V cfg st op vs).1 := by
   cases op with
-  | poolAllocMaybe t => exact poolAllocMaybe_run_gWf V t hwf
+  | poolAllocMaybe t =>
+    simp only [pre, Bool.and_eq_true] at hpre
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | cons _ _ => simp [hp] at hpre
+      | nil =>
+        simp only [hp] at hpre
+        simp only [runRaw, hp]
+        exact poolAllocMaybe_run_gWf V t hwf hpre.2
   | poolDelete t =>
     simp only [pre, Bool.and_eq_true] at hpre
-    cases vs with
-    | nil => simp at hpre
-    | cons v tl =>
-      cases tl with
-      | cons _ _ => simp at hpre
-      | nil =>
-        cases hp : parseHandleVal t v with
-        | none => simp [hp] at hpre
-        | some mb =>
-          simp only [hp] at hpre
-          simp only [runRaw, hp]
-          exact poolDelete_run_gWf V t hwf hpre.2
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | nil => simp [hp] at hpre
+      | cons v tl =>
+        cases tl with
+        | cons _ _ => simp [hp] at hpre
+        | nil =>
+          cases hh : parseHandleVal t v with
+          | none => simp [hp, hh] at hpre
+          | some mb =>
+            simp only [hp, hh] at hpre
+            simp only [runRaw, hp, hh]
+            exact poolDelete_run_gWf V t hwf hpre.2
   | poolReserve t =>
-    simp only [runRaw]
-    cases vs with
-    | nil => exact hwf
-    | cons vn tl =>
-      cases tl with
-      | cons _ _ => exact hwf
-      | nil =>
-        dsimp only
-        cases parseNatVal vn with
-        | none => exact hwf
-        | some n => exact poolReserve_run_gWf V t hwf n
+    simp only [pre, Bool.and_eq_true] at hpre
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | nil => simp [hp] at hpre
+      | cons vn tl =>
+        cases tl with
+        | cons _ _ => simp [hp] at hpre
+        | nil =>
+          cases hn : parseNatVal vn with
+          | none => simp [hp, hn] at hpre
+          | some n =>
+            simp only [hp, hn] at hpre
+            simp only [runRaw, hp, hn]
+            exact poolReserve_run_gWf V t hwf n hpre.2
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [runRaw, hfld]
@@ -1502,12 +1527,15 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
     (db' : View.State V.np V.ni) (res : Option (GVal V.np)) : Prop :=
   match op with
   | .poolAllocMaybe t =>
-    ∃ mb, res = some (.h t mb) ∧ poolAllocMaybe_spec V t db db' mb
+    ∃ oa mb, parseOwnArg (V.poolOwn t) vs = some (oa, []) ∧
+      res = some (.h t mb) ∧ poolAllocMaybe_spec V t db db' oa mb
   | .poolDelete t =>
-    res = none ∧ ∃ v mb, vs = [v] ∧ parseHandleVal t v = some mb ∧ poolDelete_spec V t db db' mb
+    res = none ∧ ∃ oa v mb, parseOwnArg (V.poolOwn t) vs = some (oa, [v]) ∧
+      parseHandleVal t v = some mb ∧ poolDelete_spec V t db db' oa mb
   | .poolReserve t =>
-    ∃ vn n k, vs = [vn] ∧ parseNatVal vn = some n ∧ res = some (.int (Int.ofNat k)) ∧
-      poolReserve_spec V t db db' n k
+    ∃ oa vn n k, parseOwnArg (V.poolOwn t) vs = some (oa, [vn]) ∧
+      parseNatVal vn = some n ∧ res = some (.int (Int.ofNat k)) ∧
+      poolReserve_spec V t db db' oa n k
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
     ∃ arg fv, parseTgtArg tgt vs = some (arg, []) ∧
@@ -1592,35 +1620,55 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
   simp only [run, hpre, dite_true]
   cases op with
   | poolAllocMaybe t =>
-    exact ⟨(poolAllocMaybe_run V t s.1).2, rfl, poolAllocMaybe_spec_holds V t s.2⟩
+    simp only [pre, Bool.and_eq_true] at hpre
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | cons _ _ => simp [hp] at hpre
+      | nil =>
+        simp only [hp] at hpre
+        simp only [runRaw, spec, hp]
+        exact ⟨oa, (poolAllocMaybe_run V t s.1 oa).2, rfl, rfl,
+          poolAllocMaybe_spec_holds V t s.2 hpre.2⟩
   | poolDelete t =>
     simp only [pre, Bool.and_eq_true] at hpre
-    cases vs with
-    | nil => simp at hpre
-    | cons v tl =>
-      cases tl with
-      | cons _ _ => simp at hpre
-      | nil =>
-        cases hp : parseHandleVal t v with
-        | none => simp [hp] at hpre
-        | some mb =>
-          simp only [hp] at hpre
-          simp only [runRaw, spec, hp]
-          exact ⟨trivial, v, mb, rfl, hp, poolDelete_spec_holds V t s.1 hpre.2⟩
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | nil => simp [hp] at hpre
+      | cons v tl =>
+        cases tl with
+        | cons _ _ => simp [hp] at hpre
+        | nil =>
+          cases hh : parseHandleVal t v with
+          | none => simp [hp, hh] at hpre
+          | some mb =>
+            simp only [hp, hh] at hpre
+            simp only [runRaw, spec, hp, hh]
+            exact ⟨trivial, oa, v, mb, rfl, hh, poolDelete_spec_holds V t s.1 hpre.2⟩
   | poolReserve t =>
     simp only [pre, Bool.and_eq_true] at hpre
-    cases vs with
-    | nil => simp at hpre
-    | cons vn tl =>
-      cases tl with
-      | cons _ _ => simp at hpre
-      | nil =>
-        cases hn : parseNatVal vn with
-        | none => simp [hn] at hpre
-        | some n =>
-          simp only [hn] at hpre
-          simp only [runRaw, spec, hn]
-          exact ⟨vn, n, (poolReserve_run V t s.1 n).2, rfl, hn, rfl, poolReserve_spec_holds V t s.2 n⟩
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | nil => simp [hp] at hpre
+      | cons vn tl =>
+        cases tl with
+        | cons _ _ => simp [hp] at hpre
+        | nil =>
+          cases hn : parseNatVal vn with
+          | none => simp [hp, hn] at hpre
+          | some n =>
+            simp only [hp, hn] at hpre
+            simp only [runRaw, spec, hp, hn]
+            exact ⟨oa, vn, n, (poolReserve_run V t s.1 oa n).2, rfl, hn, rfl,
+              poolReserve_spec_holds V t s.2 n hpre.2⟩
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
@@ -2022,9 +2070,18 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
 /-- Unified footprint predicate per operation (in terms of `Slot V`). -/
 def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Prop :=
   match op with
-  | .poolAllocMaybe t => poolAllocMaybe_fp V t (poolAllocMaybe_run V t st).2
-  | .poolDelete t     => poolDelete_fp V t
-  | .poolReserve t    => poolReserve_fp V t
+  | .poolAllocMaybe t =>
+    match parseOwnArg (V.poolOwn t) vs with
+    | some (oa, []) => poolAllocMaybe_fp V t oa (poolAllocMaybe_run V t st oa).2
+    | _ => fun _ => False
+  | .poolDelete t =>
+    match parseOwnArg (V.poolOwn t) vs with
+    | some (oa, [_]) => poolDelete_fp V t oa
+    | _ => fun _ => False
+  | .poolReserve t =>
+    match parseOwnArg (V.poolOwn t) vs with
+    | some (oa, [_]) => poolReserve_fp V t oa
+    | _ => fun _ => False
   | .fieldSet i =>
     let (tgt, f, _) := cfg.getField i
     match parseTgtArg tgt vs with
@@ -2061,31 +2118,47 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
   unfold run
   split
   · cases op with
-    | poolAllocMaybe t => exact poolAllocMaybe_frame V t s.1
+    | poolAllocMaybe t =>
+      simp only [runRaw, fp]
+      cases parseOwnArg (V.poolOwn t) vs with
+      | none => exact SameOutside.refl _ _
+      | some r =>
+        obtain ⟨oa, rest⟩ := r
+        cases rest with
+        | cons _ _ => exact SameOutside.refl _ _
+        | nil => exact poolAllocMaybe_frame V t s.1 oa
     | poolDelete t =>
       simp only [runRaw, fp]
-      cases vs with
-      | nil => exact SameOutside.refl _ _
-      | cons v tl =>
-        cases tl with
-        | cons _ _ => exact SameOutside.refl _ _
-        | nil =>
-          dsimp only
-          cases parseHandleVal t v with
-          | none => exact SameOutside.refl _ _
-          | some mb => exact poolDelete_frame V t s.1 mb
+      cases parseOwnArg (V.poolOwn t) vs with
+      | none => exact SameOutside.refl _ _
+      | some r =>
+        obtain ⟨oa, rest⟩ := r
+        cases rest with
+        | nil => exact SameOutside.refl _ _
+        | cons v tl =>
+          cases tl with
+          | cons _ _ => exact SameOutside.refl _ _
+          | nil =>
+            dsimp only
+            cases parseHandleVal t v with
+            | none => exact SameOutside.refl _ _
+            | some mb => exact poolDelete_frame V t s.1 oa mb
     | poolReserve t =>
       simp only [runRaw, fp]
-      cases vs with
-      | nil => exact SameOutside.refl _ _
-      | cons vn tl =>
-        cases tl with
-        | cons _ _ => exact SameOutside.refl _ _
-        | nil =>
-          dsimp only
-          cases parseNatVal vn with
-          | none => exact SameOutside.refl _ _
-          | some n => exact poolReserve_frame V t s.1 n
+      cases parseOwnArg (V.poolOwn t) vs with
+      | none => exact SameOutside.refl _ _
+      | some r =>
+        obtain ⟨oa, rest⟩ := r
+        cases rest with
+        | nil => exact SameOutside.refl _ _
+        | cons vn tl =>
+          cases tl with
+          | cons _ _ => exact SameOutside.refl _ _
+          | nil =>
+            dsimp only
+            cases parseNatVal vn with
+            | none => exact SameOutside.refl _ _
+            | some n => exact poolReserve_frame V t s.1 oa n
     | fieldGet i =>
       rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
       simp only [runRaw, hfld]
@@ -2636,71 +2709,97 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
   simp only [run, hpre, dite_true]
   cases op with
   | poolAllocMaybe t =>
-    simp only [pre, Bool.and_eq_true, List.isEmpty_iff] at hpre
-    obtain ⟨hok, rfl⟩ := hpre
-    obtain ⟨hz, hlkM⟩ := pr.poolAlloc t hok
-    have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .poolAllocMaybe t)
-      (by simp [GOp.shim?, hok]; rfl)
-    obtain ⟨m', hc, hA'⟩ := poolAllocMaybe_shim_callAt V hE0 pr.hN pr.hZ hA hlkM hlkS hz
-      (instV := instV) (d + (storeK V - 1))
-    rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
-    exact ⟨m', hc, hA', rfl, trivial⟩
+    simp only [pre, Bool.and_eq_true] at hpre
+    obtain ⟨hok, hpre1⟩ := hpre
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre1
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | cons _ _ => simp [hp] at hpre1
+      | nil =>
+        simp only [hp] at hpre1
+        have hAbi := parseOwnArg_toAbi V hp
+        obtain ⟨hz, hlkM⟩ := pr.poolAlloc t hok
+        have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .poolAllocMaybe t)
+          (by simp [GOp.shim?, hok]; rfl)
+        obtain ⟨m', hc, hA'⟩ := poolAllocMaybe_shim_callAt V hE0 pr.hN pr.hZ hA hlkM hlkS hz
+          hpre1 (instV := instV) (d + (storeK V - 1))
+        rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+        simp only [runRaw, hp, hAbi, List.map_nil, List.append_nil, Option.map_some,
+          GVal.toAbi, GOp.res, gResOk]
+        exact ⟨m', hc, hA', rfl, trivial⟩
   | poolDelete t =>
     simp only [pre, Bool.and_eq_true] at hpre
     obtain ⟨hok, hpre1⟩ := hpre
-    cases vs with
-    | nil => simp at hpre1
-    | cons v tl =>
-      cases tl with
-      | cons _ _ => simp at hpre1
-      | nil =>
-        cases hp : parseHandleVal t v with
-        | none => simp [hp] at hpre1
-        | some mb =>
-          simp only [hp] at hpre1
-          have hvAbi := parseHandleVal_toAbi hp
-          have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .poolDelete t)
-            (by simp [GOp.shim?, hok]; rfl)
-          simp only [runRaw, hp, List.map_cons, List.map_nil, hvAbi, Option.map_none, GOp.res, gResOk]
-          cases hpd : pr.poolDel t hok with
-          | withUnxref hflat hn hz elem xs hlkU hlkD hxs hvs =>
-            obtain ⟨m', hc, hA'⟩ := poolDelete_shim_callAt V hE0 pr.hN pr.hZ hA hflat hn hz
-              hlkU hlkD hlkS hxs hvs hpre1 (d + (storeK V - 2))
-            rw [show d + (storeK V - 2) + 2 = d + storeK V by omega] at hc
-            exact ⟨m', hc, hA', trivial⟩
-          | noUnxref hflat hn hz hlkD =>
-            obtain ⟨m', hc, hA'⟩ := poolDelete_noUnxref_shim_callAt V hE0 pr.hN pr.hZ hA hflat hn hz
-              hlkD hlkS hpre1 (d + (storeK V - 1))
-            rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
-            exact ⟨m', hc, hA', trivial⟩
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre1
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | nil => simp [hp] at hpre1
+      | cons v tl =>
+        cases tl with
+        | cons _ _ => simp [hp] at hpre1
+        | nil =>
+          cases hh : parseHandleVal t v with
+          | none => simp [hp, hh] at hpre1
+          | some mb =>
+            simp only [hp, hh] at hpre1
+            have hAbi := parseOwnArg_toAbi V hp
+            have hvAbi := parseHandleVal_toAbi hh
+            have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .poolDelete t)
+              (by simp [GOp.shim?, hok]; rfl)
+            simp only [runRaw, hp, hh, hAbi, List.map_cons, List.map_nil, hvAbi, Option.map_none,
+              GOp.res, gResOk]
+            cases hpd : pr.poolDel t hok with
+            | withUnxref hflat hn hz elem xs hlkU hlkD hxs hvs =>
+              obtain ⟨m', hc, hA'⟩ := poolDelete_shim_callAt V hE0 pr.hN pr.hZ hA hflat hn hz
+                hlkU hlkD hlkS hxs hvs hpre1 (d + (storeK V - 2))
+              rw [show d + (storeK V - 2) + 2 = d + storeK V by omega] at hc
+              exact ⟨m', hc, hA', trivial⟩
+            | noUnxref hflat hn hz hlkD =>
+              obtain ⟨m', hc, hA'⟩ := poolDelete_noUnxref_shim_callAt V hE0 pr.hN pr.hZ hA hflat hn hz
+                hlkD hlkS hpre1 (d + (storeK V - 1))
+              rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+              exact ⟨m', hc, hA', trivial⟩
   | poolReserve t =>
     simp only [pre, Bool.and_eq_true] at hpre
     obtain ⟨hok, hpre1⟩ := hpre
-    cases vs with
-    | nil => simp at hpre1
-    | cons vn tl =>
-      cases tl with
-      | cons _ _ => simp at hpre1
-      | nil =>
-        cases hn : parseNatVal vn with
-        | none => simp [hn] at hpre1
-        | some n =>
-          simp only [hn] at hpre1
-          have hvn := parseNatVal_toAbi hn
-          obtain ⟨hnx, hz, hlkR⟩ := pr.poolRsv t hok
-          have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .poolReserve t)
-            (by simp [GOp.shim?, hok]; rfl)
-          obtain ⟨m', hc, hA'⟩ := poolReserve_shim_callAt V hE0 pr.hN pr.hZ hA hnx hz hlkR hlkS
-            hpre1 (instV := instV) (d + (storeK V - 1))
-          rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
-          have hlt64 : (poolReserve_run V t s.1 n).2 < 2 ^ 64 := by
-            simp only [poolReserve_pre, decide_eq_true_eq] at hpre1
-            have hle := poolReserveSim_le s.1.al (V.pool t).elem n s.1.ah s.1.next
-            change (poolReserveSim s.1.al (V.pool t).elem n s.1.ah s.1.next).1 < 2 ^ 64
-            omega
-          simp only [List.map_cons, List.map_nil, hvn]
-          simp only [runRaw, hn, Option.map_some, GVal.toAbi, GOp.res, gResOk]
-          exact ⟨m', hc, hA', rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
+    cases hp : parseOwnArg (V.poolOwn t) vs with
+    | none => simp [hp] at hpre1
+    | some r =>
+      obtain ⟨oa, rest⟩ := r
+      cases rest with
+      | nil => simp [hp] at hpre1
+      | cons vn tl =>
+        cases tl with
+        | cons _ _ => simp [hp] at hpre1
+        | nil =>
+          cases hn : parseNatVal vn with
+          | none => simp [hp, hn] at hpre1
+          | some n =>
+            simp only [hp, hn] at hpre1
+            have hAbi := parseOwnArg_toAbi V hp
+            have hvn := parseNatVal_toAbi hn
+            obtain ⟨hnx, hz, hlkR⟩ := pr.poolRsv t hok
+            have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .poolReserve t)
+              (by simp [GOp.shim?, hok]; rfl)
+            obtain ⟨m', hc, hA'⟩ := poolReserve_shim_callAt V hE0 pr.hN pr.hZ hA hnx hz hlkR hlkS
+              hpre1 (instV := instV) (d + (storeK V - 1))
+            rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
+            have hlt64 : (poolReserve_run V t s.1 oa n).2 < 2 ^ 64 := by
+              unfold poolReserve_pre at hpre1
+              cases hpo : ownObj V (V.poolOwn t) oa with
+              | none => simp [hpo] at hpre1
+              | some po =>
+                simp only [hpo, Bool.and_eq_true, decide_eq_true_eq] at hpre1
+                simp only [poolReserve_run, hpo]
+                have hle := poolReserveSim_le s.1.al (V.pool t).elem n s.1.ah s.1.next
+                omega
+            simp only [hAbi, List.map_cons, List.map_nil, hvn]
+            simp only [runRaw, hp, hn, Option.map_some, GVal.toAbi, GOp.res, gResOk]
+            exact ⟨m', hc, hA', rfl, Int.natCast_nonneg _, Int.ofNat_lt.mpr hlt64⟩
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre

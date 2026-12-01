@@ -251,51 +251,100 @@ namespace VSch
 
 variable {p : Program} (V : VSch p) {s : State V.np V.ni}
 
-@[simp] theorem alloc_live_self (t : Fin V.np) (b : Nat) :
-    (V.alloc s t b).live t = b :: s.live t := by
-  simp [VSch.alloc]
+@[simp] theorem allocAt_live_self (t : Fin V.np) (po : Obj) (b : Nat) :
+    (V.allocAt s t po b).live t po = b :: s.live t po := by
+  simp [VSch.allocAt]
 
-@[simp] theorem alloc_live_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) :
-    (V.alloc s t b).live t' = s.live t' := by
-  simp [VSch.alloc, h]
+@[simp] theorem allocAt_live_other {t t' : Fin V.np} {po po' : Obj} (h : ¬ (t' = t ∧ po' = po)) (b : Nat) :
+    (V.allocAt s t po b).live t' po' = s.live t' po' := by
+  simp [VSch.allocAt, h]
+
+@[simp] theorem allocAt_free_self (t : Fin V.np) (po : Obj) (b : Nat) :
+    (V.allocAt s t po b).free t po = (s.free t po).tail := by
+  simp [VSch.allocAt]
+
+@[simp] theorem allocAt_free_other {t t' : Fin V.np} {po po' : Obj} (h : ¬ (t' = t ∧ po' = po)) (b : Nat) :
+    (V.allocAt s t po b).free t' po' = s.free t' po' := by
+  simp [VSch.allocAt, h]
+
+@[simp] theorem alloc_live_self (t : Fin V.np) (b : Nat) :
+    (V.alloc s t b).live t (.glob V.g) = b :: s.live t (.glob V.g) := by
+  simp [VSch.alloc, VSch.allocAt]
+
+@[simp] theorem alloc_live_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) (o : Obj) :
+    (V.alloc s t b).live t' o = s.live t' o := by
+  simp [VSch.alloc, VSch.allocAt, h]
 
 @[simp] theorem alloc_free_self (t : Fin V.np) (b : Nat) :
-    (V.alloc s t b).free t = (s.free t).tail := by
-  simp [VSch.alloc]
+    (V.alloc s t b).free t (.glob V.g) = (s.free t (.glob V.g)).tail := by
+  simp [VSch.alloc, VSch.allocAt]
 
-@[simp] theorem alloc_free_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) :
-    (V.alloc s t b).free t' = s.free t' := by
-  simp [VSch.alloc, h]
+@[simp] theorem alloc_free_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) (o : Obj) :
+    (V.alloc s t b).free t' o = s.free t' o := by
+  simp [VSch.alloc, VSch.allocAt, h]
 
 @[simp] theorem alloc_ix (t : Fin V.np) (b : Nat) :
     (V.alloc s t b).ix = s.ix := rfl
 
+@[simp] theorem allocAt_ix (t : Fin V.np) (po : Obj) (b : Nat) :
+    (V.allocAt s t po b).ix = s.ix := rfl
+
+@[simp] theorem allocAt_val_row_self (t : Fin V.np) (po : Obj) (b : Nat) (f : Ident) :
+    (V.allocAt s t po b).val (.row b) f = V.zeroAt t [.fld f] := by
+  simp [VSch.allocAt]
+
+@[simp] theorem allocAt_val_row_other (t : Fin V.np) (po : Obj) {b b' : Nat} (h : b' ≠ b) (f : Ident) :
+    (V.allocAt s t po b).val (.row b') f = s.val (.row b') f := by
+  simp [VSch.allocAt, h]
+
 @[simp] theorem alloc_val_row_self (t : Fin V.np) (b : Nat) (f : Ident) :
     (V.alloc s t b).val (.row b) f = V.zeroAt t [.fld f] := by
-  simp [VSch.alloc]
+  simp [VSch.alloc, VSch.allocAt]
 
 @[simp] theorem alloc_val_row_other (t : Fin V.np) {b b' : Nat} (h : b' ≠ b) (f : Ident) :
     (V.alloc s t b).val (.row b') f = s.val (.row b') f := by
-  simp [VSch.alloc, h]
+  simp [VSch.alloc, VSch.allocAt, h]
 
 @[simp] theorem alloc_val_glob (t : Fin V.np) (b : Nat) (g f : Ident) :
     (V.alloc s t b).val (.glob g) f = s.val (.glob g) f := rfl
 
-@[simp] theorem dealloc_live_self (t : Fin V.np) (b : Nat) :
-    (V.dealloc s t b).live t = (s.live t).erase b := by
-  simp [VSch.dealloc]
+@[simp] theorem deallocAt_live_self (t : Fin V.np) (po : Obj) (b : Nat) :
+    (V.deallocAt s t po b).live t po = (s.live t po).erase b := by
+  simp [VSch.deallocAt]
 
-@[simp] theorem dealloc_live_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) :
-    (V.dealloc s t b).live t' = s.live t' := by
-  simp [VSch.dealloc, h]
+@[simp] theorem deallocAt_live_other {t t' : Fin V.np} {po po' : Obj} (h : ¬ (t' = t ∧ po' = po)) (b : Nat) :
+    (V.deallocAt s t po b).live t' po' = s.live t' po' := by
+  simp [VSch.deallocAt, h]
+
+@[simp] theorem deallocAt_free_self (t : Fin V.np) (po : Obj) (b : Nat) :
+    (V.deallocAt s t po b).free t po = b :: s.free t po := by
+  simp [VSch.deallocAt]
+
+@[simp] theorem deallocAt_free_other {t t' : Fin V.np} {po po' : Obj} (h : ¬ (t' = t ∧ po' = po)) (b : Nat) :
+    (V.deallocAt s t po b).free t' po' = s.free t' po' := by
+  simp [VSch.deallocAt, h]
+
+@[simp] theorem dealloc_live_self (t : Fin V.np) (b : Nat) :
+    (V.dealloc s t b).live t (.glob V.g) = (s.live t (.glob V.g)).erase b := by
+  simp [VSch.dealloc, VSch.deallocAt]
+
+@[simp] theorem dealloc_live_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) (o : Obj) :
+    (V.dealloc s t b).live t' o = s.live t' o := by
+  simp [VSch.dealloc, VSch.deallocAt, h]
 
 @[simp] theorem dealloc_free_self (t : Fin V.np) (b : Nat) :
-    (V.dealloc s t b).free t = b :: s.free t := by
-  simp [VSch.dealloc]
+    (V.dealloc s t b).free t (.glob V.g) = b :: s.free t (.glob V.g) := by
+  simp [VSch.dealloc, VSch.deallocAt]
 
-@[simp] theorem dealloc_free_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) :
-    (V.dealloc s t b).free t' = s.free t' := by
-  simp [VSch.dealloc, h]
+@[simp] theorem dealloc_free_other {t t' : Fin V.np} (h : t' ≠ t) (b : Nat) (o : Obj) :
+    (V.dealloc s t b).free t' o = s.free t' o := by
+  simp [VSch.dealloc, VSch.deallocAt, h]
+
+@[simp] theorem deallocAt_ix (t : Fin V.np) (po : Obj) (b : Nat) :
+    (V.deallocAt s t po b).ix = s.ix := rfl
+
+@[simp] theorem deallocAt_val (t : Fin V.np) (po : Obj) (b : Nat) :
+    (V.deallocAt s t po b).val = s.val := rfl
 
 @[simp] theorem dealloc_ix (t : Fin V.np) (b : Nat) :
     (V.dealloc s t b).ix = s.ix := rfl
@@ -727,7 +776,7 @@ theorem ix_remove_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {k : Fin V.
 /-- `Insert` into a non-growing index (`Llist` or `Rbtree`), with its exact per-kind length bound,
 lifted to `V.Abs`. For `Llist`, `okBound` is `True`; for `Rbtree`, `n + 2 < 2^32`. -/
 theorem ix_insert_const_exact_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hng : (V.ix k).noGrow = true)
     (hlen : (V.ix k).okBound (s.ix k o).length) (d : Nat) :
@@ -740,7 +789,7 @@ theorem ix_insert_const_exact_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s)
 
 /-- `Insert` into a constant-room, trivial-fit index (`Llist` or `Rbtree`), lifted to `V.Abs`. -/
 theorem ix_insert_const_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hrc : (V.ix k).roomC = some (2 ^ 29))
     (hlen : (s.ix k o).length + 3 < 2 ^ 29) (d : Nat) :
@@ -754,7 +803,7 @@ theorem ix_insert_const_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {k : 
 /-- `Insert` / `InsertMaybe` into a reserved index (`Ohash`, `Thash`, `Bheap`), with its exact
 per-kind length bound, lifted to `V.Abs`. -/
 theorem ix_insert_cap_exact_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (V.ix k).okBound (s.ix k o).length)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o) (d : Nat) :
@@ -767,7 +816,7 @@ theorem ix_insert_cap_exact_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {
 
 /-- `Insert` / `InsertMaybe` into a reserved index (`Ohash`, `Thash`, `Bheap`), lifted to `V.Abs`. -/
 theorem ix_insert_cap_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {k : Fin V.ni} {o : Obj} {b : Nat}
-    (ho : V.Owner s k o) (hb : b ∈ s.live (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
+    (ho : V.Owner s k o) (hb : b ∈ V.allLive s (V.elem k)) (hout : ∀ o', b ∉ s.ix k o')
     (hfit : (V.spec s k).Fit m o.path (V.viewOf s k o) (rowP b))
     (hlen : (s.ix k o).length + 3 < 2 ^ 29)
     (hroom : (s.ix k o).length + 1 ≤ s.cap k o) (d : Nat) :
@@ -776,89 +825,133 @@ theorem ix_insert_cap_callAt (hN : V.NamesOk) {m : Mem} (hA : V.Abs m s) {k : Fi
       V.Abs m' (s.setIx k o ((V.ix k).insN (V.key s k) (s.ix k o) b)) :=
   ix_insert_cap_exact_callAt hN hA ho hb hout hfit ((V.ix k).okBound_of_lt29 _ hlen) hroom d
 
-/-- `<Pool>_AllocMaybe()` on a pool with a non-empty free list (`s.free t = b :: rest`), lifted to `V.Abs`. -/
-theorem pool_allocMaybe_head_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
-    {t : Fin V.np} {b : Nat} {rest : List Nat} (hf : s.free t = b :: rest)
+/-- `<Pool>_AllocMaybe(owner)` on a pool with a non-empty free list at `po`, lifted to `V.Abs`. -/
+theorem pool_allocMaybeAt_head_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {t : Fin V.np} {po : Obj} {b : Nat} {rest : List Nat}
+    (hpo : V.OwnerK s (V.poolOwn t) po) (hf : s.free t po = b :: rest)
     (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) :
-    ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b) := by
+    ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) po.path) = .ok (m', some (encR (some b))) ∧
+      (∀ t', b ∉ V.allLive s t') ∧ V.Abs m' (V.allocAt s t po b) := by
   obtain ⟨F, hAF⟩ := hA
-  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
-  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root t]
-  obtain ⟨m', hc, hbl, -, hA'⟩ := pool_alloc hN hZ hAF hf hlkM hz hown d
-  rw [hargs] at hc
+  have hown : OwnerAt (V.pool t) po.path := VSch.ownerAt_pool hZ hpo
+  obtain ⟨m', hc, hbl, -, hA'⟩ := pool_allocAt hN hZ hAF hpo hf hlkM hz hown d
   exact ⟨m', hc, hbl, hA'⟩
 
-/-- `<Pool>_AllocMaybe()` on a pool with an empty free list (`s.free t = []`), lifted to `V.Abs`:
-either allocates a fresh zeroed row `b` or returns `NULL` leaving the database `s` unchanged. -/
-theorem pool_allocMaybe_empty_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
-    {t : Fin V.np} (hf : s.free t = [])
+/-- `<Pool>_AllocMaybe()` on a root-owned pool with a non-empty free list, lifted to `V.Abs`. -/
+theorem pool_allocMaybe_head_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {t : Fin V.np} {b : Nat} {rest : List Nat} (hf : s.free t (.glob V.g) = b :: rest)
+    (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
+    (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) (hroot : V.poolOwn t = .root := by rfl) :
+    ∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some (encR (some b))) ∧
+      (∀ t', b ∉ V.allLive s t') ∧ V.Abs m' (V.alloc s t b) := by
+  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root hroot]
+  obtain ⟨m', hc, hbl, hA'⟩ := pool_allocMaybeAt_head_callAt hN hZ hA (po := .glob V.g)
+    (by simp [VSch.OwnerK, hroot]) hf hlkM hz d
+  rw [Obj.path_glob, ← VSch.gP, hargs] at hc
+  exact ⟨m', hc, hbl, hA'⟩
+
+/-- `<Pool>_AllocMaybe(owner)` on a pool with an empty free list at `po`, lifted to `V.Abs`. -/
+theorem pool_allocMaybeAt_empty_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {t : Fin V.np} {po : Obj} (hpo : V.OwnerK s (V.poolOwn t) po) (hf : s.free t po = [])
     (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) :
-    (∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b)) ∨
-    (∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some .null) ∧
+    (∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) po.path) = .ok (m', some (encR (some b))) ∧
+      (∀ t', b ∉ V.allLive s t') ∧ V.Abs m' (V.allocAt s t po b)) ∨
+    (∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") (argsV (V.pool t) po.path) = .ok (m', some .null) ∧
       V.Abs m' s) := by
   obtain ⟨F, hAF⟩ := hA
-  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
-  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root t]
-  rcases pool_alloc_new hN hZ hAF hf hlkM hz hown d with
+  have hown : OwnerAt (V.pool t) po.path := VSch.ownerAt_pool hZ hpo
+  rcases pool_allocAt_new hN hZ hAF hpo hf hlkM hz hown d with
     ⟨b, m', hc, hbl, -, -, hA'⟩ | ⟨m', hc, hA', -⟩
-  · rw [hargs] at hc; exact Or.inl ⟨b, m', hc, hbl, hA'⟩
-  · rw [hargs] at hc; exact Or.inr ⟨m', hc, hA'⟩
+  · exact Or.inl ⟨b, m', hc, hbl, hA'⟩
+  · exact Or.inr ⟨m', hc, hA'⟩
 
-/-- `<Pool>_AllocMaybe()` for any free-list state, lifted to `V.Abs`. -/
+/-- `<Pool>_AllocMaybe()` on a root-owned pool with an empty free list, lifted to `V.Abs`. -/
+theorem pool_allocMaybe_empty_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {t : Fin V.np} (hf : s.free t (.glob V.g) = [])
+    (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
+    (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) (hroot : V.poolOwn t = .root := by rfl) :
+    (∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some (encR (some b))) ∧
+      (∀ t', b ∉ V.allLive s t') ∧ V.Abs m' (V.alloc s t b)) ∨
+    (∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some .null) ∧
+      V.Abs m' s) := by
+  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root hroot]
+  rcases pool_allocMaybeAt_empty_callAt hN hZ hA (po := .glob V.g) (by simp [VSch.OwnerK, hroot]) hf hlkM hz d with
+    ⟨b, m', hc, hbl, hA'⟩ | ⟨m', hc, hA'⟩
+  · rw [Obj.path_glob, ← VSch.gP, hargs] at hc; exact Or.inl ⟨b, m', hc, hbl, hA'⟩
+  · rw [Obj.path_glob, ← VSch.gP, hargs] at hc; exact Or.inr ⟨m', hc, hA'⟩
+
+/-- `<Pool>_AllocMaybe()` for any free-list state on a root-owned pool, lifted to `V.Abs`. -/
 theorem pool_allocMaybe_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
     {t : Fin V.np}
     (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
-    (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) :
+    (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) (hroot : V.poolOwn t = .root := by rfl) :
     (∃ b m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b)) ∨
+      (∀ t', b ∉ V.allLive s t') ∧ V.Abs m' (V.alloc s t b)) ∨
     (∃ m', callAt p d m ((V.pool t).fn "AllocMaybe") [] = .ok (m', some .null) ∧
       V.Abs m' s) := by
-  cases hf : s.free t with
-  | nil => exact pool_allocMaybe_empty_callAt hN hZ hA hf hlkM hz d
+  cases hf : s.free t (.glob V.g) with
+  | nil => exact pool_allocMaybe_empty_callAt hN hZ hA hf hlkM hz d hroot
   | cons b rest =>
-    obtain ⟨m', hc, hbl, hA'⟩ := pool_allocMaybe_head_callAt hN hZ hA hf hlkM hz d
+    obtain ⟨m', hc, hbl, hA'⟩ := pool_allocMaybe_head_callAt hN hZ hA hf hlkM hz d hroot
     exact Or.inl ⟨b, m', hc, hbl, hA'⟩
 
-/-- `<Pool>_Alloc()` on a pool with a non-empty free list (`s.free t = b :: rest`), lifted to `V.Abs`. -/
+/-- `<Pool>_Alloc()` on a root-owned pool with a non-empty free list, lifted to `V.Abs`. -/
 theorem pool_alloc_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
-    {t : Fin V.np} {b : Nat} {rest : List Nat} (hf : s.free t = b :: rest)
+    {t : Fin V.np} {b : Nat} {rest : List Nat} (hf : s.free t (.glob V.g) = b :: rest)
     (hlkM : lookupFun p ((V.pool t).fn "AllocMaybe") = .ok (Tpool.allocMaybeDef (V.pool t) V.structs))
     (hlkA : lookupFun p ((V.pool t).fn "Alloc") = .ok (Tpool.allocDef (V.pool t)))
-    (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) :
+    (hz : Tpool.ZOk (V.pool t) V.structs p) (d : Nat) (hroot : V.poolOwn t = .root := by rfl) :
     ∃ m', callAt p (d + 1) m ((V.pool t).fn "Alloc") [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ V.Abs m' (V.alloc s t b) := by
+      (∀ t', b ∉ V.allLive s t') ∧ V.Abs m' (V.alloc s t b) := by
   obtain ⟨F, hAF⟩ := hA
-  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
-  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root t]
-  obtain ⟨m', hc, hbl, -, hA'⟩ := pool_alloc hN hZ hAF hf hlkM hz hown d
-  have hcA := Tpool.alloc_ok hlkA hown ((hAF.pool t).glob hown) hc
+  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root hroot]; rfl
+  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root hroot]
+  obtain ⟨m', hc, hbl, -, hA'⟩ := pool_alloc hN hZ hAF hroot hf hlkM hz hown d
+  have hcA := Tpool.alloc_ok hlkA hown ((hAF.pool t (.glob V.g) (by simp [VSch.OwnerK, hroot])).glob hown) hc
   rw [hargs] at hcA
   exact ⟨m', hcA, hbl, hA'⟩
 
-/-- `<Pool>_Delete(row)` on a live row outside all indexes, lifted to `V.Abs`. -/
-theorem pool_delete_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
-    {t : Fin V.np} (hflat : V.flatB t = true)
+/-- `<Pool>_Delete(owner, row)` on a live row at `po` outside all indexes and owning empty indexes/pools, lifted to `V.Abs`. -/
+theorem pool_deleteAt_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {t : Fin V.np} {po : Obj} (hpo : V.OwnerK s (V.poolOwn t) po) (hflat : V.flatB t = true)
     (hn : Tpool.NextIn (V.pool t) V.structs) (hz : Tpool.ZOk (V.pool t) V.structs p)
-    {b : Nat} (hb : b ∈ s.live t) (hout : ∀ k o, b ∉ s.ix k o) (hown0 : ∀ k o, OfRow b o → s.ix k o = [])
+    {b : Nat} (hb : b ∈ s.live t po) (hout : ∀ k o, b ∉ s.ix k o)
+    (hown0 : ∀ k o, OfRow b o → s.ix k o = [])
+    (hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [])
     {elem : Ident} {xs : List XrefIx} (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem xs))
     (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) (some s!"{elem}_Unxref")))
     (hxs : ∀ x ∈ xs, ∃ k, V.ixc k = x.ix.ctx ∧ V.elem k = t)
     (hvs : ∀ x ∈ xs, ∀ v, x.via = some v → v ∈ V.rowVals t) (d : Nat) :
+    ∃ m', callAt p (d + 1) m ((V.pool t).fn "Delete") (argsV (V.pool t) po.path ++ [.ptr (rowP b)]) = .ok (m', none) ∧
+      V.Abs m' (V.deallocAt s t po b) := by
+  obtain ⟨F, hAF⟩ := hA
+  exact pool_deleteAt hN hZ hAF hpo hflat hn hz hb hout hown0 hownP0 hlkU hlkD hxs hvs d
+
+/-- `<Pool>_Delete(row)` on a live row of a root-owned pool outside all indexes, lifted to `V.Abs`. -/
+theorem pool_delete_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
+    {t : Fin V.np} (hflat : V.flatB t = true)
+    (hn : Tpool.NextIn (V.pool t) V.structs) (hz : Tpool.ZOk (V.pool t) V.structs p)
+    {b : Nat} (hb : b ∈ s.live t (.glob V.g)) (hout : ∀ k o, b ∉ s.ix k o)
+    (hown0 : ∀ k o, OfRow b o → s.ix k o = [])
+    (hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [])
+    {elem : Ident} {xs : List XrefIx} (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem xs))
+    (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) (some s!"{elem}_Unxref")))
+    (hxs : ∀ x ∈ xs, ∃ k, V.ixc k = x.ix.ctx ∧ V.elem k = t)
+    (hvs : ∀ x ∈ xs, ∀ v, x.via = some v → v ∈ V.rowVals t) (d : Nat)
+    (hroot : V.poolOwn t = .root := by rfl) :
     ∃ m', callAt p (d + 1) m ((V.pool t).fn "Delete") [.ptr (rowP b)] = .ok (m', none) ∧
       V.Abs m' (V.dealloc s t b) := by
   obtain ⟨F, hAF⟩ := hA
-  obtain ⟨m', hc, hA'⟩ := pool_delete hN hZ hAF hflat hn hz hb hout hown0 hlkU hlkD hxs hvs d
-  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root t]
+  obtain ⟨m', hc, hA'⟩ := pool_delete hN hZ hAF hroot hflat hn hz hb hout hown0 hownP0 hlkU hlkD hxs hvs d
+  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root hroot]
   rw [hargs, List.nil_append] at hc
   exact ⟨m', hc, hA'⟩
 
 /-- Pure key-uniqueness implies `Ohash` `Fit` on memory holding `s`. -/
 theorem ohash_fit {k : Fin V.ni} {o : Obj} {b : Nat} {t : OhashC.Oh}
-    (hb : b ∈ s.live (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hb : b ∈ V.allLive s (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
     (huniq : ∀ r ∈ s.ix k o,
       RbtreeC.decKey t.kt (some (s.val (.row r) t.key)) ≠ RbtreeC.decKey t.kt (some (s.val (.row b) t.key)))
     {m : Mem} (hA : V.Abs m s) :
@@ -875,7 +968,7 @@ theorem ohash_fit {k : Fin V.ni} {o : Obj} {b : Nat} {t : OhashC.Oh}
 
 /-- Pure key-uniqueness implies `Thash` `Fit` on memory holding `s`. -/
 theorem thash_fit {k : Fin V.ni} {o : Obj} {b : Nat} {t : ThashC.Th}
-    (hb : b ∈ s.live (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hb : b ∈ V.allLive s (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
     (huniq : ∀ r ∈ s.ix k o,
       RbtreeC.decKey t.kt (some (s.val (.row r) t.key)) ≠ RbtreeC.decKey t.kt (some (s.val (.row b) t.key)))
     {m : Mem} (hA : V.Abs m s) :
@@ -994,7 +1087,7 @@ theorem thash_find_u64_callAt (hN : V.NamesOk) {k : Fin V.ni} {o : Obj} (ho : V.
 theorem ohash_fit_u64 {k : Fin V.ni} {o : Obj} {b : Nat} {t : OhashC.Oh}
     (ho : V.Owner s k o) (hkt : t.kt = .u64)
     (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
-    (hb : b ∈ s.live (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hb : b ∈ V.allLive s (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
     (huniq : ∀ r ∈ s.ix k o, decU64 (s.val (.row r) t.key) ≠ decU64 (s.val (.row b) t.key))
     {m : Mem} (hA : V.Abs m s) :
     ∀ q ∈ (s.ix k o).map rowP, t.keyN m q ≠ t.keyN m (rowP b) := by
@@ -1012,7 +1105,7 @@ theorem ohash_fit_u64 {k : Fin V.ni} {o : Obj} {b : Nat} {t : OhashC.Oh}
 theorem thash_fit_u64 {k : Fin V.ni} {o : Obj} {b : Nat} {t : ThashC.Th}
     (ho : V.Owner s k o) (hkt : t.kt = .u64)
     (hR : ∀ key m o v, ((V.ix k).S key).Rep m o ((V.ix k).tv key v) → t.Rep m o v)
-    (hb : b ∈ s.live (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
+    (hb : b ∈ V.allLive s (V.elem k)) (hkv : t.key ∈ V.rowVals (V.elem k))
     (huniq : ∀ r ∈ s.ix k o, decU64 (s.val (.row r) t.key) ≠ decU64 (s.val (.row b) t.key))
     {m : Mem} (hA : V.Abs m s) :
     ∀ q ∈ (s.ix k o).map rowP, t.keyN m q ≠ t.keyN m (rowP b) := by
@@ -1083,7 +1176,7 @@ theorem nextAfter_getElem_of_nodup {α : Type} [DecidableEq α] {cs : List α} (
 
 /-- Every member of an index in `s` is live in its element pool when `V.Abs m s` holds. -/
 theorem abs_live_of_mem_ix {m : Mem} (hA : V.Abs m s) {k : Fin V.ni} {o : Obj} {b : Nat}
-    (hb : b ∈ s.ix k o) : b ∈ s.live (V.elem k) := by
+    (hb : b ∈ s.ix k o) : b ∈ V.allLive s (V.elem k) := by
   obtain ⟨_, hAF⟩ := hA
   exact hAF.live k o b hb
 
@@ -1255,6 +1348,13 @@ def State.clearVias {np ni : Nat} (s : State np ni) (b : Nat) : List Ident → S
     simp only [VSch.unxrefRem, V.unxrefRem_live]
     cases e.b <;> simp
 
+@[simp] theorem VSch.unxrefRem_free (V : VSch p) {t : Fin V.np} (s : State V.np V.ni) (b : Nat) :
+    ∀ (es : List (VXref V t)), (V.unxrefRem s b es).free = s.free
+  | [] => rfl
+  | e :: rest => by
+    simp only [VSch.unxrefRem, V.unxrefRem_free]
+    cases e.b <;> simp
+
 @[simp] theorem VSch.unxrefRem_val (V : VSch p) {t : Fin V.np} (s : State V.np V.ni) (b : Nat) :
     ∀ (es : List (VXref V t)), (V.unxrefRem s b es).val = s.val
   | [] => rfl
@@ -1266,6 +1366,11 @@ def State.clearVias {np ni : Nat} (s : State np ni) (b : Nat) : List Ident → S
     ∀ (vs : List Ident), (s.clearVias b vs).live = s.live
   | [] => rfl
   | v :: vs => by simp only [State.clearVias, State.clearVias_live, State.setVal_live]
+
+@[simp] theorem State.clearVias_free {np ni : Nat} (s : State np ni) (b : Nat) :
+    ∀ (vs : List Ident), (s.clearVias b vs).free = s.free
+  | [] => rfl
+  | v :: vs => by simp only [State.clearVias, State.clearVias_free, State.setVal_free]
 
 @[simp] theorem State.clearVias_ix {np ni : Nat} (s : State np ni) (b : Nat) :
     ∀ (vs : List Ident), (s.clearVias b vs).ix = s.ix
@@ -1415,8 +1520,8 @@ private theorem ex_vxref_vias {cc : Cl} {Q : CSubset.Store → Outcome → Prop}
 /-- Step through `XrefMaybe`'s uniqueness checks (`Find` / `Get`) when every checked index fits,
 leaving memory `m` unchanged. -/
 private theorem ex_vxref_uniqs {D : Nat} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt}
-    {m : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat} {b : Nat} {t : Fin V.np}
-    (elem : Ident) (hN : V.NamesOk) (hA : V.AbsF m s F) (hb : b ∈ s.live t) :
+    {m : Mem} {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat} {b : Nat} {t : Fin V.np}
+    (elem : Ident) (hN : V.NamesOk) (hA : V.AbsF m s F) (hb : b ∈ V.allLive s t) :
     ∀ (rs : List (VXref V t × Nat)) (loc : Env),
       (rs.map (·.2)).Nodup → loc.get? "row" = some (.ptr (rowP b)) →
       (∀ r ∈ rs, loc.get? (xk r.2 "c") = some (.bool r.1.b)) →
@@ -1464,7 +1569,7 @@ private theorem ex_vxref_uniqs {D : Nat} {Q : CSubset.Store → Outcome → Prop
         have hownV : OwnerAt (V.ixc r.1.k) r.1.o.path := V.ownerAt hN ho
         have hown : OwnerAt r.1.x.ix.ctx r.1.o.path := by rw [← r.1.hctx]; exact hownV
         have hrep := hA.rep r.1.k r.1.o ho
-        have hb_e : b ∈ s.live (V.elem r.1.k) := by rw [r.1.helem]; exact hb
+        have hb_e : b ∈ V.allLive s (V.elem r.1.k) := by rw [r.1.helem]; exact hb
         have hrdy : (V.spec s r.1.k).Ready m r.1.o.path (V.viewOf s r.1.k r.1.o) (rowP b) :=
           ((V.ix r.1.k).ready_tv _ _ _ _ _).mpr (hA.ready r.1.k b hb_e hout)
         obtain ⟨f0, hf0⟩ := Option.isSome_iff_exists.mp (hls r (by simp) (by rw [hfc]; rfl))
@@ -1521,8 +1626,8 @@ private theorem ex_vxref_uniqs {D : Nat} {Q : CSubset.Store → Outcome → Prop
 /-- Step through `XrefMaybe`'s inserts on `V.AbsF`, using `ix_insert_exact` for each index. -/
 private theorem ex_vxref_ins {D : Nat} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt}
     {b : Nat} {t : Fin V.np} (hN : V.NamesOk) :
-    ∀ (rs : List (VXref V t × Nat)) (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) (loc : Env),
-      V.AbsF m s F → b ∈ s.live t →
+    ∀ (rs : List (VXref V t × Nat)) (m : Mem) (s : State V.np V.ni) (F : Fin V.np → Obj → List Nat) (loc : Env),
+      V.AbsF m s F → b ∈ V.allLive s t →
       (rs.map (fun r => r.1.k)).Nodup →
       loc.get? "row" = some (.ptr (rowP b)) →
       loc.get? "_ok" = some (.bool true) →
@@ -1564,7 +1669,7 @@ private theorem ex_vxref_ins {D : Nat} {Q : CSubset.Store → Outcome → Prop} 
     | true =>
       have hct := hc r (by simp); rw [hrb] at hct
       obtain ⟨ho, hout, hfit, hlen, hroom, hdep⟩ := hins r (by simp) hrb
-      have hb_e : b ∈ s.live (V.elem r.1.k) := by rw [r.1.helem]; exact hb
+      have hb_e : b ∈ V.allLive s (V.elem r.1.k) := by rw [r.1.helem]; exact hb
       obtain ⟨m1, hcall, hA1⟩ := ix_insert_exact hN hA ho hb_e hout
         (hfit m s ⟨F, hA⟩ rfl rfl rfl) hlen hroom (D - (V.ix r.1.k).kIns)
       have hfn : (V.ixc r.1.k).fn (V.spec s r.1.k).insOp = r.1.x.ix.ctx.fn (V.spec s r.1.k).insOp :=
@@ -1631,7 +1736,7 @@ Inserts live row `b` of pool `t` into every index in `es` whose condition holds 
 using each index kind's exact length bound `(V.ix e.k).okBound`. -/
 theorem xrefMaybe_callAt (hN : V.NamesOk) {m : Mem} {s : State V.np V.ni} (hA : V.Abs m s)
     {elem : Ident} {t : Fin V.np} {es : List (VXref V t)} {b D : Nat}
-    (hb : b ∈ s.live t)
+    (hb : b ∈ V.allLive s t)
     (hlk : lookupFun p s!"{elem}_XrefMaybe" = .ok (xrefMaybeDef elem (es.map (·.x))))
     (hnd : (es.map (·.k)).Nodup)
     (hcond : ∀ e ∈ es, Xref.condV m (rowP b) e.x.cond = some e.b)
@@ -1754,8 +1859,8 @@ theorem xrefMaybe_callAt (hN : V.NamesOk) {m : Mem} {s : State V.np V.ni} (hA : 
 and skipping each index `b` is not in. -/
 private theorem ex_vunxref_rems {D : Nat} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt}
     {b : Nat} {t : Fin V.np} (hN : V.NamesOk) :
-    ∀ (rs : List (VXref V t × Nat)) (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat) (loc : Env),
-      V.AbsF m s F → b ∈ s.live t →
+    ∀ (rs : List (VXref V t × Nat)) (m : Mem) (s : State V.np V.ni) (F : Fin V.np → Obj → List Nat) (loc : Env),
+      V.AbsF m s F → b ∈ V.allLive s t →
       (rs.map (fun r => r.1.k)).Nodup →
       loc.get? "row" = some (.ptr (rowP b)) →
       (∀ r ∈ rs, r.1.x.ix.ctx.glob = none → (loc.get? (xk r.2 "p")).isSome) →
@@ -1783,7 +1888,7 @@ private theorem ex_vunxref_rems {D : Nat} {Q : CSubset.Store → Outcome → Pro
         rwa [r.1.hctx] at hfl
       | false =>
         have hno := hout r (by simp) hrb
-        have hb_e : b ∈ s.live (V.elem r.1.k) := by rw [r.1.helem]; exact hb
+        have hb_e : b ∈ V.allLive s (V.elem r.1.k) := by rw [r.1.helem]; exact hb
         have hfl := (V.spec s r.1.k).readyFlag
           (((V.ix r.1.k).ready_tv _ _ (rowP b) [] _).mpr (hA.ready r.1.k b hb_e hno))
         rwa [r.1.hctx] at hfl
@@ -1863,8 +1968,8 @@ private theorem ex_vunxref_rems {D : Nat} {Q : CSubset.Store → Outcome → Pro
 /-- Step through `Unxref`'s `via`-clearing assignments (`row->v = NULL`) on `V.AbsF`. -/
 private theorem ex_vunxref_clr {cc : Cl} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt}
     {b : Nat} {t : Fin V.np} (hN : V.NamesOk) {loc : Env} (hrow : loc.get? "row" = some (.ptr (rowP b))) :
-    ∀ (vs : List (Ident × Ident)) (m : Mem) (s : State V.np V.ni) (F : Fin V.np → List Nat),
-      V.AbsF m s F → b ∈ s.live t →
+    ∀ (vs : List (Ident × Ident)) (m : Mem) (s : State V.np V.ni) (F : Fin V.np → Obj → List Nat),
+      V.AbsF m s F → b ∈ V.allLive s t →
       (∀ w ∈ vs, w.1 ∈ V.rowVals t ∧ V.FieldFree w.1) →
       (∀ m', V.AbsF m' (s.clearVias b (vs.map Prod.fst)) F → Ex p cc as (m'.toStore loc) Q) →
       Ex p cc (vs.map (fun w => set (fx "row" w.1) (nul w.2)) ++ as) (m.toStore loc) Q
@@ -1881,7 +1986,7 @@ private theorem ex_vunxref_clr {cc : Cl} {Q : CSubset.Store → Outcome → Prop
 Removes `b` from each index in `es` where `e.b = true` and clears every `via` pointer to `NULL`. -/
 theorem unxref_callAt (hN : V.NamesOk) {m : Mem} {s : State V.np V.ni} (hA : V.Abs m s)
     {elem : Ident} {t : Fin V.np} {es : List (VXref V t)} {b D : Nat}
-    (hb : b ∈ s.live t)
+    (hb : b ∈ V.allLive s t)
     (hlk : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem (es.map (·.x))))
     (hnd : (es.map (·.k)).Nodup)
     (hvia : ∀ e ∈ es, e.x.ix.ctx.glob = none →
@@ -1922,7 +2027,9 @@ theorem unxref_callAt (hN : V.NamesOk) {m : Mem} {s : State V.np V.ni} (hA : V.A
       intro m1 loc1 hA1 hrow1
       rw [hfst] at hA1
       refine ex_vunxref_clr (t := t) hN hrow1 (Xref.viasOf (es.map (·.x))) m1 (V.unxrefRem s b es.reverse) F hA1
-        (by simpa using hb) (fun w hw => ?_) ?_
+        (by
+          have hl : (V.unxrefRem s b es.reverse).live = s.live := V.unxrefRem_live s b es.reverse
+          simpa [VSch.allLive, hl] using hb) (fun w hw => ?_) ?_
       · obtain ⟨x, hx, hv⟩ := Xref.of_mem_viasOf hw
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
         exact hviaF e he w.1 hv
@@ -1930,14 +2037,14 @@ theorem unxref_callAt (hN : V.NamesOk) {m : Mem} {s : State V.np V.ni} (hA : V.A
         exact ex_nil ⟨rfl, by simpa using hA'⟩)
   exact ⟨m', hc, F, hAF'⟩
 
-/-- **`<Pool>_Delete(row)` lifted to `V.Abs` for a row that is still indexed.**
+/-- **`<Pool>_Delete(row)` lifted to `V.Abs` for a row of a root-owned pool that is still indexed.**
 Runs `<Elem>_Unxref(row)` (removing `b` from every index in `es` it belongs to and clearing its
 `via` pointers) and returns `b` to pool `t`. -/
 theorem pool_delete_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} {s : State V.np V.ni}
     (hA : V.Abs m s) {elem : Ident} {t : Fin V.np} {es : List (VXref V t)} {b D : Nat}
     (hflat : V.flatB t = true)
     (hn : Tpool.NextIn (V.pool t) V.structs) (hz : Tpool.ZOk (V.pool t) V.structs p)
-    (hb : b ∈ s.live t)
+    (hb : b ∈ s.live t (.glob V.g))
     (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem (es.map (·.x))))
     (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) (some s!"{elem}_Unxref")))
     (hnd : (es.map (·.k)).Nodup)
@@ -1948,7 +2055,9 @@ theorem pool_delete_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} {s
       (e.x.ix.ctx.glob = none → e.pv = some e.o) ∧ (V.ix e.k).kRem ≤ D)
     (hout : ∀ e ∈ es, e.b = false → ∀ o', b ∉ s.ix e.k o')
     (hout_other : ∀ k : Fin V.ni, (∀ e ∈ es, e.k ≠ k) → ∀ o', b ∉ s.ix k o')
-    (hown0 : ∀ k o, OfRow b o → s.ix k o = []) :
+    (hown0 : ∀ k o, OfRow b o → s.ix k o = [])
+    (hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [])
+    (hroot : V.poolOwn t = .root := by rfl) :
     let s1 := (V.unxrefRem s b es.reverse).clearVias b ((Xref.viasOf (es.map (·.x))).map Prod.fst)
     ∃ m', callAt p (D + 2) m ((V.pool t).fn "Delete") [.ptr (rowP b)] = .ok (m', none) ∧
       V.Abs m' (V.dealloc s1 t b) := by
@@ -2013,21 +2122,29 @@ theorem pool_delete_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} {s
           · rw [State.setIx_other_own s' e.k ho]; exact h e.k o hof
         · rw [State.setIx_other_ix s' hk]; exact h k o hof
   obtain ⟨_, hAF0⟩ := hA
-  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root t]; rfl
-  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root t]
-  obtain ⟨m1, hu, F1, hAF1⟩ := unxref_callAt hN ⟨_, hAF0⟩ hb hlkU hnd hvia hviaF hin hout
+  have hpo0 : V.OwnerK s (V.poolOwn t) (.glob V.g) := by simp [VSch.OwnerK, hroot]
+  have hbAll : b ∈ V.allLive s t := by rw [V.allLive_root s hroot]; exact hb
+  have hown : OwnerAt (V.pool t) V.gP := by unfold OwnerAt; rw [hZ.root hroot]; rfl
+  have hargs : argsV (V.pool t) V.gP = [] := by unfold argsV; rw [hZ.root hroot]
+  obtain ⟨m1, hu, F1, hAF1⟩ := unxref_callAt hN ⟨_, hAF0⟩ hbAll hlkU hnd hvia hviaF hin hout
   let s1 := (V.unxrefRem s b es.reverse).clearVias b ((Xref.viasOf (es.map (·.x))).map Prod.fst)
-  have hb1 : b ∈ s1.live t := by simpa [s1] using hb
-  have hcl1 : Tpool.Clearable (V.pool t) V.structs m1 b := hAF1.clear t hflat b hb1
-  obtain ⟨m', hc, hpool', hpw2⟩ := Tpool.delete_after hlkD hz hn hown ((hAF0.pool t).glob hown)
-    hu (hAF1.pool t) hb1 hcl1
+  have hpo1 : V.OwnerK s1 (V.poolOwn t) (.glob V.g) := by simp [VSch.OwnerK, hroot]
+  have hs1L : s1.live = s.live := by simp [s1]
+  have hs1F : s1.free = s.free := by simp [s1]
+  have hb1 : b ∈ s1.live t (.glob V.g) := by rw [hs1L]; exact hb
+  have hb1All : b ∈ V.allLive s1 t := by rw [V.allLive_root s1 hroot]; exact hb1
+  have hcl1 : Tpool.Clearable (V.pool t) V.structs m1 b := hAF1.clear t hflat b hb1All
+  obtain ⟨m', hc, hpool', hpw2⟩ := Tpool.delete_after hlkD hz hn hown ((hAF0.pool t (.glob V.g) hpo0).glob hown)
+    hu (hAF1.pool t (.glob V.g) hpo1) hb1 hcl1
   rw [hargs, List.nil_append] at hc
   have hf' : m'.Fresh := (callAt_fresh hc).2 hAF0.fresh
   have hout1 : ∀ k o', b ∉ s1.ix k o' := by
     intro k o'; simpa [s1] using hrem_out k o'
   have hown1 : ∀ k o, OfRow b o → s1.ix k o = [] := by
     intro k o hof; simpa [s1] using hown0_rem es.reverse s hown0 k o hof
-  refine ⟨m', hc, _, dealloc_frame hN hZ hAF1 hflat hn hb1 hout1 hown1 hpw2 (fun w hw => ?_) hf' hpool'⟩
+  have hownP1 : ∀ t' o, OfRow b o → s1.live t' o = [] ∧ s1.free t' o = [] := by
+    intro t' o hof; rw [hs1L, hs1F]; exact hownP0 t' o hof
+  refine ⟨m', hc, _, dealloc_frame hN hZ hAF1 hpo1 hflat hn hb1 hout1 hown1 hownP1 hpw2 (fun w hw => ?_) hf' hpool'⟩
   rcases hw with rfl | rfl
   · exact Or.inl rfl
   · exact Or.inr rfl
@@ -2117,11 +2234,11 @@ def inlFieldTy (sname a g : Ident) : Option Ty :=
 every root value field, and every inline element's value fields hold values
 matching their declared CSubset types. -/
 structure Typed (s : State V.np V.ni) : Prop where
-  row : ∀ t, ∀ b ∈ s.live t, ∀ f ∈ V.rowVals t, ∀ ty,
+  row : ∀ t, ∀ b ∈ V.allLive s t, ∀ f ∈ V.rowVals t, ∀ ty,
     V.structFieldTy (V.pool t).elem f = some ty → ValHasTy ty (s.val (.row b) f)
   root : ∀ f ∈ V.rootVals, ∀ ty,
     V.rootFieldTy f = some ty → ValHasTy ty (s.val (.glob V.g) f)
-  inl : ∀ t, ∀ b ∈ s.live t, ∀ a n, (a, n) ∈ V.inls t → ∀ i < n, ∀ g ∈ V.inlVals t a, ∀ ty,
+  inl : ∀ t, ∀ b ∈ V.allLive s t, ∀ a n, (a, n) ∈ V.inls t → ∀ i < n, ∀ g ∈ V.inlVals t a, ∀ ty,
     V.inlFieldTy (V.pool t).elem a g = some ty → ValHasTy ty (s.val (.inl (.blk b) a i) g)
 
 /-- Every zero value written by `V.alloc` matches its declared CSubset field type. -/
@@ -2157,79 +2274,133 @@ theorem zeroTyped_of (h : V.zeroTypedB = true) : V.ZeroTyped := by
 
 /-- Typed scalar getters derived directly from `V.Typed s`. -/
 theorem Typed.row_u8 {s : State V.np V.ni} (hT : V.Typed s) {t : Fin V.np} {b : Nat} {f : Ident}
-    (hb : b ∈ s.live t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .u8)) :
+    (hb : b ∈ V.allLive s t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .u8)) :
     s.val (.row b) f = .u8 (decU8 (s.val (.row b) f)) :=
   (hT.row t b hb f hf (.scalar .u8) hty).eq_u8
 
 theorem Typed.row_u32 {s : State V.np V.ni} (hT : V.Typed s) {t : Fin V.np} {b : Nat} {f : Ident}
-    (hb : b ∈ s.live t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .u32)) :
+    (hb : b ∈ V.allLive s t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .u32)) :
     s.val (.row b) f = .u32 (decU32 (s.val (.row b) f)) :=
   (hT.row t b hb f hf (.scalar .u32) hty).eq_u32
 
 theorem Typed.row_u64 {s : State V.np V.ni} (hT : V.Typed s) {t : Fin V.np} {b : Nat} {f : Ident}
-    (hb : b ∈ s.live t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .u64)) :
+    (hb : b ∈ V.allLive s t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .u64)) :
     s.val (.row b) f = .u64 (decU64 (s.val (.row b) f)) :=
   (hT.row t b hb f hf (.scalar .u64) hty).eq_u64
 
 theorem Typed.row_bool {s : State V.np V.ni} (hT : V.Typed s) {t : Fin V.np} {b : Nat} {f : Ident}
-    (hb : b ∈ s.live t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .bool)) :
+    (hb : b ∈ V.allLive s t) (hf : f ∈ V.rowVals t) (hty : V.structFieldTy (V.pool t).elem f = some (.scalar .bool)) :
     s.val (.row b) f = .bool (decBool (s.val (.row b) f)) :=
   (hT.row t b hb f hf (.scalar .bool) hty).eq_bool
+
+private theorem allLiveFuel_deallocAt_sub {s : State V.np V.ni} {t : Fin V.np} {po : Obj} {b : Nat} :
+    ∀ fuel t' x, x ∈ V.allLiveFuel (V.deallocAt s t po b).live fuel t' → x ∈ V.allLiveFuel s.live fuel t'
+  | 0, _, _, hx => hx
+  | fuel + 1, t', x, hx => by
+    unfold allLiveFuel at hx ⊢
+    have hsub : ∀ o, x ∈ (V.deallocAt s t po b).live t' o → x ∈ s.live t' o := fun o h => by
+      simp only [VSch.deallocAt] at h
+      by_cases e : t' = t ∧ o = po
+      · obtain ⟨rfl, rfl⟩ := e; simp only [and_self, ↓reduceIte] at h; exact List.mem_of_mem_erase h
+      · simp only [e, ↓reduceIte] at h; exact h
+    cases hp : V.poolOwn t' with
+    | root => rw [hp] at hx; exact hsub _ hx
+    | rows pt =>
+      rw [hp] at hx
+      obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
+      exact List.mem_flatMap.mpr ⟨y, allLiveFuel_deallocAt_sub fuel pt y hy, hsub _ hxy⟩
+    | inl pt f n =>
+      rw [hp] at hx
+      obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
+      obtain ⟨i, hi, hxi⟩ := List.mem_flatMap.mp hxy
+      exact List.mem_flatMap.mpr ⟨y, allLiveFuel_deallocAt_sub fuel pt y hy,
+        List.mem_flatMap.mpr ⟨i, hi, hsub _ hxi⟩⟩
+
+private theorem allLiveFuel_allocAt_sub {s : State V.np V.ni} {t : Fin V.np} {po : Obj} {b : Nat}
+    (hpe : ∀ t' o, OfRow b o → s.live t' o = []) :
+    ∀ fuel t' x, x ∈ V.allLiveFuel (V.allocAt s t po b).live fuel t' →
+      (t' = t ∧ x = b) ∨ x ∈ V.allLiveFuel s.live fuel t'
+  | 0, _, _, hx => Or.inr hx
+  | fuel + 1, t', x, hx => by
+    unfold allLiveFuel at hx ⊢
+    have hstep : ∀ o, x ∈ (V.allocAt s t po b).live t' o → (t' = t ∧ x = b) ∨ x ∈ s.live t' o := fun o h => by
+      simp only [VSch.allocAt] at h
+      by_cases e : t' = t ∧ o = po
+      · obtain ⟨rfl, rfl⟩ := e
+        simp only [and_self, ↓reduceIte] at h
+        rcases List.mem_cons.mp h with rfl | h
+        · exact Or.inl ⟨rfl, rfl⟩
+        · exact Or.inr h
+      · simp only [e, ↓reduceIte] at h; exact Or.inr h
+    cases hp : V.poolOwn t' with
+    | root => rw [hp] at hx; exact hstep _ hx
+    | rows pt =>
+      rw [hp] at hx
+      obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
+      rcases allLiveFuel_allocAt_sub hpe fuel pt y hy with ⟨-, rfl⟩ | hy0
+      · rcases hstep _ hxy with h | h
+        · exact Or.inl h
+        · rw [hpe t' (.row y) rfl] at h; cases h
+      · rcases hstep _ hxy with h | h
+        · exact Or.inl h
+        · exact Or.inr (List.mem_flatMap.mpr ⟨y, hy0, h⟩)
+    | inl pt f n =>
+      rw [hp] at hx
+      obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
+      obtain ⟨i, hi, hxi⟩ := List.mem_flatMap.mp hxy
+      rcases allLiveFuel_allocAt_sub hpe fuel pt y hy with ⟨-, rfl⟩ | hy0
+      · rcases hstep _ hxi with h | h
+        · exact Or.inl h
+        · rw [hpe t' (.inl (.blk y) f i) rfl] at h; cases h
+      · rcases hstep _ hxi with h | h
+        · exact Or.inl h
+        · exact Or.inr (List.mem_flatMap.mpr ⟨y, hy0, List.mem_flatMap.mpr ⟨i, hi, h⟩⟩)
 
 /-- `V.Typed` is preserved across `State.setIx` (unconditionally). -/
 theorem Typed.setIx {s : State V.np V.ni} (hT : V.Typed s) (k : Fin V.ni) (o : Obj) (l : List Nat) :
     V.Typed (s.setIx k o l) :=
   ⟨hT.row, hT.root, hT.inl⟩
 
+/-- `V.Typed` is preserved across `V.deallocAt` (unconditionally). -/
+theorem Typed.deallocAt {s : State V.np V.ni} (hT : V.Typed s) (t : Fin V.np) (po : Obj) (b : Nat) :
+    V.Typed (V.deallocAt s t po b) :=
+  ⟨fun t' b' hb' => hT.row t' b' (V.allLiveFuel_deallocAt_sub (t'.val + 1) t' b' hb'), hT.root,
+   fun t' b' hb' => hT.inl t' b' (V.allLiveFuel_deallocAt_sub (t'.val + 1) t' b' hb')⟩
+
 /-- `V.Typed` is preserved across `V.dealloc` (unconditionally). -/
 theorem Typed.dealloc {s : State V.np V.ni} (hT : V.Typed s) (t : Fin V.np) (b : Nat) :
-    V.Typed (V.dealloc s t b) := by
-  have hsub : ∀ t' b', b' ∈ (V.dealloc s t b).live t' → b' ∈ s.live t' := by
-    intro t' b' hb'
-    by_cases e : t' = t
-    · subst e; simp only [VSch.dealloc_live_self] at hb'; exact List.mem_of_mem_erase hb'
-    · simpa [VSch.dealloc_live_other _ e] using hb'
-  exact ⟨fun t' b' hb' => hT.row t' b' (hsub t' b' hb'), hT.root,
-    fun t' b' hb' => hT.inl t' b' (hsub t' b' hb')⟩
+    V.Typed (V.dealloc s t b) :=
+  Typed.deallocAt V hT t (.glob V.g) b
 
-/-- `V.Typed` is preserved across `V.alloc` for any fresh row `b` (not already live in any pool). -/
-theorem Typed.alloc {s : State V.np V.ni} (hZT : V.ZeroTyped) (hT : V.Typed s)
-    {t : Fin V.np} {b : Nat} (hfresh : ∀ t', b ∉ s.live t') :
-    V.Typed (V.alloc s t b) := by
+/-- `V.Typed` is preserved across `V.allocAt` for any fresh row `b`. -/
+theorem Typed.allocAt {s : State V.np V.ni} (hZT : V.ZeroTyped) (hT : V.Typed s)
+    {t : Fin V.np} {po : Obj} {b : Nat} (hfresh : ∀ t', b ∉ V.allLive s t')
+    (hpe : ∀ t' o, OfRow b o → s.live t' o = []) :
+    V.Typed (V.allocAt s t po b) := by
   refine ⟨fun t' b' hb' f hf ty hty => ?_, fun f hf ty hty => hT.root f hf ty hty,
     fun t' b' hb' a n han i hi g hg ty hty => ?_⟩
-  · by_cases hbb : b' = b
-    · subst hbb
-      have htt : t' = t := Classical.byContradiction fun hne => by
-        rw [V.alloc_live_other hne] at hb'
-        exact hfresh t' hb'
-      subst htt
-      rw [V.alloc_val_row_self]
-      exact hZT.row t' f hf ty hty
-    · rw [V.alloc_val_row_other _ hbb]
-      have hb0 : b' ∈ s.live t' := by
-        by_cases htt : t' = t
-        · subst htt; simp [VSch.alloc, hbb] at hb'; exact hb'
-        · rwa [V.alloc_live_other htt] at hb'
+  · rcases V.allLiveFuel_allocAt_sub hpe (t'.val + 1) t' b' hb' with ⟨rfl, rfl⟩ | hb0
+    · rw [V.allocAt_val_row_self]; exact hZT.row t' f hf ty hty
+    · have hbb : b' ≠ b := fun e => hfresh t' (e ▸ hb0)
+      rw [V.allocAt_val_row_other _ _ hbb]
       exact hT.row t' b' hb0 f hf ty hty
-  · by_cases hbb : b' = b
-    · subst hbb
-      have htt : t' = t := Classical.byContradiction fun hne => by
-        rw [V.alloc_live_other hne] at hb'
-        exact hfresh t' hb'
-      subst htt
-      simp only [VSch.alloc, ↓reduceIte]
+  · rcases V.allLiveFuel_allocAt_sub hpe (t'.val + 1) t' b' hb' with ⟨rfl, rfl⟩ | hb0
+    · simp only [VSch.allocAt, ↓reduceIte]
       exact hZT.inl t' a n han i hi g hg ty hty
-    · have hb0 : b' ∈ s.live t' := by
-        by_cases htt : t' = t
-        · subst htt; simp [VSch.alloc, hbb] at hb'; exact hb'
-        · rwa [V.alloc_live_other htt] at hb'
-      simpa [VSch.alloc, hbb] using hT.inl t' b' hb0 a n han i hi g hg ty hty
+    · have hbb : b' ≠ b := fun e => hfresh t' (e ▸ hb0)
+      simpa [VSch.allocAt, hbb] using hT.inl t' b' hb0 a n han i hi g hg ty hty
+
+/-- `V.Typed` is preserved across `V.alloc` for any fresh row `b`. -/
+theorem Typed.alloc {s : State V.np V.ni} (hZT : V.ZeroTyped) (hT : V.Typed s)
+    {t : Fin V.np} {b : Nat} (hfresh : ∀ t', b ∉ V.allLive s t')
+    (hpe : ∀ t' o, OfRow b o → s.live t' o = []) :
+    V.Typed (V.alloc s t b) :=
+  Typed.allocAt V hZT hT hfresh hpe
 
 /-- `V.Typed` is preserved across `State.setVal` on a row field when `v` matches every pool
 in which `b` is live. -/
 theorem Typed.setVal_row {s : State V.np V.ni} (hT : V.Typed s) {b : Nat} {g : Ident} {v : Value}
-    (hv : ∀ t, b ∈ s.live t → g ∈ V.rowVals t → ∀ ty,
+    (hv : ∀ t, b ∈ V.allLive s t → g ∈ V.rowVals t → ∀ ty,
       V.structFieldTy (V.pool t).elem g = some ty → ValHasTy ty v) :
     V.Typed (s.setVal (.row b) g v) := by
   refine ⟨fun t b' hb' f hf ty hty => ?_,
@@ -2249,13 +2420,13 @@ theorem Typed.setVal_row {s : State V.np V.ni} (hT : V.Typed s) {b : Nat} {g : I
 
 /-- `V.Typed` is preserved across `State.setVal` on a live row of a known pool `t` (using `V.Abs`
 to know `b` belongs to no other pool). -/
-theorem Typed.setVal_row_abs {m : Mem} {s : State V.np V.ni} (hA : V.Abs m s) (hT : V.Typed s)
-    {t : Fin V.np} {b : Nat} (hb : b ∈ s.live t) {g : Ident} {v : Value}
+theorem Typed.setVal_row_abs {m : Mem} {s : State V.np V.ni} (hord : V.PoolOrd) (hA : V.Abs m s) (hT : V.Typed s)
+    {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive s t) {g : Ident} {v : Value}
     (hv : ∀ ty, V.structFieldTy (V.pool t).elem g = some ty → ValHasTy ty v) :
     V.Typed (s.setVal (.row b) g v) := by
   obtain ⟨_, hAF⟩ := hA
   exact Typed.setVal_row V hT (fun t' hb' _ ty hty => by
-    have htt : t' = t := V.live_apart hAF.nodup hb' hb
+    have htt : t' = t := V.live_apart hord hAF.nodup hAF.pempty hb' hb
     subst htt; exact hv ty hty)
 
 /-- `V.Typed` is preserved across `State.setVal` on a root value field. -/
@@ -2274,7 +2445,7 @@ theorem Typed.setVal_root {s : State V.np V.ni} (hT : V.Typed s) {g : Ident} {v 
 /-- `V.Typed` is preserved across `State.setVal` on an inline-array element value field. -/
 theorem Typed.setVal_inl {s : State V.np V.ni} (hT : V.Typed s) {b : Nat} {a : Ident} {i : Nat}
     {g : Ident} {v : Value}
-    (hv : ∀ t, b ∈ s.live t → ∀ n, (a, n) ∈ V.inls t → i < n → g ∈ V.inlVals t a → ∀ ty,
+    (hv : ∀ t, b ∈ V.allLive s t → ∀ n, (a, n) ∈ V.inls t → i < n → g ∈ V.inlVals t a → ∀ ty,
       V.inlFieldTy (V.pool t).elem a g = some ty → ValHasTy ty v) :
     V.Typed (s.setVal (.inl (.blk b) a i) g v) := by
   refine ⟨fun t b' hb' f hf ty hty => by
@@ -2296,38 +2467,42 @@ theorem Typed.setVal_inl {s : State V.np V.ni} (hT : V.Typed s) {b : Nat} {a : I
 /-- Companion invariant for a `Ptr`/`Upptr` field `f` on pool `t` that always holds either `NULL`
 or a `Tpool` row pointer (`encR (decPtr v)`). -/
 def RowPtrField (t : Fin V.np) (f : Ident) (s : State V.np V.ni) : Prop :=
-  ∀ b ∈ s.live t, s.val (.row b) f = encR (decPtr (s.val (.row b) f))
+  ∀ b ∈ V.allLive s t, s.val (.row b) f = encR (decPtr (s.val (.row b) f))
 
 theorem RowPtrField.setIx {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
     (h : V.RowPtrField t f s) (k : Fin V.ni) (o : Obj) (l : List Nat) :
     V.RowPtrField t f (s.setIx k o l) := h
 
+theorem RowPtrField.deallocAt {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
+    (h : V.RowPtrField t f s) (t0 : Fin V.np) (po : Obj) (b0 : Nat) :
+    V.RowPtrField t f (V.deallocAt s t0 po b0) :=
+  fun b hb => h b (V.allLiveFuel_deallocAt_sub (t.val + 1) t b hb)
+
 theorem RowPtrField.dealloc {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
     (h : V.RowPtrField t f s) (t0 : Fin V.np) (b0 : Nat) :
-    V.RowPtrField t f (V.dealloc s t0 b0) := by
+    V.RowPtrField t f (V.dealloc s t0 b0) :=
+  RowPtrField.deallocAt V h t0 (.glob V.g) b0
+
+theorem RowPtrField.allocAt {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
+    (h : V.RowPtrField t f s) {t0 : Fin V.np} {po : Obj} {b0 : Nat}
+    (hfresh : ∀ t', b0 ∉ V.allLive s t')
+    (hpe : ∀ t' o, OfRow b0 o → s.live t' o = [])
+    (hz : t0 = t → V.zeroAt t [.fld f] = .null) :
+    V.RowPtrField t f (V.allocAt s t0 po b0) := by
   intro b hb
-  by_cases e : t = t0
-  · subst e; simp only [VSch.dealloc_live_self] at hb; exact h b (List.mem_of_mem_erase hb)
-  · exact h b (by simpa [VSch.dealloc_live_other _ e] using hb)
+  rcases V.allLiveFuel_allocAt_sub hpe (t.val + 1) t b hb with ⟨rfl, rfl⟩ | hb0
+  · rw [V.allocAt_val_row_self, hz rfl]; rfl
+  · have hbb : b ≠ b0 := fun e => hfresh t (e ▸ hb0)
+    rw [V.allocAt_val_row_other _ _ hbb]
+    exact h b hb0
 
 theorem RowPtrField.alloc {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
     (h : V.RowPtrField t f s) {t0 : Fin V.np} {b0 : Nat}
-    (hfresh : ∀ t', b0 ∉ s.live t') (hz : t0 = t → V.zeroAt t [.fld f] = .null) :
-    V.RowPtrField t f (V.alloc s t0 b0) := by
-  intro b hb
-  by_cases hbb : b = b0
-  · subst hbb
-    have htt : t0 = t := Classical.byContradiction fun hne => by
-      rw [V.alloc_live_other (Ne.symm hne)] at hb
-      exact hfresh t hb
-    subst htt
-    rw [V.alloc_val_row_self, hz rfl]; rfl
-  · rw [V.alloc_val_row_other _ hbb]
-    have hb0 : b ∈ s.live t := by
-      by_cases htt : t = t0
-      · subst htt; simp [VSch.alloc, hbb] at hb; exact hb
-      · rwa [V.alloc_live_other htt] at hb
-    exact h b hb0
+    (hfresh : ∀ t', b0 ∉ V.allLive s t')
+    (hpe : ∀ t' o, OfRow b0 o → s.live t' o = [])
+    (hz : t0 = t → V.zeroAt t [.fld f] = .null) :
+    V.RowPtrField t f (V.alloc s t0 b0) :=
+  RowPtrField.allocAt V h hfresh hpe hz
 
 theorem RowPtrField.setVal_other {t : Fin V.np} {f : Ident} {s : State V.np V.ni}
     (h : V.RowPtrField t f s) {y : Obj} {g : Ident} (hg : g ≠ f) (v : Value) :

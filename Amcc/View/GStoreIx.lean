@@ -182,7 +182,7 @@ theorem setIx_sameOutside {st : GState V} {k : Fin V.ni} {oa : OwnArg} {o : Obj}
       rintro ⟨rfl, rfl⟩
       exact hnot (by simp [ixOnly_fp, ho])
     simp [read, State.setIx, State.setIxC, hne]
-  | pool _ | val _ _ | ary _ _ | alloc | oracle => rfl
+  | pool _ _ | val _ _ | ary _ _ | alloc | oracle => rfl
 
 /-- Closed set of `Rbtree` function names (all alloc-free and free-free). -/
 def rbtreeNoAFSet (c : FieldCtx) (nm : Ident) : Bool :=
@@ -1004,7 +1004,7 @@ structure IxOps (V : VSch p) (k : Fin V.ni) where
   insOp_eq : ∀ key, ((V.ix k).S key).insOp = insOp
   insRet_eq : ∀ key, ((V.ix k).S key).insRet = if insHasRet then some (.bool true) else none
   insNoAF : ∀ m db o b m' r d,
-    V.Abs m db → V.Owner db k o → b ∈ db.live (V.elem k) →
+    V.Abs m db → V.Owner db k o → b ∈ V.allLive db (V.elem k) →
     (∀ o', b ∉ db.ix k o') → okBoundB V db k o = true →
     callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn insOp) (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]) = .ok (m', r) →
     m'.al = m.al ∧ m'.ah = m.ah ∧ m'.next = m.next
@@ -1196,12 +1196,12 @@ def hasNext_llist {k : Fin V.ni} (hN : V.NamesOk)
   next_callAt _ _ _ _ d hA ho hb := llist_next_callAt hN ho (d + 0) hR hlk hb hA
 
 /-- Helper: `Rbtree.SepOn o.path (rowP b :: (db.ix k o).map rowP)` from `V.AbsF` + `V.NamesOk`. -/
-private theorem sepOn_of_absF {m : Mem} {db : View.State V.np V.ni} {F : Fin V.np → List Nat}
+private theorem sepOn_of_absF {m : Mem} {db : View.State V.np V.ni} {F : Fin V.np → Obj → List Nat}
     {k : Fin V.ni} {o : Obj} {b : Nat}
-    (hN : V.NamesOk) (hAF : V.AbsF m db F) (hown : V.Owner db k o) (hb : b ∈ db.live (V.elem k)) :
+    (hN : V.NamesOk) (hAF : V.AbsF m db F) (hown : V.Owner db k o) (hb : b ∈ V.allLive db (V.elem k)) :
     Rbtree.SepOn o.path (rowP b :: (db.ix k o).map rowP) := by
   have hS : ∀ x, (x = o.path ∨ x ∈ rowP b :: (db.ix k o).map rowP) →
-      x = o.path ∨ ∃ a ∈ db.live (V.elem k), x = rowP a := by
+      x = o.path ∨ ∃ a ∈ V.allLive db (V.elem k), x = rowP a := by
     intro x hx
     rcases hx with rfl | hx
     · exact Or.inl rfl
@@ -1634,7 +1634,7 @@ def ixInsert_pre (k : Fin V.ni) (db : View.State V.np V.ni) (oa : OwnArg) (mb : 
   match ownObj V (V.own k) oa, mb with
   | some o, some b =>
     isOwnerB V db (V.own k) o &&
-    (db.live (V.elem k)).contains b &&
+    (V.allLive db (V.elem k)).contains b &&
     notInIxB V db k b &&
     okBoundB V db k o &&
     fitB V db k o b

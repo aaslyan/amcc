@@ -61,7 +61,7 @@ theorem mul_guard_ovf {p q : UInt64} (h : 2 ^ 64 ≤ p.toNat * q.toNat) :
 def tryPlaceOrder (s : Db) (cust_id prod_id ord_id qty : UInt64) :
     Option (Db × ShopOrderId) :=
   match find_Storefront_ind_cust s cust_id, find_Storefront_ind_prod s prod_id,
-        s.free p_ShopOrder with
+        s.free p_ShopOrder (.glob view.g) with
   | some cust, some prod, ord :: _ =>
     if qty ≤ (getProduct s prod).stock ∧
        (getProduct s prod).price.toNat * qty.toNat < 2 ^ 64 ∧
@@ -93,7 +93,7 @@ theorem tryPlaceOrder_sound {s s' : Db} {cust_id prod_id ord_id qty : UInt64}
   unfold tryPlaceOrder at h
   cases hcust : find_Storefront_ind_cust s cust_id <;>
   cases hprod : find_Storefront_ind_prod s prod_id <;>
-  cases hfree : s.free p_ShopOrder <;> simp [hcust, hprod, hfree] at h
+  cases hfree : s.free p_ShopOrder (.glob view.g) <;> simp [hcust, hprod, hfree] at h
   obtain ⟨⟨hstock, hmul, hbal⟩, rfl, rfl⟩ := h
   exact ⟨_, _, rfl, rfl, hstock, hmul, hbal, rfl,
     by simp [placeOrderDb, ix_Customer_zd_ord_ins_self]⟩
@@ -103,11 +103,11 @@ After `cancelOrderDb`, `ord` is removed from `cust`'s order list, removed from
 `live p_ShopOrder`, and returned to `free p_ShopOrder`. -/
 theorem cancelOrderDb_order_gone {s : Db} {cust : CustomerId} {prod : ProductId}
     {ord : ShopOrderId} (hnd_ix : (ix_Customer_zd_ord s cust).Nodup)
-    (hnd_live : (s.live p_ShopOrder).Nodup) :
+    (hnd_live : (s.live p_ShopOrder (.glob view.g)).Nodup) :
     let s' := cancelOrderDb s cust prod ord
     ord ∉ ix_Customer_zd_ord s' cust ∧
-    ord ∉ s'.live p_ShopOrder ∧
-    ord ∈ s'.free p_ShopOrder := by
+    ord ∉ s'.live p_ShopOrder (.glob view.g) ∧
+    ord ∈ s'.free p_ShopOrder (.glob view.g) := by
   have hix : ix_Customer_zd_ord (cancelOrderDb s cust prod ord) cust =
       (ix_Customer_zd_ord s cust).erase ord := by
     simp [cancelOrderDb, ix_Customer_zd_ord, rem_Customer_zd_ord]
@@ -176,7 +176,7 @@ When `tryCancelOrder s cust ord = some s'`, `stock` and `balance` increase by `o
 theorem tryCancelOrder_conserves {s s' : Db} {cust : CustomerId} {ord : ShopOrderId}
     (h : tryCancelOrder s cust ord = some s')
     (hnd_ix : (ix_Customer_zd_ord s cust).Nodup)
-    (hnd_live : (s.live p_ShopOrder).Nodup) :
+    (hnd_live : (s.live p_ShopOrder (.glob view.g)).Nodup) :
     ∃ prod, find_Storefront_ind_prod s (getShopOrder s ord).prod_id = some prod ∧
       (getProduct s' prod).stock.toNat =
         (getProduct s prod).stock.toNat + (getShopOrder s ord).qty.toNat ∧
@@ -184,8 +184,8 @@ theorem tryCancelOrder_conserves {s s' : Db} {cust : CustomerId} {ord : ShopOrde
         (getCustomer s cust).balance.toNat + (getShopOrder s ord).total.toNat ∧
       (getCustomer s cust).balance.toNat ≤ (getCustomer s' cust).balance.toNat ∧
       ord ∉ ix_Customer_zd_ord s' cust ∧
-      ord ∉ s'.live p_ShopOrder ∧
-      ord ∈ s'.free p_ShopOrder := by
+      ord ∉ s'.live p_ShopOrder (.glob view.g) ∧
+      ord ∈ s'.free p_ShopOrder (.glob view.g) := by
   unfold tryCancelOrder at h
   cases hprod : find_Storefront_ind_prod s (getShopOrder s ord).prod_id <;>
     simp [hprod] at h
@@ -216,7 +216,7 @@ theorem place_then_cancel_restores {s : Db} {cust : CustomerId} {prod : ProductI
     (getProduct s2 prod).stock = (getProduct s prod).stock ∧
     (getCustomer s2 cust).balance = (getCustomer s cust).balance ∧
     ix_Customer_zd_ord s2 cust = ix_Customer_zd_ord s cust ∧
-    s2.live p_ShopOrder = s.live p_ShopOrder := by
+    s2.live p_ShopOrder (.glob view.g) = s.live p_ShopOrder (.glob view.g) := by
   dsimp only
   have ⟨hs_eq, hs_le⟩ := u64_sub_add_cancel hstock
   have ⟨hb_eq, hb_le⟩ := u64_sub_add_cancel hbal
@@ -257,22 +257,22 @@ theorem place_then_cancel_restores {s : Db} {cust : CustomerId} {prod : ProductI
   · simp [cancelOrderDb, placeOrderDb]
 
 structure DbTyped (s : Db) : Prop where
-  cust_id : ∀ b ∈ s.live p_Customer, s.val (.row b) "id" = .u64 (getCustomer s b).id
-  cust_bal : ∀ b ∈ s.live p_Customer, s.val (.row b) "balance" = .u64 (getCustomer s b).balance
-  prod_id : ∀ b ∈ s.live p_Product, s.val (.row b) "id" = .u64 (getProduct s b).id
-  prod_price : ∀ b ∈ s.live p_Product, s.val (.row b) "price" = .u64 (getProduct s b).price
-  prod_stock : ∀ b ∈ s.live p_Product, s.val (.row b) "stock" = .u64 (getProduct s b).stock
-  cart_prod_id : ∀ b ∈ s.live p_CartItem,
+  cust_id : ∀ b ∈ s.live p_Customer (.glob view.g), s.val (.row b) "id" = .u64 (getCustomer s b).id
+  cust_bal : ∀ b ∈ s.live p_Customer (.glob view.g), s.val (.row b) "balance" = .u64 (getCustomer s b).balance
+  prod_id : ∀ b ∈ s.live p_Product (.glob view.g), s.val (.row b) "id" = .u64 (getProduct s b).id
+  prod_price : ∀ b ∈ s.live p_Product (.glob view.g), s.val (.row b) "price" = .u64 (getProduct s b).price
+  prod_stock : ∀ b ∈ s.live p_Product (.glob view.g), s.val (.row b) "stock" = .u64 (getProduct s b).stock
+  cart_prod_id : ∀ b ∈ s.live p_CartItem (.glob view.g),
     s.val (.row b) "prod_id" = .u64 (getCartItem s b).prod_id
-  cart_qty : ∀ b ∈ s.live p_CartItem, s.val (.row b) "qty" = .u64 (getCartItem s b).qty
-  ord_prod_id : ∀ b ∈ s.live p_ShopOrder,
+  cart_qty : ∀ b ∈ s.live p_CartItem (.glob view.g), s.val (.row b) "qty" = .u64 (getCartItem s b).qty
+  ord_prod_id : ∀ b ∈ s.live p_ShopOrder (.glob view.g),
     s.val (.row b) "prod_id" = .u64 (getShopOrder s b).prod_id
-  ord_qty : ∀ b ∈ s.live p_ShopOrder, s.val (.row b) "qty" = .u64 (getShopOrder s b).qty
-  ord_total : ∀ b ∈ s.live p_ShopOrder, s.val (.row b) "total" = .u64 (getShopOrder s b).total
+  ord_qty : ∀ b ∈ s.live p_ShopOrder (.glob view.g), s.val (.row b) "qty" = .u64 (getShopOrder s b).qty
+  ord_total : ∀ b ∈ s.live p_ShopOrder (.glob view.g), s.val (.row b) "total" = .u64 (getShopOrder s b).total
 
 /-- `Storefront_ord_pool_Delete`: return an unindexed `ShopOrder` row `b` to `ord_pool`. -/
 theorem Storefront_ord_pool_Delete_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ShopOrderId} (hb : b ∈ s.live p_ShopOrder)
+    {b : ShopOrderId} (hb : b ∈ s.live p_ShopOrder (.glob view.g))
     (hout : ∀ o, b ∉ s.ix i_Customer_zd_ord o) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Storefront_ord_pool_Delete" [.ptr (rowP b)] =
         .ok (m', none) ∧
@@ -310,7 +310,7 @@ def checkCartDef : FunDef :=
 theorem Shop_CheckCart_spec {q : Program} (hE : ExtOf program q)
     (hlk : lookupFun q "Shop_CheckCart" = .ok checkCartDef)
     {m : Mem} {s : Db} (hA : view.Abs m s) (hT : DbTyped s)
-    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer)
+    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer (.glob view.g))
     (hlen : (ix_Customer_zd_cart s cust).length ≤ 2 ^ 29) (d : Nat) :
     callAt q (d + 2) m "Shop_CheckCart" [.ptr (rowP cust)] =
       .ok (m, some (.bool (checkCartList s (ix_Customer_zd_cart s cust)))) := by
@@ -324,7 +324,7 @@ theorem Shop_CheckCart_spec {q : Program} (hE : ExtOf program q)
     (.strct "CartItem") (.lit (2 ^ 29)) checkCartBody .null (.u32 0)
     (fun _ _ => rfl) (fun ci hci _ hA0 => Customer_zd_cart_Next_spec hA0 hcust hci (d + 1))
     (fun ci hci prV iV => ?_)
-  have hci_live : ci ∈ s.live p_CartItem :=
+  have hci_live : ci ∈ s.live p_CartItem (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Customer_zd_cart) hci
   have := hT.cart_prod_id ci hci_live; have := hT.cart_qty ci hci_live
   unfold checkCartBody
@@ -332,7 +332,7 @@ theorem Shop_CheckCart_spec {q : Program} (hE : ExtOf program q)
   cases hfind : find_Storefront_ind_prod s (getCartItem s ci).prod_id with
   | none => simp only [cartItemOk, hfind, encR]; vsteps
   | some pr =>
-    have hpr_live : pr ∈ s.live p_Product :=
+    have hpr_live : pr ∈ s.live p_Product (.glob view.g) :=
       abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hfind)
     have := hT.prod_stock pr hpr_live
     by_cases hlt : (getProduct s pr).stock < (getCartItem s ci).qty <;>
@@ -342,7 +342,7 @@ theorem Shop_CheckCart_spec {q : Program} (hE : ExtOf program q)
 theorem Shop_CheckCart_sound {q : Program} (hE : ExtOf program q)
     (hlk : lookupFun q "Shop_CheckCart" = .ok checkCartDef)
     {m : Mem} {s : Db} (hA : view.Abs m s) (hT : DbTyped s)
-    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer)
+    {cust : CustomerId} (hcust : cust ∈ s.live p_Customer (.glob view.g))
     (hlen : (ix_Customer_zd_cart s cust).length ≤ 2 ^ 29) {d : Nat}
     (hcall : callAt q (d + 2) m "Shop_CheckCart" [.ptr (rowP cust)] =
       .ok (m, some (.bool true))) :
@@ -413,15 +413,15 @@ theorem Shop_PlaceOrder_ok_spec {q : Program} (hE : ExtOf program q)
     (hstock : qty ≤ (getProduct s prod).stock)
     (hmul : (getProduct s prod).price.toNat * qty.toNat < 2 ^ 64)
     (hbal : (getProduct s prod).price * qty ≤ (getCustomer s cust).balance)
-    (hfree : s.free p_ShopOrder = ord :: rest)
+    (hfree : s.free p_ShopOrder (.glob view.g) = ord :: rest)
     (hlen : (ix_Customer_zd_ord s cust).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt q (d + 2) m "Shop_PlaceOrder"
         [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty] = .ok (m', some (.ptr (rowP ord))) ∧
       m'.tr = m.tr ∧ m'.host = m.host ∧
       view.Abs m' (placeOrderDb s cust prod ord ord_id qty) := by
-  have hcust_live : cust ∈ s.live p_Customer :=
+  have hcust_live : cust ∈ s.live p_Customer (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_cust) (List.mem_of_find?_eq_some hcust_find)
-  have hprod_live : prod ∈ s.live p_Product :=
+  have hprod_live : prod ∈ s.live p_Product (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have hprod_id : (getProduct s prod).id = prod_id :=
     beq_iff_eq.mp (List.find?_some (p := fun b => (getProduct s b).id == prod_id) hprod_find)
@@ -445,7 +445,7 @@ theorem Shop_PlaceOrder_ok_spec {q : Program} (hE : ExtOf program q)
       let ⟨m', hc, _, hA'⟩ := Storefront_ord_pool_Alloc_spec hA0 hfree d
       ⟨m', hc, hA'⟩); vsteps
     vcall_none hE (fun _ hA0 =>
-      Customer_zd_ord_Insert_spec hA0 hcust_live (by simp) (fun o' => hout _ o') hlen (d + 1))
+      Customer_zd_ord_Insert_spec hA0 hcust_live (by simp [VSch.allLive, VSch.allLiveFuel, view]) (fun o' => hout _ o') hlen (d + 1))
     vsteps
   · refine vcall_ok hlk (fr := placeOrderFrame cust_id (getProduct s prod).id ord_id qty)
       (fun _ => rfl) rfl ?_ hA
@@ -457,7 +457,7 @@ theorem Shop_PlaceOrder_ok_spec {q : Program} (hE : ExtOf program q)
       let ⟨m', hc, _, hA'⟩ := Storefront_ord_pool_Alloc_spec hA0 hfree d
       ⟨m', hc, hA'⟩); vsteps
     vcall_none hE (fun _ hA0 =>
-      Customer_zd_ord_Insert_spec hA0 hcust_live (by simp) (fun o' => hout _ o') hlen (d + 1))
+      Customer_zd_ord_Insert_spec hA0 hcust_live (by simp [VSch.allLive, VSch.allLiveFuel, view]) (fun o' => hout _ o') hlen (d + 1))
     vsteps
 
 theorem Shop_PlaceOrder_insufficient_stock_spec {q : Program} (hE : ExtOf program q)
@@ -469,7 +469,7 @@ theorem Shop_PlaceOrder_insufficient_stock_spec {q : Program} (hE : ExtOf progra
     (hstock : (getProduct s prod).stock < qty) (d : Nat) :
     callAt q (d + 2) m "Shop_PlaceOrder"
       [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty] = .ok (m, some .null) := by
-  have hprod_live : prod ∈ s.live p_Product :=
+  have hprod_live : prod ∈ s.live p_Product (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have := hT.prod_stock prod hprod_live
   refine vcallR (d := d + 2) (args := [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty])
@@ -488,9 +488,9 @@ theorem Shop_PlaceOrder_insufficient_balance_spec {q : Program} (hE : ExtOf prog
     (hbal : (getCustomer s cust).balance < (getProduct s prod).price * qty) (d : Nat) :
     callAt q (d + 2) m "Shop_PlaceOrder"
       [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty] = .ok (m, some .null) := by
-  have hcust_live : cust ∈ s.live p_Customer :=
+  have hcust_live : cust ∈ s.live p_Customer (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_cust) (List.mem_of_find?_eq_some hcust_find)
-  have hprod_live : prod ∈ s.live p_Product :=
+  have hprod_live : prod ∈ s.live p_Product (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have := hT.prod_stock prod hprod_live; have := hT.prod_price prod hprod_live
   have := hT.cust_bal cust hcust_live
@@ -516,7 +516,7 @@ theorem Shop_PlaceOrder_overflow_spec {q : Program} (hE : ExtOf program q)
     (hovf : 2 ^ 64 ≤ (getProduct s prod).price.toNat * qty.toNat) (d : Nat) :
     callAt q (d + 2) m "Shop_PlaceOrder"
       [.u64 cust_id, .u64 prod_id, .u64 ord_id, .u64 qty] = .ok (m, some .null) := by
-  have hprod_live : prod ∈ s.live p_Product :=
+  have hprod_live : prod ∈ s.live p_Product (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have := hT.prod_stock prod hprod_live; have := hT.prod_price prod hprod_live
   obtain ⟨hq0, hg⟩ := mul_guard_ovf hovf
@@ -560,7 +560,7 @@ theorem Shop_CancelOrder_ok_spec {q : Program} (hE : ExtOf program q)
     (hlk : lookupFun q "Shop_CancelOrder" = .ok cancelOrderDef)
     {m : Mem} {s : Db} (hA : view.Abs m s) (hT : DbTyped s)
     {cust : CustomerId} {prod : ProductId} {ord : ShopOrderId}
-    (hcust_live : cust ∈ s.live p_Customer) (hord_in : ord ∈ ix_Customer_zd_ord s cust)
+    (hcust_live : cust ∈ s.live p_Customer (.glob view.g)) (hord_in : ord ∈ ix_Customer_zd_ord s cust)
     (hprod_find : find_Storefront_ind_prod s (getShopOrder s ord).prod_id = some prod)
     (hstock : (getProduct s prod).stock ≤
       (getProduct s prod).stock + (getShopOrder s ord).qty)
@@ -569,9 +569,9 @@ theorem Shop_CancelOrder_ok_spec {q : Program} (hE : ExtOf program q)
     ∃ m', callAt q (d + 2) m "Shop_CancelOrder" [.ptr (rowP cust), .ptr (rowP ord)] =
         .ok (m', some (.bool true)) ∧
       m'.tr = m.tr ∧ m'.host = m.host ∧ view.Abs m' (cancelOrderDb s cust prod ord) := by
-  have hord_live : ord ∈ s.live p_ShopOrder :=
+  have hord_live : ord ∈ s.live p_ShopOrder (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Customer_zd_ord) hord_in
-  have hprod_live : prod ∈ s.live p_Product :=
+  have hprod_live : prod ∈ s.live p_Product (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have hout := llist_not_mem_after_rem (k := i_Customer_zd_ord)
     ⟨cust, hcust_live, rfl⟩ (fun _ _ _ _ h => h) hA hord_in
@@ -592,7 +592,7 @@ theorem Shop_CancelOrder_missing_prod_spec {q : Program} (hE : ExtOf program q)
     (hprod_find : find_Storefront_ind_prod s (getShopOrder s ord).prod_id = none) (d : Nat) :
     callAt q (d + 2) m "Shop_CancelOrder" [.ptr (rowP cust), .ptr (rowP ord)] =
       .ok (m, some (.bool false)) := by
-  have hord_live : ord ∈ s.live p_ShopOrder :=
+  have hord_live : ord ∈ s.live p_ShopOrder (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Customer_zd_ord) hord_in
   have := hT.ord_prod_id ord hord_live
   refine vcallR (d := d + 2) (args := [.ptr (rowP cust), .ptr (rowP ord)])
@@ -610,9 +610,9 @@ theorem Shop_CancelOrder_stock_overflow_spec {q : Program} (hE : ExtOf program q
     (d : Nat) :
     callAt q (d + 2) m "Shop_CancelOrder" [.ptr (rowP cust), .ptr (rowP ord)] =
       .ok (m, some (.bool false)) := by
-  have hord_live : ord ∈ s.live p_ShopOrder :=
+  have hord_live : ord ∈ s.live p_ShopOrder (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Customer_zd_ord) hord_in
-  have hprod_live : prod ∈ s.live p_Product :=
+  have hprod_live : prod ∈ s.live p_Product (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have := hT.ord_prod_id ord hord_live; have := hT.ord_qty ord hord_live
   have := hT.prod_stock prod hprod_live
@@ -625,7 +625,7 @@ theorem Shop_CancelOrder_balance_overflow_spec {q : Program} (hE : ExtOf program
     (hlk : lookupFun q "Shop_CancelOrder" = .ok cancelOrderDef)
     {m : Mem} {s : Db} (hA : view.Abs m s) (hT : DbTyped s)
     {cust : CustomerId} {prod : ProductId} {ord : ShopOrderId}
-    (hcust_live : cust ∈ s.live p_Customer) (hord_in : ord ∈ ix_Customer_zd_ord s cust)
+    (hcust_live : cust ∈ s.live p_Customer (.glob view.g)) (hord_in : ord ∈ ix_Customer_zd_ord s cust)
     (hprod_find : find_Storefront_ind_prod s (getShopOrder s ord).prod_id = some prod)
     (hstock : (getProduct s prod).stock ≤
       (getProduct s prod).stock + (getShopOrder s ord).qty)
@@ -633,9 +633,9 @@ theorem Shop_CancelOrder_balance_overflow_spec {q : Program} (hE : ExtOf program
       (getCustomer s cust).balance) (d : Nat) :
     callAt q (d + 2) m "Shop_CancelOrder" [.ptr (rowP cust), .ptr (rowP ord)] =
       .ok (m, some (.bool false)) := by
-  have hord_live : ord ∈ s.live p_ShopOrder :=
+  have hord_live : ord ∈ s.live p_ShopOrder (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Customer_zd_ord) hord_in
-  have hprod_live : prod ∈ s.live p_Product :=
+  have hprod_live : prod ∈ s.live p_Product (.glob view.g) :=
     abs_live_of_mem_ix hA (k := i_Storefront_ind_prod) (List.mem_of_find?_eq_some hprod_find)
   have := hT.ord_prod_id ord hord_live; have := hT.ord_qty ord hord_live
   have := hT.ord_total ord hord_live; have := hT.prod_stock prod hprod_live

@@ -640,30 +640,30 @@ def setShopOrder_p_cust (s : Db) (b : ShopOrderId) (x : Option CustomerId) : Db 
 
 /-- `Storefront_cust_pool_Alloc`: allocate row `b` from the free list of `p_Customer`. -/
 theorem Storefront_cust_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : CustomerId} {rest : List CustomerId} (hf : s.free p_Customer = b :: rest) (d : Nat) :
+    {b : CustomerId} {rest : List CustomerId} (hf : s.free p_Customer (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Storefront_cust_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Customer b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Customer b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Customer) hf Storefront_cust_pool_lk_AllocMaybe Storefront_cust_pool_lk_Alloc Storefront_cust_pool_zok d
 
 /-- `Storefront_prod_pool_Alloc`: allocate row `b` from the free list of `p_Product`. -/
 theorem Storefront_prod_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ProductId} {rest : List ProductId} (hf : s.free p_Product = b :: rest) (d : Nat) :
+    {b : ProductId} {rest : List ProductId} (hf : s.free p_Product (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Storefront_prod_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Product b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Product b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Product) hf Storefront_prod_pool_lk_AllocMaybe Storefront_prod_pool_lk_Alloc Storefront_prod_pool_zok d
 
 /-- `Storefront_cart_pool_Alloc`: allocate row `b` from the free list of `p_CartItem`. -/
 theorem Storefront_cart_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : CartItemId} {rest : List CartItemId} (hf : s.free p_CartItem = b :: rest) (d : Nat) :
+    {b : CartItemId} {rest : List CartItemId} (hf : s.free p_CartItem (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Storefront_cart_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_CartItem b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_CartItem b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_CartItem) hf Storefront_cart_pool_lk_AllocMaybe Storefront_cart_pool_lk_Alloc Storefront_cart_pool_zok d
 
 /-- `Storefront_ord_pool_Alloc`: allocate row `b` from the free list of `p_ShopOrder`. -/
 theorem Storefront_ord_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ShopOrderId} {rest : List ShopOrderId} (hf : s.free p_ShopOrder = b :: rest) (d : Nat) :
+    {b : ShopOrderId} {rest : List ShopOrderId} (hf : s.free p_ShopOrder (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Storefront_ord_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_ShopOrder b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_ShopOrder b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_ShopOrder) hf Storefront_ord_pool_lk_AllocMaybe Storefront_ord_pool_lk_Alloc Storefront_ord_pool_zok d
 
 /-! ## 2. Index model operations, algebraic laws, and named `callAt` specs -/
@@ -783,7 +783,7 @@ theorem Storefront_ind_cust_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Storefront_ind_cust_InsertMaybe`: insert row `b` with a fresh key into reserved `Storefront.ind_cust`. -/
 theorem Storefront_ind_cust_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : CustomerId} (hb : b ∈ s.live p_Customer) (hout : ∀ o', b ∉ s.ix i_Storefront_ind_cust o')
+    {b : CustomerId} (hb : b ∈ view.allLive s p_Customer) (hout : ∀ o', b ∉ s.ix i_Storefront_ind_cust o')
     (huniq : ∀ r ∈ ix_Storefront_ind_cust s, (getCustomer s r).id ≠ (getCustomer s b).id)
     (hlen : (ix_Storefront_ind_cust s).length + 3 < 2 ^ 29)
     (hroom : (ix_Storefront_ind_cust s).length + 1 ≤ s.cap i_Storefront_ind_cust (.glob view.g)) (d : Nat) :
@@ -915,7 +915,7 @@ theorem Storefront_ind_prod_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Storefront_ind_prod_InsertMaybe`: insert row `b` with a fresh key into reserved `Storefront.ind_prod`. -/
 theorem Storefront_ind_prod_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ProductId} (hb : b ∈ s.live p_Product) (hout : ∀ o', b ∉ s.ix i_Storefront_ind_prod o')
+    {b : ProductId} (hb : b ∈ view.allLive s p_Product) (hout : ∀ o', b ∉ s.ix i_Storefront_ind_prod o')
     (huniq : ∀ r ∈ ix_Storefront_ind_prod s, (getProduct s r).id ≠ (getProduct s b).id)
     (hlen : (ix_Storefront_ind_prod s).length + 3 < 2 ^ 29)
     (hroom : (ix_Storefront_ind_prod s).length + 1 ≤ s.cap i_Storefront_ind_prod (.glob view.g)) (d : Nat) :
@@ -1069,7 +1069,7 @@ theorem Storefront_rb_prod_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Storefront_rb_prod_Insert`: ordered insert of row `b` into `Storefront.rb_prod`. -/
 theorem Storefront_rb_prod_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : ProductId} (hb : b ∈ s.live p_Product) (hout : ∀ o', b ∉ s.ix i_Storefront_rb_prod o')
+    {b : ProductId} (hb : b ∈ view.allLive s p_Product) (hout : ∀ o', b ∉ s.ix i_Storefront_rb_prod o')
     (hlen : (ix_Storefront_rb_prod s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Storefront_rb_prod_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Storefront_rb_prod s b) :=
@@ -1167,28 +1167,28 @@ theorem first_Customer_zd_cart_ins_ne_nil (s : Db) (ob : CustomerId) (b : CartIt
   rw [ix_Customer_zd_cart_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Customer_zd_cart_First`: return the head of `Customer.zd_cart`, leaving memory unchanged. -/
-theorem Customer_zd_cart_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer) (d : Nat) :
+theorem Customer_zd_cart_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer) (d : Nat) :
     callAt program d m "Customer_zd_cart_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Customer_zd_cart s ob).head?)) :=
   llist_first_callAt view_names (k := i_Customer_zd_cart) (⟨ob, ho, rfl⟩ : view.Owner s i_Customer_zd_cart (.row ob)) d (fun _ _ _ _ h => h) Customer_zd_cart_lk_First hA
 
 /-- `Customer_zd_cart_Next`: return the row after `b` in `Customer.zd_cart`, leaving memory unchanged. -/
-theorem Customer_zd_cart_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer)
+theorem Customer_zd_cart_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer)
     {b : CartItemId} (hb : b ∈ ix_Customer_zd_cart s ob) (d : Nat) :
     callAt program d m "Customer_zd_cart_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Customer_zd_cart s ob) b))) :=
   llist_next_callAt view_names (k := i_Customer_zd_cart) (⟨ob, ho, rfl⟩ : view.Owner s i_Customer_zd_cart (.row ob)) d (fun _ _ _ _ h => h) Customer_zd_cart_lk_Next hb hA
 
 /-- `Customer_zd_cart_Insert`: append row `b` to `Customer.zd_cart`. -/
-theorem Customer_zd_cart_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer)
-    {b : CartItemId} (hb : b ∈ s.live p_CartItem) (hout : ∀ o', b ∉ s.ix i_Customer_zd_cart o')
+theorem Customer_zd_cart_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer)
+    {b : CartItemId} (hb : b ∈ view.allLive s p_CartItem) (hout : ∀ o', b ∉ s.ix i_Customer_zd_cart o')
     (hlen : (ix_Customer_zd_cart s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Customer_zd_cart_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Customer_zd_cart s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Customer_zd_cart) (⟨ob, ho, rfl⟩ : view.Owner s i_Customer_zd_cart (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Customer_zd_cart_Remove`: remove row `b` from `Customer.zd_cart`. -/
-theorem Customer_zd_cart_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer)
+theorem Customer_zd_cart_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer)
     {b : CartItemId} (hb : b ∈ ix_Customer_zd_cart s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Customer_zd_cart_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Customer_zd_cart s ob b) :=
@@ -1279,28 +1279,28 @@ theorem first_Customer_zd_ord_ins_ne_nil (s : Db) (ob : CustomerId) (b : ShopOrd
   rw [ix_Customer_zd_ord_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Customer_zd_ord_First`: return the head of `Customer.zd_ord`, leaving memory unchanged. -/
-theorem Customer_zd_ord_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer) (d : Nat) :
+theorem Customer_zd_ord_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer) (d : Nat) :
     callAt program d m "Customer_zd_ord_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Customer_zd_ord s ob).head?)) :=
   llist_first_callAt view_names (k := i_Customer_zd_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Customer_zd_ord (.row ob)) d (fun _ _ _ _ h => h) Customer_zd_ord_lk_First hA
 
 /-- `Customer_zd_ord_Next`: return the row after `b` in `Customer.zd_ord`, leaving memory unchanged. -/
-theorem Customer_zd_ord_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer)
+theorem Customer_zd_ord_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer)
     {b : ShopOrderId} (hb : b ∈ ix_Customer_zd_ord s ob) (d : Nat) :
     callAt program d m "Customer_zd_ord_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Customer_zd_ord s ob) b))) :=
   llist_next_callAt view_names (k := i_Customer_zd_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Customer_zd_ord (.row ob)) d (fun _ _ _ _ h => h) Customer_zd_ord_lk_Next hb hA
 
 /-- `Customer_zd_ord_Insert`: append row `b` to `Customer.zd_ord`. -/
-theorem Customer_zd_ord_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer)
-    {b : ShopOrderId} (hb : b ∈ s.live p_ShopOrder) (hout : ∀ o', b ∉ s.ix i_Customer_zd_ord o')
+theorem Customer_zd_ord_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer)
+    {b : ShopOrderId} (hb : b ∈ view.allLive s p_ShopOrder) (hout : ∀ o', b ∉ s.ix i_Customer_zd_ord o')
     (hlen : (ix_Customer_zd_ord s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Customer_zd_ord_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Customer_zd_ord s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Customer_zd_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Customer_zd_ord (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Customer_zd_ord_Remove`: remove row `b` from `Customer.zd_ord`. -/
-theorem Customer_zd_ord_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ s.live p_Customer)
+theorem Customer_zd_ord_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : CustomerId} (ho : ob ∈ view.allLive s p_Customer)
     {b : ShopOrderId} (hb : b ∈ ix_Customer_zd_ord s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Customer_zd_ord_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Customer_zd_ord s ob b) :=

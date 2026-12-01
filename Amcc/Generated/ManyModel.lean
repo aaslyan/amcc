@@ -188,16 +188,16 @@ def setOrd_p_book (s : Db) (b : OrdId) (x : Option BookId) : Db :=
 
 /-- `Venue_book_pool_Alloc`: allocate row `b` from the free list of `p_Book`. -/
 theorem Venue_book_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : BookId} {rest : List BookId} (hf : s.free p_Book = b :: rest) (d : Nat) :
+    {b : BookId} {rest : List BookId} (hf : s.free p_Book (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Venue_book_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Book b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Book b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Book) hf Venue_book_pool_lk_AllocMaybe Venue_book_pool_lk_Alloc Venue_book_pool_zok d
 
 /-- `Venue_ord_pool_Alloc`: allocate row `b` from the free list of `p_Ord`. -/
 theorem Venue_ord_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : OrdId} {rest : List OrdId} (hf : s.free p_Ord = b :: rest) (d : Nat) :
+    {b : OrdId} {rest : List OrdId} (hf : s.free p_Ord (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Venue_ord_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Ord b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Ord b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Ord) hf Venue_ord_pool_lk_AllocMaybe Venue_ord_pool_lk_Alloc Venue_ord_pool_zok d
 
 /-! ## 2. Index model operations, algebraic laws, and named `callAt` specs -/
@@ -275,28 +275,28 @@ theorem first_Book_zd_ord_ins_ne_nil (s : Db) (ob : BookId) (b : OrdId) (h : ix_
   rw [ix_Book_zd_ord_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Book_zd_ord_First`: return the head of `Book.zd_ord`, leaving memory unchanged. -/
-theorem Book_zd_ord_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book) (d : Nat) :
+theorem Book_zd_ord_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book) (d : Nat) :
     callAt program d m "Book_zd_ord_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Book_zd_ord s ob).head?)) :=
   llist_first_callAt view_names (k := i_Book_zd_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Book_zd_ord (.row ob)) d (fun _ _ _ _ h => h) Book_zd_ord_lk_First hA
 
 /-- `Book_zd_ord_Next`: return the row after `b` in `Book.zd_ord`, leaving memory unchanged. -/
-theorem Book_zd_ord_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book)
+theorem Book_zd_ord_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book)
     {b : OrdId} (hb : b ∈ ix_Book_zd_ord s ob) (d : Nat) :
     callAt program d m "Book_zd_ord_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Book_zd_ord s ob) b))) :=
   llist_next_callAt view_names (k := i_Book_zd_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Book_zd_ord (.row ob)) d (fun _ _ _ _ h => h) Book_zd_ord_lk_Next hb hA
 
 /-- `Book_zd_ord_Insert`: append row `b` to `Book.zd_ord`. -/
-theorem Book_zd_ord_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book)
-    {b : OrdId} (hb : b ∈ s.live p_Ord) (hout : ∀ o', b ∉ s.ix i_Book_zd_ord o')
+theorem Book_zd_ord_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book)
+    {b : OrdId} (hb : b ∈ view.allLive s p_Ord) (hout : ∀ o', b ∉ s.ix i_Book_zd_ord o')
     (hlen : (ix_Book_zd_ord s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Book_zd_ord_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Book_zd_ord s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Book_zd_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Book_zd_ord (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Book_zd_ord_Remove`: remove row `b` from `Book.zd_ord`. -/
-theorem Book_zd_ord_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book)
+theorem Book_zd_ord_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book)
     {b : OrdId} (hb : b ∈ ix_Book_zd_ord s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Book_zd_ord_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Book_zd_ord s ob b) :=
@@ -413,20 +413,20 @@ theorem sorted_Book_rb_ord_ins (s : Db) (ob : BookId) (b : OrdId)
   exact insertBy_u64_sorted (fun r => (getOrd s r).px) b h
 
 /-- `Book_rb_ord_First`: return the minimum-key row of `Book.rb_ord`, leaving memory unchanged. -/
-theorem Book_rb_ord_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book) (d : Nat) :
+theorem Book_rb_ord_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book) (d : Nat) :
     callAt program d m "Book_rb_ord_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Book_rb_ord s ob).head?)) :=
   rbtree_first_callAt view_names (k := i_Book_rb_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Book_rb_ord (.row ob)) d (t := tr_Book_rb_ord) rfl (fun _ _ _ _ h => h) Book_rb_ord_lk_First hA
 
 /-- `Book_rb_ord_Next`: return the next row after `b` in `Book.rb_ord`, leaving memory unchanged. -/
-theorem Book_rb_ord_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book)
+theorem Book_rb_ord_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book)
     {b : OrdId} (hb : b ∈ ix_Book_rb_ord s ob) (d : Nat) :
     callAt program d m "Book_rb_ord_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Book_rb_ord s ob) b))) :=
   rbtree_next_callAt view_names (k := i_Book_rb_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Book_rb_ord (.row ob)) d (t := tr_Book_rb_ord) rfl (fun _ _ _ _ h => h) Book_rb_ord_lk_Next hb hA
 
 /-- `Book_rb_ord_Find`: look up key `k` in `Book.rb_ord`, leaving memory unchanged. -/
-theorem Book_rb_ord_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book)
+theorem Book_rb_ord_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book)
     (k : UInt64) (d : Nat) :
     callAt program (d + 1) m "Book_rb_ord_Find" ([.ptr (rowP ob)] ++ [.u64 k]) =
       .ok (m, some (encR (find_Book_rb_ord s ob k))) :=
@@ -434,15 +434,15 @@ theorem Book_rb_ord_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookI
     (key_Book_rb_ord_eq s) (fun _ _ _ _ h => h) Book_rb_ord_valid Book_rb_ord_names Book_rb_ord_lk_Find k hA
 
 /-- `Book_rb_ord_Insert`: ordered insert of row `b` into `Book.rb_ord`. -/
-theorem Book_rb_ord_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book)
-    {b : OrdId} (hb : b ∈ s.live p_Ord) (hout : ∀ o', b ∉ s.ix i_Book_rb_ord o')
+theorem Book_rb_ord_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book)
+    {b : OrdId} (hb : b ∈ view.allLive s p_Ord) (hout : ∀ o', b ∉ s.ix i_Book_rb_ord o')
     (hlen : (ix_Book_rb_ord s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Book_rb_ord_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Book_rb_ord s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Book_rb_ord) (⟨ob, ho, rfl⟩ : view.Owner s i_Book_rb_ord (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Book_rb_ord_Remove`: remove row `b` from `Book.rb_ord`. -/
-theorem Book_rb_ord_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ s.live p_Book)
+theorem Book_rb_ord_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BookId} (ho : ob ∈ view.allLive s p_Book)
     {b : OrdId} (hb : b ∈ ix_Book_rb_ord s ob) (d : Nat) :
     ∃ m', callAt program (d + 4) m "Book_rb_ord_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Book_rb_ord s ob b) :=

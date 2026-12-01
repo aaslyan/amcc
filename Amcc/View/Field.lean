@@ -65,7 +65,7 @@ theorem writeOk_u64 {g : Ident} (hst : V.keyWriteB g = true) (hkn : ∀ k v, V.k
     V.WriteOk s (.row b) g (.u64 x) := by
   intro k
   simp only [keyWriteB, List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.not_eq_true',
-    List.contains_eq_mem, decide_eq_false_iff_not, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hst
+    List.contains_eq_mem, decide_eq_false_iff_not, Bool.or_eq_true, beq_iff_eq] at hst
   obtain ⟨h1, h2⟩ := hst k
   refine ⟨h1, fun hg b' e => ?_⟩
   cases e
@@ -75,7 +75,7 @@ theorem writeOk_u64 {g : Ident} (hst : V.keyWriteB g = true) (hkn : ∀ k v, V.k
     rw [hkn]
     exact (V.ix k).kOk_of g .u64 _ hkt rfl
 
-theorem key_setVal' (hN : V.NamesOk) (s : State V.np V.ni) (y : Obj) (g : Ident) (v : Value) (k : Fin V.ni)
+theorem key_setVal' (_hN : V.NamesOk) (s : State V.np V.ni) (y : Obj) (g : Ident) (v : Value) (k : Fin V.ni)
     (q : Path) (h : ¬ (V.keyF k = some g ∧ Obj.ofPath q = y)) : V.key (s.setVal y g v) k q = V.key s k q := by
   unfold key
   cases hk : V.keyF k with
@@ -86,7 +86,7 @@ theorem key_setVal' (hN : V.NamesOk) (s : State V.np V.ni) (y : Obj) (g : Ident)
 
 end VSch
 
-variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
+variable {p : Program} {V : VSch p} {m : Mem} {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat}
 
 /-- **Reading a value field.** -/
 theorem field_read (hA : V.AbsF m s F) {y : Obj} {g : Ident} (hy : V.ValAt s y g) :
@@ -103,7 +103,7 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
   have hpw : PWrites (fun w => w = fldPath y.path g) m (wrP m y.path g v) :=
     ⟨by rw [wrP_next]; exact Nat.le_refl _, fun r hr _ => readMem_wrP_of (hr _ rfl)⟩
   have hwN : ∀ x f, (x = y ∧ f = g) → V.NotInl s x f := fun _ _ ⟨e1, e2⟩ => by
-    subst e1; subst e2; exact V.notInl_val hN hA.nodup hy
+    subst e1; subst e2; exact V.notInl_val hN hA.nodup hA.pempty hy
   have hwI : ∀ x f, (x = y ∧ f = g) → V.InlOk s x := fun _ _ ⟨e, _⟩ => e ▸ V.valAt_inlOk hy
   have hkey := V.key_setVal' hN s y g v
   have hwn : ∀ k, g ∉ (V.ix k).wn := fun k h => hN.vals k g (Or.inr h) (V.valAt_name hy)
@@ -121,7 +121,8 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       · exact ((hg k).2 hf r e).1 o hr
   refine
     { fresh := hw.fresh'
-      pool := fun t => pool_keep hw (hA.pool t) (fun x f ⟨ex, ef⟩ => ?_)
+      pool := fun t po hpo => pool_keep hw (hA.pool t po hpo) (V.ownerK_afree hpo _ _) (fun x f ⟨ex, ef⟩ => ?_)
+      pempty := hA.pempty
       nodup := hA.nodup
       freeN := hA.freeN
       clear := V.clear_keep hA.clear hpw (fun w hwW t ht b hb z hz hov => ?_)
@@ -137,19 +138,23 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       aapart := hA.aapart
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · subst ex; subst ef
-    refine ⟨fun e hf => ?_, fun i e => ?_, fun b hbF e => ?_⟩
-    · subst e; exact hN.freeV t (hf ▸ hy.2)
-    · subst e; exact hy
-    · match x, hy with
-      | .row a, ⟨t', ha, _⟩ =>
-        have : a = b := by simpa [Obj.path] using e
-        subst this; exact V.live_not_free hA.nodup ha hbF
-      | .glob _, _ => simp [Obj.path] at e
-      | .inl (.blk a) _ _, ⟨t', ha, _⟩ =>
-        have : a = b := by simpa [Obj.path] using e
-        subst this; exact V.live_not_free hA.nodup ha hbF
+    have hnc : NoClash (fun x' f' => x' = x ∧ f' = f) (fun y' g' => y' = po ∧ g' = Tpool.freeF (V.pool t)) :=
+      V.noclash_of hwN hwI
+        (fun _ g' ⟨_, hg'⟩ => hg' ▸ V.notInl_of_name (hN.freeInl t))
+        (fun _ _ ⟨e, _⟩ => e ▸ V.poolOwner_inlOk hN hpo)
+        (fun _ f' ⟨_, ef'⟩ ⟨_, hg'⟩ => by subst ef'; subst hg'; exact hN.freeV t (V.valAt_name hy))
+    refine ⟨hnc x f po (Tpool.freeF (V.pool t)) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩, fun b hbF e => ?_⟩
+    match x, hy with
+    | .row a, ⟨t', ha, _⟩ =>
+      have : a = b := by simpa [Obj.path] using e
+      subst this; exact V.live_not_free hN.poolOrd hA.nodup hA.pempty ha hbF
+    | .glob _, _ => simp [Obj.path] at e
+    | .inl (.blk a) _ _, ⟨t', ha, _⟩ =>
+      have : a = b := by simpa [Obj.path] using e
+      subst this; exact V.live_not_free hN.poolOrd hA.nodup hA.pempty ha hbF
   · subst hwW
-    rw [← V.leaf_eq hA.nodup hb (V.flat_leaf ht z hz) (V.notInl_val hN hA.nodup hy) (V.valAt_inlOk hy) hov]
+    rw [← V.leaf_eq hN.poolOrd hA.nodup hA.pempty hb (V.flat_leaf ht z hz)
+      (V.notInl_val hN hA.nodup hA.pempty hy) (V.valAt_inlOk hy) hov]
     have := rdP_wrP_self (m := m) (q := y.path) (f := g) (by simpa [rdP] using hrd) v
     simp only [rdP] at this; rw [this]; rfl
   · by_cases e : y' = y ∧ g' = g
@@ -157,7 +162,7 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       simp only [State.setVal_self]
       exact rdP_wrP_self (by simpa [rdP] using hrd) v
     · have hag := hw.agree (RS := fun y'' g'' => y'' = y' ∧ g'' = g')
-        (V.noclash_of hwN hwI (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.notInl_val hN hA.nodup hy')
+        (V.noclash_of hwN hwI (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.notInl_val hN hA.nodup hA.pempty hy')
           (fun _ _ ⟨e', _⟩ => e' ▸ V.valAt_inlOk hy')
           (fun x f ⟨e1, e2⟩ ⟨e3, e4⟩ => e ⟨e3 ▸ e1, e4 ▸ e2⟩))
         (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; have := hA.val _ _ hy'; simp only [rdP] at this; rw [this]; rfl)

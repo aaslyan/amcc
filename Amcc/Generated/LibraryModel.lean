@@ -1068,44 +1068,44 @@ def setHold_p_title (s : Db) (b : HoldId) (x : Option TitleId) : Db :=
 
 /-- `Lib_branch_pool_Alloc`: allocate row `b` from the free list of `p_Branch`. -/
 theorem Lib_branch_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : BranchId} {rest : List BranchId} (hf : s.free p_Branch = b :: rest) (d : Nat) :
+    {b : BranchId} {rest : List BranchId} (hf : s.free p_Branch (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Lib_branch_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Branch b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Branch b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Branch) hf Lib_branch_pool_lk_AllocMaybe Lib_branch_pool_lk_Alloc Lib_branch_pool_zok d
 
 /-- `Lib_title_pool_Alloc`: allocate row `b` from the free list of `p_Title`. -/
 theorem Lib_title_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : TitleId} {rest : List TitleId} (hf : s.free p_Title = b :: rest) (d : Nat) :
+    {b : TitleId} {rest : List TitleId} (hf : s.free p_Title (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Lib_title_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Title b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Title b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Title) hf Lib_title_pool_lk_AllocMaybe Lib_title_pool_lk_Alloc Lib_title_pool_zok d
 
 /-- `Lib_copy_pool_Alloc`: allocate row `b` from the free list of `p_Copy`. -/
 theorem Lib_copy_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : CopyId} {rest : List CopyId} (hf : s.free p_Copy = b :: rest) (d : Nat) :
+    {b : CopyId} {rest : List CopyId} (hf : s.free p_Copy (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Lib_copy_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Copy b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Copy b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Copy) hf Lib_copy_pool_lk_AllocMaybe Lib_copy_pool_lk_Alloc Lib_copy_pool_zok d
 
 /-- `Lib_member_pool_Alloc`: allocate row `b` from the free list of `p_Member`. -/
 theorem Lib_member_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : MemberId} {rest : List MemberId} (hf : s.free p_Member = b :: rest) (d : Nat) :
+    {b : MemberId} {rest : List MemberId} (hf : s.free p_Member (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Lib_member_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Member b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Member b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Member) hf Lib_member_pool_lk_AllocMaybe Lib_member_pool_lk_Alloc Lib_member_pool_zok d
 
 /-- `Lib_loan_pool_Alloc`: allocate row `b` from the free list of `p_Loan`. -/
 theorem Lib_loan_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : LoanId} {rest : List LoanId} (hf : s.free p_Loan = b :: rest) (d : Nat) :
+    {b : LoanId} {rest : List LoanId} (hf : s.free p_Loan (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Lib_loan_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Loan b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Loan b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Loan) hf Lib_loan_pool_lk_AllocMaybe Lib_loan_pool_lk_Alloc Lib_loan_pool_zok d
 
 /-- `Lib_hold_pool_Alloc`: allocate row `b` from the free list of `p_Hold`. -/
 theorem Lib_hold_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : HoldId} {rest : List HoldId} (hf : s.free p_Hold = b :: rest) (d : Nat) :
+    {b : HoldId} {rest : List HoldId} (hf : s.free p_Hold (.glob view.g) = b :: rest) (d : Nat) :
     ∃ m', callAt program (d + 1) m "Lib_hold_pool_Alloc" [] = .ok (m', some (encR (some b))) ∧
-      (∀ t', b ∉ s.live t') ∧ view.Abs m' (view.alloc s p_Hold b) :=
+      (∀ t', b ∉ view.allLive s t') ∧ view.Abs m' (view.alloc s p_Hold b) :=
   pool_alloc_callAt view_names view_zero hA (t := p_Hold) hf Lib_hold_pool_lk_AllocMaybe Lib_hold_pool_lk_Alloc Lib_hold_pool_zok d
 
 /-! ## 2. Index model operations, algebraic laws, and named `callAt` specs -/
@@ -1207,28 +1207,28 @@ theorem first_Branch_zd_copy_ins_ne_nil (s : Db) (ob : BranchId) (b : CopyId) (h
   rw [ix_Branch_zd_copy_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Branch_zd_copy_First`: return the head of `Branch.zd_copy`, leaving memory unchanged. -/
-theorem Branch_zd_copy_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch) (d : Nat) :
+theorem Branch_zd_copy_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch) (d : Nat) :
     callAt program d m "Branch_zd_copy_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Branch_zd_copy s ob).head?)) :=
   llist_first_callAt view_names (k := i_Branch_zd_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_zd_copy (.row ob)) d (fun _ _ _ _ h => h) Branch_zd_copy_lk_First hA
 
 /-- `Branch_zd_copy_Next`: return the row after `b` in `Branch.zd_copy`, leaving memory unchanged. -/
-theorem Branch_zd_copy_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
+theorem Branch_zd_copy_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
     {b : CopyId} (hb : b ∈ ix_Branch_zd_copy s ob) (d : Nat) :
     callAt program d m "Branch_zd_copy_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Branch_zd_copy s ob) b))) :=
   llist_next_callAt view_names (k := i_Branch_zd_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_zd_copy (.row ob)) d (fun _ _ _ _ h => h) Branch_zd_copy_lk_Next hb hA
 
 /-- `Branch_zd_copy_Insert`: append row `b` to `Branch.zd_copy`. -/
-theorem Branch_zd_copy_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
-    {b : CopyId} (hb : b ∈ s.live p_Copy) (hout : ∀ o', b ∉ s.ix i_Branch_zd_copy o')
+theorem Branch_zd_copy_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
+    {b : CopyId} (hb : b ∈ view.allLive s p_Copy) (hout : ∀ o', b ∉ s.ix i_Branch_zd_copy o')
     (hlen : (ix_Branch_zd_copy s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Branch_zd_copy_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Branch_zd_copy s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Branch_zd_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_zd_copy (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Branch_zd_copy_Remove`: remove row `b` from `Branch.zd_copy`. -/
-theorem Branch_zd_copy_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
+theorem Branch_zd_copy_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
     {b : CopyId} (hb : b ∈ ix_Branch_zd_copy s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Branch_zd_copy_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Branch_zd_copy s ob b) :=
@@ -1369,20 +1369,20 @@ theorem sorted_Branch_rb_copy_ins (s : Db) (ob : BranchId) (b : CopyId)
   exact insertBy_u64_sorted (fun r => (getCopy s r).shelfmark) b h
 
 /-- `Branch_rb_copy_First`: return the minimum-key row of `Branch.rb_copy`, leaving memory unchanged. -/
-theorem Branch_rb_copy_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch) (d : Nat) :
+theorem Branch_rb_copy_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch) (d : Nat) :
     callAt program d m "Branch_rb_copy_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Branch_rb_copy s ob).head?)) :=
   rbtree_first_callAt view_names (k := i_Branch_rb_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_rb_copy (.row ob)) d (t := tr_Branch_rb_copy) rfl (fun _ _ _ _ h => h) Branch_rb_copy_lk_First hA
 
 /-- `Branch_rb_copy_Next`: return the next row after `b` in `Branch.rb_copy`, leaving memory unchanged. -/
-theorem Branch_rb_copy_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
+theorem Branch_rb_copy_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
     {b : CopyId} (hb : b ∈ ix_Branch_rb_copy s ob) (d : Nat) :
     callAt program d m "Branch_rb_copy_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Branch_rb_copy s ob) b))) :=
   rbtree_next_callAt view_names (k := i_Branch_rb_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_rb_copy (.row ob)) d (t := tr_Branch_rb_copy) rfl (fun _ _ _ _ h => h) Branch_rb_copy_lk_Next hb hA
 
 /-- `Branch_rb_copy_Find`: look up key `k` in `Branch.rb_copy`, leaving memory unchanged. -/
-theorem Branch_rb_copy_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
+theorem Branch_rb_copy_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
     (k : UInt64) (d : Nat) :
     callAt program (d + 1) m "Branch_rb_copy_Find" ([.ptr (rowP ob)] ++ [.u64 k]) =
       .ok (m, some (encR (find_Branch_rb_copy s ob k))) :=
@@ -1390,15 +1390,15 @@ theorem Branch_rb_copy_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : Br
     (key_Branch_rb_copy_eq s) (fun _ _ _ _ h => h) Branch_rb_copy_valid Branch_rb_copy_names Branch_rb_copy_lk_Find k hA
 
 /-- `Branch_rb_copy_Insert`: ordered insert of row `b` into `Branch.rb_copy`. -/
-theorem Branch_rb_copy_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
-    {b : CopyId} (hb : b ∈ s.live p_Copy) (hout : ∀ o', b ∉ s.ix i_Branch_rb_copy o')
+theorem Branch_rb_copy_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
+    {b : CopyId} (hb : b ∈ view.allLive s p_Copy) (hout : ∀ o', b ∉ s.ix i_Branch_rb_copy o')
     (hlen : (ix_Branch_rb_copy s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Branch_rb_copy_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Branch_rb_copy s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Branch_rb_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_rb_copy (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Branch_rb_copy_Remove`: remove row `b` from `Branch.rb_copy`. -/
-theorem Branch_rb_copy_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
+theorem Branch_rb_copy_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
     {b : CopyId} (hb : b ∈ ix_Branch_rb_copy s ob) (d : Nat) :
     ∃ m', callAt program (d + 4) m "Branch_rb_copy_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Branch_rb_copy s ob b) :=
@@ -1501,28 +1501,28 @@ theorem first_Branch_zd_loan_ins_ne_nil (s : Db) (ob : BranchId) (b : LoanId) (h
   rw [ix_Branch_zd_loan_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Branch_zd_loan_First`: return the head of `Branch.zd_loan`, leaving memory unchanged. -/
-theorem Branch_zd_loan_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch) (d : Nat) :
+theorem Branch_zd_loan_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch) (d : Nat) :
     callAt program d m "Branch_zd_loan_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Branch_zd_loan s ob).head?)) :=
   llist_first_callAt view_names (k := i_Branch_zd_loan) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_zd_loan (.row ob)) d (fun _ _ _ _ h => h) Branch_zd_loan_lk_First hA
 
 /-- `Branch_zd_loan_Next`: return the row after `b` in `Branch.zd_loan`, leaving memory unchanged. -/
-theorem Branch_zd_loan_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
+theorem Branch_zd_loan_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
     {b : LoanId} (hb : b ∈ ix_Branch_zd_loan s ob) (d : Nat) :
     callAt program d m "Branch_zd_loan_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Branch_zd_loan s ob) b))) :=
   llist_next_callAt view_names (k := i_Branch_zd_loan) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_zd_loan (.row ob)) d (fun _ _ _ _ h => h) Branch_zd_loan_lk_Next hb hA
 
 /-- `Branch_zd_loan_Insert`: append row `b` to `Branch.zd_loan`. -/
-theorem Branch_zd_loan_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
-    {b : LoanId} (hb : b ∈ s.live p_Loan) (hout : ∀ o', b ∉ s.ix i_Branch_zd_loan o')
+theorem Branch_zd_loan_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
+    {b : LoanId} (hb : b ∈ view.allLive s p_Loan) (hout : ∀ o', b ∉ s.ix i_Branch_zd_loan o')
     (hlen : (ix_Branch_zd_loan s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Branch_zd_loan_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Branch_zd_loan s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Branch_zd_loan) (⟨ob, ho, rfl⟩ : view.Owner s i_Branch_zd_loan (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Branch_zd_loan_Remove`: remove row `b` from `Branch.zd_loan`. -/
-theorem Branch_zd_loan_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ s.live p_Branch)
+theorem Branch_zd_loan_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : BranchId} (ho : ob ∈ view.allLive s p_Branch)
     {b : LoanId} (hb : b ∈ ix_Branch_zd_loan s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Branch_zd_loan_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Branch_zd_loan s ob b) :=
@@ -1625,28 +1625,28 @@ theorem first_Title_zd_copy_ins_ne_nil (s : Db) (ob : TitleId) (b : CopyId) (h :
   rw [ix_Title_zd_copy_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Title_zd_copy_First`: return the head of `Title.zd_copy`, leaving memory unchanged. -/
-theorem Title_zd_copy_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title) (d : Nat) :
+theorem Title_zd_copy_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title) (d : Nat) :
     callAt program d m "Title_zd_copy_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Title_zd_copy s ob).head?)) :=
   llist_first_callAt view_names (k := i_Title_zd_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Title_zd_copy (.row ob)) d (fun _ _ _ _ h => h) Title_zd_copy_lk_First hA
 
 /-- `Title_zd_copy_Next`: return the row after `b` in `Title.zd_copy`, leaving memory unchanged. -/
-theorem Title_zd_copy_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title)
+theorem Title_zd_copy_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title)
     {b : CopyId} (hb : b ∈ ix_Title_zd_copy s ob) (d : Nat) :
     callAt program d m "Title_zd_copy_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Title_zd_copy s ob) b))) :=
   llist_next_callAt view_names (k := i_Title_zd_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Title_zd_copy (.row ob)) d (fun _ _ _ _ h => h) Title_zd_copy_lk_Next hb hA
 
 /-- `Title_zd_copy_Insert`: append row `b` to `Title.zd_copy`. -/
-theorem Title_zd_copy_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title)
-    {b : CopyId} (hb : b ∈ s.live p_Copy) (hout : ∀ o', b ∉ s.ix i_Title_zd_copy o')
+theorem Title_zd_copy_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title)
+    {b : CopyId} (hb : b ∈ view.allLive s p_Copy) (hout : ∀ o', b ∉ s.ix i_Title_zd_copy o')
     (hlen : (ix_Title_zd_copy s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Title_zd_copy_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Title_zd_copy s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Title_zd_copy) (⟨ob, ho, rfl⟩ : view.Owner s i_Title_zd_copy (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Title_zd_copy_Remove`: remove row `b` from `Title.zd_copy`. -/
-theorem Title_zd_copy_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title)
+theorem Title_zd_copy_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title)
     {b : CopyId} (hb : b ∈ ix_Title_zd_copy s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Title_zd_copy_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Title_zd_copy s ob b) :=
@@ -1749,28 +1749,28 @@ theorem first_Title_zd_hold_ins_ne_nil (s : Db) (ob : TitleId) (b : HoldId) (h :
   rw [ix_Title_zd_hold_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Title_zd_hold_First`: return the head of `Title.zd_hold`, leaving memory unchanged. -/
-theorem Title_zd_hold_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title) (d : Nat) :
+theorem Title_zd_hold_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title) (d : Nat) :
     callAt program d m "Title_zd_hold_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Title_zd_hold s ob).head?)) :=
   llist_first_callAt view_names (k := i_Title_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Title_zd_hold (.row ob)) d (fun _ _ _ _ h => h) Title_zd_hold_lk_First hA
 
 /-- `Title_zd_hold_Next`: return the row after `b` in `Title.zd_hold`, leaving memory unchanged. -/
-theorem Title_zd_hold_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title)
+theorem Title_zd_hold_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title)
     {b : HoldId} (hb : b ∈ ix_Title_zd_hold s ob) (d : Nat) :
     callAt program d m "Title_zd_hold_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Title_zd_hold s ob) b))) :=
   llist_next_callAt view_names (k := i_Title_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Title_zd_hold (.row ob)) d (fun _ _ _ _ h => h) Title_zd_hold_lk_Next hb hA
 
 /-- `Title_zd_hold_Insert`: append row `b` to `Title.zd_hold`. -/
-theorem Title_zd_hold_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title)
-    {b : HoldId} (hb : b ∈ s.live p_Hold) (hout : ∀ o', b ∉ s.ix i_Title_zd_hold o')
+theorem Title_zd_hold_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title)
+    {b : HoldId} (hb : b ∈ view.allLive s p_Hold) (hout : ∀ o', b ∉ s.ix i_Title_zd_hold o')
     (hlen : (ix_Title_zd_hold s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Title_zd_hold_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Title_zd_hold s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Title_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Title_zd_hold (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Title_zd_hold_Remove`: remove row `b` from `Title.zd_hold`. -/
-theorem Title_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ s.live p_Title)
+theorem Title_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : TitleId} (ho : ob ∈ view.allLive s p_Title)
     {b : HoldId} (hb : b ∈ ix_Title_zd_hold s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Title_zd_hold_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Title_zd_hold s ob b) :=
@@ -1873,28 +1873,28 @@ theorem first_Member_zd_loan_ins_ne_nil (s : Db) (ob : MemberId) (b : LoanId) (h
   rw [ix_Member_zd_loan_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Member_zd_loan_First`: return the head of `Member.zd_loan`, leaving memory unchanged. -/
-theorem Member_zd_loan_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member) (d : Nat) :
+theorem Member_zd_loan_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member) (d : Nat) :
     callAt program d m "Member_zd_loan_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Member_zd_loan s ob).head?)) :=
   llist_first_callAt view_names (k := i_Member_zd_loan) (⟨ob, ho, rfl⟩ : view.Owner s i_Member_zd_loan (.row ob)) d (fun _ _ _ _ h => h) Member_zd_loan_lk_First hA
 
 /-- `Member_zd_loan_Next`: return the row after `b` in `Member.zd_loan`, leaving memory unchanged. -/
-theorem Member_zd_loan_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member)
+theorem Member_zd_loan_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member)
     {b : LoanId} (hb : b ∈ ix_Member_zd_loan s ob) (d : Nat) :
     callAt program d m "Member_zd_loan_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Member_zd_loan s ob) b))) :=
   llist_next_callAt view_names (k := i_Member_zd_loan) (⟨ob, ho, rfl⟩ : view.Owner s i_Member_zd_loan (.row ob)) d (fun _ _ _ _ h => h) Member_zd_loan_lk_Next hb hA
 
 /-- `Member_zd_loan_Insert`: append row `b` to `Member.zd_loan`. -/
-theorem Member_zd_loan_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member)
-    {b : LoanId} (hb : b ∈ s.live p_Loan) (hout : ∀ o', b ∉ s.ix i_Member_zd_loan o')
+theorem Member_zd_loan_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member)
+    {b : LoanId} (hb : b ∈ view.allLive s p_Loan) (hout : ∀ o', b ∉ s.ix i_Member_zd_loan o')
     (hlen : (ix_Member_zd_loan s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Member_zd_loan_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Member_zd_loan s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Member_zd_loan) (⟨ob, ho, rfl⟩ : view.Owner s i_Member_zd_loan (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Member_zd_loan_Remove`: remove row `b` from `Member.zd_loan`. -/
-theorem Member_zd_loan_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member)
+theorem Member_zd_loan_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member)
     {b : LoanId} (hb : b ∈ ix_Member_zd_loan s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Member_zd_loan_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Member_zd_loan s ob b) :=
@@ -1997,28 +1997,28 @@ theorem first_Member_zd_hold_ins_ne_nil (s : Db) (ob : MemberId) (b : HoldId) (h
   rw [ix_Member_zd_hold_ins_self]; exact llist_head?_insert_of_ne_nil h b
 
 /-- `Member_zd_hold_First`: return the head of `Member.zd_hold`, leaving memory unchanged. -/
-theorem Member_zd_hold_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member) (d : Nat) :
+theorem Member_zd_hold_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member) (d : Nat) :
     callAt program d m "Member_zd_hold_First" [.ptr (rowP ob)] =
       .ok (m, some (encR (ix_Member_zd_hold s ob).head?)) :=
   llist_first_callAt view_names (k := i_Member_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Member_zd_hold (.row ob)) d (fun _ _ _ _ h => h) Member_zd_hold_lk_First hA
 
 /-- `Member_zd_hold_Next`: return the row after `b` in `Member.zd_hold`, leaving memory unchanged. -/
-theorem Member_zd_hold_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member)
+theorem Member_zd_hold_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member)
     {b : HoldId} (hb : b ∈ ix_Member_zd_hold s ob) (d : Nat) :
     callAt program d m "Member_zd_hold_Next" [.ptr (rowP b)] =
       .ok (m, some (encR (nextAfter (ix_Member_zd_hold s ob) b))) :=
   llist_next_callAt view_names (k := i_Member_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Member_zd_hold (.row ob)) d (fun _ _ _ _ h => h) Member_zd_hold_lk_Next hb hA
 
 /-- `Member_zd_hold_Insert`: append row `b` to `Member.zd_hold`. -/
-theorem Member_zd_hold_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member)
-    {b : HoldId} (hb : b ∈ s.live p_Hold) (hout : ∀ o', b ∉ s.ix i_Member_zd_hold o')
+theorem Member_zd_hold_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member)
+    {b : HoldId} (hb : b ∈ view.allLive s p_Hold) (hout : ∀ o', b ∉ s.ix i_Member_zd_hold o')
     (hlen : (ix_Member_zd_hold s ob).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Member_zd_hold_Insert" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (ins_Member_zd_hold s ob b) :=
   ix_insert_const_callAt view_names hA (k := i_Member_zd_hold) (⟨ob, ho, rfl⟩ : view.Owner s i_Member_zd_hold (.row ob)) hb hout trivial rfl hlen d
 
 /-- `Member_zd_hold_Remove`: remove row `b` from `Member.zd_hold`. -/
-theorem Member_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ s.live p_Member)
+theorem Member_zd_hold_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {ob : MemberId} (ho : ob ∈ view.allLive s p_Member)
     {b : HoldId} (hb : b ∈ ix_Member_zd_hold s ob) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Member_zd_hold_Remove" ([.ptr (rowP ob)] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
       view.Abs m' (rem_Member_zd_hold s ob b) :=
@@ -2231,7 +2231,7 @@ theorem Lib_ind_title_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Lib_ind_title_InsertMaybe`: insert row `b` with a fresh key into reserved `Lib.ind_title`. -/
 theorem Lib_ind_title_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : TitleId} (hb : b ∈ s.live p_Title) (hout : ∀ o', b ∉ s.ix i_Lib_ind_title o')
+    {b : TitleId} (hb : b ∈ view.allLive s p_Title) (hout : ∀ o', b ∉ s.ix i_Lib_ind_title o')
     (huniq : ∀ r ∈ ix_Lib_ind_title s, (getTitle s r).isbn ≠ (getTitle s b).isbn)
     (hlen : (ix_Lib_ind_title s).length + 3 < 2 ^ 29)
     (hroom : (ix_Lib_ind_title s).length + 1 ≤ s.cap i_Lib_ind_title (.glob view.g)) (d : Nat) :
@@ -2375,7 +2375,7 @@ theorem Lib_ind_copy_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Lib_ind_copy_InsertMaybe`: insert row `b` with a fresh key into reserved `Lib.ind_copy`. -/
 theorem Lib_ind_copy_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : CopyId} (hb : b ∈ s.live p_Copy) (hout : ∀ o', b ∉ s.ix i_Lib_ind_copy o')
+    {b : CopyId} (hb : b ∈ view.allLive s p_Copy) (hout : ∀ o', b ∉ s.ix i_Lib_ind_copy o')
     (huniq : ∀ r ∈ ix_Lib_ind_copy s, (getCopy s r).barcode ≠ (getCopy s b).barcode)
     (hlen : (ix_Lib_ind_copy s).length + 3 < 2 ^ 29)
     (hroom : (ix_Lib_ind_copy s).length + 1 ≤ s.cap i_Lib_ind_copy (.glob view.g)) (d : Nat) :
@@ -2519,7 +2519,7 @@ theorem Lib_ind_member_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Lib_ind_member_InsertMaybe`: insert row `b` with a fresh key into reserved `Lib.ind_member`. -/
 theorem Lib_ind_member_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : MemberId} (hb : b ∈ s.live p_Member) (hout : ∀ o', b ∉ s.ix i_Lib_ind_member o')
+    {b : MemberId} (hb : b ∈ view.allLive s p_Member) (hout : ∀ o', b ∉ s.ix i_Lib_ind_member o')
     (huniq : ∀ r ∈ ix_Lib_ind_member s, (getMember s r).card ≠ (getMember s b).card)
     (hlen : (ix_Lib_ind_member s).length + 3 < 2 ^ 29)
     (hroom : (ix_Lib_ind_member s).length + 1 ≤ s.cap i_Lib_ind_member (.glob view.g)) (d : Nat) :
@@ -2663,7 +2663,7 @@ theorem Lib_ind_loan_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Lib_ind_loan_InsertMaybe`: insert row `b` with a fresh key into reserved `Lib.ind_loan`. -/
 theorem Lib_ind_loan_InsertMaybe_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : LoanId} (hb : b ∈ s.live p_Loan) (hout : ∀ o', b ∉ s.ix i_Lib_ind_loan o')
+    {b : LoanId} (hb : b ∈ view.allLive s p_Loan) (hout : ∀ o', b ∉ s.ix i_Lib_ind_loan o')
     (huniq : ∀ r ∈ ix_Lib_ind_loan s, (getLoan s r).id ≠ (getLoan s b).id)
     (hlen : (ix_Lib_ind_loan s).length + 3 < 2 ^ 29)
     (hroom : (ix_Lib_ind_loan s).length + 1 ≤ s.cap i_Lib_ind_loan (.glob view.g)) (d : Nat) :
@@ -2829,7 +2829,7 @@ theorem Lib_rb_due_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Lib_rb_due_Insert`: ordered insert of row `b` into `Lib.rb_due`. -/
 theorem Lib_rb_due_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : LoanId} (hb : b ∈ s.live p_Loan) (hout : ∀ o', b ∉ s.ix i_Lib_rb_due o')
+    {b : LoanId} (hb : b ∈ view.allLive s p_Loan) (hout : ∀ o', b ∉ s.ix i_Lib_rb_due o')
     (hlen : (ix_Lib_rb_due s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Lib_rb_due_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Lib_rb_due s b) :=
@@ -2937,7 +2937,7 @@ theorem Lib_rb_title_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Lib_rb_title_Insert`: ordered insert of row `b` into `Lib.rb_title`. -/
 theorem Lib_rb_title_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : TitleId} (hb : b ∈ s.live p_Title) (hout : ∀ o', b ∉ s.ix i_Lib_rb_title o')
+    {b : TitleId} (hb : b ∈ view.allLive s p_Title) (hout : ∀ o', b ∉ s.ix i_Lib_rb_title o')
     (hlen : (ix_Lib_rb_title s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 3) m "Lib_rb_title_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Lib_rb_title s b) :=
@@ -3053,7 +3053,7 @@ theorem Lib_zd_damaged_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-- `Lib_zd_damaged_Insert`: append row `b` to `Lib.zd_damaged`. -/
 theorem Lib_zd_damaged_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s)
-    {b : CopyId} (hb : b ∈ s.live p_Copy) (hout : ∀ o', b ∉ s.ix i_Lib_zd_damaged o')
+    {b : CopyId} (hb : b ∈ view.allLive s p_Copy) (hout : ∀ o', b ∉ s.ix i_Lib_zd_damaged o')
     (hlen : (ix_Lib_zd_damaged s).length + 3 < 2 ^ 29) (d : Nat) :
     ∃ m', callAt program (d + 0) m "Lib_zd_damaged_Insert" [.ptr (rowP b)] = .ok (m', none) ∧
       view.Abs m' (ins_Lib_zd_damaged s b) :=

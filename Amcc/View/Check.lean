@@ -26,6 +26,8 @@ def ownOkB (k : Fin V.ni) : Bool :=
 def namesOkB : Bool :=
   let ks := List.finRange V.ni
   let ts := List.finRange V.np
+  ts.all (fun t => match (V.poolOwn t).parentPool with | some pt => decide (pt.val < t.val) | none => true) &&
+  ts.all (fun t => match V.poolOwn t with | .inl pt f n => (V.inls pt).contains (f, n) | _ => true) &&
   ks.all (fun k => ks.all (fun k' => k == k' ||
     ((V.ix k).on ++ (V.ix k).wn).all (fun f => !(V.ix k').rn.contains f))) &&
   ks.all (fun k => ks.all (fun k' => k == k' || (V.ix k).wn.all (fun f => !(V.ix k').on.contains f))) &&
@@ -37,9 +39,11 @@ def namesOkB : Bool :=
   ks.all (fun k => ((V.ix k).on ++ (V.ix k).rn).all (fun f => !V.inlNames.contains f)) &&
   ts.all (fun t => (V.inls t).all (fun a => !(V.rowVals t).contains a.1)) &&
   ks.all (fun k => ts.all (fun t => !(V.ix k).on.contains (Tpool.freeF (V.pool t)))) &&
+  ks.all (fun k => ts.all (fun t => !(V.ix k).rn.contains (Tpool.freeF (V.pool t)))) &&
+  ts.all (fun t => !V.inlNames.contains (Tpool.freeF (V.pool t))) &&
   ks.all V.ownOkB &&
   ks.all (fun k => match V.keyF k with | some f => (V.ix k).rn.contains f | none => true) &&
-  ts.all (fun t => !V.rootVals.contains (Tpool.freeF (V.pool t))) &&
+  ts.all (fun t => !V.valNames.contains (Tpool.freeF (V.pool t))) &&
   V.tarys.all (fun cw => [Tary.nF cw.1, Tary.mF cw.1, Tary.eF cw.1].all (fun f =>
     !V.inlNames.contains f && !V.valNames.contains f && !V.A.contains f &&
     ks.all (fun k => !(V.ix k).on.contains f && !(V.ix k).wn.contains f && !(V.ix k).rn.contains f) &&
@@ -55,10 +59,12 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
   simp only [namesOkB, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, forall_const,
     Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     decide_eq_true_eq, List.mem_append] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hord, hpinl⟩, h1⟩, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h7r⟩, h7i⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩ := h
   have hown : ∀ k, V.ownOkB k = true := h8
   refine
-    { ixx := fun k k' hne f hf => ?_
+    { poolOrd := fun t pt hpt => by have := hord t; rw [hpt] at this; simpa using this
+      poolOwnInl := fun t pt f n ht => by have := hpinl t; rw [ht] at this; simpa using this
+      ixx := fun k k' hne f hf => ?_
       ixxW := fun k k' hne f hf => ?_
       ixxO := fun k k' hne f hf hf' => ?_
       onrn := fun k f hf => h2 k f hf
@@ -67,6 +73,8 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
       inlI := fun k f hf => h5 k f hf
       inlVRow := fun t g hg n hn => h6 t (g, n) hn hg
       free := fun k t => h7 k t
+      freeR := fun k t => h7r k t
+      freeInl := fun t => h7i t
       root := fun k hk => ?_
       nonroot := fun k t hk => ?_
       nonrootI := fun k t f n hk => ?_

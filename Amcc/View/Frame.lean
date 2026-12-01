@@ -100,24 +100,24 @@ end VSch
 
 section keeps
 
-variable {p : Program} {V : VSch p} {m m' : Mem} {s : State V.np V.ni} {F : Fin V.np → List Nat}
+variable {p : Program} {V : VSch p} {m m' : Mem} {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat}
   {WS : Obj → Ident → Prop} {WB : Nat → Prop}
 
-/-- **A pool is kept** by writes to no field of its head and no part of a free row. -/
-theorem pool_keep {t : Fin V.np} {L : List Nat} (hw : Wr V.A m m' WS WB)
-    (hr : Tpool.PoolRep (V.pool t) V.structs m V.gP (F t) L)
-    (hx : ∀ x f, WS x f → (x = .glob V.g → f ≠ Tpool.freeF (V.pool t)) ∧
-      (∀ i, x ≠ .inl (.glob V.g) (Tpool.freeF (V.pool t)) i) ∧ ∀ b ∈ F t, x.path.root ≠ .blk b) :
-    Tpool.PoolRep (V.pool t) V.structs m' V.gP (F t) L := by
+/-- **A pool is kept** by writes to no field clashing with its head and no part of a free row. -/
+theorem pool_keep {t : Fin V.np} {po : Obj} {L : List Nat} (hw : Wr V.A m m' WS WB)
+    (hr : Tpool.PoolRep (V.pool t) V.structs m po.path (F t po) L)
+    (hpoA : AFree V.A po (Tpool.freeF (V.pool t)))
+    (hx : ∀ x f, WS x f → ¬ Clash x f po (Tpool.freeF (V.pool t)) ∧ ∀ b ∈ F t po, x.path.root ≠ .blk b) :
+    Tpool.PoolRep (V.pool t) V.structs m' po.path (F t po) L := by
   obtain ⟨⟨W, pw, sw⟩, hb, hf, hf'⟩ := hw
   have hk : ∀ r, (∀ w, W w → w.overlaps r = false) → (readMem m r).isSome → readMem m' r = readMem m r :=
     fun r h1 h2 => pw.2 r h1 h2
-  have hfree : ∀ b ∈ F t, ∀ st, (readMem m (pathApp (rowP b) st)).isSome →
+  have hfree : ∀ b ∈ F t po, ∀ st, (readMem m (pathApp (rowP b) st)).isSome →
       readMem m' (pathApp (rowP b) st) = readMem m (pathApp (rowP b) st) := by
     intro b hbF st hs
     refine hk _ (fun w hww => overlaps_of_root_ne ?_) hs
     rcases sw w hww with ⟨x, f, hxf, rfl⟩ | ⟨b', hbb, rfl⟩
-    · simpa [pathApp, rowP, fldPath] using (hx _ _ hxf).2.2 b hbF
+    · simpa [pathApp, rowP, fldPath] using (hx _ _ hxf).2 b hbF
     · simp only [pathApp, rowP, ne_eq, Root.blk.injEq]
       intro e; subst b'
       have hrd := Tpool.FreeSeg.readable hr.seg b hbF
@@ -126,31 +126,14 @@ theorem pool_keep {t : Fin V.np} {L : List Nat} (hw : Wr V.A m m' WS WB)
       · exact fld_not_elemarr' hvs hp hrd (fun i st h => by simp [rowP] at h) rfl
   refine ⟨?_, hr.seg.frame (fun b hbF => ?_), fun b hbF w hw' => ?_, hr.nodup,
     fun b hbL => Nat.lt_of_lt_of_le (hr.lt b hbL) pw.1, hr.sep, hf'⟩
-  · have := hr.head
-    simp only [rdP] at this ⊢
-    refine (hk _ (fun w hww => ?_) (by rw [this]; rfl)).trans this
-    rcases sw w hww with ⟨x, f, hxf, rfl⟩ | ⟨b, -, rfl⟩
-    · cases x with
-      | glob g =>
-        by_cases e : g = V.g
-        · subst e; exact fldPath_ne_disjoint ((hx _ _ hxf).1 rfl)
-        · exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP, e])
-      | row a => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
-      | inl r a i =>
-        cases r with
-        | blk b => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
-        | glob g =>
-          by_cases e : g = V.g
-          · subst e
-            have hne := (hx _ _ hxf).2.1 i
-            simp only [Obj.path, fldPath, VSch.gP, Path.overlaps]
-            by_cases ha : a = Tpool.freeF (V.pool t)
-            · subst ha; exact absurd rfl hne
-            · simp [List.isPrefixOf, Ne.symm ha]
-          · exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP, e])
-        | ro g => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
-      | elem a i => exact overlaps_of_root_ne (by simp [Obj.path, fldPath, VSch.gP])
-    · exact overlaps_of_root_ne (by simp [fldPath, VSch.gP])
+  · have hhd := hr.head
+    simp only [rdP] at hhd ⊢
+    refine (hk _ (fun w hww => ?_) (by rw [hhd]; rfl)).trans hhd
+    rcases sw w hww with ⟨x, f, hxf, rfl⟩ | ⟨b, hbb, rfl⟩
+    · cases e : (fldPath x.path f).overlaps (fldPath po.path (Tpool.freeF (V.pool t))) with
+      | false => rfl
+      | true => exact absurd (ofp_clash x po f (Tpool.freeF (V.pool t)) e) (hx x f hxf).1
+    · exact blk_apart hf (hb b hbb) (by rw [hhd]; rfl) hpoA
   · have := hfree b hbF [.fld (Tpool.nextF (V.pool t))] (by
       have := Tpool.FreeSeg.readable hr.seg b hbF
       simpa [rdP, fldPath, pathApp, rowP] using this)

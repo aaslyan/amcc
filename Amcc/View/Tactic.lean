@@ -69,17 +69,17 @@ theorem vex_set_u64 {as : List Stmt} {Q : State V.np V.ni → Env → Outcome �
     V.VEx q c (.assign (.fld (.deref x) g) e :: as) s loc Q T :=
   vex_setW hN hx hy hg he hk
 
-/-- A newly allocated row `b` is live in its pool `t`. -/
+/-- A newly allocated row `b` is live in its pool `t` at root. -/
 theorem mem_alloc_live_self {t : Fin V.np} {b : Nat} :
-    b ∈ (V.alloc s t b).live t := by
+    b ∈ (V.alloc s t b).live t (.glob V.g) := by
   simp [VSch.alloc]
 
 /-- Live rows remain live across `V.alloc`. -/
-theorem mem_alloc_live_of_mem {t t0 : Fin V.np} {b b0 : Nat} (h : b ∈ s.live t) :
-    b ∈ (V.alloc s t0 b0).live t := by
-  by_cases he : t = t0
-  · subst he; simp [VSch.alloc, h]
-  · simp [VSch.alloc, he, h]
+theorem mem_alloc_live_of_mem {t t0 : Fin V.np} {o : Obj} {b b0 : Nat} (h : b ∈ s.live t o) :
+    b ∈ (V.alloc s t0 b0).live t o := by
+  by_cases he : t = t0 ∧ o = .glob V.g
+  · obtain ⟨rfl, rfl⟩ := he; simp [VSch.alloc, h]
+  · simp [VSch.alloc, VSch.allocAt, he, h]
 
 /-- Relate `decide (a ≤ b)` and `decide (b < a)` on `UInt64`. -/
 theorem u64_le_eq_not_lt (a b : UInt64) : decide (a ≤ b) = !decide (b < a) := by
@@ -113,11 +113,10 @@ theorem u64_sub_add_cancel {a b : UInt64} (h : b ≤ a) :
   rw [heq]
   exact UInt64.le_iff_toNat_le.mpr (by omega)
 
-/-- Every pool's live row list is duplicate-free when `V.Abs m s` holds. -/
-theorem abs_live_nodup {m : Mem} (hA : V.Abs m s) (t : Fin V.np) : (s.live t).Nodup := by
-  obtain ⟨F, hAF⟩ := hA
-  exact (List.nodup_append.mp
-    (nodup_of_flatMap (f := fun t => F t ++ s.live t) (List.mem_finRange t) hAF.nodup)).2.1
+/-- Every pool's combined live row list is duplicate-free when `V.Abs m s` holds. -/
+theorem abs_live_nodup (hord : V.PoolOrd) {m : Mem} (hA : V.Abs m s) (t : Fin V.np) : (V.allLive s t).Nodup := by
+  obtain ⟨_, hAF⟩ := hA
+  exact V.allLive_nodup hord hAF.nodup t
 
 /-- After erasing `b ∈ s.ix k o` from an `Llist` index `k` at owner `o`, `b` is in no owner's list for `k`. -/
 theorem llist_not_mem_after_rem {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o)
@@ -134,8 +133,14 @@ theorem llist_not_mem_after_rem {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o)
   · rw [State.setIx_other_own s k he]
     exact fun hm => he (hAF.uniq k o' o b hm hb)
 
-/-- Check that pool `t` owns no indexes and its only index is `k0`. -/
+/-- Check that root-owned pool `t` owns no indexes or pools and its only index is `k0`. -/
 def VSch.singleIxLeafB (V : VSch p) (t : Fin V.np) (k0 : Fin V.ni) : Bool :=
+  (V.poolOwn t == .root) &&
+  (List.finRange V.np).all (fun t' =>
+    match V.poolOwn t' with
+    | .root => true
+    | .rows pt => pt != t
+    | .inl pt _ _ => pt != t) &&
   (List.finRange V.ni).all fun k =>
     (V.elem k != t || k == k0) &&
     match V.own k with
@@ -143,12 +148,12 @@ def VSch.singleIxLeafB (V : VSch p) (t : Fin V.np) (k0 : Fin V.ni) : Bool :=
     | .rows t' => t' != t
     | .inl t' _ _ => t' != t
 
-/-- `<Pool>_Delete(row)` for a leaf pool `t` whose only index is `k0`, once `b` is outside `k0`. -/
+/-- `<Pool>_Delete(row)` for a root-owned leaf pool `t` whose only index is `k0`, once `b` is outside `k0`. -/
 theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
     {t : Fin V.np} {k0 : Fin V.ni} (hleaf : V.singleIxLeafB t k0 = true)
     (hflat : V.flatB t = true)
     (hn : Tpool.NextIn (V.pool t) V.structs) (hz : Tpool.ZOk (V.pool t) V.structs p)
-    {b : Nat} (hb : b ∈ s.live t) (hout0 : ∀ o, b ∉ s.ix k0 o)
+    {b : Nat} (hb : b ∈ s.live t (.glob V.g)) (hout0 : ∀ o, b ∉ s.ix k0 o)
     {elem : Ident} {xs : List XrefIx}
     (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem xs))
     (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) (some s!"{elem}_Unxref")))
@@ -157,20 +162,14 @@ theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA
     ∃ m', callAt p (d + 1) m ((V.pool t).fn "Delete") [.ptr (rowP b)] = .ok (m', none) ∧
       V.Abs m' (V.dealloc s t b) := by
   obtain ⟨F, hAF⟩ := hA
-  have hall : ∀ k : Fin V.ni,
-      (V.elem k ≠ t ∨ k = k0) ∧
-      (match V.own k with | .root => True | .rows t' => t' ≠ t | .inl t' _ _ => t' ≠ t) := by
-    intro k
-    have hk := (List.all_eq_true.mp hleaf) k (List.mem_finRange k)
-    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hk
-    refine ⟨hk.1, ?_⟩
-    have hk2 := hk.2
-    revert hk2
-    cases V.own k <;> simp [bne_iff_ne]
+  simp only [VSch.singleIxLeafB, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_finRange,
+    forall_const, Bool.or_eq_true, bne_iff_ne] at hleaf
+  obtain ⟨⟨hroot, hpools⟩, hall⟩ := hleaf
+  have hbAll : b ∈ V.allLive s t := by rw [V.allLive_root s hroot]; exact hb
   have hout : ∀ k o, b ∉ s.ix k o := by
     intro k o hm
     rcases (hall k).1 with hne | rfl
-    · exact hne (V.live_apart hAF.nodup (hAF.live k o b hm) hb)
+    · exact hne (V.live_apart hN.poolOrd hAF.nodup hAF.pempty (hAF.live k o b hm) hbAll)
     · exact hout0 o hm
   have hown0 : ∀ k o, OfRow b o → s.ix k o = [] := by
     intro k o hof
@@ -183,14 +182,32 @@ theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA
     | rows t' =>
       rintro ⟨b', hb', rfl⟩ hne
       simp only [OfRow] at hof; subst hof
-      exact hne (V.live_apart hAF.nodup hb' hb)
+      exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
     | inl t' f n =>
       rintro ⟨b', hb', i, _, rfl⟩ hne
       simp only [OfRow] at hof; subst hof
-      exact hne (V.live_apart hAF.nodup hb' hb)
-  exact pool_delete_callAt hN hZ ⟨F, hAF⟩ hflat hn hz hb hout hown0 hlkU hlkD hxs hvs d
+      exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+  have hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [] := by
+    intro t' o hof
+    have hno : ¬ V.OwnerK s (V.poolOwn t') o := by
+      intro hown
+      have hp := hpools t'
+      unfold VSch.OwnerK at hown; revert hown hp
+      cases V.poolOwn t' with
+      | root => rintro rfl -; simp [OfRow] at hof
+      | rows pt =>
+        rintro ⟨b', hb', rfl⟩ hne
+        simp only [OfRow] at hof; subst hof
+        exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+      | inl pt f n =>
+        rintro ⟨b', hb', i, _, rfl⟩ hne
+        simp only [OfRow] at hof; subst hof
+        exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+    obtain ⟨hF0, hL0⟩ := hAF.pempty t' o hno
+    exact ⟨hL0, (hAF.freeN t' o).symm.trans hF0⟩
+  exact pool_delete_callAt hN hZ ⟨F, hAF⟩ hflat hn hz hb hout hown0 hownP0 hlkU hlkD hxs hvs d hroot
 
-/-- `<Pool>_Delete(row)` for a leaf pool `t` whose only index is `k0`, when `b` is still
+/-- `<Pool>_Delete(row)` for a root-owned leaf pool `t` whose only index is `k0`, when `b` is still
 indexed in `s.ix k0 o` (via a single-entry `VXref` list `[e]`): runs `Unxref` (removing `b`
 from `k0` and clearing its `via` pointer, if any) and returns `b` to pool `t`. -/
 theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
@@ -198,7 +215,7 @@ theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : 
     (hek : e.k = k0) (heb : e.b = true)
     (hleaf : V.singleIxLeafB t k0 = true) (hflat : V.flatB t = true)
     (hn : Tpool.NextIn (V.pool t) V.structs) (hz : Tpool.ZOk (V.pool t) V.structs p)
-    {b D : Nat} (hb : b ∈ s.live t)
+    {b D : Nat} (hb : b ∈ s.live t (.glob V.g))
     (ho : V.Owner s k0 e.o) (hmem : b ∈ s.ix k0 e.o) (hdep : (V.ix k0).kRem ≤ D)
     (hlkU : lookupFun p s!"{elem}_Unxref" = .ok (unxrefDef elem [e.x]))
     (hlkD : lookupFun p ((V.pool t).fn "Delete") = .ok (Tpool.deleteDef (V.pool t) (some s!"{elem}_Unxref")))
@@ -210,19 +227,15 @@ theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : 
     ∃ m', callAt p (D + 2) m ((V.pool t).fn "Delete") [.ptr (rowP b)] = .ok (m', none) ∧
       V.Abs m' (V.dealloc s1 t b) := by
   obtain ⟨F, hAF⟩ := hA
-  have hall : ∀ k : Fin V.ni,
-      (V.elem k ≠ t ∨ k = k0) ∧
-      (match V.own k with | .root => True | .rows t' => t' ≠ t | .inl t' _ _ => t' ≠ t) := by
-    intro k
-    have hk := (List.all_eq_true.mp hleaf) k (List.mem_finRange k)
-    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hk
-    refine ⟨hk.1, ?_⟩
-    have hk2 := hk.2; revert hk2; cases V.own k <;> simp [bne_iff_ne]
+  simp only [VSch.singleIxLeafB, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_finRange,
+    forall_const, Bool.or_eq_true, bne_iff_ne] at hleaf
+  obtain ⟨⟨hroot, hpools⟩, hall⟩ := hleaf
+  have hbAll : b ∈ V.allLive s t := by rw [V.allLive_root s hroot]; exact hb
   have hout_other : ∀ k : Fin V.ni, (∀ e' ∈ [e], e'.k ≠ k) → ∀ o', b ∉ s.ix k o' := by
     intro k hne o' hm
     have hneq : k ≠ k0 := fun eq => hne e (by simp) (hek.trans eq.symm)
     rcases (hall k).1 with hne_t | rfl
-    · exact hne_t (V.live_apart hAF.nodup (hAF.live k o' b hm) hb)
+    · exact hne_t (V.live_apart hN.poolOrd hAF.nodup hAF.pempty (hAF.live k o' b hm) hbAll)
     · exact hneq rfl
   have hown0 : ∀ k o, OfRow b o → s.ix k o = [] := by
     intro k o hof
@@ -234,11 +247,29 @@ theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : 
     | rows t' =>
       rintro ⟨b', hb', rfl⟩ hne
       simp only [OfRow] at hof; subst hof
-      exact hne (V.live_apart hAF.nodup hb' hb)
+      exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
     | inl t' f n =>
       rintro ⟨b', hb', i, _, rfl⟩ hne
       simp only [OfRow] at hof; subst hof
-      exact hne (V.live_apart hAF.nodup hb' hb)
+      exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+  have hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [] := by
+    intro t' o hof
+    have hno : ¬ V.OwnerK s (V.poolOwn t') o := by
+      intro hown
+      have hp := hpools t'
+      unfold VSch.OwnerK at hown; revert hown hp
+      cases V.poolOwn t' with
+      | root => rintro rfl -; simp [OfRow] at hof
+      | rows pt =>
+        rintro ⟨b', hb', rfl⟩ hne
+        simp only [OfRow] at hof; subst hof
+        exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+      | inl pt f n =>
+        rintro ⟨b', hb', i, _, rfl⟩ hne
+        simp only [OfRow] at hof; subst hof
+        exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+    obtain ⟨hF0, hL0⟩ := hAF.pempty t' o hno
+    exact ⟨hL0, (hAF.freeN t' o).symm.trans hF0⟩
   have hres := pool_delete_indexed_callAt hN hZ ⟨F, hAF⟩ (elem := elem) (es := [e]) (D := D)
     hflat hn hz hb hlkU hlkD (by simp)
     (fun e' he' => by simp at he'; subst he'; exact hvia)
@@ -247,7 +278,7 @@ theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : 
       simp at he'; subst he'
       exact ⟨hek ▸ ho, hek ▸ hmem, hpv, hek ▸ hdep⟩)
     (fun e' he' hf => by simp at he'; subst he'; rw [heb] at hf; cases hf)
-    hout_other hown0
+    hout_other hown0 hownP0 hroot
   simpa [VSch.unxrefRem, heb, hek] using hres
 
 /-- Package a trap-free `V.VEx` proof into a `callAt` specification. -/
