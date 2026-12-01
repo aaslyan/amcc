@@ -217,6 +217,37 @@ static void bench_thash(void) {
     for (unsigned long i = 0; i < N; i++) amcc_bench::ind_item_Remove(*it[i]);
 }
 
+/* ---- Chained Thash (random 63-bit keys): FDb.ind_item, by id ---- */
+static void bench_thash_rand(void) {
+    seed_rng(9);
+    fresh_rows(9 * (N + 1) + 1);
+    for (unsigned long i = 0; i < N; i++) {
+        do { it[i]->id = (rnd() & ~(1ull << 63)) | 1ull; } while (!amcc_bench::ind_item_InsertMaybe(*it[i]));
+    }
+    unsigned long ok = 0;
+    TIMED_ROUNDS("thash_rand_Remove", amcc_bench::ind_item_Remove(*row),
+                 "thash_rand_InsertMaybe", ok += amcc_bench::ind_item_InsertMaybe(*row), 0, (void)0);
+    if (ok != ROUNDS * M) bench_fail(113);
+    unsigned long ops = ROUNDS * M;
+    uint64_t *keys = (uint64_t *)malloc(ops * sizeof *keys);
+    uint64_t *mkeys = (uint64_t *)malloc(ops * sizeof *mkeys);
+    for (unsigned long k = 0; k < ops; k++) keys[k] = it[rnd() % N]->id;
+    for (unsigned long k = 0; k < ops; k++) mkeys[k] = rnd() | (1ull << 63);
+    uintptr_t ah = 0, am = 0;
+    double t0 = now_ns();
+    for (unsigned long k = 0; k < ops; k++) ah += (uintptr_t)amcc_bench::ind_item_Find(keys[k]);
+    double t1 = now_ns();
+    for (unsigned long k = 0; k < ops; k++) am += (uintptr_t)amcc_bench::ind_item_Find(mkeys[k]);
+    double t2 = now_ns();
+    if (am != 0) bench_fail(114);
+    sink += ah + am;
+    bench_report("thash_rand_Find_hit", t1 - t0, ops);
+    bench_report("thash_rand_Find_miss", t2 - t1, ops);
+    free(keys);
+    free(mkeys);
+    for (unsigned long i = 0; i < N; i++) amcc_bench::ind_item_Remove(*it[i]);
+}
+
 /* ---- Bheap: FDb.bh_item, by deadline ---- */
 static void bench_bheap(void) {
     seed_rng(5);
@@ -388,6 +419,7 @@ int main(int argc, char **argv) {
     bench_llist();
     bench_tree();
     bench_thash();
+    bench_thash_rand();
     bench_bheap();
     bench_tary();
     bench_xref();

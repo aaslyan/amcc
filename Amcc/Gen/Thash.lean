@@ -22,7 +22,7 @@ flag `$xfname_in`.
 What the subset changes: the zero state is the empty index (no buckets until
 the first insert; `amc`'s `Init` allocates 4 up front); membership is a flag;
 the chain unlink branches on "head or predecessor" instead of a pointer to a
-pointer; and the hash is `hi32(k · 0x9E3779B97F4A7C15)` rather than `amc`'s
+pointer; and the hash is `bswap32(hi32((k ^ (k >> 33)) · 0xBF58476D1CE4E5B9))` rather than `amc`'s
 `u64_Hash` (CRC32C, which the subset cannot express without a table) —
 recorded in `docs/DIVERGENCE.md`.
 -/
@@ -42,12 +42,31 @@ def arrTy : Ty := .arr (.ptr (.strct c.elem)) heapBound
 def bucketsTy : Ty := .ptr (arrTy c)
 def bucketsL (x : Ident) : LocalDef := { name := x, ty := .ptr (arrTy c), init := .null (arrTy c) }
 
-/-- `hi32(k · φ)` -/
-def hashExpr (k : Expr) : Expr :=
-  .cast .u32 (.bin .shr (.bin .mul (.cast .u64 k) (u64l 0x9E3779B97F4A7C15)) (u64l 32))
+/-- Stafford Mix13 multiplier used by `hashDef`. -/
+def hashMul : UInt64 := 0xBF58476D1CE4E5B9
+
+/-- `bswap32(hi32((x ^ (x >> 33)) · hashMul))`:
+putting the top bytes of the 64-bit product in the low bits means
+`& (buckets_n - 1)` takes the most-mixed bytes at every power-of-two table
+size (GCC compiles the byte swap to a single `bswap` instruction). Spreads
+sequential, strided, and random keys alike in pure CSubset. -/
+def hashMixExpr (x : Expr) : Expr :=
+  .bin .mul (.bin .bxor x (.bin .shr x (.lit (.u64 33)))) (.lit (.u64 hashMul))
+
+def hashExpr (h : Expr) : Expr :=
+  .bin .bor
+    (.bin .bor (.bin .shl (.bin .band h (.lit (.u32 0xFF))) (.lit (.u32 24)))
+               (.bin .shl (.bin .band h (.lit (.u32 0xFF00))) (.lit (.u32 8))))
+    (.bin .bor (.bin .band (.bin .shr h (.lit (.u32 8))) (.lit (.u32 0xFF00)))
+               (.bin .shr h (.lit (.u32 24))))
 
 /-- `uint32_t Hash(key)` -/
-def hashDef : FunDef := c.fnR "Hash" [("key", .scalar kt)] (some (.scalar .u32)) [] [ret (hashExpr (rv "key"))]
+def hashDef : FunDef :=
+  c.fnR "Hash" [("key", .scalar kt)] (some (.scalar .u32)) [u64L "_x", u32L "_h"]
+    [ set (lv "_x") (.cast .u64 (rv "key"))
+    , set (lv "_x") (hashMixExpr (rv "_x"))
+    , set (lv "_h") (.cast .u32 (.bin .shr (rv "_x") (.lit (.u64 32))))
+    , ret (hashExpr (rv "_h")) ]
 
 def slot (b i : Ident) : LVal := .idx (.deref b) (.var i)
 

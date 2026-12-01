@@ -11,8 +11,8 @@ What the memory of a `Thash` field holds (`Amcc/Gen/Thash.lean`), and the
 facts about it every operation's proof uses.
 
 * `Th`: a field, its key and the key's type (as `RbtreeC.Tr` for trees).
-* `hashV`: the generated hash, `hi32(k · 0x9E3779B97F4A7C15)`, on a key
-  value; `ev_hashExpr` and `hash_call` say the C computes it.
+* `hashV`: the generated hash, `bswap32(hi32((k ^ (k >> 33)) · 0xBF58476D1CE4E5B9))`, on a key
+  value; `ev_hashMixExpr`, `ev_hashExpr`, and `hash_call` say the C computes it.
 * `Chain m f p xs`: from pointer `p`, the rows `xs` linked through field `f`,
   the last one `NULL`.
 * `Bk`: the bucket block `b` holds `nb` chain heads; chain `i` is linked and
@@ -76,8 +76,14 @@ end Th
 
 /-! ## The hash -/
 
-/-- `hi32(x · φ)` on a 64-bit word. -/
-def mix (x : UInt64) : UInt32 := ((x * 0x9E3779B97F4A7C15) >>> 32).toUInt32
+/-- Byte-swap of a 32-bit word (`Thash.hashExpr`). -/
+def bswap32 (h : UInt32) : UInt32 :=
+  (((h &&& (0xFF : UInt32)) <<< (24 : UInt32)) ||| ((h &&& (0xFF00 : UInt32)) <<< (8 : UInt32))) |||
+  (((h >>> (8 : UInt32)) &&& (0xFF00 : UInt32)) ||| (h >>> (24 : UInt32)))
+
+/-- `bswap32(hi32((x ^ (x >> 33)) · Thash.hashMul))` on a 64-bit word. -/
+def mix (x : UInt64) : UInt32 :=
+  bswap32 ((((x ^^^ (x >>> 33)) * Thash.hashMul) >>> 32).toUInt32)
 
 /-- The generated hash of a key value. -/
 def hashV : Value → UInt32
@@ -86,23 +92,63 @@ def hashV : Value → UInt32
   | .u64 a => mix a
   | _ => 0
 
-theorem ev_hashExpr {σ : CSubset.Store} {e : Expr} {kt : ScalarTy} {v : Value}
-    (he : evalExpr σ e = .ok v) (hk : (decKey kt (some v)).isSome) :
-    evalExpr σ (Thash.hashExpr e) = .ok (.u32 (hashV v)) := by
-  cases kt <;> cases v <;> simp [decKey] at hk <;>
-    simp [Thash.hashExpr, evalExpr, he, evalCast, evalBin, evalShr, u64l, hashV, mix, bind, Except.bind]
+theorem ev_hashMixExpr {σ : CSubset.Store} {e : Expr} {x : UInt64}
+    (he : evalExpr σ e = .ok (.u64 x)) :
+    evalExpr σ (Thash.hashMixExpr e) = .ok (.u64 ((x ^^^ (x >>> 33)) * Thash.hashMul)) := by
+  simp [Thash.hashMixExpr, evalExpr, he, evalBin, evalShr, bind, Except.bind]
+
+theorem ev_hashExpr {σ : CSubset.Store} {e : Expr} {h : UInt32}
+    (he : evalExpr σ e = .ok (.u32 h)) :
+    evalExpr σ (Thash.hashExpr e) = .ok (.u32 (bswap32 h)) := by
+  simp [Thash.hashExpr, evalExpr, he, evalBin, evalShl, evalShr, bswap32, bind, Except.bind]
 
 theorem decKey_inj {kt : ScalarTy} {v w : Value} {k : Nat} (hv : decKey kt (some v) = some k)
     (hw : decKey kt (some w) = some k) : v = w := by
   cases kt <;> cases v <;> cases w <;> simp [decKey] at hv hw <;> subst hv <;>
     simp_all [UInt8.toNat_inj, UInt32.toNat_inj, UInt64.toNat_inj]
 
+/-- Key value widened to `UInt64`, matching `(uint64_t)key`. -/
+def keyU64 : Value → UInt64
+  | .u8 a => a.toUInt64
+  | .u32 a => a.toUInt64
+  | .u64 a => a
+  | _ => 0
+
 /-- `Hash(key)` returns the hash, writing nothing. -/
 theorem hash_call {p : Program} {c : FieldCtx} {kt : ScalarTy}
     (hlk : lookupFun p (c.fn "Hash") = .ok (Thash.hashDef c kt)) {v : Value}
     (hk : (decKey kt (some v)).isSome) (m : Mem) (d : Nat) :
-    callAt p d m (c.fn "Hash") [v] = .ok (m, some (.u32 (hashV v))) :=
-  callAt_ret_read hlk rfl rfl (ev_hashExpr (ev_var rfl) hk) d
+    callAt p d m (c.fn "Hash") [v] = .ok (m, some (.u32 (hashV v))) := by
+  have hcast : evalCast .u64 v = .ok (.u64 (keyU64 v)) := by
+    cases kt <;> cases v <;> simp [decKey] at hk <;> rfl
+  have hmix : mix (keyU64 v) = hashV v := by
+    cases kt <;> cases v <;> simp [decKey] at hk <;> rfl
+  let x0 : UInt64 := keyU64 v
+  let x1 : UInt64 := (x0 ^^^ (x0 >>> 33)) * Thash.hashMul
+  let h1 : UInt32 := (x1 >>> 32).toUInt32
+  let loc0 : Env := [("key", v), ("_x", .u64 0), ("_h", .u32 0)]
+  have hfr : buildFrame m (Thash.hashDef c kt) [v] = .ok loc0 := rfl
+  refine callAt_val hlk hfr rfl ?_
+  refine s_var (w := .u64 x0) rfl (by
+      have he : evalExpr (m.toStore loc0) (rv "key") = .ok v := ev_var (m := m) (loc := loc0) rfl
+      simp only [evalExpr, he, bind, Except.bind, hcast, x0]) ?_
+  generalize hl1 : loc0.set "_x" (.u64 x0) = loc1
+  have h1x : loc1.get? "_x" = some (.u64 x0) := by rw [← hl1]; rfl
+  refine s_var (w := .u64 x1) (by rw [h1x]; rfl) (ev_hashMixExpr (ev_var h1x)) ?_
+  generalize hl2 : loc1.set "_x" (.u64 x1) = loc2
+  have h2x : loc2.get? "_x" = some (.u64 x1) := by rw [← hl2, Env.get?_set_self, h1x]; rfl
+  have h2h : (loc2.get? "_h").isSome := by rw [← hl2, Env.get?_set_ne _ (by decide), ← hl1]; rfl
+  refine s_var (w := .u32 h1) h2h (by
+      have he : evalExpr (m.toStore loc2) (rv "_x") = .ok (.u64 x1) := ev_var h2x
+      have hlt : (32 : UInt64) < 64 := by decide
+      simp only [evalExpr, he, evalBin, evalShr, evalCast, hlt, ↓reduceIte, bind, Except.bind, h1]) ?_
+  generalize hl3 : loc2.set "_h" (.u32 h1) = loc3
+  have h3h : loc3.get? "_h" = some (.u32 h1) := by
+    rw [← hl3, Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h2h; rw [hw]; rfl
+  exact ex_ret (x_ret_some (by
+      have he : evalExpr (m.toStore loc3) (rv "_h") = .ok (.u32 h1) := ev_var h3h
+      rw [ev_hashExpr he]
+      simp only [h1, x1, x0, ← hmix, mix])) ⟨rfl, rfl⟩
 
 /-- The bucket of a hash: `h & (nb - 1)` is `h mod nb` for `nb` a power of two. -/
 theorem band_mask (h : UInt32) {j : Nat} (hj : j ≤ 30) :

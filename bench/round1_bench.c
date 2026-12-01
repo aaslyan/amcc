@@ -250,6 +250,68 @@ static void ohash(void) {
   for (unsigned long i = 0; i < N; i++) Root_ind_oitem_Remove(it[i]);
 }
 
+/* ---- Chained Thash (random 63-bit keys): Root.ind_item, by id ---- */
+static void thash_rand(void) {
+  seed_rng(9);
+  fresh_rows(9 * (N + 1) + 1);
+  for (unsigned long i = 0; i < N; i++) {
+    do { it[i]->id = (rnd() & ~(1ull << 63)) | 1ull; } while (!Root_ind_item_InsertMaybe(it[i]));
+  }
+  unsigned long ok = 0;
+  TIMED_ROUNDS("thash_rand_Remove", Root_ind_item_Remove(row),
+               "thash_rand_InsertMaybe", ok += Root_ind_item_InsertMaybe(row), 0, (void)0);
+  if (ok != ROUNDS * M) me_trap(113);
+  unsigned long ops = ROUNDS * M;
+  uint64_t *keys = malloc(ops * sizeof *keys);
+  uint64_t *mkeys = malloc(ops * sizeof *mkeys);
+  for (unsigned long k = 0; k < ops; k++) keys[k] = it[rnd() % N]->id;
+  for (unsigned long k = 0; k < ops; k++) mkeys[k] = rnd() | (1ull << 63);
+  uintptr_t ah = 0, am = 0;
+  double t0 = now_ns();
+  for (unsigned long k = 0; k < ops; k++) ah += (uintptr_t)Root_ind_item_Find(keys[k]);
+  double t1 = now_ns();
+  for (unsigned long k = 0; k < ops; k++) am += (uintptr_t)Root_ind_item_Find(mkeys[k]);
+  double t2 = now_ns();
+  if (am != 0) me_trap(114);
+  sink += ah + am;
+  report("thash_rand_Find_hit", t1 - t0, ops);
+  report("thash_rand_Find_miss", t2 - t1, ops);
+  free(keys);
+  free(mkeys);
+  for (unsigned long i = 0; i < N; i++) Root_ind_item_Remove(it[i]);
+}
+
+/* ---- Open-addressed Thash (random 63-bit keys): exact same seed & keys as thash_rand ---- */
+static void ohash_rand(void) {
+  seed_rng(9);
+  fresh_rows(9 * (N + 1) + 1);
+  for (unsigned long i = 0; i < N; i++) {
+    do { it[i]->id = (rnd() & ~(1ull << 63)) | 1ull; } while (!Root_ind_oitem_InsertMaybe(it[i]));
+  }
+  unsigned long ok = 0;
+  TIMED_ROUNDS("ohash_rand_Remove", Root_ind_oitem_Remove(row),
+               "ohash_rand_InsertMaybe", ok += Root_ind_oitem_InsertMaybe(row), 0, (void)0);
+  if (ok != ROUNDS * M) me_trap(115);
+  unsigned long ops = ROUNDS * M;
+  uint64_t *keys = malloc(ops * sizeof *keys);
+  uint64_t *mkeys = malloc(ops * sizeof *mkeys);
+  for (unsigned long k = 0; k < ops; k++) keys[k] = it[rnd() % N]->id;
+  for (unsigned long k = 0; k < ops; k++) mkeys[k] = rnd() | (1ull << 63);
+  uintptr_t ah = 0, am = 0;
+  double t0 = now_ns();
+  for (unsigned long k = 0; k < ops; k++) ah += (uintptr_t)Root_ind_oitem_Find(keys[k]);
+  double t1 = now_ns();
+  for (unsigned long k = 0; k < ops; k++) am += (uintptr_t)Root_ind_oitem_Find(mkeys[k]);
+  double t2 = now_ns();
+  if (am != 0) me_trap(116);
+  sink += ah + am;
+  report("ohash_rand_Find_hit", t1 - t0, ops);
+  report("ohash_rand_Find_miss", t2 - t1, ops);
+  free(keys);
+  free(mkeys);
+  for (unsigned long i = 0; i < N; i++) Root_ind_oitem_Remove(it[i]);
+}
+
 /* ---- Bheap: Root.bh_item, by deadline ---- */
 static void bheap(void) {
   seed_rng(5);
@@ -439,6 +501,8 @@ int main(int argc, char **argv) {
   tree();
   thash();
   ohash();
+  thash_rand();
+  ohash_rand();
   bheap();
   tary();
   xref();
