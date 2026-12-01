@@ -13,4 +13,4 @@ root = "Main"
 # oracle of Stmt.alloc (Amcc/Alloc.lean). Only Valloc.Contract is imported.
 [[require]]
 name = "valloc"
-path = "../verified-alloc"
+path = "deps/verified-alloc"

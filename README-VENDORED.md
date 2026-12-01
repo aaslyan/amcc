@@ -9,10 +9,11 @@ without its `.git` and `.lake`. `spec/lakefile.toml` requires it with
 
 This repository is now AMCC's working copy, not a vendored snapshot inside the
 exchange: the exchange will take amc's generated code from it (`docs/PLAN.md`,
-round 1). Building and running the acceptance gate (`lake build` and
-`./scripts/schema-proofs.sh`) require a sibling `../verified-alloc` checkout
-(tag `v0.1.0`, matching `lakefile.toml`'s `path = "../verified-alloc"`) beside
-the clone. See `README.md` for build commands and `Amcc/Generated/` notes.
+round 1). The build is self-contained: `valloc` (`verified-alloc` tag `v0.1.0`,
+commit `e7b29d6`) is vendored in `deps/verified-alloc/` (recorded in
+`deps/verified-alloc.txt` and checked by `./scripts/check-vendored.sh` and
+`./scripts/schema-proofs.sh`), so no sibling checkout is needed. See
+`README.md` for build commands and `Amcc/Generated/` notes.
 The list below records what differs from upstream.
 
 ## Local changes
@@ -142,10 +143,12 @@ proofs (`spec/Store/C/*`) and the printed `store_gen.c` are unchanged.
 
 7. **Allocation: `Stmt.alloc`, `Stmt.free` and the allocator oracle**
    (`Amcc/CSubset/*`, `Amcc/Alloc.lean`): a granted block is fresh by the
-   store's counter, a refusal is `NULL`; the oracle on `~/verified-alloc`'s
-   laws is `Amcc.Alloc.ofValloc`, its routing `routeBySize`. The runtime
+   store's counter, a refusal is `NULL`; the oracle on `verified-alloc`'s
+   laws (vendored in `deps/verified-alloc/`, tag `v0.1.0`) is
+   `Amcc.Alloc.ofValloc`, its routing `routeBySize`. The runtime
    (`runtime/amcc_alloc.h`) runs on the verified allocator's `alloc.h`
-   (`runtime/valloc.h`, tag `v0.1.0`); the client supplies the region source.
+   (`runtime/valloc.h`, matching `deps/verified-alloc/alloc.h`); the client
+   supplies the region source.
 8. **The program logic, field-level footprints and the frame rule**
    (`Amcc/Logic/`, `Amcc/Lens.lean`), and the container proofs of the earlier
    exchange round (`Amcc/Containers/`), starting material for round 1's

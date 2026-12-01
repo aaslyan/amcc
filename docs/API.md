@@ -47,7 +47,7 @@ Hypotheses: none.
 
 A program that allocates prints `#include "amcc_alloc.h"`; the client
 supplies only the region source: `runtime/amcc_alloc.h` runs on the verified
-allocator (`runtime/valloc.h`, `~/verified-alloc`'s `alloc.h` at `v0.1.0`), a
+allocator (`runtime/valloc.h`, matching `deps/verified-alloc/alloc.h`, `verified-alloc` at `v0.1.0`), a
 row from the pool for its size and an array from the heap, as
 `Amcc.Alloc.routeBySize` states; `runtime/amcc_region.c` is a region source on
 `malloc`. A pointer to

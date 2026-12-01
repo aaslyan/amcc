@@ -31,7 +31,7 @@ is the test schema.
   `Tpool`, `Schema` for the dispatch and `xref`). The C is the printed term;
   `amcc --parse-back` checks the files against it.
 - The generated C allocates through the verified allocator
-  (`runtime/amcc_alloc.h` on `~/verified-alloc`'s `alloc.h`, tag `v0.1.0`,
+  (`runtime/amcc_alloc.h` on `deps/verified-alloc/alloc.h`, `verified-alloc` tag `v0.1.0`,
   routed as `Amcc.Alloc.routeBySize` states); the client supplies the region
   source (`runtime/amcc_region.c`).
 - Tests: `scripts/smoke.sh` (compile, header alone, parse back, the Lean file

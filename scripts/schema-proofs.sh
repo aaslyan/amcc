@@ -22,6 +22,7 @@ only=()
 if [ "${1:-}" = --random ]; then shift; seeds=("$@")
 elif [ "${1:-}" != "" ]; then only=("$@"); fi
 
+./scripts/check-vendored.sh
 lake build >/dev/null
 tmp="$(mktemp -d)"
 placed=()

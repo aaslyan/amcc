@@ -6,7 +6,7 @@
    "name": "valloc",
    "manifestFile": "lake-manifest.json",
    "inherited": false,
-   "dir": "../verified-alloc",
+   "dir": "deps/verified-alloc",
    "configFile": "lakefile.toml"}],
  "name": "Amcc",
  "lakeDir": ".lake"}

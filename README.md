@@ -13,10 +13,9 @@ See `docs/GOALS.md`, `docs/DIVERGENCE.md`, `docs/API.md`, and
 ## Prerequisites
 
 - Lean 4 toolchain pinned in `lean-toolchain` (`leanprover/lean4:v4.26.0`).
-- **Sibling `../verified-alloc` checkout**: `lakefile.toml` requires
-  `valloc` at `path = "../verified-alloc"` (tag `v0.1.0`). Both `lake build`
-  and the acceptance gate `./scripts/schema-proofs.sh` require
-  `../verified-alloc` to sit beside the `amcc` clone.
+- No sibling checkouts are required: `valloc` (`verified-alloc` tag `v0.1.0`,
+  commit `e7b29d6`) is vendored unchanged in `deps/verified-alloc/` (recorded
+  in `deps/verified-alloc.txt` and verified by `./scripts/check-vendored.sh`).
 
 ## Build and Verification Gates
 
@@ -24,8 +23,10 @@ See `docs/GOALS.md`, `docs/DIVERGENCE.md`, `docs/API.md`, and
 # Build the Lean library, proofs, and `amcc` executable
 lake build
 
+# Verify the vendored verified-alloc copy and runtime/valloc.h
+./scripts/check-vendored.sh
+
 # Run the acceptance gate across all schemas in scripts/ssim/
-# (requires ../verified-alloc beside this clone)
 ./scripts/schema-proofs.sh
 
 # Check specific external schemas

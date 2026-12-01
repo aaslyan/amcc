@@ -1,0 +1,27 @@
+name = "valloc"
+version = "0.1.0"
+defaultTargets = ["Valloc"]
+
+[[lean_lib]]
+name = "Valloc"
+roots = ["Valloc"]
+globs = ["Valloc", "Valloc.+"]
+moreLeanArgs = ["--tstack=262144"]
+
+[leanOptions]
+linter.unusedSimpArgs = false
+
+[[lean_exe]]
+name = "vallocmodel"
+srcDir = "tools"
+root = "DiffModel"
+
+[[lean_exe]]
+name = "genc"
+srcDir = "tools"
+root = "GenC"
+
+[[lean_exe]]
+name = "vallocsem"
+srcDir = "tools"
+root = "DiffSem"

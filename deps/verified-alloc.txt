@@ -1,0 +1,8 @@
+# Vendored copy of verified-alloc (Lake package `valloc`).
+# Do not edit files under deps/verified-alloc/ or runtime/valloc.h here.
+# Verified by scripts/check-vendored.sh (also run by scripts/schema-proofs.sh).
+upstream: ~/verified-alloc
+tag: v0.1.0
+commit: e7b29d6f2dc5f4200628afeedc0a68654c67782c
+tree: 4246d46cf9769672d4e4de4e8337e8cebd69d0ce
+runtime_valloc_h: alloc.h
