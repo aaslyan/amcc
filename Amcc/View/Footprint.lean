@@ -132,7 +132,7 @@ inductive Slot {p : Program} (V : VSch p) where
 inductive SlotVal where
   | pool   (live free : List Nat)
   | val    (v : Value)
-  | ix     (rows : List Nat) (cap : Nat)
+  | ix     (rows : List Nat) (cap : Nat) (blk : Option Nat)
   | ary    (rows : List Tary.Row) (blk : Option Nat) (max : Nat)
   | alloc  (ah : List CSubset.AllocEv) (next : Nat)
   | oracle (al : CSubset.Alloc)
@@ -141,7 +141,7 @@ inductive SlotVal where
 def read {p : Program} (V : VSch p) : Slot V → GState V → SlotVal
   | .pool t o, st => .pool (st.db.live t o) (st.db.free t o)
   | .val o f,  st => .val (st.db.val o f)
-  | .ix k o,   st => .ix (st.db.ix k o) (st.db.cap k o)
+  | .ix k o,   st => .ix (st.db.ix k o) (st.db.cap k o) (st.db.iblk k o)
   | .ary c o,  st => .ary (st.db.ary c o) (st.db.ablk c o) (st.db.amax c o)
   | .alloc,    st => .alloc st.ah st.next
   | .oracle,   st => .oracle st.al
@@ -165,9 +165,9 @@ theorem sameOutside_empty {st st' : GState V}
     cases st' with
     | mk db' al' ah' next' =>
       cases db with
-      | mk live free val ix cap ary ablk amax =>
+      | mk live free val ix cap iblk ary ablk amax =>
         cases db' with
-        | mk live' free' val' ix' cap' ary' ablk' amax' =>
+        | mk live' free' val' ix' cap' iblk' ary' ablk' amax' =>
           have hpool : ∀ t o, live' t o = live t o ∧ free' t o = free t o := fun t o => by
             have := h (.pool t o) id
             simp only [read, SlotVal.pool.injEq] at this
@@ -176,7 +176,7 @@ theorem sameOutside_empty {st st' : GState V}
             have := h (.val o f) id
             simp only [read, SlotVal.val.injEq] at this
             exact this
-          have hix : ∀ k o, ix' k o = ix k o ∧ cap' k o = cap k o := fun k o => by
+          have hix : ∀ k o, ix' k o = ix k o ∧ cap' k o = cap k o ∧ iblk' k o = iblk k o := fun k o => by
             have := h (.ix k o) id
             simp only [read, SlotVal.ix.injEq] at this
             exact this
@@ -196,11 +196,12 @@ theorem sameOutside_empty {st st' : GState V}
           have hfree : free' = free := funext fun t => funext fun o => (hpool t o).2
           have hvalF : val' = val := funext fun o => funext fun f => hval o f
           have hixF  : ix' = ix := funext fun k => funext fun o => (hix k o).1
-          have hcapF : cap' = cap := funext fun k => funext fun o => (hix k o).2
+          have hcapF : cap' = cap := funext fun k => funext fun o => (hix k o).2.1
+          have hiblF : iblk' = iblk := funext fun k => funext fun o => (hix k o).2.2
           have haryF : ary' = ary := funext fun c => funext fun o => (hary c o).1
           have hablF : ablk' = ablk := funext fun c => funext fun o => (hary c o).2.1
           have hamaF : amax' = amax := funext fun c => funext fun o => (hary c o).2.2
-          subst hlive hfree hvalF hixF hcapF haryF hablF hamaF horacle
+          subst hlive hfree hvalF hixF hcapF hiblF haryF hablF hamaF horacle
           obtain ⟨rfl, rfl⟩ := halloc
           rfl
 
@@ -253,7 +254,12 @@ theorem SameOutside.ix {fp : Slot V → Prop} {st st' : GState V}
 theorem SameOutside.cap {fp : Slot V → Prop} {st st' : GState V}
     (h : SameOutside V fp st st') {k : Fin V.ni} {o : Obj} (hn : ¬ fp (.ix k o)) :
     st'.db.cap k o = st.db.cap k o := by
-  have := h (.ix k o) hn; simp only [read, SlotVal.ix.injEq] at this; exact this.2
+  have := h (.ix k o) hn; simp only [read, SlotVal.ix.injEq] at this; exact this.2.1
+
+theorem SameOutside.iblk {fp : Slot V → Prop} {st st' : GState V}
+    (h : SameOutside V fp st st') {k : Fin V.ni} {o : Obj} (hn : ¬ fp (.ix k o)) :
+    st'.db.iblk k o = st.db.iblk k o := by
+  have := h (.ix k o) hn; simp only [read, SlotVal.ix.injEq] at this; exact this.2.2
 
 theorem SameOutside.ary {fp : Slot V → Prop} {st st' : GState V}
     (h : SameOutside V fp st st') {c : FieldCtx} {o : Obj} (hn : ¬ fp (.ary c o)) :
@@ -1476,6 +1482,22 @@ theorem dbInv_setIx_remove {db : View.State V.np V.ni} (h : DbInv V db)
   · obtain ⟨rfl, rfl⟩ := heq
     simp only [State.setIx, State.setIxC, and_self, if_true, h.ixEmpty k' o' hno, List.erase_nil]
   · simp only [State.setIx, State.setIxC, heq, if_false]; exact h.ixEmpty k' o' hno
+
+/-- `DbInv` preservation for `State.setIxCB` when keeping the index's row list unchanged (updating only `cap` and `iblk`). -/
+theorem dbInv_setIxCB_cap {db : View.State V.np V.ni} (h : DbInv V db)
+    (k : Fin V.ni) (o : Obj) (c : Nat) (b : Option Nat) :
+    DbInv V (db.setIxCB k o (db.ix k o) c b) := by
+  have hix : (db.setIxCB k o (db.ix k o) c b).ix = db.ix := by
+    funext k' o'
+    simp only [State.setIxCB]
+    split
+    · next heq => obtain ⟨rfl, rfl⟩ := heq; rfl
+    · rfl
+  refine ⟨h.poolOrd, h.nodup, h.poolEmpty,
+    fun k' o' r hr => by rw [hix] at hr; exact h.ixLive k' o' r hr,
+    fun k' o1 o2 r h1 h2 => by rw [hix] at h1 h2; exact h.ixUniq k' o1 o2 r h1 h2,
+    fun k' o' hno => by rw [hix]; exact h.ixEmpty k' o' hno,
+    h.aryEmpty, h.aryNoBlk, h.aryPos, h.aryLe⟩
 
 /-- `DbInv` preservation for `poolReserveDb`: prepending fresh, nodup row ids disjoint from
 all existing free/live rows preserves `DbInv`. -/

@@ -995,14 +995,14 @@ private theorem allocAt_sameOutside_core (t : Fin V.np) (oa : OwnArg) (po : Obj)
       | blk b' =>
         have hne : b' ≠ b := hno
         simp [hne]
-      | glob _ | ro _ => rfl
+      | glob _ | ro _ => simp
     | sub r f fs =>
       cases r with
       | blk b' =>
         have hne : b' ≠ b := hno
         simp [hne]
-      | glob _ | ro _ => rfl
-    | glob _ | elem _ _ => rfl
+      | glob _ | ro _ => simp
+    | glob _ | elem _ _ => simp
   | ary c o =>
     have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, o, rfl, h⟩))))
     simp only [read, VSch.allocAt, SlotVal.ary.injEq]

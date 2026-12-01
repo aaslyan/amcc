@@ -100,6 +100,8 @@ structure State (np ni : Nat) where
   ix : Fin ni → Obj → List Nat
   /-- Each index instance's room: how many rows it holds without growing. -/
   cap : Fin ni → Obj → Nat
+  /-- Each index instance's backing array block (`none` when unallocated or non-growing). -/
+  iblk : Fin ni → Obj → Option Nat := fun _ _ => none
   /-- Each array instance's rows, its block, and how many rows its block holds. -/
   ary : FieldCtx → Obj → List Tary.Row := fun _ _ => []
   ablk : FieldCtx → Obj → Option Nat := fun _ _ => none
@@ -326,6 +328,7 @@ structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → Obj → List Na
   uniq : ∀ k o o' b, b ∈ s.ix k o → b ∈ s.ix k o' → o = o'
   ready : ∀ k b, b ∈ V.allLive s (V.elem k) → (∀ o, b ∉ s.ix k o) → (V.ix k).RReady (V.key s k) m (rowP b)
   room : ∀ k o, V.Owner s k o → (V.ix k).room m o.path = s.cap k o
+  iblk : ∀ k o, V.Owner s k o → (V.ix k).blk m o.path = s.iblk k o
   /-- Every array instance holds its rows in its block; different instances have different blocks. -/
   ary : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK s w o →
     Tary.RepB c V.structs m o.path (s.ablk c o) (s.amax c o) (s.ary c o)

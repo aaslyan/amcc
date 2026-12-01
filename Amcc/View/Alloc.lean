@@ -110,6 +110,11 @@ def allocAt (s : State V.np V.ni) (t : Fin V.np) (po : Obj) (b : Nat) : State V.
     | .inl (.blk b') _ _ => if b' = b then (V.ix k).roomZ else s.cap k o
     | .sub (.blk b') _ _ => if b' = b then (V.ix k).roomZ else s.cap k o
     | _ => s.cap k o
+  iblk k o := match o with
+    | .row b' => if b' = b then none else s.iblk k o
+    | .inl (.blk b') _ _ => if b' = b then none else s.iblk k o
+    | .sub (.blk b') _ _ => if b' = b then none else s.iblk k o
+    | _ => s.iblk k o
   ary c o := match o with
     | .row b' => if b' = b then [] else s.ary c o
     | .inl (.blk b') _ _ => if b' = b then [] else s.ary c o
@@ -528,6 +533,26 @@ theorem cap_alloc_new {t : Fin V.np} {po : Obj} {b : Nat} {o : Obj} (h : OfRow b
   | .inl (.blk b') a i, h => simp only [OfRow] at h; subst h; simp [VSch.allocAt]
   | .sub (.blk b') f1 fs1, h => simp only [OfRow] at h; subst h; simp [VSch.allocAt]
 
+theorem iblk_alloc_other {t : Fin V.np} {po : Obj} {b : Nat} {o : Obj} (h : ¬ OfRow b o) (k : Fin V.ni) :
+    (V.allocAt s t po b).iblk k o = s.iblk k o := by
+  match o, h with
+  | .row b', h => simp only [VSch.allocAt, OfRow] at h ⊢; simp [h]
+  | .inl (.blk b') a i, h => simp only [VSch.allocAt, OfRow] at h ⊢; simp [h]
+  | .sub (.blk b') f1 fs1, h => simp only [VSch.allocAt, OfRow] at h ⊢; simp [h]
+  | .inl (.glob _) _ _, _ => rfl
+  | .inl (.ro _) _ _, _ => rfl
+  | .sub (.glob _) _ _, _ => rfl
+  | .sub (.ro _) _ _, _ => rfl
+  | .glob _, _ => rfl
+  | .elem _ _, _ => rfl
+
+theorem iblk_alloc_new {t : Fin V.np} {po : Obj} {b : Nat} {o : Obj} (h : OfRow b o) (k : Fin V.ni) :
+    (V.allocAt s t po b).iblk k o = none := by
+  match o, h with
+  | .row b', h => simp only [OfRow] at h; subst h; simp [VSch.allocAt]
+  | .inl (.blk b') a i, h => simp only [OfRow] at h; subst h; simp [VSch.allocAt]
+  | .sub (.blk b') f1 fs1, h => simp only [OfRow] at h; subst h; simp [VSch.allocAt]
+
 theorem ary_alloc_other {t : Fin V.np} {po : Obj} {b : Nat} {o : Obj} (h : ¬ OfRow b o) (c : FieldCtx) :
     (V.allocAt s t po b).ary c o = s.ary c o ∧ (V.allocAt s t po b).ablk c o = s.ablk c o ∧
       (V.allocAt s t po b).amax c o = s.amax c o := by
@@ -757,6 +782,7 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
       uniq := hA.uniq
       ready := fun k b' hb' hno => ?_
       room := fun k o ho => ?_
+      iblk := fun k o ho => ?_
       ary := fun c w hcw o ho => ?_
       apos := fun c w hcw o bb ho hb => ?_
       aapart := fun c w c' w' o o' bb hcw hcw' ho ho' hne hb1 hb2 => ?_
@@ -925,6 +951,17 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
           (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
       exact hA.room k o ho0
     · rw [cap_alloc_new hob]; exact (V.ix k).roomZero m' o.path (new_zero k o ho hob)
+  · -- the backing blocks
+    rcases owner_alloc k o ho with ho0 | hob
+    · obtain ⟨n1, n2⟩ := own_not k o ho0
+      rw [iblk_alloc_other n1, (V.ix k).blk_reads m m' o.path (fun f hf => awayF o f n1 n2
+        (noClash_pool o f (V.owner_objOk hN ho0)
+          (V.notNest_of_name (hN.inlI k f (Or.inl hf)) (hN.subI k f (Or.inl hf)))
+          (fun _ ef => hN.free k t (ef ▸ hf)))
+        ((V.spec s k).repReadable (hA.rep k o ho0) _
+          (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
+      exact hA.iblk k o ho0
+    · rw [iblk_alloc_new hob]; exact (V.ix k).blkZero m' o.path (new_zero k o ho hob)
   · -- the arrays
     rcases ownerK_alloc w o ho with ho0 | hob
     · obtain ⟨e1, e2, e3⟩ := ary_alloc_other (ownerK_not_ofRow hbl ho0) c (s := s) (t := t) (po := po)
@@ -1101,6 +1138,9 @@ theorem abs_nowrite (hA : V.AbsF m s F) {m' : Mem} (hw : PWrites (fun _ => False
       room := fun k o ho => by
         rw [(V.ix k).room_reads m m' o.path (fun f hf => ownR k o ho f (by rw [(V.ix k).on_eq]; exact hf))]
         exact hA.room k o ho
+      iblk := fun k o ho => by
+        rw [(V.ix k).blk_reads m m' o.path (fun f hf => ownR k o ho f (by rw [(V.ix k).on_eq]; exact hf))]
+        exact hA.iblk k o ho
       ary := fun c w hcw o ho => ary_keep (hA.ary c w hcw o ho) hw (fun _ h => h.elim)
       apos := hA.apos
       aapart := hA.aapart

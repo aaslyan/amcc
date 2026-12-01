@@ -113,9 +113,9 @@ theorem ix_insert_exact (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o :
     · exact (V.owner_sep hN hA ho ha).symm
     · exact sep_rowP a c
   have hown := V.ownerAt hN ho
-  obtain ⟨m1, r1, hc1, hr1⟩ : ∃ m' r, callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
+  obtain ⟨m1, r1, hc1, hr1, hb1⟩ : ∃ m' r, callAt p (d + (V.ix k).kIns) m ((V.ixc k).fn (V.spec s k).insOp)
       (argsV (V.ixc k) o.path ++ [.ptr (rowP b)]) = .ok (m', r) ∧
-      (V.ix k).room m' o.path = (V.ix k).room m o.path := by
+      (V.ix k).room m' o.path = (V.ix k).room m o.path ∧ (V.ix k).blk m' o.path = (V.ix k).blk m o.path := by
     rcases hroom with h | hng | ⟨c, hc, h⟩
     · exact (V.ix k).insRoom (V.key s k) m o.path _ (rowP b) d hA.fresh hown hRep hrdy hok
         (by rw [hA.room k o ho]; simpa using h)
@@ -137,7 +137,7 @@ theorem ix_insert_exact (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o :
       (fun r hr => ((hmem r).mp hr).elim (fun e => e ▸ hb) (hv r))
       (fun r hr o' hne hr' => ((hmem r).mp hr).elim (fun e => hout o' (e ▸ hr'))
         (fun h => hne (hA.uniq k o' o r hr' h)))
-      (fun r hr hn => absurd ((hmem r).mpr hr) hn) (hr1.trans (hA.room k o ho))
+      (fun r hr hn => absurd ((hmem r).mpr hr) hn) (hr1.trans (hA.room k o ho)) (hb1.trans (hA.iblk k o ho))
     · rcases hr with rfl | hr
       · exact (V.spec s k).readyReadable (((V.ix k).ready_tv _ _ o.path [] _).mpr hrdy) _
           ⟨rowP r, f, rfl, by rw [(V.ix k).rn_eq]; exact hf, rfl⟩
@@ -183,7 +183,7 @@ theorem ix_remove (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
   rw [← (V.ix k).kRem_eq (V.key s k)]
   obtain ⟨m', hc, hrep', hrdy', -, hpw, haux⟩ := (V.spec s k).remove d hown hRep
     (((V.ix k).mem_tv _ _ _).mpr (mem_map_rowP.mpr hb))
-  have hr1 := (V.ix k).remRoom (V.key s k) m m' o.path _ (rowP b) d hown hRep (mem_map_rowP.mpr hb)
+  have ⟨hr1, hb1⟩ := (V.ix k).remRoom (V.key s k) m m' o.path _ (rowP b) d hown hRep (mem_map_rowP.mpr hb)
     (by rw [← (V.ix k).kRem_eq (V.key s k)]; exact hc)
   refine ⟨m', hc, ?_⟩
   have hf' := (callAt_fresh hc).2 hA.fresh
@@ -194,7 +194,7 @@ theorem ix_remove (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
     (hpw.mono (fun w hw => ?_)) hf' ?_ (fun w hw => ?_)
     (fun r hr => hA.live k o r (List.mem_of_mem_erase hr))
     (fun r hr o' hne hr' => hne (hA.uniq k o' o r hr' (List.mem_of_mem_erase hr)))
-    (fun r hr hn => ?_) (hr1.trans (hA.room k o ho))
+    (fun r hr hn => ?_) (hr1.trans (hA.room k o ho)) (hb1.trans (hA.iblk k o ho))
   · rcases hw with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | hx
     · exact Or.inl ⟨_, f, rfl, by rw [← (V.ix k).on_eq (V.key s k)]; exact hf, rfl⟩
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp (((V.ix k).rows_tv _ _ _).mp hx)
@@ -217,19 +217,19 @@ theorem ix_absReserve (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : O
     (hvn : (s.ix k o).length ≤ n.toNat) (d : Nat) :
     (∃ kt r, callAt p d m ((V.ixc k).fn "AbsReserve") (argsV (V.ixc k) o.path ++ [.u32 n]) = .error (.trap kt) ∧
       m.al.grant m.ah r = false) ∨
-    ∃ m' c', callAt p d m ((V.ixc k).fn "AbsReserve") (argsV (V.ixc k) o.path ++ [.u32 n]) = .ok (m', none) ∧
-      n.toNat ≤ c' ∧ V.AbsF m' (s.setIxC k o (s.ix k o) c') F := by
+    ∃ m' c' b', callAt p d m ((V.ixc k).fn "AbsReserve") (argsV (V.ixc k) o.path ++ [.u32 n]) = .ok (m', none) ∧
+      n.toNat ≤ c' ∧ V.AbsF m' (s.setIxCB k o (s.ix k o) c' b') F := by
   have hRep := hA.rep k o ho
   rcases (V.ix k).absRsvSpec hr (V.key s k) m o.path ((s.ix k o).map rowP) n d hA.fresh (V.ownerAt hN ho) hRep hn
     (by simpa using hvn) with ⟨kt, r, hc, hg⟩ | ⟨m', hc, hrep', hroom, hpw, haux⟩
   · exact Or.inl ⟨kt, r, hc, hg⟩
-  refine Or.inr ⟨m', _, hc, hroom, op_frame (R := fun r => r ∈ s.ix k o) hN hA ho
+  refine Or.inr ⟨m', _, _, hc, hroom, op_frameB (R := fun r => r ∈ s.ix k o) hN hA ho
     (fun r hr => hA.live k o r hr) (fun r o' hr hr' => hA.uniq k o' o r hr' hr) (fun r hr => hr)
     (fun r hr f hf => (V.spec s k).repReadable hRep _ (Or.inr ⟨rowP r, f,
       ((V.ix k).rows_tv _ _ _).mpr (mem_map_rowP.mpr hr), by rw [(V.ix k).rn_eq]; exact hf, rfl⟩))
     (hpw.mono (fun w hw => ?_)) ((callAt_fresh hc).2 hA.fresh) hrep' haux
     (fun r hr => hA.live k o r hr) (fun r hr o' hne hr' => hne (hA.uniq k o' o r hr' hr))
-    (fun r hr hn => absurd hr hn) rfl⟩
+    (fun r hr hn => absurd hr hn) rfl rfl⟩
   rcases hw with h | ⟨x, f, hx, hf, rfl⟩ | h
   · exact Or.inl h
   · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
@@ -242,19 +242,19 @@ theorem ix_reserve1 (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj
     (ho : V.Owner s k o) (hr : (V.ix k).rsv1 = true) (hn : (s.ix k o).length + 1 ≤ 2 ^ 29) (d : Nat) :
     (∃ kt r, callAt p d m ((V.ixc k).fn "Reserve") (argsV (V.ixc k) o.path ++ [.u32 (UInt32.ofNat 1)]) = .error (.trap kt) ∧
       m.al.grant m.ah r = false) ∨
-    ∃ m' c', callAt p d m ((V.ixc k).fn "Reserve") (argsV (V.ixc k) o.path ++ [.u32 (UInt32.ofNat 1)]) = .ok (m', none) ∧
-      (s.ix k o).length + 1 ≤ c' ∧ V.AbsF m' (s.setIxC k o (s.ix k o) c') F := by
+    ∃ m' c' b', callAt p d m ((V.ixc k).fn "Reserve") (argsV (V.ixc k) o.path ++ [.u32 (UInt32.ofNat 1)]) = .ok (m', none) ∧
+      (s.ix k o).length + 1 ≤ c' ∧ V.AbsF m' (s.setIxCB k o (s.ix k o) c' b') F := by
   have hRep := hA.rep k o ho
   rcases (V.ix k).rsv1Spec hr (V.key s k) m o.path ((s.ix k o).map rowP) d hA.fresh (V.ownerAt hN ho) hRep
     (by simpa using hn) with ⟨kt, r, hc, hg⟩ | ⟨m', hc, hrep', hroom, hpw, haux⟩
   · exact Or.inl ⟨kt, r, hc, hg⟩
-  refine Or.inr ⟨m', _, hc, by simpa using hroom, op_frame (R := fun r => r ∈ s.ix k o) hN hA ho
+  refine Or.inr ⟨m', _, _, hc, by simpa using hroom, op_frameB (R := fun r => r ∈ s.ix k o) hN hA ho
     (fun r hr => hA.live k o r hr) (fun r o' hr hr' => hA.uniq k o' o r hr' hr) (fun r hr => hr)
     (fun r hr f hf => (V.spec s k).repReadable hRep _ (Or.inr ⟨rowP r, f,
       ((V.ix k).rows_tv _ _ _).mpr (mem_map_rowP.mpr hr), by rw [(V.ix k).rn_eq]; exact hf, rfl⟩))
     (hpw.mono (fun w hw => ?_)) ((callAt_fresh hc).2 hA.fresh) hrep' haux
     (fun r hr => hA.live k o r hr) (fun r hr o' hne hr' => hne (hA.uniq k o' o r hr' hr))
-    (fun r hr hn => absurd hr hn) rfl⟩
+    (fun r hr hn => absurd hr hn) rfl rfl⟩
   rcases hw with h | ⟨x, f, hx, hf, rfl⟩ | h
   · exact Or.inl h
   · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx

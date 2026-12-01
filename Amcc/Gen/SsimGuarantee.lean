@@ -2372,7 +2372,7 @@ theorem vix_insert_room_c17 {p : Program} {h c : String}
     obtain ⟨cp, hpc, ⟨cm', cr, ht', hcc, hle, hmr', hcr, hmt', has', _⟩, _⟩ :=
       callAt_to_c17 (P := fun _ _ => True) hparse hok hlk hht hmr hmt has hrargs htyargs hcall trivial
     exact ⟨cp, m', cm', cr, ht', hpc, hcc, fun cres h => cCallFun_det h hcc,
-      hle, hmr', hcr, hmt', has', hrep', hqIn, hroomEq, hpw'⟩
+      hle, hmr', hcr, hmt', has', hrep', hqIn, hroomEq.1, hpw'⟩
   · rw [htrap] at hcallR; cases hcallR
 
 /-- **Generic `IxSpec` Container Remove → ISO C17 (Trap-Free Forward + Deterministic Backward)**:

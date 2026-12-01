@@ -385,6 +385,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       uniq := hA.uniq
       ready := fun k b' hb' hno => ?_
       room := fun k o ho => ?_
+      iblk := fun k o ho => ?_
       ary := fun c w hcw o ho => ?_
       apos := fun c w hcw o bb ho hb => hA.apos c w hcw o bb (ownerK_d w o ho).1 hb
       aapart := fun c w c' w' o o' bb hcw hcw' ho ho' hne hb1 => ?_
@@ -592,6 +593,15 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       ((V.spec s k).repReadable (hA.rep k o ho0) _
         (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
     exact hA.room k o ho0
+  · -- the backing blocks
+    obtain ⟨ho0, hob⟩ := owner_d k o ho
+    rw [(V.ix k).blk_reads m m' o.path (fun f hf => awayF o f (own_root k o ho0 hob)
+      (noClash_pool o f (V.owner_objOk hN ho0)
+        (V.notNest_of_name (hN.inlI k f (Or.inl hf)) (hN.subI k f (Or.inl hf)))
+        (fun _ ef => hN.free k t (ef ▸ hf)))
+      ((V.spec s k).repReadable (hA.rep k o ho0) _
+        (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
+    exact hA.iblk k o ho0
   · -- the arrays
     obtain ⟨ho0, hob⟩ := ownerK_d w o ho
     have hT := hA.ary c w hcw o ho0

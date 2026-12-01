@@ -10,7 +10,7 @@ In the Lean package graph, `vlang` (`~/stream-engine/vlang`) depends on `Amcc`, 
    - `Amcc/View/ExactAlloc.lean` — exact allocator-state (`al`, `ah`, `next`, granted block, grown capacity) lemmas on `V.Abs`, purely additive over existing AMCC modules.
    - `Amcc/View/Footprint.lean` — `GState`, `GAbs`, `Slot`, `SlotVal`, `read`, `SameOutside`, completeness (`SameOutside V (fun _ => False) st st' → st' = st`), and computable `Bool` precondition helpers (including `fitB`).
    - `Amcc/View/GStoreBase.lean` — pool and field operations, shims, `SameOutside` frame laws, run-level progress laws, `callAt` soundness lifted along `ExtOf`, and `C17Ok` safety.
-   - `Amcc/View/GStoreAry.lean`, `Amcc/View/GStoreIx.lean`, `Amcc/View/GStore.lean` — array ops, generic `VIx` ops, `Rbtree` ordered reads, combined shim program, and universal schema-check discharge.
+   - `Amcc/View/GStoreAry.lean`, `Amcc/View/GStoreIx.lean`, `Amcc/View/GStoreRsv.lean`, `Amcc/View/GStore.lean` — array ops, generic `VIx` ops, `Rbtree` ordered reads, non-trapping index reserve (`ixReserveMaybe` for `Thash`/`ThashNu`/`Ohash`/`Bheap`), combined shim program, and universal schema-check discharge.
 2. **Thin standalone `VLang` wrapper (kept under `contrib/vlang/` in `~/amcc`, never editing `~/stream-engine`)**:
    - `contrib/vlang/VLang/AmccStore.lean` — wraps `Amcc.View.GStore` into `VLang.Store`, `VLang.Compile.Iface`, generic `liftExt`, `compile_correct_c17`, and `compile_correct_c17_normPrint`.
    - `contrib/vlang/VLang/AmccStoreClient.lean` — first end-to-end VLang client (`reserve_append_index`) on `committer.ssim`, compiled via `VLang.Compile.compile_correct` + `liftExt` and transferred to ISO C17 via `printed_c_refines_callAt` + `FastCheck`.
@@ -70,7 +70,7 @@ inductive Slot {p : Program} (V : VSch p) where
 inductive SlotVal where
   | pool   (live free : List Nat)
   | val    (v : Value)
-  | ix     (rows : List Nat) (cap : Nat)
+  | ix     (rows : List Nat) (cap : Nat) (blk : Option Nat)
   | ary    (rows : List Tary.Row) (blk : Option Nat) (max : Nat)
   | alloc  (ah : List CSubset.AllocEv) (next : Nat)
   | oracle (al : CSubset.Alloc)
@@ -78,7 +78,7 @@ inductive SlotVal where
 def read {p : Program} (V : VSch p) : Slot V → GState V → SlotVal
   | .pool t,   st => .pool (st.db.live t) (st.db.free t)
   | .val o f,  st => .val (st.db.val o f)
-  | .ix k o,   st => .ix (st.db.ix k o) (st.db.cap k o)
+  | .ix k o,   st => .ix (st.db.ix k o) (st.db.cap k o) (st.db.iblk k o)
   | .ary c o,  st => .ary (st.db.ary c o) (st.db.ablk c o) (st.db.amax c o)
   | .alloc,    st => .alloc st.ah st.next
   | .oracle,   st => .oracle st.al
@@ -130,7 +130,7 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
 - **Field target `FTgt`**: `.root` (0 runtime args) or `.row (t : Fin V.np)` (1 runtime arg `b : h t`). Field type `FieldTy`: `.scalar (st : ScalarTy)` or `.upptr (pt : Fin V.np)`.
 - **Calling-convention shims (`StoreCfg`, `GOp`, `allShims`, `storeProg`)**: `VLang.Compile.Iface` always passes `instV` first and `u64` for all integers. A pure `StoreCfg V` selects the instance type `instTy`, enabled pools (`poolAllocOk`, `poolDelOk`, `poolRsvOk`), registered scalar/upptr fields (`fields`), enabled arrays (`aryOk`, `aryFields`), and per-index metadata (`ixMeta : Fin V.ni → Option IxMeta`, with constructors `IxMeta.{rbtree, llist, ohash, thash, thashNu, bheap}` and `IxCapCfg.{const, field, halfField}`). `GOp V cfg` enumerates all 25 operations (`allOps`), `allShims V cfg : List FunDef` emits 1–3-line C-subset shims `gs_*(_inst, ...)` for every enabled op (narrowing `u64 → u8/u32` under `pre`, widening `u8/u32 → u64` on return, calling AMCC's generated function or reading/writing `row->f` / `qFind(o, i)->f`), and `storeProg V cfg := withShims p (allShims V cfg)`. Every shim is span-free, loop-free, and free-free (`allShims_c17Ok`), so `c17Ok_storeProg` proves `C17Ok (storeProg V cfg) = true` from `C17Ok p = true` and `(storeProg V cfg).wf = true`. At the unified `GVal` boundary, `pre V cfg db op vs` additionally checks the op's `StoreCfg` enable flag and non-negative integer parsing (`parseNatVal` / `GVal.toFVal` require `0 ≤ x`). `storeK V` provides a single uniform call-depth budget (`≥ 5` and `≥ max ((V.ix k).kIns + 1) ((V.ix k).kRem + 1)` for all `k : Fin V.ni`), and `op_shim_callAt` proves the unified trap-free `callAt` refinement over any `q` with `ExtOf (storeProg V cfg) q` given `StoreProofs V cfg`.
 
-## 6. Operations and laws (25 operations)
+## 6. Operations and laws (26 operations)
 
 | Static op (`GOp V`) | Runtime args → Result | Computable `pre` (on `db : View.State`) | Spec-level Effect (on `db'`, allocator-free) | Footprint (Frame) | Resource / Run-level exact law (on `GState V`) |
 | --- | --- | --- | --- | --- | --- |
@@ -165,6 +165,8 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
 | `rbLastLt (k : Fin V.ni)` | `ownArgs(V.own k) ++ [key : int]` → `h (V.elem k)` | `isOwnerB db (V.own k) o ∧ fitsScalarB kt key` | Returns `((db.ix k o).filter (fun b => decide (V.key db k (rowP b) < key))).getLast?`, `db' = db`. | `∅` | Pure read; never traps. |
 | **Hash key lookup (`HasHashFind V k`: `Ohash` and unique `Thash`, integer key `t.kt ≠ .bool`)** | | | | | |
 | `hashFind (k : Fin V.ni)` | `ownArgs(V.own k) ++ [key : int]` → `h (V.elem k)` | `isOwnerB db (V.own k) o ∧ fitsScalarB kt key` | Returns `(db.ix k o).find? (fun b => V.key db k (rowP b) == key)`, `db' = db`. | `∅` | Pure read (calls `<Ix>_Find`); never traps. |
+| **Non-trapping index capacity growth (`HasIxReserve V k rk`: `Ohash`, `Thash`, `ThashNu`, `Bheap`)** | | | | | |
+| `ixReserveMaybe (k : Fin V.ni)` | `ownArgs(V.own k) ++ [n : int]` → `bool` | `isOwnerB db (V.own k) o ∧ n ≤ 2^29` | `true`: `ix' = ix`, `n ≤ cap'`, `cap ≤ cap'`, `db' = db.setIxCB k o (db.ix k o) cap' blk'`. `false`: `db' = db`, `cap < n`. | `{ix k o, alloc}` (`{alloc}` on refuse; `∅` if `n ≤ cap`) | If `n ≤ cap`: returns `true`, `st' = st`. Else allocates backing table (`Thash`/`ThashNu`: `nextPow2Ge4 n` bucket pointers; `Ohash`: `nextPow2Ge4 (2·n)` slots, giving `cap' = nextPow2Ge4 (2·n) / 2`; `Bheap`: `max (max (2·cap) n) 4` element pointers): grants `iblk' = some next`, `cap' = ixGrowthCap rk cap n`, `next' = next + 1`, `ah' = (match iblk with some ob => [.free ob] \| none => []) ++ [.alloc req next] ++ ah` iff `al.grant ah req = true`; else returns `false` with `ah' = .refuse req :: ah`. Never traps. |
 
 ## 7. Design rationale: per-index `ixInsert` vs composite `rowXref`
 
@@ -178,7 +180,7 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
 ## 8. Known limits and follow-ups
 
 - **Deleting a row that owns a `Tary` block**: `Tary` `Release` (`Tary.releaseDef`) is an AMCC addition not emitted by `amc`. Unlike `amc` — whose `Tpool::Delete` runs the row destructor (`Uninit`) and frees owned `Tary` blocks — AMCC's `Tpool.Delete` does not free a row's `Tary` block (and `AllocMaybe` zeroes a reused row's fields). `poolDelete` therefore requires `ownedTarysUnallocB db t b = true`, matching `Tpool.Delete`. Callers that allocate a `Tary` on a row and later delete that row must call `Release` / `aryRelease ai` first (footprint `{.ary c o, .alloc}`), which frees the backing block and resets `ary = []`, `ablk = none`, `amax = 0`, establishing `ownedTarysUnallocB`.
-- **Growing hash/heap capacity**: `ixInsert` on growing indexes (`Ohash`, `Thash`, `ThashNu`, `Bheap`) checks `len + 1 ≤ db.cap k o` via `okBoundB`, keeping `ixInsert` trap-free and allocator-free. A non-trapping `AbsReserveMaybe` for `Ohash`/`Thash`/`Bheap` (analogous to `aryReserveMaybe`) can be added in Phase 2 when clients need dynamic hash/heap resizing from VLang rather than pre-sized tables.
+- **Growing hash/heap capacity**: `ixInsert` on growing indexes (`Ohash`, `Thash`, `ThashNu`, `Bheap`) checks `len + 1 ≤ db.cap k o` via `okBoundB`, keeping `ixInsert` trap-free and allocator-free. Clients grow hash/heap capacity dynamically via the non-trapping `ixReserveMaybe k` operation (Section 6, analogous to `aryReserveMaybe`), which doubles to a power of two (`Thash`/`ThashNu`/`Ohash`) or `max (max (2·cap) n) 4` (`Bheap`), returns `false` on allocator refusal without trapping, and tracks the backing block in `View.State.iblk` (observed in `SlotVal.ix`).
 - **Additional containers (`Wheel`, `Lru`, `Ufind`, `Winmm`, `Rangemap`)**: each adds a constructor to `Slot`/`SlotVal` and a case to `read` without modifying any existing op statement or frame law.
 
 ## 9. Per-schema discharge, generated `<Stem>Store.lean`, `ProgExt` lifting, and end-to-end client

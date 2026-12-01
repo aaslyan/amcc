@@ -181,6 +181,8 @@ theorem ary_write (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V
           exact awayF (.row b') g (fun _ _ e => by cases e) ((V.spec s k).readyReadable hS _ ⟨rowP b', g, rfl, hg, rfl⟩))
       room := fun k o' ho' => by
         rw [(V.ix k).room_reads m m' o'.path (ownNames k o' ho')]; exact hA.room k o' ho'
+      iblk := fun k o' ho' => by
+        rw [(V.ix k).blk_reads m m' o'.path (ownNames k o' ho')]; exact hA.iblk k o' ho'
       ary := fun c' w' hcw' o' ho' => ?_
       apos := hA.apos
       aapart := hA.aapart
@@ -396,6 +398,9 @@ theorem ary_op (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np
       room := fun k o' ho' => by
         rw [(V.ix k).room_reads m m' o'.path (fun f hf => ownerAway k o' ho' f hf)]
         exact hA.room k o' ho'
+      iblk := fun k o' ho' => by
+        rw [(V.ix k).blk_reads m m' o'.path (fun f hf => ownerAway k o' ho' f hf)]
+        exact hA.iblk k o' ho'
       ary := fun c' w' hcw' o' ho' => ?_
       apos := fun c' w' hcw' o' b ho' hb => ?_
       aapart := fun c1 w1 c2 w2 o1 o2 bb h1 h2 ho1 ho2 hne hb1 hb2 => ?_
@@ -747,6 +752,7 @@ theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
       uniq := fun _ _ _ _ h => by cases h
       ready := fun _ _ hb => by simp at hb
       room := fun k o ho => (V.ix k).roomZero m _ (hoz k o ho)
+      iblk := fun k o ho => (V.ix k).blkZero m _ (hoz k o ho)
       ary := fun c w hcw o ho => Empty.Tary.rep_zero (fun x hx => htz c w hcw o ho x hx)
       apos := fun _ _ _ _ _ _ h => by cases h
       aapart := fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h

@@ -133,6 +133,7 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       uniq := hA.uniq
       ready := fun k b hb hno => ?_
       room := fun k o ho => ?_
+      iblk := fun k o ho => ?_
       ary := fun c w hcw o' ho' => ?_
       apos := hA.apos
       aapart := hA.aapart
@@ -198,6 +199,13 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       (fun y' g' ⟨e1, _⟩ => by subst e1; exact V.owner_afree ho _ g')
     rw [(V.ix k).room_reads _ _ o.path (fun f hf => hon o f ⟨rfl, hf⟩)]
     exact hA.room k o ho
+  · have hon := hw.agree (RS := fun y' g' => y' = o ∧ g' ∈ (V.ix k).on) ((hreps k o ho).mono (fun _ _ h => Or.inl h))
+      (fun y' g' ⟨e1, hg'⟩ => by
+        subst e1; exact (V.spec s k).repReadable (hA.rep k y' ho) _ (Or.inl ⟨y'.path, g', rfl,
+          by rw [(V.ix k).on_eq]; exact hg', rfl⟩))
+      (fun y' g' ⟨e1, _⟩ => by subst e1; exact V.owner_afree ho _ g')
+    rw [(V.ix k).blk_reads _ _ o.path (fun f hf => hon o f ⟨rfl, hf⟩)]
+    exact hA.iblk k o ho
   · have hT := hA.ary c w hcw o' ho'
     have tn := hN.tnames c w hcw
     have hnc : NoClash (fun x f => x = y ∧ f = g)

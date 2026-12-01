@@ -4,6 +4,7 @@ import Amcc.Gen.XrefOhash
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.EmptyProof
 import Amcc.Gen.ThashRemove
+import Amcc.View.NoAF
 
 /-!
 # An index, for the view
@@ -111,18 +112,24 @@ structure VIx (p : Program) (c : FieldCtx) where
   room_const : ∀ c, roomC = some c → ∀ m o, room m o = c
   room_reads : ∀ m m' o, (∀ f ∈ on, rdP m' o f = rdP m o f) → room m' o = room m o
   roomZero : ∀ m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → room m o = roomZ
-  /-- With room, an insert returns, and the room is unchanged; so does a remove. -/
+  /-- Backing array block id read from the owner (`none` for non-growing or unallocated indexes). -/
+  blk : Mem → Path → Option Nat
+  blk_reads : ∀ m m' o, (∀ f ∈ on, rdP m' o f = rdP m o f) → blk m' o = blk m o
+  blkZero : ∀ m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → blk m o = none
+  /-- With room, an insert returns, and the room and backing block are unchanged; so does a remove. -/
   insRoom : ∀ key m o v q d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) → RReady key m q →
     (S key).Ok o (tv key v) q → v.length + 1 ≤ room m o →
-    ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧ room m' o = room m o
+    ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧
+      room m' o = room m o ∧ blk m' o = blk m o
   /-- True for indexes that never grow an auxiliary array (`Llist`, `Rbtree`). -/
   noGrow : Bool := false
   insNoGrow : noGrow = true → ∀ key m o v q d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) →
     RReady key m q → (S key).Ok o (tv key v) q →
     ∃ m' r, callAt p (d + kIns) m (c.fn (S key).insOp) (argsV c o ++ [.ptr q]) = .ok (m', r) ∧
-      room m' o = room m o
+      room m' o = room m o ∧ blk m' o = blk m o
   remRoom : ∀ key m m' o v q d, OwnerAt c o → (S key).Rep m o (tv key v) → q ∈ v →
-    callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) → room m' o = room m o
+    callAt p (d + kRem) m (c.fn "Remove") (argsV c o ++ [.ptr q]) = .ok (m', none) →
+    room m' o = room m o ∧ blk m' o = blk m o
   /-- Whether the reftype has `AbsReserve(n)`: room for `n` rows, by growing. -/
   absRsv : Bool
   absRsvSpec : absRsv = true → ∀ key m o v (n : UInt32) d, m.Fresh → OwnerAt c o → (S key).Rep m o (tv key v) →
@@ -196,6 +203,9 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   room_const _ h _ _ := by cases h; rfl
   room_reads _ _ _ _ := rfl
   roomZero _ _ _ := rfl
+  blk _ _ := none
+  blk_reads _ _ _ _ := rfl
+  blkZero _ _ _ := rfl
   insRoom _ m o v q d _ hown hr hrdy hsep _ := by
     obtain ⟨k, hk, hkf⟩ := hrdy
     have hq : q ∉ v := fun h => by
@@ -203,7 +213,7 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
       have h2 : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
       rw [hkf] at h2; rw [h1] at h2; cases h2
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
-    exact ⟨m', _, hcall, rfl⟩
+    exact ⟨m', _, hcall, rfl, rfl⟩
   noGrow := true
   insNoGrow _ _ m o v q d _ hown hr hrdy hsep := by
     obtain ⟨k, hk, hkf⟩ := hrdy
@@ -212,8 +222,8 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
       have h2 : rdP m q (c.xfN "in") = some (.bool k.inl) := hk.2.2
       rw [hkf] at h2; rw [h1] at h2; cases h2
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hlkI hown hr hq hk hkf hsep (d + 0)
-    exact ⟨m', _, hcall, rfl⟩
-  remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
+    exact ⟨m', _, hcall, rfl, rfl⟩
+  remRoom _ _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl⟩
   absRsv := false
   absRsvSpec h := by cases h
   rsv1 := false
@@ -325,13 +335,16 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
   room_const _ h _ _ := by cases h; rfl
   room_reads _ _ _ _ := rfl
   roomZero _ _ _ := rfl
+  blk _ _ := none
+  blk_reads _ _ _ _ := rfl
+  blkZero _ _ _ := rfl
   insRoom key m o v q d _ hown hr hrdy hok _ := by
     obtain ⟨hr, -, -⟩ := hr
     obtain ⟨⟨nq, hnq⟩, hP, hQ, hI, -⟩ := hrdy
     obtain ⟨hsep, hc⟩ := hok
     have hq : q ∉ v := fun h => by have := hr.flag h; rw [hI] at this; cases this
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hok' hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
-    exact ⟨m', _, hcall, rfl⟩
+    exact ⟨m', _, hcall, rfl, rfl⟩
   noGrow := true
   insNoGrow _ key m o v q d _ hown hr hrdy hok := by
     obtain ⟨hr, -, -⟩ := hr
@@ -339,8 +352,8 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
     obtain ⟨hsep, hc⟩ := hok
     have hq : q ∉ v := fun h => by have := hr.flag h; rw [hI] at this; cases this
     obtain ⟨m', hcall, -, -⟩ := rep_insert hv hok' hlkII hlkI hown hr hq hsep hnq hP hQ hI hc d
-    exact ⟨m', _, hcall, rfl⟩
-  remRoom _ _ _ _ _ _ _ _ _ _ _ := rfl
+    exact ⟨m', _, hcall, rfl, rfl⟩
+  remRoom _ _ _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl⟩
   absRsv := false
   absRsvSpec h := by cases h
   rsv1 := false
@@ -433,6 +446,11 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
   roomZero m o h := by
     rw [h (t.bN, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
       (a := (t.bN, Empty.Z.zero)) (by simp [Empty.thashZ]))]; rfl
+  blk m o := match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none
+  blk_reads m m' o h := by rw [h t.bE (by simp [Th.parFields])]
+  blkZero m o h := by
+    rw [h (t.bE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.bE, Empty.Z.null)) (by simp [Empty.thashZ]))]
   insRoom _ m o v q d hf hown hr hrdy hok hroom := by
     obtain ⟨hsep, hcap⟩ := hok
     cases hb : rdP m o t.bN with
@@ -440,13 +458,28 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     | some w =>
       cases w <;> simp [hb] at hroom
       next nb =>
-      obtain ⟨m', w, hc, -, -, -, -, hbn⟩ := t.insertMaybe_reserved hv hlkI hlkH hlkR hlkA hown hr hf
-        (thash_not_mem t hr hrdy.1) hrdy hsep hcap hb hroom d
-      exact ⟨m', _, hc, by simp only [hbn, hb]⟩
+      have hq : q ∉ v := thash_not_mem t hr hrdy.1
+      rcases t.insertMaybe_spec hv hlkI hlkH hlkR hlkA hown hr hf hq hrdy hsep hcap d with
+        ⟨-, -, -, -, hfew⟩ | ⟨m', w, hc, -, hrt, hrf, -, hblk, hbn⟩
+      · exact absurd (hfew nb hb) (by omega)
+      have hbn' := hbn nb hb hroom
+      have hnoAF := GStore.thash_insert_noAF hv hlkI hlkH hlkR hlkA hown hr hf hq hrdy hsep hcap hb hroom hc
+      have hf' : m'.Fresh := (callAt_fresh hc).2 hf
+      have hr' : t.Rep m' o (if w then q :: v else v) := by cases w; exact hrf rfl; exact hrt rfl
+      obtain ⟨nb', _, hbN', -, hcase', -⟩ := hr'
+      rcases hcase' with ⟨rfl, -, -⟩ | ⟨-, b', hbE', ⟨harr', -, -⟩, -, -⟩
+      · rw [hbn', hb] at hbN'; cases hbN'; simp at hroom
+      have hlt : b' < m.next := by
+        rw [← hnoAF.2.2]
+        exact hf'.lt (show (m'.hp.get? b').isSome by rw [← readMem_root, harr']; rfl)
+      rcases hblk b' hbE' with ⟨b'', hbE, e⟩ | hge
+      · cases e
+        exact ⟨m', _, hc, by simp only [hbn', hb], by simp only [hbE', hbE]⟩
+      · omega
   remRoom _ m m' o v q d hown hr hq hc := by
-    obtain ⟨m'', hc', -, -, -, -, -, -, -, hbn⟩ := t.remove_spec hv hlkD hown hr hq d
+    obtain ⟨m'', hc', -, -, -, hbE, -, -, -, hbn⟩ := t.remove_spec hv hlkD hown hr hq d
     rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
-    simp only [hbn]
+    exact ⟨by simp only [hbn], by simp only [hbE]⟩
   absRsv := true
   absRsvSpec _ _ m o v n d hf hown hr hn hvn := by
     rcases t.absReserve_spec hv hlkA hown hr hf n (by omega) d with ⟨k, nb, hc, hg, -⟩ | ⟨m', hc, hr', ⟨nb, hnb, hle, hnb30⟩, hpw, haux, -⟩
@@ -555,6 +588,11 @@ def thashNuV (p : Program) (hv : (t.toGU false).Valid) (hkz : RbtreeC.decKey t.k
   roomZero m o h := by
     rw [h (t.bN, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
       (a := (t.bN, Empty.Z.zero)) (by simp [Empty.thashGZ, Th.toGU]))]; rfl
+  blk m o := match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none
+  blk_reads m m' o h := by rw [h t.bE (by simp [G.parFields, Th.toGU])]
+  blkZero m o h := by
+    rw [h (t.bE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.bE, Empty.Z.null)) (by simp [Empty.thashGZ, Th.toGU]))]
   insRoom _ m o v q d hf hown hr hrdy hok hroom := by
     obtain ⟨hsep, hcap⟩ := hok
     cases hb : rdP m o t.bN with
@@ -562,15 +600,33 @@ def thashNuV (p : Program) (hv : (t.toGU false).Valid) (hkz : RbtreeC.decKey t.k
     | some w =>
       cases w <;> simp [hb] at hroom
       next nb =>
-      obtain ⟨m', hc, -, -, hbn⟩ := (t.toGU false).insertMaybeNu_reserved hv rfl hlkI (t.hashCodeU false hlkH)
-        hlkR hlkA hown hr hf (Xref.thashG_not_mem (t.toGU false) hr hrdy.1) hrdy hsep hcap hb hroom d
-      exact ⟨m', _, hc, by simp only [show (t.toGU false).bN = t.bN from rfl] at hbn; simp only [hbn, hb]⟩
+      have hq : q ∉ v := Xref.thashG_not_mem (t.toGU false) hr hrdy.1
+      rcases (t.toGU false).insertMaybeNu_spec hv rfl hlkI (t.hashCodeU false hlkH) hlkR hlkA hown hr hf hq hrdy hsep hcap d with
+        ⟨-, -, -, -, hfew⟩ | ⟨m', hc, hr', -, hblk, hbn⟩
+      · exact absurd (hfew nb hb) (by omega)
+      have hbn' := hbn nb hb hroom
+      have hnoAF := GStore.thashNu_insert_noAF hv hlkI hlkH hlkR hlkA hown hr hf hq hrdy hsep hcap hb hroom hc
+      have hf' : m'.Fresh := (callAt_fresh hc).2 hf
+      obtain ⟨nb', _, hbN', -, hcase', -⟩ := hr'
+      rcases hcase' with ⟨rfl, -, -⟩ | ⟨-, b', hbE', ⟨harr', -, -⟩, -, -⟩
+      · rw [hbn'] at hbN'
+        change rdP m o t.bN = _ at hbN'
+        rw [hb] at hbN'; cases hbN'; simp at hroom
+      have hlt : b' < m.next := by
+        rw [← hnoAF.2.2]
+        exact hf'.lt (show (m'.hp.get? b').isSome by rw [← readMem_root, harr']; rfl)
+      rcases hblk b' hbE' with ⟨b'', hbE, e⟩ | hge
+      · cases e
+        exact ⟨m', _, hc, by simp only [show (t.toGU false).bN = t.bN from rfl] at hbn'; simp only [hbn', hb],
+          by simp only [show (t.toGU false).bE = t.bE from rfl] at hbE' hbE; simp only [hbE', hbE]⟩
+      · omega
   remRoom _ m m' o v q d hown hr hq hc := by
-    obtain ⟨m'', hc', -, -, -, -, -, -, -, hbn⟩ := (t.toGU false).remove_spec hv hlkD hown hr hq d
+    obtain ⟨m'', hc', -, -, -, hbE, -, -, -, hbn⟩ := (t.toGU false).remove_spec hv hlkD hown hr hq d
     change callAt p d m (t.c.fn "Remove") (argsV t.c o ++ [.ptr q]) = _ at hc'
     rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
     simp only [show (t.toGU false).bN = t.bN from rfl] at hbn
-    simp only [hbn]
+    simp only [show (t.toGU false).bE = t.bE from rfl] at hbE
+    exact ⟨by simp only [hbn], by simp only [hbE]⟩
   absRsv := true
   absRsvSpec _ _ m o v n d hf hown hr hn hvn := by
     rcases (t.toGU false).absReserve_spec hv hlkA hown hr hf n (by omega) d with
@@ -682,6 +738,11 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
   roomZero m o h := by
     rw [h (t.sN, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
       (a := (t.sN, Empty.Z.zero)) (by simp [Empty.ohashZ]))]; rfl
+  blk m o := match rdP m o t.sE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none
+  blk_reads m m' o h := by rw [h t.sE (by simp [Oh.parFields])]
+  blkZero m o h := by
+    rw [h (t.sE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.sE, Empty.Z.null)) (by simp [Empty.ohashZ]))]
   insRoom _ m o v q d hf hown hr hrdy hok hroom := by
     obtain ⟨hsep, hcap⟩ := hok
     cases hb : rdP m o t.sN with
@@ -689,13 +750,29 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     | some w =>
       cases w <;> simp [hb] at hroom
       next S =>
-      obtain ⟨m', w, hc, -, -, -, -, hsn⟩ := t.insertMaybe_reserved hv hlkI hlkH hlkR hlkA hz hown hr hf
-        (ohash_not_mem t hr hrdy.1) hrdy hsep hcap hb (by omega) d
-      exact ⟨m', _, hc, by simp only [hsn, hb]⟩
+      have hq : q ∉ v := ohash_not_mem t hr hrdy.1
+      have hroom2 : 2 * (v.length + 1) ≤ S.toNat := by omega
+      rcases t.insertMaybe_spec hv hlkI hlkH hlkR hlkA hz hown hr hf hq hrdy hsep hcap d with
+        ⟨-, -, -, -, hfew⟩ | ⟨m', w, hc, -, hrt, hrf, -, hblk, hsn⟩
+      · exact absurd (hfew S hb) (by omega)
+      have hsn' := hsn S hb hroom2
+      have hnoAF := GStore.ohash_insert_noAF hv hz hlkI hlkH hlkR hlkA hown hr hf hq hrdy hsep hcap hb hroom2 hc
+      have hf' : m'.Fresh := (callAt_fresh hc).2 hf
+      have hr' : t.Rep m' o (if w then q :: v else v) := by cases w; exact hrf rfl; exact hrt rfl
+      obtain ⟨S', _, hsN', -, hcase', -⟩ := hr'
+      rcases hcase' with ⟨rfl, -, -⟩ | ⟨-, b', hsE', -, -, ⟨vs', harr', -, -⟩, -, -⟩
+      · rw [hsn', hb] at hsN'; cases hsN'; simp at hroom
+      have hlt : b' < m.next := by
+        rw [← hnoAF.2.2]
+        exact hf'.lt (show (m'.hp.get? b').isSome by rw [← ThashC.readMem_root, harr']; rfl)
+      rcases hblk b' hsE' with ⟨b'', hsE, e⟩ | hge
+      · cases e
+        exact ⟨m', _, hc, by simp only [hsn', hb], by simp only [hsE', hsE]⟩
+      · omega
   remRoom _ m m' o v q d hown hr hq hc := by
-    obtain ⟨m'', hc', -, -, -, -, hsn, -, -⟩ := t.remove_spec hv hlkD hown hr hq d
+    obtain ⟨m'', hc', -, -, -, hsE, hsn, -, -⟩ := t.remove_spec hv hlkD hown hr hq d
     rw [Nat.add_zero] at hc; rw [hc] at hc'; cases hc'
-    simp only [hsn]
+    exact ⟨by simp only [hsn], by simp only [hsE]⟩
   absRsv := true
   absRsvSpec _ _ m o v n d hf hown hr hn hvn := by
     rcases t.absReserve_spec hv hlkA hz hown hr hf n hn hvn d with ⟨k, nb, hc, hg, -⟩ | ⟨m', hc, hr', ⟨S, hS, hle, hS30⟩, hpw, -, haux, -⟩
@@ -804,6 +881,11 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
   roomZero m o h := by
     rw [h (t.mX, .u32 0) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
       (a := (t.mX, Empty.Z.zero)) (by simp [Empty.bheapZ]))]; rfl
+  blk m o := match rdP m o t.eE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none
+  blk_reads m m' o h := by rw [h t.eE (by simp [Bh.parFields])]
+  blkZero m o h := by
+    rw [h (t.eE, .null) (List.mem_map_of_mem (f := fun x : Ident × Empty.Z => (x.1, x.2.val))
+      (a := (t.eE, Empty.Z.null)) (by simp [Empty.bheapZ]))]
   insRoom _ m o v q d hf hown hr hrdy hok hroom := by
     obtain ⟨hsep, hcap⟩ := hok
     cases hb : rdP m o t.mX with
@@ -811,13 +893,26 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     | some w =>
       cases w <;> simp [hb] at hroom
       next x =>
-      obtain ⟨m', hc, -, -, -, hmx⟩ := t.insert_reserved hv hlkI hlkR hlkU hown hr hf
-        (bheap_not_mem t hr hrdy.1) hrdy hsep hcap hb hroom d
-      exact ⟨m', _, hc, by simp only [hmx, hb]⟩
+      have hq : q ∉ v := bheap_not_mem t hr hrdy.1
+      rcases t.insert_spec hv hlkI hlkR hlkU hown hr hf hq hrdy hsep hcap d with
+        ⟨-, -, hfew⟩ | ⟨m', hc, hr', -, hf', hblk, hmx⟩
+      · exact absurd (hfew x hb) (by omega)
+      have hmx' := hmx x hb hroom
+      have hnoAF := GStore.bheap_insert_noAF hv hlkI hlkR hlkU hown hr hf hrdy hcap hb hroom hc
+      obtain ⟨_, mx', -, hmX', hcase', -⟩ := hr'
+      rcases hcase' with ⟨rfl, -⟩ | ⟨-, b', heE', ⟨vs', harr', -⟩, -⟩
+      · rw [hmx', hb] at hmX'; cases hmX'; simp at hroom
+      have hlt : b' < m.next := by
+        rw [← hnoAF.2.2]
+        exact hf'.lt (show (m'.hp.get? b').isSome by rw [← ThashC.readMem_root, harr']; rfl)
+      rcases hblk b' heE' with ⟨b'', heE, e⟩ | hge
+      · cases e
+        exact ⟨m', _, hc, by simp only [hmx', hb], by simp only [heE', heE]⟩
+      · omega
   remRoom _ m m' o v q d hown hr hq hc := by
-    obtain ⟨m'', hc', -, -, -, -, -, hmx, -⟩ := t.remove_spec hv hlkM hlkU hlkD hown hr hq d
+    obtain ⟨m'', hc', -, -, -, -, heE, hmx, -⟩ := t.remove_spec hv hlkM hlkU hlkD hown hr hq d
     rw [hc] at hc'; cases hc'
-    simp only [hmx]
+    exact ⟨by simp only [hmx], by simp only [heE]⟩
   absRsv := false
   absRsvSpec h := by cases h
   rsv1 := true
