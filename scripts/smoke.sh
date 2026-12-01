@@ -605,3 +605,327 @@ cc "${RSV_FLAGS[@]}" -Iruntime -I"$tmp/s_strkey" -o "$tmp/rsv_refuse_str" "$tmp/
 cc "${RSV_FLAGS[@]}" -Iruntime -I"$tmp/s_nonunique" -o "$tmp/rsv_refuse_nu" "$tmp/s_nonunique/nonunique_gen.c" "$tmp/rsv_refuse_nu.c"
 "$tmp/rsv_refuse_nu"
 echo "smoke: rsv    OK — Thash (scalar, string, row-owned non-unique), Ohash, and Bheap AbsReserveMaybe return false on random allocator refusals without trapping, keep all lookups intact, and reserve zero-alloc inserts under ASan/UBSan"
+
+# --- Release leak-detection test under ASan/UBSan + LeakSanitizer ------------
+# Exercises Release for row-owned Thash (nonunique.ssim: Customer.ind_day),
+# row-owned Bheap (sched.ssim: Queue.bh_task), root Ohash/Thash/Bheap
+# (round1.ssim), and string-keyed Thash (strkey.ssim):
+#   - reserve, fill, empty, release, verify start-state zero fields, re-reserve
+#     and reuse, release again, delete owner row;
+#   - repeat 1,000 cycles with amcc_region frozen after warmup (proving every
+#     freed index buffer is returned to the TLSF heap and reused with zero
+#     growth) and run under ASAN_OPTIONS=detect_leaks=1 with zero leaks.
+lake exe amcc --ssim scripts/ssim/sched.ssim --out "$tmp/s_sched" 2>/dev/null
+
+cat > "$tmp/rel_leak_hash.c" << 'EOF'
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
+#include "nonunique_gen.h"
+
+static void *g_regions[16];
+static size_t g_nregions = 0;
+static bool g_freeze_regions = false;
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  if (g_freeze_regions || g_nregions >= 16) return NULL;
+  void *p = malloc(bytes);
+  if (p) g_regions[g_nregions++] = p;
+  return p;
+}
+
+_Noreturn void me_trap(int code) {
+  fprintf(stderr, "UNEXPECTED me_trap(%d)\n", code);
+  abort();
+}
+
+int main(void) {
+  enum { NORDS = 48, CAP = 64, CYCLES = 1000 };
+  struct Order *ords[NORDS];
+  for (uint32_t i = 0; i < NORDS; i++) {
+    ords[i] = Shop_order_pool_AllocMaybe();
+    assert(ords[i] != NULL);
+    ords[i]->id = (uint64_t)(i + 1u);
+    ords[i]->day = i % 13u;
+  }
+
+  for (uint32_t cyc = 0; cyc < CYCLES; cyc++) {
+    struct Customer *c = Shop_customer_pool_AllocMaybe();
+    assert(c != NULL);
+    c->id = (uint64_t)(cyc + 1u);
+    assert(c->ind_day_buckets_elems == NULL && c->ind_day_buckets_n == 0u && c->ind_day_n == 0u);
+
+    /* Reserve, fill, check, empty, release. */
+    assert(Customer_ind_day_AbsReserveMaybe(c, CAP));
+    assert(c->ind_day_buckets_elems != NULL && c->ind_day_buckets_n >= CAP);
+    for (uint32_t i = 0; i < NORDS; i++) {
+      assert(Customer_ind_day_InsertMaybe(c, ords[i]));
+    }
+    assert(Customer_ind_day_N(c) == NORDS);
+    for (uint32_t i = 0; i < NORDS; i++) {
+      assert(Customer_ind_day_InHashQ(ords[i]));
+      struct Order *f = Customer_ind_day_Find(c, ords[i]->day);
+      assert(f != NULL && f->day == ords[i]->day);
+    }
+    for (uint32_t i = 0; i < NORDS; i++) {
+      Customer_ind_day_Remove(c, ords[i]);
+    }
+    assert(Customer_ind_day_N(c) == 0u);
+    Customer_ind_day_Release(c);
+    assert(c->ind_day_buckets_elems == NULL && c->ind_day_buckets_n == 0u && c->ind_day_n == 0u);
+    /* Release on an already-released empty index is a no-op. */
+    Customer_ind_day_Release(c);
+    assert(c->ind_day_buckets_elems == NULL && c->ind_day_buckets_n == 0u && c->ind_day_n == 0u);
+
+    /* Re-reserve and reuse after Release: behaves identically to a fresh index. */
+    assert(Customer_ind_day_AbsReserveMaybe(c, 8u));
+    assert(Customer_ind_day_InsertMaybe(c, ords[0]));
+    assert(Customer_ind_day_Find(c, ords[0]->day) == ords[0]);
+    Customer_ind_day_Remove(c, ords[0]);
+    Customer_ind_day_Release(c);
+    assert(c->ind_day_buckets_elems == NULL && c->ind_day_buckets_n == 0u && c->ind_day_n == 0u);
+
+    /* Delete the owner row after releasing its index buffer. */
+    Shop_customer_pool_Delete(c);
+
+    /* Freeze OS regions after the warmup cycle: 1,000 * 512B = 512 KiB > 64 KiB
+       would immediately fail AbsReserveMaybe if Release leaked any TLSF block. */
+    if (cyc == 0u) g_freeze_regions = true;
+  }
+
+  for (uint32_t i = 0; i < NORDS; i++) Shop_order_pool_Delete(ords[i]);
+  for (size_t i = 0; i < g_nregions; i++) free(g_regions[i]);
+  return 0;
+}
+EOF
+
+cat > "$tmp/rel_leak_heap.c" << 'EOF'
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
+#include "sched_gen.h"
+
+static void *g_regions[16];
+static size_t g_nregions = 0;
+static bool g_freeze_regions = false;
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  if (g_freeze_regions || g_nregions >= 16) return NULL;
+  void *p = malloc(bytes);
+  if (p) g_regions[g_nregions++] = p;
+  return p;
+}
+
+_Noreturn void me_trap(int code) {
+  fprintf(stderr, "UNEXPECTED me_trap(%d)\n", code);
+  abort();
+}
+
+int main(void) {
+  enum { NTASKS = 48, CAP = 64, CYCLES = 1000 };
+  struct Task *tasks[NTASKS];
+  for (uint32_t i = 0; i < NTASKS; i++) {
+    tasks[i] = Sched_task_pool_AllocMaybe();
+    assert(tasks[i] != NULL);
+    tasks[i]->due = (uint64_t)(1000u - i * 7u);
+    tasks[i]->qty = i;
+  }
+
+  for (uint32_t cyc = 0; cyc < CYCLES; cyc++) {
+    struct Queue *q = Sched_queue_pool_AllocMaybe();
+    assert(q != NULL);
+    q->id = (uint64_t)(cyc + 1u);
+    assert(q->bh_task_elems == NULL && q->bh_task_max == 0u && q->bh_task_n == 0u);
+
+    /* Reserve, fill, drain in sorted order, release. */
+    assert(Queue_bh_task_AbsReserveMaybe(q, CAP));
+    assert(q->bh_task_elems != NULL && q->bh_task_max >= CAP);
+    for (uint32_t i = 0; i < NTASKS; i++) {
+      Queue_bh_task_Insert(q, tasks[i]);
+    }
+    assert(Queue_bh_task_N(q) == NTASKS);
+    uint64_t prev_due = 0u;
+    for (uint32_t i = 0; i < NTASKS; i++) {
+      struct Task *top = Queue_bh_task_RemoveFirst(q);
+      assert(top != NULL && top->due >= prev_due);
+      prev_due = top->due;
+    }
+    assert(Queue_bh_task_N(q) == 0u && Queue_bh_task_First(q) == NULL);
+    Queue_bh_task_Release(q);
+    assert(q->bh_task_elems == NULL && q->bh_task_max == 0u && q->bh_task_n == 0u);
+    /* Release on an already-released empty heap is a no-op. */
+    Queue_bh_task_Release(q);
+    assert(q->bh_task_elems == NULL && q->bh_task_max == 0u && q->bh_task_n == 0u);
+
+    /* Re-reserve and reuse after Release. */
+    assert(Queue_bh_task_AbsReserveMaybe(q, 8u));
+    Queue_bh_task_Insert(q, tasks[0]);
+    assert(Queue_bh_task_First(q) == tasks[0]);
+    Queue_bh_task_Remove(q, tasks[0]);
+    Queue_bh_task_Release(q);
+    assert(q->bh_task_elems == NULL && q->bh_task_max == 0u && q->bh_task_n == 0u);
+
+    /* Delete the owner row after releasing its heap buffer. */
+    Sched_queue_pool_Delete(q);
+
+    if (cyc == 0u) g_freeze_regions = true;
+  }
+
+  for (uint32_t i = 0; i < NTASKS; i++) Sched_task_pool_Delete(tasks[i]);
+  for (size_t i = 0; i < g_nregions; i++) free(g_regions[i]);
+  return 0;
+}
+EOF
+
+cat > "$tmp/rel_leak_ohash.c" << 'EOF'
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
+#include "round1_gen.h"
+
+static void *g_regions[16];
+static size_t g_nregions = 0;
+static bool g_freeze_regions = false;
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  if (g_freeze_regions || g_nregions >= 16) return NULL;
+  void *p = malloc(bytes);
+  if (p) g_regions[g_nregions++] = p;
+  return p;
+}
+
+_Noreturn void me_trap(int code) {
+  fprintf(stderr, "UNEXPECTED me_trap(%d)\n", code);
+  abort();
+}
+
+int main(void) {
+  enum { NITEMS = 32, CAP = 64, CYCLES = 500 };
+  struct Item *items[NITEMS];
+  for (uint32_t i = 0; i < NITEMS; i++) {
+    items[i] = Root_item_pool_AllocMaybe();
+    assert(items[i] != NULL);
+    items[i]->id = (uint64_t)(i + 1u) * 19u;
+    items[i]->deadline = (uint64_t)(500u - i * 3u);
+  }
+
+  for (uint32_t cyc = 0; cyc < CYCLES; cyc++) {
+    assert(Root_ind_oitem_AbsReserveMaybe(CAP));
+    assert(Root_ind_item_AbsReserveMaybe(CAP));
+    assert(Root_bh_item_AbsReserveMaybe(CAP));
+    for (uint32_t i = 0; i < NITEMS; i++) {
+      assert(Root_ind_oitem_InsertMaybe(items[i]));
+      assert(Root_ind_item_InsertMaybe(items[i]));
+      Root_bh_item_Insert(items[i]);
+    }
+    for (uint32_t i = 0; i < NITEMS; i++) {
+      assert(Root_ind_oitem_Find(items[i]->id) == items[i]);
+      assert(Root_ind_item_Find(items[i]->id) == items[i]);
+      Root_ind_oitem_Remove(items[i]);
+      Root_ind_item_Remove(items[i]);
+      Root_bh_item_Remove(items[i]);
+    }
+    Root_ind_oitem_Release();
+    Root_ind_item_Release();
+    Root_bh_item_Release();
+    assert(g_Root.ind_oitem_slots == NULL && g_Root.ind_oitem_slots_n == 0u && g_Root.ind_oitem_n == 0u);
+    assert(g_Root.ind_item_buckets_elems == NULL && g_Root.ind_item_buckets_n == 0u && g_Root.ind_item_n == 0u);
+    assert(g_Root.bh_item_elems == NULL && g_Root.bh_item_max == 0u && g_Root.bh_item_n == 0u);
+    if (cyc == 0u) g_freeze_regions = true;
+  }
+
+  for (uint32_t i = 0; i < NITEMS; i++) Root_item_pool_Delete(items[i]);
+  for (size_t i = 0; i < g_nregions; i++) free(g_regions[i]);
+  return 0;
+}
+EOF
+
+cat > "$tmp/rel_leak_strkey.c" << 'EOF'
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
+#include "strkey_gen.h"
+
+static void *g_regions[16];
+static size_t g_nregions = 0;
+static bool g_freeze_regions = false;
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  if (g_freeze_regions || g_nregions >= 16) return NULL;
+  void *p = malloc(bytes);
+  if (p) g_regions[g_nregions++] = p;
+  return p;
+}
+
+_Noreturn void me_trap(int code) {
+  fprintf(stderr, "UNEXPECTED me_trap(%d)\n", code);
+  abort();
+}
+
+int main(void) {
+  enum { NSYMS = 32, CAP = 64, CYCLES = 500 };
+  struct Symbol *syms[NSYMS];
+  for (uint32_t i = 0; i < NSYMS; i++) {
+    syms[i] = Exch_sym_pool_AllocMaybe();
+    assert(syms[i] != NULL);
+    char buf[16];
+    int len = snprintf(buf, sizeof(buf), "KEY%03u", i);
+    Symbol_sym_Init(syms[i]);
+    for (int c = 0; c < len; c++) Symbol_sym_Add(syms[i], (uint8_t)buf[c]);
+  }
+
+  for (uint32_t cyc = 0; cyc < CYCLES; cyc++) {
+    assert(Exch_ind_sym_AbsReserveMaybe(CAP));
+    for (uint32_t i = 0; i < NSYMS; i++) assert(Exch_ind_sym_InsertMaybe(syms[i]));
+    for (uint32_t i = 0; i < NSYMS; i++) {
+      amcc_span k = amcc_span_of(syms[i]->sym, 0u, syms[i]->n_sym);
+      assert(Exch_ind_sym_Find(k) == syms[i]);
+      Exch_ind_sym_Remove(syms[i]);
+    }
+    Exch_ind_sym_Release();
+    assert(g_Exch.ind_sym_buckets_elems == NULL && g_Exch.ind_sym_buckets_n == 0u && g_Exch.ind_sym_n == 0u);
+    if (cyc == 0u) g_freeze_regions = true;
+  }
+
+  for (uint32_t i = 0; i < NSYMS; i++) Exch_sym_pool_Delete(syms[i]);
+  for (size_t i = 0; i < g_nregions; i++) free(g_regions[i]);
+  return 0;
+}
+EOF
+
+REL_FLAGS=("${SAN_FLAGS[@]}" -DAMCC_GROW_BYTES=65536)
+cc "${REL_FLAGS[@]}" -Iruntime -I"$tmp/s_nonunique" -o "$tmp/rel_leak_hash" "$tmp/s_nonunique/nonunique_gen.c" "$tmp/rel_leak_hash.c"
+ASAN_OPTIONS=detect_leaks=1 "$tmp/rel_leak_hash"
+cc "${REL_FLAGS[@]}" -Iruntime -I"$tmp/s_sched" -o "$tmp/rel_leak_heap" "$tmp/s_sched/sched_gen.c" "$tmp/rel_leak_heap.c"
+ASAN_OPTIONS=detect_leaks=1 "$tmp/rel_leak_heap"
+cc "${REL_FLAGS[@]}" -Iruntime -I"$tmp/s_round1" -o "$tmp/rel_leak_ohash" "$tmp/s_round1/round1_gen.c" "$tmp/rel_leak_ohash.c"
+ASAN_OPTIONS=detect_leaks=1 "$tmp/rel_leak_ohash"
+cc "${REL_FLAGS[@]}" -Iruntime -I"$tmp/s_strkey" -o "$tmp/rel_leak_strkey" "$tmp/s_strkey/strkey_gen.c" "$tmp/rel_leak_strkey.c"
+ASAN_OPTIONS=detect_leaks=1 "$tmp/rel_leak_strkey"
+echo "smoke: rel    OK — Thash (row-owned, scalar, string), Ohash, and Bheap (row-owned, root) Release return buffers to the allocator across 1,000 reserve/fill/empty/release/delete-owner cycles with frozen OS regions and zero ASan/UBSan/LeakSanitizer leaks"
