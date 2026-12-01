@@ -841,11 +841,11 @@ theorem absReserveMaybe_exact (hv : t.Valid) {p : Program}
               rw [hM'x x hx t.key (by simp [rowFields]),
                 hFr x hx t.key (by have := hkey x hx; unfold keyN at this; cases h : rdP m x t.key <;> simp_all [decKey])]
             have hM'al : M'.al = m.al := by
-              dsimp only [M']; rw [wrP_al, wrP_al]; exact hMFal
+              dsimp only [M']; rw [wrP_al_eq, wrP_al_eq]; exact hMFal
             have hM'ah : M'.ah =
                 rsvGrowthAh ⟨.ptr (.strct t.c.elem), some nm⟩
                   (match rdP m o t.eE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) m.next m.ah := by
-              dsimp only [M']; rw [wrP_ah, wrP_ah]; exact hMFah
+              dsimp only [M']; rw [wrP_ah_eq, wrP_ah_eq]; exact hMFah
             have hM'nx : M'.next = m.next + 1 := by
               dsimp only [M']; rw [wrP_next, wrP_next]; exact hMFn
             have hRep' : t.Rep M' o rs := by

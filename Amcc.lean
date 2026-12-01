@@ -6,6 +6,7 @@ import Amcc.Generated.ShopSpecs
 import Amcc.View.Accept
 import Amcc.View.Ary
 import Amcc.View.AryMaybe
+import Amcc.View.IxMaybe
 import Amcc.View.ReadOnly
 import Amcc.View.Laws
 import Amcc.View.NoAF

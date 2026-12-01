@@ -293,8 +293,8 @@ theorem move_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs :
   rw [hM']
   refine s_var (by rw [h2e]; rfl) (ev_var (by rw [h2 _ (by decide)]; exact h1nx)) ?_
   refine ex_nil ⟨rfl, pushM M t.nx m.next nchs kk r, nchs.set kk (r :: nchs[kk]), _, rfl, ?_,
-    (by simp only [pushM, wrA]; exact wrP_al _ _ _ _),
-    (by simp only [pushM, wrA]; exact wrP_ah _ _ _ _), ?_, ?_, ?_, ?_⟩
+    (by simp only [pushM, wrA]; exact wrP_al_eq _ _ _ _),
+    (by simp only [pushM, wrA]; exact wrP_ah_eq _ _ _ _), ?_, ?_, ?_, ?_⟩
   · -- the new state
     refine ⟨hca', by rw [List.length_set]; exact hlen, ?_, ?_, ?_, ?_, ?_⟩
     · intro kk' hkk' r' hr'
@@ -1434,11 +1434,11 @@ theorem absReserveMaybe_exact (hv : t.Valid) {p : Program}
             have hfrf : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).Fresh :=
               wrP_fresh (wrP_fresh hMFf _ _ _) _ _ _
             have half : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).al = m.al := by
-              rw [wrP_al, wrP_al]; exact hMFal
+              rw [wrP_al_eq, wrP_al_eq]; exact hMFal
             have hahf : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).ah =
                 rsvGrowthAh ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩
                   (match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) m.next m.ah := by
-              rw [wrP_ah, wrP_ah]; exact hMFah
+              rw [wrP_ah_eq, wrP_ah_eq]; exact hMFah
             have hnxf : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).next = m.next + 1 := by
               rw [wrP_next, wrP_next]; exact hMFnx
             refine ex_ret (x_ret_some rfl) ⟨.bool true, rfl, rfl, hrep, ?_, hbEf, hpwf, hfrf, fun b' hb' => ?_, half, hahf, hnxf⟩

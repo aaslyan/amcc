@@ -355,7 +355,7 @@ theorem move_slot {p : Program} {c : Cl} {m : Mem} {rs : List Path} {b : Nat} {T
       (by rw [List.length_set]; exact hlen'),
       t.tab_set htab' hql haN (by rw [t.hvN_out hout haN]; exact hha) hrt,
       (hsl'.wrP_slot (w := .ptr a) (by simp [slotNames]) trivial).wrP_slot (w := .u32 hc) (by simp [slotNames]) trivial, ?_, ?_⟩,
-      by rw [wrP_al, wrP_al], by rw [wrP_ah, wrP_ah],
+      by rw [wrP_al_eq, wrP_al_eq], by rw [wrP_ah_eq, wrP_ah_eq],
       (fun y a' b' c' d' => h4 y c' d' a' b'), (by rw [h4e]; rfl),
       (by rw [h4h]; rfl), (by rw [h4j]; rfl), h4it⟩
     · rw [filterMap_take_succ T i hi, hs]

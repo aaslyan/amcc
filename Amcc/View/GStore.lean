@@ -695,7 +695,7 @@ def GOp.shim? : GOp V cfg → Option FunDef
     | none    => none
   | .ixReserveMaybe k =>
     match cfg.ixMeta k with
-    | some im => im.rsvKind.map (ixReserveMaybeShim V cfg.instTy k)
+    | some im => im.rsvKind.map (fun _ => ixReserveMaybeShim V cfg.instTy k)
     | none    => none
 
 /-- Finite enumeration of all operations in `GOp V cfg`. -/
@@ -1060,7 +1060,7 @@ theorem allShims_c17Ok : ∀ fd ∈ allShims V cfg, shimC17Ok fd = true := by
       | none => simp [hr] at hsh
       | some rk =>
         simp only [hr, Option.map_some, Option.some.injEq] at hsh; subst hsh
-        exact ixReserveMaybeShim_c17Ok V cfg.instTy k rk
+        exact ixReserveMaybeShim_c17Ok V cfg.instTy k
 
 /-- **Universal `C17Ok` preservation for `storeProg V cfg`**. -/
 theorem c17Ok_storeProg (hc : C17Ok p = true) (hwf : (storeProg V cfg).wf = true) :
@@ -3250,6 +3250,7 @@ def ixProof_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k 
     (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Ohash.reserveDef t.c))
     (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Ohash.absReserveDef t.c))
+    (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Ohash.absReserveMaybeDef t.c))
     (hlkF : lookupFun p (t.c.fn "Find") = .ok (Ohash.findDef t.c t.key t.kt))
     (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Ohash.removeDef t.c))
     (hix : V.ix k = hc ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
@@ -3300,7 +3301,7 @@ def ixProof_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .ohash t hc hv hz ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .ohash t hc hv hz hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any unique chained `Thash` index with metadata `IxMeta.thash t`. -/
 def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = t.c)
@@ -3314,6 +3315,7 @@ def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k 
     (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
     (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
     (hlkF : lookupFun p (t.c.fn "Find") = .ok (Thash.findDef t.c t.key t.kt))
     (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
     (hix : V.ix k = hc ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD) :
@@ -3364,7 +3366,7 @@ def ixProof_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash t.toG hc hv ops.hcnt
+      exact .thash t.toG hc hv hlkAM ops.hcnt
         (fun key m o v h => t.rep_iff.mp (hR key m o v h))
         (fun key m o v h => hRBack key m o v (t.rep_iff.mpr h))
         hroom hblk hauxW hon hwn }
@@ -3378,6 +3380,7 @@ def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc 
     (hlkH : lookupFun p (t.c.fn "Hash") = .ok (Thash.hashDef t.c t.kt))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
     (hlkA : lookupFun p (t.c.fn "AbsReserve") = .ok (Thash.absReserveDef t.c))
+    (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
     (hlkD : lookupFun p (t.c.fn "Remove") = .ok (Thash.removeDef t.c))
     (hix : V.ix k = hc ▸ thashNuV t p hv hkz hlkI hlkH hlkR hlkA hlkD) :
     IxProof V k (IxMeta.thashNu t) :=
@@ -3426,7 +3429,7 @@ def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash (t.toGU false) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .thash (t.toGU false) hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any unique string-keyed chained `Thash` index with metadata
 `IxMeta.thashStr (ThashStr.strG c key) key`. -/
@@ -3440,6 +3443,7 @@ def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hlkE : lookupFun p "span_eq" = .ok SpanLib.eqDef)
     (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
     (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkAM : lookupFun p (c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef c))
     (hlkF : lookupFun p (c.fn "Find") = .ok (Thash.findStrDef c key))
     (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
     (hix : V.ix k = hc ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD) :
@@ -3491,7 +3495,7 @@ def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash (ThashStr.strG c key) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .thash (ThashStr.strG c key) hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any non-unique string-keyed chained `Thash` index with metadata
 `IxMeta.thashStrNu (ThashStr.strG c key false)`. -/
@@ -3503,6 +3507,7 @@ def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
     (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c))
     (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
     (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkAM : lookupFun p (c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef c))
     (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
     (hix : V.ix k = hc ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD) :
     IxProof V k (IxMeta.thashStrNu (ThashStr.strG c key false)) :=
@@ -3550,7 +3555,7 @@ def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .thash (ThashStr.strG c key false) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .thash (ThashStr.strG c key false) hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any `Bheap` index with metadata `IxMeta.bheap t`. -/
 def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k = t.c)
@@ -3559,6 +3564,7 @@ def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k 
     (hkz : RbtreeC.decKey t.kt (some (zval t.kt)) = some 0)
     (hlkI : lookupFun p (t.c.fn "Insert") = .ok (Bheap.insertDef t.c))
     (hlkR : lookupFun p (t.c.fn "Reserve") = .ok (Bheap.reserveDef t.c))
+    (hlkAM : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Bheap.absReserveMaybeDef t.c))
     (hlkU : lookupFun p (t.c.fn "Upheap") = .ok (Bheap.upheapDef t.c t.key))
     (hlkD : lookupFun p (t.c.fn "Downheap") = .ok (Bheap.downheapDef t.c t.key))
     (hlkM : lookupFun p (t.c.fn "Remove") = .ok (Bheap.removeDef t.c))
@@ -3600,7 +3606,7 @@ def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k 
         intro c0 ix0 e hix'; subst e; subst hix'
         exact ⟨fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hR, hRBack, hroom, hblk, hauxW, hon, hwn⟩ := haux hc hix
-      exact .bheap t hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+      exact .bheap t hc hv hlkAM ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- **Unified trap-free `Iface` theorem for all 25 operations of the generic store**,
 lifted along any `ExtOf (storeProg V cfg) q` (so compiled VLang/app code can be
@@ -4565,7 +4571,9 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
                 have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .ixReserveMaybe k)
                   (by simp [GOp.shim?, hm, hr]; rfl)
                 obtain ⟨m', hc, hA'⟩ := ixReserveMaybe_shim_callAt V hrsv hE0 pr.hN hA ip.hgl hlkS hpre
-                  (instV := instV) (d + storeK V)
+                  (instV := instV) (d + (storeK V - 1))
+                have hsk5 := storeK_ge_5 V
+                rw [show d + (storeK V - 1) + 1 = d + storeK V by omega] at hc
                 simp only [runRaw, hm, hr, hp, hn, hAbi, Option.map_some, GVal.toAbi, GOp.res, gResOk]
                 exact ⟨m', hc, hA', rfl, trivial⟩
 

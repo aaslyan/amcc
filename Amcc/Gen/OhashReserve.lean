@@ -800,11 +800,11 @@ theorem absReserveMaybe_exact (hv : t.Valid) {p : Program}
             obtain ⟨hrep, hsNf, hsEf, hpwf, hff⟩ := t.grow_final hv hk2 hk30 hfresh rfl hcnt
               (by rw [hsN]; rfl) hsE hrow hkeys hsep hlen hout hnext hfrM hlen' htab' hsl' hokF hrows' hMF
             have half : (wrP (wrP MF o t.sE (.ptr ⟨.blk m.next, []⟩)) o t.sN (.u32 (UInt32.ofNat (2 ^ kk)))).al = m.al := by
-              rw [wrP_al, wrP_al]; exact hMFal
+              rw [wrP_al_eq, wrP_al_eq]; exact hMFal
             have hahf : (wrP (wrP MF o t.sE (.ptr ⟨.blk m.next, []⟩)) o t.sN (.u32 (UInt32.ofNat (2 ^ kk)))).ah =
                 rsvGrowthAh ⟨.strct (Ohash.slotS t.c), some (nextPow2Ge4 (2 * n.toNat))⟩
                   (match rdP m o t.sE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) m.next m.ah := by
-              rw [wrP_ah, wrP_ah]; exact hMFah
+              rw [wrP_ah_eq, wrP_ah_eq]; exact hMFah
             have hnxf : (wrP (wrP MF o t.sE (.ptr ⟨.blk m.next, []⟩)) o t.sN (.u32 (UInt32.ofNat (2 ^ kk)))).next = m.next + 1 := by
               rw [wrP_next, wrP_next]; exact hMFnx
             refine ex_ret (x_ret_some rfl) ⟨.bool true, rfl, rfl, hrep, ?_, hsEf, hpwf, hff, fun b' hb' => ?_, half, hahf, hnxf⟩
