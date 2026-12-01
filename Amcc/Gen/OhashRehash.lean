@@ -265,7 +265,7 @@ theorem move_slot {p : Program} {c : Cl} {m : Mem} {rs : List Path} {b : Nat} {T
     (he : (loc.get? "_e").isSome) (hh : (loc.get? "_h").isSome) (hj : (loc.get? "_j").isSome)
     (hit : (loc.get? "_it").isSome) :
     Ex p c t.moveSS (M.toStore loc) (fun σ o => o = .normal ∧ ∃ M' T'' loc', σ = M'.toStore loc' ∧
-      t.RI m rs T N kk (i + 1) M' T'' ∧
+      t.RI m rs T N kk (i + 1) M' T'' ∧ M'.al = M.al ∧ M'.ah = M.ah ∧
       (∀ y, y ≠ "_e" → y ≠ "_h" → y ≠ "_j" → y ≠ "_it" → loc'.get? y = loc.get? y) ∧
       (loc'.get? "_e").isSome ∧ (loc'.get? "_h").isSome ∧ (loc'.get? "_j").isSome ∧ (loc'.get? "_it").isSome) := by
   obtain ⟨hout, hnext, hfr, hlen', htab', hsl', hok', hrows'⟩ := hri
@@ -292,7 +292,7 @@ theorem move_slot {p : Program} {c : Cl} {m : Mem} {rs : List Path} {b : Nat} {T
   | none =>
     simp only [hs] at h1
     simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, if_false, List.nil_append]
-    refine ex_nil ⟨rfl, M, T', _, rfl, ⟨hout, hnext, hfr, hlen', htab', hsl', ?_, hrows'⟩,
+    refine ex_nil ⟨rfl, M, T', _, rfl, ⟨hout, hnext, hfr, hlen', htab', hsl', ?_, hrows'⟩, rfl, rfl,
       (fun y a _ _ _ => h1 y a), (by rw [Env.isSome_get?_set]; exact he), (by rw [h1 _ (by decide)]; exact hh),
       (by rw [h1 _ (by decide)]; exact hj), (by rw [h1 _ (by decide)]; exact hit)⟩
     rw [filterMap_take_succ T i hi, hs]; simpa using hok'
@@ -355,6 +355,7 @@ theorem move_slot {p : Program} {c : Cl} {m : Mem} {rs : List Path} {b : Nat} {T
       (by rw [List.length_set]; exact hlen'),
       t.tab_set htab' hql haN (by rw [t.hvN_out hout haN]; exact hha) hrt,
       (hsl'.wrP_slot (w := .ptr a) (by simp [slotNames]) trivial).wrP_slot (w := .u32 hc) (by simp [slotNames]) trivial, ?_, ?_⟩,
+      by rw [wrP_al, wrP_al], by rw [wrP_ah, wrP_ah],
       (fun y a' b' c' d' => h4 y c' d' a' b'), (by rw [h4e]; rfl),
       (by rw [h4h]; rfl), (by rw [h4j]; rfl), h4it⟩
     · rw [filterMap_take_succ T i hi, hs]

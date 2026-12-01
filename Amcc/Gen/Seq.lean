@@ -335,6 +335,29 @@ def reserveDef : FunDef :=
       , set (c.pf "elems") (rv "_nb")
       , set (c.pf "max") (rv "_nm") ] ]
 
+/-- `AbsReserveMaybe(n)`: non-trapping absolute reserve for `n` total heap
+entries. With `n ≤ max` it answers `true` and changes nothing; else it asks the
+allocator for `max(2·max, n, 4)` pointers, and if refused it answers `false`
+having changed nothing; else it copies the active pointers, frees the old array,
+updates the owner, and answers `true`. -/
+def absReserveMaybeDef : FunDef :=
+  c.fnP "AbsReserveMaybe" [("n", .scalar .u32)] (some (.scalar .bool))
+    [u32L "_old", u32L "_nm", u32L "_i", u32L "_cnt", arrL c "_ob", arrL c "_nb"]
+    [ set (lv "_old") (c.rpf "max")
+    , when (lt (rv "_old") (rv "n"))
+      [ set (lv "_nm") (add (rv "_old") (rv "_old"))
+      , when (lt (rv "_nm") (rv "n")) [set (lv "_nm") (rv "n")]
+      , when (lt (rv "_nm") (u32l 4)) [set (lv "_nm") (u32l 4)]
+      , .alloc "_nb" (arrTy c) (some (.var "_nm"))
+      , when (eq (rv "_nb") (.null (arrTy c))) [ret (bl false)]
+      , set (lv "_ob") (c.rpf "elems")
+      , set (lv "_cnt") (c.rpf "n")
+      , .forN "_i" (.var "_cnt") (set (at_ "_nb" "_i") (.rd (at_ "_ob" "_i")))
+      , when (lt (u32l 0) (rv "_old")) [.free "_ob" (arrTy c)]
+      , set (c.pf "elems") (rv "_nb")
+      , set (c.pf "max") (rv "_nm") ]
+    , ret (bl true) ]
+
 /-- `uint32_t Upheap(row, idx)` -/
 def upheapDef : FunDef :=
   c.fnP "Upheap" [("row", c.eT), ("idx", .scalar .u32)] (some (.scalar .u32))
@@ -410,7 +433,7 @@ def nDef : FunDef := c.fnP "N" [] (some (.scalar .u32)) [] [ret (c.rpf "n")]
 def emit : Emit where
   ownerFields := [(c.pfN "elems", .ptr (arrTy c)), (c.pfN "n", .scalar .u32), (c.pfN "max", .scalar .u32)]
   elemFields := [(idxF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [reserveDef c, upheapDef c key, downheapDef c key, insertDef c, removeDef c, firstDef c,
+  funs := [reserveDef c, absReserveMaybeDef c, upheapDef c key, downheapDef c key, insertDef c, removeDef c, firstDef c,
            removeFirstDef c, inQDef c, nDef c]
 
 end Bheap

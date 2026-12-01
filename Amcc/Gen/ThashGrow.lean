@@ -196,7 +196,8 @@ theorem move_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs :
     (hnbk : loc.get? "_nbk" = some (.ptr ⟨.blk m.next, []⟩)) (hnb : loc.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ k))))
     (hnx : (loc.get? "_nx").isSome) (hidx : (loc.get? "_idx").isSome) {p : Program} {c : Cl} :
     Ex p c t.moveSS (M.toStore loc) (fun σ o' => o' = .normal ∧ ∃ M' nchs' loc', σ = M'.toStore loc' ∧
-      t.RH m chs k m.next i (done ++ [r]) M' nchs' ∧ loc'.get? "_e" = some (encPtr suf.head?) ∧
+      t.RH m chs k m.next i (done ++ [r]) M' nchs' ∧ M'.al = M.al ∧ M'.ah = M.ah ∧
+      loc'.get? "_e" = some (encPtr suf.head?) ∧
       (∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → loc'.get? y = loc.get? y) ∧
       (loc'.get? "_nx").isSome ∧ (loc'.get? "_idx").isSome) := by
   obtain ⟨hca, hlen, hpl, hperm, hpw, hnext, hfr⟩ := hrh
@@ -291,7 +292,9 @@ theorem move_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs :
     rw [hidxN]; unfold pushM; rw [hget]
   rw [hM']
   refine s_var (by rw [h2e]; rfl) (ev_var (by rw [h2 _ (by decide)]; exact h1nx)) ?_
-  refine ex_nil ⟨rfl, pushM M t.nx m.next nchs kk r, nchs.set kk (r :: nchs[kk]), _, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  refine ex_nil ⟨rfl, pushM M t.nx m.next nchs kk r, nchs.set kk (r :: nchs[kk]), _, rfl, ?_,
+    (by simp only [pushM, wrA]; exact wrP_al _ _ _ _),
+    (by simp only [pushM, wrA]; exact wrP_ah _ _ _ _), ?_, ?_, ?_, ?_⟩
   · -- the new state
     refine ⟨hca', by rw [List.length_set]; exact hlen, ?_, ?_, ?_, ?_, ?_⟩
     · intro kk' hkk' r' hr'
@@ -365,7 +368,7 @@ theorem bucket_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs
     (he : (loc.get? "_e").isSome) (hnx : (loc.get? "_nx").isSome) (hidx : (loc.get? "_idx").isSome)
     (hj : (loc.get? "_j").isSome) {p : Program} {c : Cl} :
     Ex p c t.bucketSS (M.toStore loc) (fun σ o' => o' = .normal ∧ ∃ M' nchs' loc', σ = M'.toStore loc' ∧
-      t.RH m chs k m.next (i + 1) [] M' nchs' ∧
+      t.RH m chs k m.next (i + 1) [] M' nchs' ∧ M'.al = M.al ∧ M'.ah = M.ah ∧
       (∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → y ≠ "_j" → loc'.get? y = loc.get? y) ∧
       (loc'.get? "_e").isSome ∧ (loc'.get? "_nx").isSome ∧ (loc'.get? "_idx").isSome ∧ (loc'.get? "_j").isSome) := by
   have hpw := hrh.2.2.2.2.1
@@ -392,16 +395,18 @@ theorem bucket_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs
     rw [UInt32.toNat_add, UInt32.toNat_ofNat']; simp; omega
   have hchlen : chs[i].length ≤ rs.length := Th.chain_length ho.perm hi
   let J : Nat → CSubset.Store → Prop := fun j σ => ∃ done suf M1 nchs1 loc2, chs[i] = done ++ suf ∧ done.length = j ∧
-    t.RH m chs k m.next i done M1 nchs1 ∧ σ = M1.toStore loc2 ∧ loc2.get? "_e" = some (encPtr suf.head?) ∧
+    t.RH m chs k m.next i done M1 nchs1 ∧ M1.al = M.al ∧ M1.ah = M.ah ∧
+    σ = M1.toStore loc2 ∧ loc2.get? "_e" = some (encPtr suf.head?) ∧
     (∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → y ≠ "_j" → loc2.get? y = loc.get? y) ∧
     (loc2.get? "_nx").isSome ∧ (loc2.get? "_idx").isSome ∧ (loc2.get? "_j").isSome
-  let E : CSubset.Store → Prop := fun σ => ∃ M1 nchs1 loc2, t.RH m chs k m.next i chs[i] M1 nchs1 ∧ σ = M1.toStore loc2 ∧
+  let E : CSubset.Store → Prop := fun σ => ∃ M1 nchs1 loc2, t.RH m chs k m.next i chs[i] M1 nchs1 ∧
+    M1.al = M.al ∧ M1.ah = M.ah ∧ σ = M1.toStore loc2 ∧
     (∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → y ≠ "_j" → loc2.get? y = loc.get? y) ∧
     (loc2.get? "_e").isSome ∧ (loc2.get? "_nx").isSome ∧ (loc2.get? "_idx").isSome ∧ (loc2.get? "_j").isSome
   refine ex_forW_inv (n := rs.length + 1) (by rw [evalIndex_var (by rw [h1 _ (by decide)]; exact hbd), hlen1]) J E ?_ ?_
-    ⟨[], chs[i], M, nchs, loc1, rfl, rfl, hrh, rfl, h1e, fun y hy _ _ _ => h1 y hy,
+    ⟨[], chs[i], M, nchs, loc1, rfl, rfl, hrh, rfl, rfl, rfl, h1e, fun y hy _ _ _ => h1 y hy,
       by rw [h1 _ (by decide)]; exact hnx, by rw [h1 _ (by decide)]; exact hidx, by rw [h1 _ (by decide)]; exact hj⟩ ?_
-  · rintro n σ hn ⟨done, suf, M1, nchs1, loc2, hch, hdl, hrh1, rfl, he1, hfr1, hnx1, hidx1, hj1⟩
+  · rintro n σ hn ⟨done, suf, M1, nchs1, loc2, hch, hdl, hrh1, hMal1, hMah1, rfl, he1, hfr1, hnx1, hidx1, hj1⟩
     rw [toStore_setLocal]
     have he2 : (loc2.set "_j" (.u32 (UInt32.ofNat n))).get? "_e" = some (encPtr suf.head?) := by
       rw [Env.get?_set_ne _ (by decide)]; exact he1
@@ -410,7 +415,7 @@ theorem bucket_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs
       rw [Env.get?_set_ne _ g4]; exact hfr1 y g1 g2 g3 g4
     cases suf with
     | nil =>
-      refine Or.inl ⟨RbtreeC.ev_ne_null_ptr he2 _, M1, nchs1, _, by rw [hch, List.append_nil]; exact hrh1, rfl,
+      refine Or.inl ⟨RbtreeC.ev_ne_null_ptr he2 _, M1, nchs1, _, by rw [hch, List.append_nil]; exact hrh1, hMal1, hMah1, rfl,
         hloc_get, by rw [Env.isSome_get?_set, he1]; rfl, by rw [Env.isSome_get?_set]; exact hnx1,
         by rw [Env.isSome_get?_set]; exact hidx1, by rw [Env.isSome_get?_set]; exact hj1⟩
     | cons r suf' =>
@@ -419,17 +424,18 @@ theorem bucket_step (hd : t.Distinct) {m : Mem} {rs : List Path} {nb : Nat} {chs
         (by rw [hloc_get _ (by decide) (by decide) (by decide) (by decide)]; exact hnbk)
         (by rw [hloc_get _ (by decide) (by decide) (by decide) (by decide)]; exact hnb)
         (by rw [Env.isSome_get?_set]; exact hnx1) (by rw [Env.isSome_get?_set]; exact hidx1) (p := p) (c := c)
-      obtain ⟨σ₁, o₁, hx₁, ho₁, M2, nchs2, loc3, hσ, hrh2, he3, hfr2, hnx2, hidx2⟩ := hms
+      obtain ⟨σ₁, o₁, hx₁, ho₁, M2, nchs2, loc3, hσ, hrh2, hMal2, hMah2, he3, hfr2, hnx2, hidx2⟩ := hms
       subst hσ
-      refine ⟨_, _, hx₁, ⟨ho₁, done ++ [r], suf', M2, nchs2, loc3, by rw [hch]; simp, by simp [hdl], hrh2, rfl, he3,
+      refine ⟨_, _, hx₁, ⟨ho₁, done ++ [r], suf', M2, nchs2, loc3, by rw [hch]; simp, by simp [hdl], hrh2,
+        hMal2.trans hMal1, hMah2.trans hMah1, rfl, he3,
         fun y g1 g2 g3 g4 => by rw [hfr2 y g1 g2 g3]; exact hloc_get y g1 g2 g3 g4, hnx2, hidx2, ?_⟩⟩
       rw [hfr2 _ (by decide) (by decide) (by decide), Env.isSome_get?_set]; exact hj1
   · rintro σ ⟨done, suf, -, -, -, hch, hdl, -⟩
     exfalso
     have : done.length ≤ chs[i].length := by rw [hch]; simp
     omega
-  · rintro σ' ⟨M1, nchs1, loc2, hrh1, rfl, hfr1, he1, hnx1, hidx1, hj1⟩
-    refine ex_nil ⟨rfl, M1, nchs1, loc2, rfl, ?_, hfr1, he1, hnx1, hidx1, hj1⟩
+  · rintro σ' ⟨M1, nchs1, loc2, hrh1, hMal1, hMah1, rfl, hfr1, he1, hnx1, hidx1, hj1⟩
+    refine ex_nil ⟨rfl, M1, nchs1, loc2, rfl, ?_, hMal1, hMah1, hfr1, he1, hnx1, hidx1, hj1⟩
     obtain ⟨g1, g2, g3, g4, g5, g6, g7⟩ := hrh1
     refine ⟨g1, g2, g3, ?_, ?_, g6, g7⟩
     · rw [take_succ_flatten hi, List.append_nil]; exact g4
@@ -870,7 +876,7 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
           (by rw [Env.get?_set_ne _ (by decide)]; exact he') (by rw [Env.get?_set_ne _ (by decide)]; exact hnx')
           (by rw [Env.get?_set_ne _ (by decide)]; exact hidx') (by rw [Env.get?_set_ne _ (by decide)]; exact hj')
           (p := p) (c := cl p d)
-        obtain ⟨σ₁, o₁, hx₁, ho₁, M', nchs', loc'', hσ, hrh', hfr'', he'', hnx'', hidx'', hj''⟩ := hbs
+        obtain ⟨σ₁, o₁, hx₁, ho₁, M', nchs', loc'', hσ, hrh', -, -, hfr'', he'', hnx'', hidx'', hj''⟩ := hbs
         refine ⟨σ₁, o₁, hx₁, ho₁, M', nchs', loc'', hσ, hrh', fun y a b' c' e f => ?_, he'', hnx'', hidx'', hj'', ?_⟩
         · rw [hfr'' y a b' c' e]; exact hl y a b' c' e f
         · rw [hfr'' _ (by decide) (by decide) (by decide) (by decide), Env.isSome_get?_set]; exact hi'
@@ -946,6 +952,585 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
 
 end G
 
+/-! ## Non-trapping growth arithmetic and `AbsReserveMaybe` -/
+
+/-- Fuel-bounded doubling from `cur` until `cur ≥ n`, matching `loopW "_it" (.lit 32)`. -/
+def nextPow2From : Nat → Nat → Nat → Nat
+  | 0, cur, _ => cur
+  | fuel + 1, cur, n => if cur < n then nextPow2From fuel (cur + cur) n else cur
+
+/-- Smallest power of two `≥ max 4 n` (for `n ≤ 2^30`). -/
+def nextPow2Ge4 (n : Nat) : Nat := nextPow2From 32 4 n
+
+private theorem nextPow2From_spec :
+    ∀ (fuel j n : Nat), 2 ≤ j → j ≤ 30 → 30 - j < fuel → n ≤ 2 ^ 30 →
+      ∃ kk, j ≤ kk ∧ kk ≤ 30 ∧ n ≤ 2 ^ kk ∧ (j < kk → 2 ^ (kk - 1) < n) ∧
+        nextPow2From fuel (2 ^ j) n = 2 ^ kk
+  | 0, _, _, _, _, hfuel, _ => by omega
+  | fuel + 1, j, n, hj2, hj30, hfuel, hn30 => by
+    unfold nextPow2From
+    by_cases hlt : 2 ^ j < n
+    · rw [if_pos hlt]
+      have hj1 : j + 1 ≤ 30 := by
+        rcases Nat.lt_or_ge j 30 with h | h
+        · omega
+        · have : j = 30 := by omega
+          subst this; omega
+      have heq : 2 ^ j + 2 ^ j = 2 ^ (j + 1) := by rw [Nat.pow_succ]; omega
+      rw [heq]
+      obtain ⟨kk, hjk, hk30, hnk, hmin, hres⟩ :=
+        nextPow2From_spec fuel (j + 1) n (by omega) hj1 (by omega) hn30
+      refine ⟨kk, by omega, hk30, hnk, fun hgt => ?_, hres⟩
+      by_cases h1 : j + 1 < kk
+      · exact hmin h1
+      · have : kk = j + 1 := by omega
+        subst this; simpa using hlt
+    · rw [if_neg hlt]
+      exact ⟨j, Nat.le_refl _, hj30, by omega, fun h => by omega, rfl⟩
+
+theorem nextPow2Ge4_spec {n : Nat} (hn : n ≤ 2 ^ 30) :
+    ∃ kk, 2 ≤ kk ∧ kk ≤ 30 ∧ n ≤ 2 ^ kk ∧ (2 < kk → 2 ^ (kk - 1) < n) ∧
+      nextPow2Ge4 n = 2 ^ kk :=
+  nextPow2From_spec 32 2 n (Nat.le_refl _) (by decide) (by decide) hn
+
+theorem nextPow2Ge4_ge {n : Nat} (hn : n ≤ 2 ^ 30) : n ≤ nextPow2Ge4 n := by
+  obtain ⟨_, _, _, hle, _, heq⟩ := nextPow2Ge4_spec hn
+  rw [heq]; exact hle
+
+theorem nextPow2Ge4_ge_4 {n : Nat} (hn : n ≤ 2 ^ 30) : 4 ≤ nextPow2Ge4 n := by
+  obtain ⟨kk, hk2, _, _, _, heq⟩ := nextPow2Ge4_spec hn
+  rw [heq]
+  exact Nat.le_trans (by decide : 4 ≤ 2 ^ 2) (Nat.pow_le_pow_right (by decide) hk2)
+
+theorem nextPow2Ge4_le_30 {n : Nat} (hn : n ≤ 2 ^ 30) : nextPow2Ge4 n ≤ 2 ^ 30 := by
+  obtain ⟨kk, _, hk30, _, _, heq⟩ := nextPow2Ge4_spec hn
+  rw [heq]
+  exact Nat.pow_le_pow_right (by decide) hk30
+
+private theorem nextPow2From_double_step {fuel j n : Nat}
+    (hlt : 2 ^ j < n) :
+    nextPow2From (fuel + 1) (2 ^ j) n = nextPow2From fuel (2 ^ (j + 1)) n := by
+  rw [nextPow2From, if_pos hlt, show 2 ^ j + 2 ^ j = 2 ^ (j + 1) by rw [Nat.pow_succ]; omega]
+
+/-- Exact doubling loop lemma: running `loopW "_it" (.lit 32) (lt (rv "_nb") (rv "n")) ...`
+from `_nb = 4` computes the exact power of two `2^kk = nextPow2Ge4 n.toNat`. -/
+theorem double_loop_exact {p : Program} {c : Cl} {Q : CSubset.Store → Outcome → Prop}
+    {as : List Stmt} {M : Mem} {loc : Env} {n : UInt32}
+    (hn : n.toNat ≤ 2 ^ 30)
+    (hnb : loc.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ 2))))
+    (hnl : loc.get? "n" = some (.u32 n))
+    (hit : (loc.get? "_it").isSome)
+    (k : ∀ (kk : Nat) loc', 2 ≤ kk → kk ≤ 30 → n.toNat ≤ 2 ^ kk →
+      nextPow2Ge4 n.toNat = 2 ^ kk →
+      loc'.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ kk))) →
+      (∀ y, y ≠ "_nb" → y ≠ "_it" → loc'.get? y = loc.get? y) →
+      (loc'.get? "_it").isSome →
+      Ex p c as (M.toStore loc') Q) :
+    Ex p c (loopW "_it" (.lit 32) (lt (rv "_nb") (rv "n")) [set (lv "_nb") (add (rv "_nb") (rv "_nb"))] :: as)
+      (M.toStore loc) Q := by
+  let I : Nat → CSubset.Store → Prop := fun j σ => ∃ loc', σ = M.toStore loc' ∧ 2 + j ≤ 30 ∧
+    nextPow2Ge4 n.toNat = nextPow2From (32 - j) (2 ^ (2 + j)) n.toNat ∧
+    loc'.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ (2 + j)))) ∧
+    (∀ y, y ≠ "_nb" → y ≠ "_it" → loc'.get? y = loc.get? y) ∧ (loc'.get? "_it").isSome
+  let E : CSubset.Store → Prop := fun σ => ∃ kk loc', σ = M.toStore loc' ∧ 2 ≤ kk ∧ kk ≤ 30 ∧ n.toNat ≤ 2 ^ kk ∧
+    nextPow2Ge4 n.toNat = 2 ^ kk ∧
+    loc'.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ kk))) ∧
+    (∀ y, y ≠ "_nb" → y ≠ "_it" → loc'.get? y = loc.get? y) ∧ (loc'.get? "_it").isSome
+  refine ex_forW_inv (n := 32) rfl I E ?_ ?_ ⟨loc, rfl, by omega, rfl, hnb, fun _ _ _ => rfl, hit⟩
+    (fun σ' ⟨kk, loc', h1, h2, h3, h4, h5, h6, h7, h8⟩ => h1 ▸ k kk loc' h2 h3 h4 h5 h6 h7 h8)
+  · rintro j σ hj ⟨loc', rfl, hj30, hnp, hnb', hfr, hit'⟩
+    rw [toStore_setLocal]
+    have hnb'' : (loc'.set "_it" (.u32 (UInt32.ofNat j))).get? "_nb" =
+        some (.u32 (UInt32.ofNat (2 ^ (2 + j)))) := by
+      rw [Env.get?_set_ne _ (by decide)]; exact hnb'
+    have hnl' : (loc'.set "_it" (.u32 (UInt32.ofNat j))).get? "n" = some (.u32 n) := by
+      rw [Env.get?_set_ne _ (by decide), hfr _ (by decide) (by decide)]; exact hnl
+    have hp2 : 2 ^ (2 + j) ≤ 2 ^ 30 := Nat.pow_le_pow_right (by decide) hj30
+    have hofn : (UInt32.ofNat (2 ^ (2 + j))).toNat = 2 ^ (2 + j) := by
+      rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+    have hg : evalExpr (M.toStore (loc'.set "_it" (.u32 (UInt32.ofNat j)))) (lt (rv "_nb") (rv "n")) =
+        .ok (.bool (decide (2 ^ (2 + j) < n.toNat))) := by
+      refine (ev_bin_ok (by decide) (by decide) (ev_var hnb'') (ev_var hnl') rfl).trans ?_
+      simp [UInt32.lt_iff_toNat_lt, hofn]
+    have hfuel : 32 - j = (32 - (j + 1)) + 1 := by omega
+    by_cases hlt : 2 ^ (2 + j) < n.toNat
+    · have hj' : 2 + (j + 1) ≤ 30 := by
+        rcases Nat.lt_or_ge (2 + j) 30 with h | h
+        · omega
+        · have : 2 + j = 30 := by omega
+          rw [this] at hlt; omega
+      have hnp' : nextPow2Ge4 n.toNat = nextPow2From (32 - (j + 1)) (2 ^ (2 + (j + 1))) n.toNat := by
+        rw [hnp, hfuel, nextPow2From_double_step hlt, show 2 + j + 1 = 2 + (j + 1) by omega]
+      refine Or.inr ⟨by rw [hg]; simp [hlt], ?_⟩
+      have hsum : UInt32.ofNat (2 ^ (2 + j)) + UInt32.ofNat (2 ^ (2 + j)) =
+          UInt32.ofNat (2 ^ (2 + (j + 1))) := by
+        apply UInt32.toNat_inj.mp
+        have hp3 : 2 ^ (2 + (j + 1)) ≤ 2 ^ 30 := Nat.pow_le_pow_right (by decide) hj'
+        rw [UInt32.toNat_add, hofn, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+        rw [show 2 + (j + 1) = (2 + j) + 1 by omega, Nat.pow_succ]
+        rw [Nat.mod_eq_of_lt (by rw [show 2 + (j + 1) = (2 + j) + 1 by omega, Nat.pow_succ] at hp3; omega)]
+        omega
+      refine s_var (by rw [hnb'']; rfl)
+        (ev_bin_ok (by decide) (by decide) (ev_var hnb'') (ev_var hnb'') rfl) (ex_nil ⟨rfl, ?_⟩)
+      refine ⟨_, rfl, hj', hnp', by rw [Env.get?_set_self, hnb'']; simp [hsum], fun y h1 h2 => ?_, ?_⟩
+      · rw [Env.get?_set_ne _ h1, Env.get?_set_ne _ h2]; exact hfr y h1 h2
+      · rw [Env.isSome_get?_set, Env.isSome_get?_set]; exact hit'
+    · have hnp' : nextPow2Ge4 n.toNat = 2 ^ (2 + j) := by
+        rw [hnp, hfuel]; unfold nextPow2From; rw [if_neg hlt]
+      refine Or.inl ⟨by rw [hg]; simp [hlt], 2 + j, _, rfl, by omega, hj30, by omega, hnp', hnb'',
+        fun y h1 h2 => by rw [Env.get?_set_ne _ h2]; exact hfr y h1 h2,
+        by rw [Env.isSome_get?_set]; exact hit'⟩
+  · rintro σ ⟨loc', -, h, -⟩
+    omega
+
+/-- Exact allocator-history update on a granted reserve growth: allocate `next`
+and, if an old backing block `ob` existed, free it. -/
+def rsvGrowthAh (req : AllocReq) (B : Option Nat) (next : Nat) (ah : List AllocEv) : List AllocEv :=
+  match B with
+  | some ob => .free ob :: .alloc req next :: ah
+  | none    => .alloc req next :: ah
+
+namespace G
+
+variable (t : G)
+
+/-- `AbsReserveMaybe`'s statements. -/
+def absMSS : List Stmt :=
+  [ set (lv "_old") (t.c.rpf "buckets_n")
+  , when (lt (rv "_old") (rv "n"))
+    [ set (lv "_nb") (u32l 4)
+    , loopW "_it" (.lit 32) (lt (rv "_nb") (rv "n")) [set (lv "_nb") (add (rv "_nb") (rv "_nb"))]
+    , .alloc "_nbk" (Thash.arrTy t.c) (some (.var "_nb"))
+    , when (eq (rv "_nbk") (.null (Thash.arrTy t.c))) [ret (bl false)]
+    , set (lv "_ob") (t.c.rpf "buckets_elems")
+    , set (lv "_bd") (add (t.c.rpf "n") (u32l 1))
+    , .forN "_i" (.var "_old") (Stmt.block t.bucketSS)
+    , when (lt (u32l 0) (rv "_old")) [.free "_ob" (Thash.arrTy t.c)]
+    , set (t.c.pf "buckets_elems") (rv "_nbk")
+    , set (t.c.pf "buckets_n") (rv "_nb") ]
+  , ret (bl true) ]
+
+theorem absReserveMaybe_body : (Thash.absReserveMaybeDef t.c).body = Stmt.block t.absMSS := rfl
+
+/-- Exact non-trapping `AbsReserveMaybe(o, n)` execution (`n ≤ 2^30`), tracking
+exact `nextPow2Ge4`, `(al, ah, next)`, `Rep`, `PWrites`, `Fresh`, and backing block. -/
+theorem absReserveMaybe_exact (hv : t.Valid) {p : Program}
+    (hlk : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh) (n : UInt32)
+    (hn : n.toNat ≤ 2 ^ 30) (d : Nat) :
+    let old := match rdP m o t.bN with | some (.u32 nb) => nb.toNat | _ => 0
+    let obOpt := match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none
+    let req : AllocReq := ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩
+    (n.toNat ≤ old →
+      callAt p d m (t.c.fn "AbsReserveMaybe") (argsV t.c o ++ [.u32 n]) = .ok (m, some (.bool true))) ∧
+    (old < n.toNat →
+      (m.al.grant m.ah req = false →
+        callAt p d m (t.c.fn "AbsReserveMaybe") (argsV t.c o ++ [.u32 n]) =
+          .ok ({ m with ah := .refuse req :: m.ah }, some (.bool false))) ∧
+      (m.al.grant m.ah req = true →
+        ∃ m', callAt p d m (t.c.fn "AbsReserveMaybe") (argsV t.c o ++ [.u32 n]) = .ok (m', some (.bool true)) ∧
+          t.Rep m' o rs ∧
+          rdP m' o t.bN = some (.u32 (UInt32.ofNat (nextPow2Ge4 n.toNat))) ∧
+          rdP m' o t.bE = some (.ptr ⟨.blk m.next, []⟩) ∧
+          PWrites (t.opW m o (· ∈ rs)) m m' ∧
+          m'.Fresh ∧
+          (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+          m'.al = m.al ∧ m'.ah = rsvGrowthAh req obOpt m.next m.ah ∧ m'.next = m.next + 1)) := by
+  have hd := hv.distinct
+  have hg := t.rep_glob hr hown
+  obtain ⟨nb, chs, hbN, hcnt, hcase, hperm, hnd, hfl, hkeys, hsep, hlen⟩ := hr
+  have hnb30 : nb ≤ 2 ^ 30 := by
+    rcases hcase with ⟨rfl, -⟩ | ⟨⟨j, -, hj, rfl⟩, -⟩
+    · omega
+    · exact Nat.pow_le_pow_right (by decide) hj
+  have hofnb : (UInt32.ofNat nb).toNat = nb := by
+    rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have holdEq : (match rdP m o t.bN with | some (.u32 x) => x.toNat | _ => 0) = nb := by
+    simp [hbN, hofnb]
+  have hchl : chs.length = nb := by
+    rcases hcase with ⟨rfl, -, rfl⟩ | ⟨-, b, -, ⟨-, h, -⟩, -⟩
+    · rfl
+    · exact h
+  have ho : t.Old m rs nb chs o := by
+    refine ⟨fun i hi => ?_, fun i hi => ?_, hperm, hnd, hsep, hfresh⟩
+    · rcases hcase with ⟨-, -, rfl⟩ | ⟨-, b, -, ⟨-, -, h⟩, -⟩
+      · simp at hi
+      · exact (h i hi).1
+    · rcases hcase with ⟨-, -, rfl⟩ | ⟨-, b, -, ⟨-, -, h⟩, -⟩
+      · simp at hi
+      · exact (h i hi).2
+  have hoN : o.root ≠ .blk m.next :=
+    Tpool.root_ne_next hfresh (P := fldPath o t.bN) (by rw [show readMem m (fldPath o t.bN) = rdP m o t.bN from rfl, hbN]; rfl)
+      |> fun h => by simpa [fldPath] using h
+  have hlen32 : rs.length + 1 < 2 ^ 32 := by omega
+  -- the frame
+  have hfr := frame_fnPV (c := t.c) (m := m) hown hg (op := "AbsReserveMaybe") (ps := [("n", .scalar .u32)])
+    (r := some (.scalar .bool)) (ls := t.absLs) (body := t.absMSS) rfl (by
+      intro ld hld
+      simp only [absLs, List.mem_cons, List.not_mem_nil, or_false] at hld
+      rcases hld with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        first | exact Or.inl ⟨_, rfl⟩ | exact Or.inr ⟨_, rfl⟩)
+    (vs := [.u32 n]) rfl
+  generalize hloc : frameOfV t.c o [("n", .scalar .u32)] [.u32 n] t.absLs = loc0 at hfr
+  have hpar : loc0.get? "parent" = some (.ptr o) := by rw [← hloc]; simp only [absLs]; th_get hown
+  have hnl : loc0.get? "n" = some (.u32 n) := by rw [← hloc]; simp only [absLs]; th_get hown
+  have hsome : ∀ y ∈ ["_old", "_nb", "_i", "_j", "_idx", "_it", "_bd", "_ob", "_nbk", "_e", "_nx"],
+      (loc0.get? y).isSome := by
+    intro y hy
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+    rw [← hloc]; simp only [absLs]
+    rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> th_get hown
+  -- `_old = buckets_n`, and the test
+  have hx1 := x_set_var (p := p) (c := cl p d) (hsome "_old" (by simp) |> Option.isSome_iff_exists.mp |>.choose_spec)
+    (ev_pq hpar hbN)
+  generalize hl1 : loc0.set "_old" (.u32 (UInt32.ofNat nb)) = loc1 at hx1
+  have h1 : ∀ y, y ≠ "_old" → loc1.get? y = loc0.get? y := fun y hy => by rw [← hl1, Env.get?_set_ne _ hy]
+  have h1old : loc1.get? "_old" = some (.u32 (UInt32.ofNat nb)) := by
+    rw [← hl1, Env.get?_set_self]
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_old" (by simp)); rw [hw]; rfl
+  have h1n : loc1.get? "n" = some (.u32 n) := by rw [h1 _ (by decide)]; exact hnl
+  have hlt : evalExpr (m.toStore loc1) (lt (rv "_old") (rv "n")) = .ok (.bool (decide (nb < n.toNat))) := by
+    refine (ev_bin_ok (by decide) (by decide) (ev_var h1old) (ev_var h1n) rfl).trans ?_
+    simp [UInt32.lt_iff_toNat_lt, hofnb]
+  dsimp only
+  rw [holdEq]
+  refine ⟨fun hle => ?_, fun hgrow => ?_⟩
+  · -- room suffices (`n ≤ nb`)
+    have hng : ¬ nb < n.toNat := by omega
+    obtain ⟨m', v, hc, rfl, rfl⟩ := callAt_some (P := fun m' v => m' = m ∧ v = .bool true) hlk hfr t.absReserveMaybe_body (by
+      simp only [absMSS]
+      refine ex_cons hx1 (ex_when hlt ?_)
+      simp only [hng, decide_false, Bool.false_eq_true, if_false, List.nil_append]
+      exact ex_ret (x_ret_some rfl) ⟨_, rfl, rfl, rfl⟩)
+    exact hc
+  · -- growth needed (`nb < n`): compute `_nb = nextPow2Ge4 n.toNat`
+    have hsome1 : ∀ y ∈ ["_nb", "_i", "_j", "_idx", "_it", "_bd", "_ob", "_nbk", "_e", "_nx"], (loc1.get? y).isSome := by
+      intro y hy
+      have hy' : y ≠ "_old" := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+        rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      rw [h1 _ hy']; exact hsome y (List.mem_cons_of_mem _ hy)
+    have hx2 := x_set_var (p := p) (c := cl p d) (m := m) (loc := loc1) (x := "_nb")
+      (Option.isSome_iff_exists.mp (hsome1 "_nb" (by simp))).choose_spec (rfl : evalExpr _ (u32l 4) = .ok (.u32 (Nat.toUInt32 4)))
+    generalize hl2 : loc1.set "_nb" (.u32 (Nat.toUInt32 4)) = loc2 at hx2
+    have h2 : ∀ y, y ≠ "_nb" → loc2.get? y = loc1.get? y := fun y hy => by rw [← hl2, Env.get?_set_ne _ hy]
+    have h2nb : loc2.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ 2))) := by
+      rw [← hl2, Env.get?_set_self]
+      obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome1 "_nb" (by simp)); rw [hw]; rfl
+    have hdl := double_loop_exact (p := p) (c := cl p d) (M := m) (loc := loc2) (as := [])
+      (Q := fun σ o' => o' = .normal ∧ ∃ kk loc', σ = m.toStore loc' ∧ 2 ≤ kk ∧ kk ≤ 30 ∧ n.toNat ≤ 2 ^ kk ∧
+        nextPow2Ge4 n.toNat = 2 ^ kk ∧
+        loc'.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ kk))) ∧
+        (∀ y, y ≠ "_nb" → y ≠ "_it" → loc'.get? y = loc2.get? y) ∧ (loc'.get? "_it").isSome)
+      hn h2nb (by rw [h2 _ (by decide)]; exact h1n)
+      (by rw [h2 _ (by decide)]; exact hsome1 "_it" (by simp))
+      (fun kk loc' a b c' d' e f g => ex_nil ⟨rfl, kk, loc', rfl, a, b, c', d', e, f, g⟩)
+    obtain ⟨σ3, o3, hx3, ho3, kk, loc3, rfl, hk2, hk30, hnk, hnpEq, h3nb, h3fr, -⟩ := Th.ex_single hdl
+    subst ho3
+    have h3 : ∀ y, y ≠ "_nb" → y ≠ "_it" → y ≠ "_old" → loc3.get? y = loc0.get? y := fun y a b c' => by
+      rw [h3fr y a b, h2 y a, h1 y c']
+    have hpk : 2 ^ kk ≤ 2 ^ 30 := Nat.pow_le_pow_right (by decide) hk30
+    have hofk : (UInt32.ofNat (2 ^ kk)).toNat = 2 ^ kk := by
+      rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+    have hreq : allocReq p (m.toStore loc3) (Thash.arrTy t.c) (some (.var "_nb")) =
+        .ok (⟨.ptr (.strct t.c.elem), some (2 ^ kk)⟩, Value.arrOf (2 ^ kk) .null) := by
+      have hle : 2 ^ kk ≤ heapBound := by unfold heapBound; omega
+      simp only [allocReq, evalIndex, Store.getLocal, Mem.toStore, h3nb, hofk, Thash.arrTy, hle, if_true,
+        zeroOfTy, bind, Except.bind]
+    have hnbk3 := (Option.isSome_iff_exists.mp (show (loc3.get? "_nbk").isSome by
+      rw [h3 _ (by decide) (by decide) (by decide)]; exact hsome "_nbk" (by simp))).choose_spec
+    refine ⟨fun hgr => ?_, fun hgr => ?_⟩
+    · -- refused -> return `false`
+      have hgrk : m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some (2 ^ kk)⟩ = false := by
+        rw [← hnpEq]; exact hgr
+      have hx4 := x_alloc_none (p := p) (c := cl p d) hnbk3 hreq hgrk
+      have h4nbk : (loc3.set "_nbk" .null).get? "_nbk" = some .null := by
+        rw [Env.get?_set_self, hnbk3]; rfl
+      obtain ⟨m', v, hc, rfl, rfl⟩ := callAt_some
+        (P := fun m' v => m' = { m with ah := .refuse ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩ :: m.ah } ∧ v = .bool false)
+        hlk hfr t.absReserveMaybe_body (by
+        simp only [absMSS]
+        refine ex_cons hx1 (ex_when hlt ?_)
+        simp only [hgrow, decide_true, if_true, List.cons_append]
+        refine ex_cons hx2 (ex_cons hx3 (ex_cons hx4 (ex_when (β := true)
+          (ev_bin_ok (by decide) (by decide) (ev_var h4nbk) rfl rfl) ?_)))
+        simp only [if_true, List.cons_append]
+        exact ex_ret (x_ret_some rfl) ⟨_, rfl, by simp [Store.toMem, Mem.toStore, hnpEq], rfl⟩)
+      exact hc
+    · -- granted -> rehash, free old, update owner, return `true`
+      have hgrk : m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some (2 ^ kk)⟩ = true := by
+        rw [← hnpEq]; exact hgr
+      have hx4 := x_alloc_some (p := p) (c := cl p d) hnbk3 hreq hgrk
+      change execAt p (cl p d) _ (m.toStore loc3) =
+        .ok ((allocM m (Value.arrOf (2 ^ kk) .null) ⟨.ptr (.strct t.c.elem), some (2 ^ kk)⟩).toStore
+          (loc3.set "_nbk" (.ptr ⟨.blk m.next, []⟩)), .normal) at hx4
+      generalize hmA : allocM m (Value.arrOf (2 ^ kk) .null) ⟨.ptr (.strct t.c.elem), some (2 ^ kk)⟩ = mA at hx4
+      generalize hl4 : loc3.set "_nbk" (.ptr ⟨.blk m.next, []⟩) = loc4 at hx4
+      have h4nbk : loc4.get? "_nbk" = some (.ptr ⟨.blk m.next, []⟩) := by rw [← hl4, Env.get?_set_self, hnbk3]; rfl
+      have h4 : ∀ y, y ≠ "_nbk" → y ≠ "_nb" → y ≠ "_it" → y ≠ "_old" → loc4.get? y = loc0.get? y :=
+        fun y a b c' d' => by rw [← hl4, Env.get?_set_ne _ a, h3 y b c' d']
+      have hkeepA : ∀ P, (readMem m P).isSome → readMem mA P = readMem m P := fun P hs => by
+        rw [← hmA]; exact readMem_alloc_ne (Tpool.root_ne_next hfresh hs)
+      have hcntA : rdP mA o t.cnt = some (.u32 (UInt32.ofNat rs.length)) := by
+        rw [show rdP mA o t.cnt = readMem mA (fldPath o t.cnt) from rfl, hkeepA _ (by
+          rw [show readMem m (fldPath o t.cnt) = rdP m o t.cnt from rfl, hcnt]; rfl)]
+        exact hcnt
+      obtain ⟨vE, hvE⟩ := Option.isSome_iff_exists.mp (show (rdP m o t.bE).isSome by
+        rcases hcase with ⟨-, h, -⟩ | ⟨-, b, h, -⟩ <;> rw [h] <;> rfl)
+      have hmA_al : mA.al = m.al := by rw [← hmA]; rfl
+      have hmA_ah : mA.ah = .alloc ⟨.ptr (.strct t.c.elem), some (2 ^ kk)⟩ m.next :: m.ah := by rw [← hmA]; rfl
+      obtain ⟨m', v, hc, rfl, hP⟩ := callAt_some
+        (P := fun m' v => v = .bool true ∧
+          t.Rep m' o rs ∧
+          rdP m' o t.bN = some (.u32 (UInt32.ofNat (nextPow2Ge4 n.toNat))) ∧
+          rdP m' o t.bE = some (.ptr ⟨.blk m.next, []⟩) ∧
+          PWrites (t.opW m o (· ∈ rs)) m m' ∧
+          m'.Fresh ∧
+          (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+          m'.al = m.al ∧
+          m'.ah = rsvGrowthAh ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩
+            (match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) m.next m.ah ∧
+          m'.next = m.next + 1)
+        hlk hfr t.absReserveMaybe_body (by
+        simp only [absMSS]
+        refine ex_cons hx1 (ex_when hlt ?_)
+        simp only [hgrow, decide_true, if_true, List.cons_append]
+        refine ex_cons hx2 (ex_cons hx3 (ex_cons hx4 ?_))
+        refine ex_when (β := false) (ev_bin_ok (by decide) (by decide) (ev_var h4nbk) rfl rfl) ?_
+        simp only [Bool.false_eq_true, if_false, List.nil_append]
+        -- `_ob = buckets_elems`, `_bd = n + 1`
+        refine s_var (w := vE) (by rw [h4 _ (by decide) (by decide) (by decide) (by decide)]; exact hsome "_ob" (by simp))
+          (ev_pq (by rw [h4 _ (by decide) (by decide) (by decide) (by decide)]; exact hpar)
+            (by rw [show rdP mA o t.bE = readMem mA (fldPath o t.bE) from rfl, hkeepA _ (by
+              rw [show readMem m (fldPath o t.bE) = rdP m o t.bE from rfl, hvE]; rfl)]; exact hvE)) ?_
+        generalize hl5 : loc4.set "_ob" vE = loc5
+        have h5 : ∀ y, y ≠ "_ob" → loc5.get? y = loc4.get? y := fun y hy => by rw [← hl5, Env.get?_set_ne _ hy]
+        have h5ob : loc5.get? "_ob" = some vE := by
+          rw [← hl5, Env.get?_set_self, h4 _ (by decide) (by decide) (by decide) (by decide)]
+          obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_ob" (by simp)); rw [hw]; rfl
+        refine s_var (w := .u32 (UInt32.ofNat rs.length + 1))
+          (by rw [h5 _ (by decide), h4 _ (by decide) (by decide) (by decide) (by decide)]; exact hsome "_bd" (by simp))
+          (ev_bin_ok (by decide) (by decide)
+            (ev_pq (by rw [h5 _ (by decide), h4 _ (by decide) (by decide) (by decide) (by decide)]; exact hpar) hcntA)
+            rfl rfl) ?_
+        generalize hl6 : loc5.set "_bd" (.u32 (UInt32.ofNat rs.length + 1)) = loc6
+        have h6 : ∀ y, y ≠ "_bd" → loc6.get? y = loc5.get? y := fun y hy => by rw [← hl6, Env.get?_set_ne _ hy]
+        have h6bd : loc6.get? "_bd" = some (.u32 (UInt32.ofNat rs.length + 1)) := by
+          rw [← hl6, Env.get?_set_self, h5 _ (by decide), h4 _ (by decide) (by decide) (by decide) (by decide)]
+          obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hsome "_bd" (by simp)); rw [hw]; rfl
+        have h6old : loc6.get? "_old" = some (.u32 (UInt32.ofNat nb)) := by
+          rw [h6 _ (by decide), h5 _ (by decide), ← hl4, Env.get?_set_ne _ (by decide),
+            h3fr _ (by decide) (by decide), h2 _ (by decide)]; exact h1old
+        have h6nb : loc6.get? "_nb" = some (.u32 (UInt32.ofNat (2 ^ kk))) := by
+          rw [h6 _ (by decide), h5 _ (by decide), ← hl4, Env.get?_set_ne _ (by decide)]; exact h3nb
+        have h6nbk : loc6.get? "_nbk" = some (.ptr ⟨.blk m.next, []⟩) := by
+          rw [h6 _ (by decide), h5 _ (by decide)]; exact h4nbk
+        have h6par : loc6.get? "parent" = some (.ptr o) := by
+          rw [h6 _ (by decide), h5 _ (by decide), h4 _ (by decide) (by decide) (by decide) (by decide)]; exact hpar
+        have h6s : ∀ y ∈ ["_e", "_nx", "_idx", "_j", "_i"], (loc6.get? y).isSome := by
+          intro y hy
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+          rcases hy with rfl | rfl | rfl | rfl | rfl <;>
+          · rw [h6 _ (by decide), h5 _ (by decide), h4 _ (by decide) (by decide) (by decide) (by decide)]
+            exact hsome _ (by simp)
+        have hRH0 : t.RH m chs kk m.next 0 [] mA (List.replicate (2 ^ kk) []) := by
+          refine ⟨⟨?_, fun i h => ?_⟩, by simp, fun kk' h r hr => by simp at hr, by simp,
+            ⟨by rw [← hmA]; simp [allocM], fun P _ hs => hkeepA P hs⟩, by rw [← hmA]; rfl,
+            by rw [← hmA]; exact allocM_fresh hfresh _ _⟩
+          · rw [← hmA, readMem_alloc_root]; simp [Value.arrOf, List.map_replicate]; rfl
+          · simp only [List.getElem_replicate]; rfl
+        have hkO : ∀ M nchs i, t.RH m chs kk m.next i [] M nchs → ∀ f, f ≠ t.nx → (rdP m o f).isSome →
+            rdP M o f = rdP m o f := by
+          intro M nchs i hrh f hf hs
+          refine keep_fld hrh.2.2.2.2.1 hs (fun w ⟨y, hy, ew⟩ => ?_)
+          subst ew
+          have hyr : y ∈ rs := by
+            rcases List.mem_append.mp hy with hy | hy
+            · obtain ⟨ch, hch', hyc⟩ := List.mem_flatten.mp hy
+              exact ho.mem t (List.mem_flatten.mpr ⟨ch, List.mem_of_mem_take hch', hyc⟩)
+            · simp at hy
+          exact fld_nov (hsep y o (Or.inr hyr) (Or.inl rfl)) (fun _ e => hf e.symm)
+        let I : Nat → CSubset.Store → Prop := fun i σ => ∃ M nchs loc', σ = M.toStore loc' ∧
+          t.RH m chs kk m.next i [] M nchs ∧
+          M.al = mA.al ∧ M.ah = mA.ah ∧
+          (∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → y ≠ "_j" → y ≠ "_i" → loc'.get? y = loc6.get? y) ∧
+          (loc'.get? "_e").isSome ∧ (loc'.get? "_nx").isSome ∧ (loc'.get? "_idx").isSome ∧ (loc'.get? "_j").isSome ∧
+          (loc'.get? "_i").isSome
+        refine ex_forN_inv (n := nb) (by rw [evalIndex_var h6old, hofnb]) I ?_
+          ⟨mA, _, loc6, rfl, hRH0, rfl, rfl, fun _ _ _ _ _ _ => rfl, h6s "_e" (by simp), h6s "_nx" (by simp),
+            h6s "_idx" (by simp), h6s "_j" (by simp), h6s "_i" (by simp)⟩ ?_
+        · -- one old bucket
+          rintro i σ hi ⟨M, nchs, loc', rfl, hrh, hMal, hMah, hfr', he', hnx', hidx', hj', hi'⟩
+          rw [toStore_setLocal]
+          rcases hcase with ⟨rfl, -⟩ | ⟨-, b, hbEb, ⟨hblk, -, -⟩, -, hrb⟩
+          · omega
+          have hvb : vE = .ptr ⟨.blk b, []⟩ := by rw [hbEb] at hvE; exact (Option.some.inj hvE).symm
+          have hl : ∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → y ≠ "_j" → y ≠ "_i" →
+              (loc'.set "_i" (.u32 (UInt32.ofNat i))).get? y = loc6.get? y := fun y a b' c' e f => by
+            rw [Env.get?_set_ne _ f]; exact hfr' y a b' c' e f
+          have hbs := t.bucket_step hd ho hk30 hblk hrb (by rw [hchl]; exact hi) hrh
+            (by rw [hl _ (by decide) (by decide) (by decide) (by decide) (by decide), h6 _ (by decide), h5ob, hvb])
+            (by rw [Env.get?_set_self]; obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hi'; rw [hw]; rfl)
+            (by omega) (by rw [hl _ (by decide) (by decide) (by decide) (by decide) (by decide)]; exact h6bd) hlen32
+            (by rw [hl _ (by decide) (by decide) (by decide) (by decide) (by decide)]; exact h6nbk)
+            (by rw [hl _ (by decide) (by decide) (by decide) (by decide) (by decide)]; exact h6nb)
+            (by rw [Env.get?_set_ne _ (by decide)]; exact he') (by rw [Env.get?_set_ne _ (by decide)]; exact hnx')
+            (by rw [Env.get?_set_ne _ (by decide)]; exact hidx') (by rw [Env.get?_set_ne _ (by decide)]; exact hj')
+            (p := p) (c := cl p d)
+          obtain ⟨σ₁, o₁, hx₁, ho₁, M', nchs', loc'', hσ, hrh', hMal', hMah', hfr'', he'', hnx'', hidx'', hj''⟩ := hbs
+          refine ⟨σ₁, o₁, hx₁, ho₁, M', nchs', loc'', hσ, hrh', hMal'.trans hMal, hMah'.trans hMah,
+            fun y a b' c' e f => by rw [hfr'' y a b' c' e]; exact hl y a b' c' e f,
+            he'', hnx'', hidx'', hj'',
+            by rw [hfr'' _ (by decide) (by decide) (by decide) (by decide), Env.isSome_get?_set]; exact hi'⟩
+        · -- free old block if allocated, update owner fields, return `true`
+          rintro σ' ⟨M, nchs, loc', rfl, hrh, hMal, hMah, hfr', -, -, -, -, -⟩
+          rw [toStore_setLocal]
+          have hl : ∀ y, y ≠ "_e" → y ≠ "_nx" → y ≠ "_idx" → y ≠ "_j" → y ≠ "_i" →
+              (loc'.set "_i" (.u32 (UInt32.ofNat nb))).get? y = loc6.get? y := fun y a b' c' e f => by
+            rw [Env.get?_set_ne _ f]; exact hfr' y a b' c' e f
+          have hlpar := hl "parent" (by decide) (by decide) (by decide) (by decide) (by decide)
+          have hlold := hl "_old" (by decide) (by decide) (by decide) (by decide) (by decide)
+          have hlnbk := hl "_nbk" (by decide) (by decide) (by decide) (by decide) (by decide)
+          have hlnb := hl "_nb" (by decide) (by decide) (by decide) (by decide) (by decide)
+          have hlob := hl "_ob" (by decide) (by decide) (by decide) (by decide) (by decide)
+          have hlt0 : evalExpr (M.toStore (loc'.set "_i" (.u32 (UInt32.ofNat nb)))) (lt (u32l 0) (rv "_old")) =
+              .ok (.bool (decide (0 < nb))) := by
+            refine (ev_bin_ok (by decide) (by decide) rfl (ev_var (by rw [hlold]; exact h6old)) rfl).trans ?_
+            simp [UInt32.lt_iff_toNat_lt, hofnb]
+          have hbEM : rdP M o t.bE = some vE := by rw [hkO M nchs nb hrh t.bE hd.bE_nx (by rw [hvE]; rfl)]; exact hvE
+          have hbNM : rdP M o t.bN = some (.u32 (UInt32.ofNat nb)) := by
+            rw [hkO M nchs nb hrh t.bN hd.bN_nx (by rw [hbN]; rfl)]; exact hbN
+          have hMfr : M.Fresh := hrh.2.2.2.2.2.2
+          have hfin : ∀ MF, (MF = M ∨ ∃ b, rdP m o t.bE = some (.ptr ⟨.blk b, []⟩) ∧ o.root ≠ .blk b ∧
+              (∀ x ∈ rs, x.root ≠ .blk b) ∧ b ≠ m.next ∧ MF = freeM M b) →
+              rdP MF o t.bE = some vE → rdP MF o t.bN = some (.u32 (UInt32.ofNat nb)) →
+              MF.Fresh → MF.al = m.al →
+              MF.ah = rsvGrowthAh ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩
+                (match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) m.next m.ah →
+              MF.next = m.next + 1 →
+              Ex p (cl p d) [set (t.c.pf "buckets_elems") (rv "_nbk"), set (t.c.pf "buckets_n") (rv "_nb"), ret (bl true)]
+                (MF.toStore (loc'.set "_i" (.u32 (UInt32.ofNat nb))))
+                (fun σ out => ∃ v, outV out = some v ∧ v = .bool true ∧
+                  t.Rep σ.toMem o rs ∧
+                  rdP σ.toMem o t.bN = some (.u32 (UInt32.ofNat (nextPow2Ge4 n.toNat))) ∧
+                  rdP σ.toMem o t.bE = some (.ptr ⟨.blk m.next, []⟩) ∧
+                  PWrites (t.opW m o (· ∈ rs)) m σ.toMem ∧
+                  σ.toMem.Fresh ∧
+                  (∀ b', rdP σ.toMem o t.bE = some (.ptr ⟨.blk b', []⟩) →
+                    t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+                  σ.toMem.al = m.al ∧
+                  σ.toMem.ah = rsvGrowthAh ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩
+                    (match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) m.next m.ah ∧
+                  σ.toMem.next = m.next + 1) := by
+            intro MF hMF hbEF hbNF hMFf hMFal hMFah hMFnx
+            refine ex_cons (x_set_pq (by rw [hlpar]; exact h6par) hbEF (ev_var (by rw [hlnbk]; exact h6nbk))) ?_
+            refine ex_cons (x_set_pq (by rw [hlpar]; exact h6par)
+              (by rw [rdP_wrP_fld _ _ hd.bE_bN.symm]; exact hbNF) (ev_var (by rw [hlnb]; exact h6nb))) ?_
+            obtain ⟨hrep, hbNf, hpwf⟩ := t.grow_final hd ho hchl hk2 hk30 hoN hrh hbN hcnt (by rw [hvE]; rfl)
+              hfl hkeys hlen hMF
+            have hbEf : rdP (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))) o t.bE =
+                some (.ptr ⟨.blk m.next, []⟩) := by
+              rw [rdP_wrP_fld _ _ hd.bE_bN]; exact rdP_wrP_self (by rw [hbEF]; rfl) _
+            have hfrf : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).Fresh :=
+              wrP_fresh (wrP_fresh hMFf _ _ _) _ _ _
+            have half : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).al = m.al := by
+              rw [wrP_al, wrP_al]; exact hMFal
+            have hahf : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).ah =
+                rsvGrowthAh ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩
+                  (match rdP m o t.bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) m.next m.ah := by
+              rw [wrP_ah, wrP_ah]; exact hMFah
+            have hnxf : (wrP (wrP MF o t.bE (.ptr ⟨.blk m.next, []⟩)) o t.bN (.u32 (UInt32.ofNat (2 ^ kk)))).next = m.next + 1 := by
+              rw [wrP_next, wrP_next]; exact hMFnx
+            refine ex_ret (x_ret_some rfl) ⟨.bool true, rfl, rfl, hrep, ?_, hbEf, hpwf, hfrf, fun b' hb' => ?_, half, hahf, hnxf⟩
+            · rw [hnpEq]; exact hbNf
+            · simp only [Store.toMem, Mem.toStore] at hb'
+              rw [hbEf] at hb'; cases hb'; exact Or.inr (Nat.le_refl _)
+          rcases hcase with ⟨rfl, hbEnull, -⟩ | ⟨⟨j, -, -, hj⟩, b, hbEb, ⟨hblk, -, -⟩, hob, hrb⟩
+          · refine ex_when hlt0 ?_
+            simp only [Nat.lt_irrefl, decide_false, Bool.false_eq_true, if_false, List.nil_append]
+            refine hfin M (Or.inl rfl) hbEM hbNM hMfr (hMal.trans hmA_al) ?_ hrh.2.2.2.2.2.1
+            rw [hMah, hmA_ah, hbEnull, hnpEq]; rfl
+          · have hvb : vE = .ptr ⟨.blk b, []⟩ := by rw [hbEb] at hvE; exact (Option.some.inj hvE).symm
+            have hpos : 0 < nb := by rw [hj]; exact Nat.two_pow_pos j
+            refine ex_when hlt0 ?_
+            simp only [hpos, decide_true, if_true, List.cons_append]
+            have hbm : (readMem m ⟨.blk b, []⟩).isSome := by rw [hblk]; rfl
+            have hbM : readMem M ⟨.blk b, []⟩ = readMem m ⟨.blk b, []⟩ := by
+              refine hrh.2.2.2.2.1.2 _ (fun w ⟨x, hx, ew⟩ => ?_) hbm
+              subst ew
+              have hxr : x ∈ rs := by
+                rcases List.mem_append.mp hx with hx | hx
+                · obtain ⟨ch, hch', hxc⟩ := List.mem_flatten.mp hx
+                  exact ho.mem t (List.mem_flatten.mpr ⟨ch, List.mem_of_mem_take hch', hxc⟩)
+                · simp at hx
+              rw [overlaps_symm]; exact root_nov (hrb x hxr)
+            have hbget : M.hp.get? b = some (.arr (chs.map (fun ch => encPtr ch.head?))) := by
+              rw [← readMem_root, hbM]; exact hblk
+            have hbne : b ≠ m.next := by
+              have := hfresh.lt (show (m.hp.get? b).isSome by rw [← readMem_root]; exact hbm); omega
+            refine ex_cons (x_free (by rw [hlob, h6 _ (by decide), h5ob, hvb]) hbget) ?_
+            have hkF : ∀ f, rdP (freeM M b) o f = rdP M o f := fun f => readMem_free_ne (by simpa [fldPath] using hob)
+            refine hfin (freeM M b) (Or.inr ⟨b, hbEb, hob, hrb, hbne, rfl⟩)
+              (by rw [hkF]; exact hbEM) (by rw [hkF]; exact hbNM)
+              (free_fresh hMfr b) (hMal.trans hmA_al) ?_ hrh.2.2.2.2.2.1
+            simp only [freeM, hMah, hmA_ah, hbEb, hnpEq, rsvGrowthAh])
+      exact ⟨m', hc, hP⟩
+
+/-- **`AbsReserveMaybe(o, n)`**, `n ≤ 2^30`: non-trapping `AbsReserve(o, n)`.
+When `buckets_n < n` and the allocator refuses the bucket array, it returns
+`false` with the index and memory unchanged (and the refusal recorded in `ah`).
+Otherwise it returns `true`, the memory holds the same set with at least `n`
+buckets (and never fewer than before), unchanged when there were already enough
+buckets, and only the owner's fields, the rows' links, and the old block are
+written. -/
+theorem absReserveMaybe_spec (hv : t.Valid) {p : Program}
+    (hlk : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh) (n : UInt32)
+    (hn : n.toNat ≤ 2 ^ 30) (d : Nat) :
+    (∃ nb', callAt p d m (t.c.fn "AbsReserveMaybe") (argsV t.c o ++ [.u32 n]) =
+        .ok ({ m with ah := .refuse ⟨.ptr (.strct t.c.elem), some nb'⟩ :: m.ah }, some (.bool false)) ∧
+      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat < n.toNat) ∨
+    ∃ m', callAt p d m (t.c.fn "AbsReserveMaybe") (argsV t.c o ++ [.u32 n]) = .ok (m', some (.bool true)) ∧
+      t.Rep m' o rs ∧
+      (∃ nb, rdP m' o t.bN = some (.u32 (UInt32.ofNat nb)) ∧ n.toNat ≤ nb ∧ nb ≤ 2 ^ 30 ∧
+        ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat ≤ nb) ∧
+      PWrites (t.opW m o (· ∈ rs)) m m' ∧ m'.Fresh ∧
+      (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → n.toNat ≤ nb0.toNat → m' = m := by
+  have hr0 := hr
+  obtain ⟨nb, _, hbN, _, hcase, -⟩ := hr
+  have hnb30 : nb ≤ 2 ^ 30 := by
+    rcases hcase with ⟨rfl, -⟩ | ⟨⟨j, -, hj, rfl⟩, -⟩
+    · omega
+    · exact Nat.pow_le_pow_right (by decide) hj
+  have hofnb : (UInt32.ofNat nb).toNat = nb := by
+    rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hnb0 : ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat = nb := fun nb0 h0 => by
+    rw [hbN] at h0; injection h0 with h0; injection h0 with h0; rw [← h0, hofnb]
+  have hex := t.absReserveMaybe_exact hv hlk hown hr0 hfresh n hn d
+  dsimp only at hex
+  rw [show (match rdP m o t.bN with | some (.u32 x) => x.toNat | _ => 0) = nb by simp [hbN, hofnb]] at hex
+  by_cases hle : n.toNat ≤ nb
+  · right
+    refine ⟨m, hex.1 hle, hr0, ⟨nb, hbN, hle, hnb30, fun nb0 h0 => by rw [hnb0 nb0 h0]; exact Nat.le_refl _⟩,
+      PWrites.refl _ _, hfresh, fun b' hb' => Or.inl ⟨b', hb', rfl⟩, fun _ _ _ => rfl⟩
+  · have hgrow : nb < n.toNat := by omega
+    cases hgr : m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some (nextPow2Ge4 n.toNat)⟩ with
+    | false =>
+      left
+      exact ⟨nextPow2Ge4 n.toNat, (hex.2 hgrow).1 hgr, hgr, fun nb0 h0 => by rw [hnb0 nb0 h0]; exact hgrow⟩
+    | true =>
+      right
+      obtain ⟨m', hc, hrep', hbN', _, hpw', hfr', hblk', -⟩ := (hex.2 hgrow).2 hgr
+      have hge := nextPow2Ge4_ge hn
+      have hle30 := nextPow2Ge4_le_30 hn
+      exact ⟨m', hc, hrep', ⟨nextPow2Ge4 n.toNat, hbN', hge, hle30,
+        fun nb0 h0 => by rw [hnb0 nb0 h0]; omega⟩, hpw', hfr', hblk',
+        fun nb0 h0 hle0 => absurd hgrow (by rw [← hnb0 nb0 h0]; omega)⟩
+
+end G
+
 /-! ## The scalar key -/
 
 namespace Th
@@ -968,6 +1553,26 @@ theorem absReserve_spec (hv : t.Valid) {p : Program}
       (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
       ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → n.toNat ≤ nb0.toNat → m' = m := by
   rcases t.toG.absReserve_spec hv hlk hown ((t.rep_iff).mp hr) hfresh n hn d with h | ⟨m', h1, h2, h3⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨m', h1, (t.rep_iff).mpr h2, h3⟩
+
+/-- **`AbsReserveMaybe(o, n)`**, `n ≤ 2^30`: non-trapping `AbsReserve(o, n)` for a scalar-keyed `Thash`. -/
+theorem absReserveMaybe_spec (hv : t.Valid) {p : Program}
+    (hlk : lookupFun p (t.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef t.c))
+    {m : Mem} {o : Path} {rs : List Path} (hown : OwnerAt t.c o) (hr : t.Rep m o rs) (hfresh : m.Fresh) (n : UInt32)
+    (hn : n.toNat ≤ 2 ^ 30) (d : Nat) :
+    (∃ nb', callAt p d m (t.c.fn "AbsReserveMaybe") (argsV t.c o ++ [.u32 n]) =
+        .ok ({ m with ah := .refuse ⟨.ptr (.strct t.c.elem), some nb'⟩ :: m.ah }, some (.bool false)) ∧
+      m.al.grant m.ah ⟨.ptr (.strct t.c.elem), some nb'⟩ = false ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat < n.toNat) ∨
+    ∃ m', callAt p d m (t.c.fn "AbsReserveMaybe") (argsV t.c o ++ [.u32 n]) = .ok (m', some (.bool true)) ∧
+      t.Rep m' o rs ∧
+      (∃ nb, rdP m' o t.bN = some (.u32 (UInt32.ofNat nb)) ∧ n.toNat ≤ nb ∧ nb ≤ 2 ^ 30 ∧
+        ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → nb0.toNat ≤ nb) ∧
+      PWrites (t.opW m o (· ∈ rs)) m m' ∧ m'.Fresh ∧
+      (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
+      ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → n.toNat ≤ nb0.toNat → m' = m := by
+  rcases t.toG.absReserveMaybe_spec hv hlk hown ((t.rep_iff).mp hr) hfresh n hn d with h | ⟨m', h1, h2, h3⟩
   · exact Or.inl h
   · exact Or.inr ⟨m', h1, (t.rep_iff).mpr h2, h3⟩
 

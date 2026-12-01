@@ -103,6 +103,39 @@ def reserveDef : FunDef :=
     [when (lt (c.rpf "slots_n") (add (add (c.rpf "n") (rv "n")) (add (c.rpf "n") (rv "n"))))
       [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]]
 
+/-- `AbsReserveMaybe(n)`: `AbsReserve(n)` that answers instead of stopping.
+With `2·n ≤ slots_n` it answers `true` and changes nothing; else it asks the
+allocator for the next power of two at least `2·n` (at least 4) slots, and if
+refused it answers `false` having changed nothing; else it reinserts every row
+by its cached hash, frees the old array, updates the owner, and answers `true`. -/
+def absReserveMaybeDef : FunDef :=
+  c.fnP "AbsReserveMaybe" [("n", .scalar .u32)] (some (.scalar .bool))
+    [u32L "_old", u32L "_nb", u32L "_i", u32L "_j", u32L "_m", u32L "_h", u32L "_it", u32L "_bd",
+     slotsL c "_os", slotsL c "_ns", ptrL "_e" c.elem]
+    [ set (lv "n") (add (rv "n") (rv "n"))
+    , set (lv "_old") (c.rpf "slots_n")
+    , when (lt (rv "_old") (rv "n"))
+      [ set (lv "_nb") (u32l 4)
+      , loopW "_it" (.lit 32) (lt (rv "_nb") (rv "n")) [set (lv "_nb") (add (rv "_nb") (rv "_nb"))]
+      , .alloc "_ns" (arrTy c) (some (.var "_nb"))
+      , when (eq (rv "_ns") (.null (arrTy c))) [ret (bl false)]
+      , set (lv "_os") (c.rpf "slots")
+      , set (lv "_m") (sub (rv "_nb") (u32l 1))
+      , set (lv "_bd") (add (c.rpf "n") (u32l 1))
+      , .forN "_i" (.var "_old") (blk
+        [ set (lv "_e") (.rd (rowAt "_os" "_i"))
+        , when (notNull "_e" c.elem)
+          [ set (lv "_h") (.rd (hcAt "_os" "_i"))
+          , set (lv "_j") (.bin .band (rv "_h") (rv "_m"))
+          , loopW "_it" (.var "_bd") (ne (.rd (rowAt "_ns" "_j")) (nul c.elem))
+            [ set (lv "_j") (nextE "_j") ]
+          , set (rowAt "_ns" "_j") (rv "_e")
+          , set (hcAt "_ns" "_j") (rv "_h") ] ])
+      , when (lt (u32l 0) (rv "_old")) [.free "_os" (arrTy c)]
+      , set (c.pf "slots") (rv "_ns")
+      , set (c.pf "slots_n") (rv "_nb") ]
+    , ret (bl true) ]
+
 def insertMaybeDef : FunDef :=
   c.fnP "InsertMaybe" [("row", c.eT)] (some (.scalar .bool))
     [boolL "_ret", u32L "_h", u32L "_m", u32L "_i", u32L "_it", u32L "_bd", slotsL c "_s", ptrL "_e" c.elem]
@@ -172,7 +205,7 @@ def emit : Emit where
   ownerFields := [(c.pfN "slots", slotsTy c), (c.pfN "slots_n", .scalar .u32), (c.pfN "n", .scalar .u32)]
   elemFields := [(hashF c, .scalar .u32), (inF c, .scalar .bool)]
   structs := [slotDef c]
-  funs := [Thash.hashDef c kt, absReserveDef c, reserveDef c, insertMaybeDef c key, findDef c key kt,
-           removeDef c, nDef c, inHashQDef c]
+  funs := [Thash.hashDef c kt, absReserveDef c, reserveDef c, absReserveMaybeDef c, insertMaybeDef c key,
+           findDef c key kt, removeDef c, nDef c, inHashQDef c]
 
 end Amcc.Gen.Ohash

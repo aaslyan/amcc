@@ -156,6 +156,32 @@ theorem wrP_next (m : Mem) (q : Path) (f : Ident) (w : Value) : (wrP m q f w).ne
   | none => rfl
   | some σ => exact Store.writePath_next hw
 
+theorem wrP_al (m : Mem) (q : Path) (f : Ident) (w : Value) : (wrP m q f w).al = m.al := by
+  unfold wrP
+  split
+  · rename_i σ h
+    simp only [Store.writePath] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+        cases (fldPath q f).root <;> simp [Store.setRoot, Store.toMem, Mem.toStore]
+  · rfl
+
+theorem wrP_ah (m : Mem) (q : Path) (f : Ident) (w : Value) : (wrP m q f w).ah = m.ah := by
+  unfold wrP
+  split
+  · rename_i σ h
+    simp only [Store.writePath] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+        cases (fldPath q f).root <;> simp [Store.setRoot, Store.toMem, Mem.toStore]
+  · rfl
+
 /-! ## Statement and expression rules -/
 
 section rules

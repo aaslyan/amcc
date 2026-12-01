@@ -99,6 +99,36 @@ def reserveDef : FunDef :=
     [when (lt (c.rpf "buckets_n") (add (c.rpf "n") (rv "n")))
       [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]]
 
+/-- `AbsReserveMaybe(n)`: `AbsReserve(n)` that answers instead of stopping.
+With `n ≤ buckets_n` it answers `true` and changes nothing; else it asks the
+allocator for the next power of two at least `n` (at least 4) buckets, and if
+refused it answers `false` having changed nothing; else it rehashes every row
+by its stored hash, frees the old array, updates the owner, and answers `true`. -/
+def absReserveMaybeDef : FunDef :=
+  c.fnP "AbsReserveMaybe" [("n", .scalar .u32)] (some (.scalar .bool))
+    [u32L "_old", u32L "_nb", u32L "_i", u32L "_j", u32L "_idx", u32L "_it", u32L "_bd",
+     bucketsL c "_ob", bucketsL c "_nbk", ptrL "_e" c.elem, ptrL "_nx" c.elem]
+    [ set (lv "_old") (c.rpf "buckets_n")
+    , when (lt (rv "_old") (rv "n"))
+      [ set (lv "_nb") (u32l 4)
+      , loopW "_it" (.lit 32) (lt (rv "_nb") (rv "n")) [set (lv "_nb") (add (rv "_nb") (rv "_nb"))]
+      , .alloc "_nbk" (arrTy c) (some (.var "_nb"))
+      , when (eq (rv "_nbk") (.null (arrTy c))) [ret (bl false)]
+      , set (lv "_ob") (c.rpf "buckets_elems")
+      , set (lv "_bd") (add (c.rpf "n") (u32l 1))
+      , .forN "_i" (.var "_old") (blk
+        [ set (lv "_e") (.rd (slot "_ob" "_i"))
+        , loopW "_j" (.var "_bd") (notNull "_e" c.elem)
+          [ set (lv "_nx") (rf "_e" (nextF c))
+          , set (lv "_idx") (.bin .band (rf "_e" (hashF c)) (sub (rv "_nb") (u32l 1)))
+          , set (fx "_e" (nextF c)) (.rd (slot "_nbk" "_idx"))
+          , set (slot "_nbk" "_idx") (rv "_e")
+          , set (lv "_e") (rv "_nx") ] ])
+      , when (lt (u32l 0) (rv "_old")) [.free "_ob" (arrTy c)]
+      , set (c.pf "buckets_elems") (rv "_nbk")
+      , set (c.pf "buckets_n") (rv "_nb") ]
+    , ret (bl true) ]
+
 /-- The search of a chain for a row with `row`'s key, scalar key. -/
 def dupLoop : Stmt :=
   loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (rv "_ret"))
@@ -258,7 +288,7 @@ def emitStr (uniq : Bool := true) : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
                   (c.pfN "n", .scalar .u32)]
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [hashStrDef c, absReserveDef c, reserveDef c,
+  funs := [hashStrDef c, absReserveDef c, reserveDef c, absReserveMaybeDef c,
            if uniq then insertMaybeStrDef c key else insertMaybeNuStrDef c key, findStrDef c key,
            removeDef c, nDef c, inHashQDef c,
            emptyQDef c, findXG c .span, findRemoveG c .span]
@@ -267,7 +297,7 @@ def emit (uniq : Bool := true) : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
                   (c.pfN "n", .scalar .u32)]
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [hashDef c kt, absReserveDef c, reserveDef c,
+  funs := [hashDef c kt, absReserveDef c, reserveDef c, absReserveMaybeDef c,
            if uniq then insertMaybeDef c key else insertMaybeNuDef c key, findDef c key kt,
            removeDef c, nDef c, inHashQDef c,
            emptyQDef c, findXG c (.scalar kt), findRemoveG c (.scalar kt)]
