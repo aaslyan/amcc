@@ -1043,7 +1043,7 @@ theorem bheap_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
   · repeat' (rcases hfd with rfl | hfd)
     all_goals
       try subst hfd
-      simp [Bheap.reserveDef, Bheap.absReserveMaybeDef, Bheap.upheapDef, Bheap.downheapDef, Bheap.insertDef,
+      simp [Bheap.reserveDef, Bheap.absReserveMaybeDef, Bheap.releaseDef, Bheap.upheapDef, Bheap.downheapDef, Bheap.insertDef,
         Bheap.removeDef, Bheap.firstDef, Bheap.removeFirstDef, Bheap.inQDef, Bheap.nDef,
         Bheap.elemLtDef, Bheap.elemLtvalDef, Bheap.emptyQDef, Bheap.removeAllDef,
         Bheap.reheapDef, Bheap.reheapInSS, Bheap.reheapFirstDef, Bheap.setDef,
@@ -1052,7 +1052,7 @@ theorem bheap_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
   · repeat' (rcases hfd with rfl | hfd)
     all_goals
       try subst hfd
-      simp only [Bheap.reserveDef, Bheap.absReserveMaybeDef, Bheap.upheapDef, Bheap.downheapDef, Bheap.insertDef,
+      simp only [Bheap.reserveDef, Bheap.absReserveMaybeDef, Bheap.releaseDef, Bheap.upheapDef, Bheap.downheapDef, Bheap.insertDef,
         Bheap.removeDef, Bheap.firstDef, Bheap.removeFirstDef, Bheap.inQDef, Bheap.nDef,
         Bheap.elemLtDef, Bheap.elemLtvalDef, Bheap.emptyQDef, Bheap.removeAllDef,
         Bheap.reheapDef, Bheap.reheapInSS, Bheap.reheapFirstDef, Bheap.setDef,
@@ -1076,13 +1076,13 @@ theorem thash_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
       all_goals
         try subst hfd
         simp [Thash.hashDef, Thash.hashMixExpr, Thash.hashExpr, Thash.absReserveDef, Thash.reserveDef,
-          Thash.absReserveMaybeDef, Thash.insertMaybeDef, Thash.insertMaybeNuDef, Thash.insertMaybeG,
+          Thash.absReserveMaybeDef, Thash.releaseDef, Thash.insertMaybeDef, Thash.insertMaybeNuDef, Thash.insertMaybeG,
           Thash.insertMaybeNuG, Thash.dupLoop, Thash.findDef, Thash.findG, Thash.findXG, Thash.findRemoveG,
           Thash.removeDef, Thash.nDef, Thash.inHashQDef, Thash.emptyQDef, Thash.bucketsL, Thash.slot, Thash.arrTy]
     · repeat' (rcases hfd with rfl | hfd)
       all_goals
         try subst hfd
-        simp only [Thash.hashDef, Thash.absReserveDef, Thash.reserveDef, Thash.absReserveMaybeDef,
+        simp only [Thash.hashDef, Thash.absReserveDef, Thash.reserveDef, Thash.absReserveMaybeDef, Thash.releaseDef,
           Thash.insertMaybeDef, Thash.insertMaybeNuDef, Thash.insertMaybeG, Thash.insertMaybeNuG,
           Thash.dupLoop, Thash.findDef, Thash.findG, Thash.findXG, Thash.findRemoveG, Thash.removeDef,
           Thash.nDef, Thash.inHashQDef, Thash.emptyQDef, Thash.arrTy,
@@ -1103,7 +1103,7 @@ theorem thashStr_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
     · repeat' (rcases hfd with rfl | hfd)
       all_goals
         try subst hfd
-        simp [Thash.hashStrDef, Thash.absReserveDef, Thash.reserveDef, Thash.absReserveMaybeDef,
+        simp [Thash.hashStrDef, Thash.absReserveDef, Thash.reserveDef, Thash.absReserveMaybeDef, Thash.releaseDef,
           Thash.insertMaybeStrDef, Thash.insertMaybeNuStrDef, Thash.insertMaybeG, Thash.insertMaybeNuG,
           Thash.dupStr, Thash.findStrDef, Thash.scanStr, Thash.findG, Thash.findXG, Thash.findRemoveG,
           Thash.removeDef, Thash.nDef, Thash.inHashQDef, Thash.emptyQDef, Thash.bucketsL, Thash.slot,
@@ -1111,7 +1111,7 @@ theorem thashStr_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
     · repeat' (rcases hfd with rfl | hfd)
       all_goals
         try subst hfd
-        simp only [Thash.hashStrDef, Thash.absReserveDef, Thash.reserveDef, Thash.absReserveMaybeDef,
+        simp only [Thash.hashStrDef, Thash.absReserveDef, Thash.reserveDef, Thash.absReserveMaybeDef, Thash.releaseDef,
           Thash.insertMaybeStrDef, Thash.insertMaybeNuStrDef, Thash.insertMaybeG, Thash.insertMaybeNuG,
           Thash.dupStr, Thash.findStrDef, Thash.scanStr, Thash.findG, Thash.findXG, Thash.findRemoveG,
           Thash.removeDef, Thash.nDef, Thash.inHashQDef, Thash.emptyQDef, Thash.arrTy,
@@ -1136,13 +1136,13 @@ theorem ohash_blockOk {u8tbl : List (Ident × Bool)} {Bad : Ident → Prop}
     all_goals
       try subst hfd
       simp [Thash.hashDef, Thash.hashMixExpr, Thash.hashExpr, Ohash.absReserveDef, Ohash.reserveDef,
-        Ohash.absReserveMaybeDef, Ohash.insertMaybeDef, Ohash.findDef, Ohash.removeDef, Ohash.nDef,
+        Ohash.absReserveMaybeDef, Ohash.releaseDef, Ohash.insertMaybeDef, Ohash.findDef, Ohash.removeDef, Ohash.nDef,
         Ohash.inHashQDef, Ohash.slotsL, Ohash.at_, Ohash.rowAt, Ohash.hcAt, Ohash.nextE, Ohash.probeG,
         Ohash.stepSS, Ohash.arrTy]
   · repeat' (rcases hfd with rfl | hfd)
     all_goals
       try subst hfd
-      simp only [Thash.hashDef, Ohash.absReserveDef, Ohash.reserveDef, Ohash.absReserveMaybeDef,
+      simp only [Thash.hashDef, Ohash.absReserveDef, Ohash.reserveDef, Ohash.absReserveMaybeDef, Ohash.releaseDef,
         Ohash.insertMaybeDef, Ohash.findDef, Ohash.removeDef, Ohash.nDef, Ohash.inHashQDef,
         Ohash.arrTy, Ohash.stepSS,
         FieldCtx.fnP, FieldCtx.fnR, blk, when, ifte, call, callTo, loopW, Stmt.when, Stmt.block,

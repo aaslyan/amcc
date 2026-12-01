@@ -129,6 +129,18 @@ def absReserveMaybeDef : FunDef :=
       , set (c.pf "buckets_n") (rv "_nb") ]
     , ret (bl true) ]
 
+/-- `Release()`: precondition the hash is empty (`n == 0`); frees the bucket
+array if allocated (`buckets_n > 0`) and resets `buckets_elems = NULL`,
+`buckets_n = 0`. A no-op when unallocated (`buckets_n == 0`). -/
+def releaseDef : FunDef :=
+  c.fnP "Release" [] none [u32L "_old", bucketsL c "_ob"]
+    [ set (lv "_old") (c.rpf "buckets_n")
+    , when (lt (u32l 0) (rv "_old"))
+      [ set (lv "_ob") (c.rpf "buckets_elems")
+      , .free "_ob" (arrTy c)
+      , set (c.pf "buckets_elems") (.null (arrTy c))
+      , set (c.pf "buckets_n") (u32l 0) ] ]
+
 /-- The search of a chain for a row with `row`'s key, scalar key. -/
 def dupLoop : Stmt :=
   loopW "_it" (.var "_bd") (land (notNull "_e" c.elem) (rv "_ret"))
@@ -288,7 +300,7 @@ def emitStr (uniq : Bool := true) : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
                   (c.pfN "n", .scalar .u32)]
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [hashStrDef c, absReserveDef c, reserveDef c, absReserveMaybeDef c,
+  funs := [hashStrDef c, absReserveDef c, reserveDef c, absReserveMaybeDef c, releaseDef c,
            if uniq then insertMaybeStrDef c key else insertMaybeNuStrDef c key, findStrDef c key,
            removeDef c, nDef c, inHashQDef c,
            emptyQDef c, findXG c .span, findRemoveG c .span]
@@ -297,7 +309,7 @@ def emit (uniq : Bool := true) : Emit where
   ownerFields := [(c.pfN "buckets_elems", bucketsTy c), (c.pfN "buckets_n", .scalar .u32),
                   (c.pfN "n", .scalar .u32)]
   elemFields := [(nextF c, .ptr (.strct c.elem)), (hashF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [hashDef c kt, absReserveDef c, reserveDef c, absReserveMaybeDef c,
+  funs := [hashDef c kt, absReserveDef c, reserveDef c, absReserveMaybeDef c, releaseDef c,
            if uniq then insertMaybeDef c key else insertMaybeNuDef c key, findDef c key kt,
            removeDef c, nDef c, inHashQDef c,
            emptyQDef c, findXG c (.scalar kt), findRemoveG c (.scalar kt)]

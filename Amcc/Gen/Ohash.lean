@@ -136,6 +136,18 @@ def absReserveMaybeDef : FunDef :=
       , set (c.pf "slots_n") (rv "_nb") ]
     , ret (bl true) ]
 
+/-- `Release()`: precondition the hash is empty (`n == 0`); frees the slot
+array if allocated (`slots_n > 0`) and resets `slots = NULL`, `slots_n = 0`.
+A no-op when unallocated (`slots_n == 0`). -/
+def releaseDef : FunDef :=
+  c.fnP "Release" [] none [u32L "_old", slotsL c "_os"]
+    [ set (lv "_old") (c.rpf "slots_n")
+    , when (lt (u32l 0) (rv "_old"))
+      [ set (lv "_os") (c.rpf "slots")
+      , .free "_os" (arrTy c)
+      , set (c.pf "slots") (.null (arrTy c))
+      , set (c.pf "slots_n") (u32l 0) ] ]
+
 def insertMaybeDef : FunDef :=
   c.fnP "InsertMaybe" [("row", c.eT)] (some (.scalar .bool))
     [boolL "_ret", u32L "_h", u32L "_m", u32L "_i", u32L "_it", u32L "_bd", slotsL c "_s", ptrL "_e" c.elem]
@@ -205,7 +217,7 @@ def emit : Emit where
   ownerFields := [(c.pfN "slots", slotsTy c), (c.pfN "slots_n", .scalar .u32), (c.pfN "n", .scalar .u32)]
   elemFields := [(hashF c, .scalar .u32), (inF c, .scalar .bool)]
   structs := [slotDef c]
-  funs := [Thash.hashDef c kt, absReserveDef c, reserveDef c, absReserveMaybeDef c, insertMaybeDef c key,
+  funs := [Thash.hashDef c kt, absReserveDef c, reserveDef c, absReserveMaybeDef c, releaseDef c, insertMaybeDef c key,
            findDef c key kt, removeDef c, nDef c, inHashQDef c]
 
 end Amcc.Gen.Ohash

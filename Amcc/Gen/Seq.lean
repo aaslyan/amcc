@@ -358,6 +358,18 @@ def absReserveMaybeDef : FunDef :=
       , set (c.pf "max") (rv "_nm") ]
     , ret (bl true) ]
 
+/-- `Release()`: precondition the heap is empty (`n == 0`); frees the backing
+pointer array if allocated (`max > 0`) and resets `elems = NULL`, `max = 0`.
+A no-op when unallocated (`max == 0`). -/
+def releaseDef : FunDef :=
+  c.fnP "Release" [] none [u32L "_old", arrL c "_ob"]
+    [ set (lv "_old") (c.rpf "max")
+    , when (lt (u32l 0) (rv "_old"))
+      [ set (lv "_ob") (c.rpf "elems")
+      , .free "_ob" (arrTy c)
+      , set (c.pf "elems") (.null (arrTy c))
+      , set (c.pf "max") (u32l 0) ] ]
+
 /-- `uint32_t Upheap(row, idx)` -/
 def upheapDef : FunDef :=
   c.fnP "Upheap" [("row", c.eT), ("idx", .scalar .u32)] (some (.scalar .u32))
@@ -433,7 +445,7 @@ def nDef : FunDef := c.fnP "N" [] (some (.scalar .u32)) [] [ret (c.rpf "n")]
 def emit : Emit where
   ownerFields := [(c.pfN "elems", .ptr (arrTy c)), (c.pfN "n", .scalar .u32), (c.pfN "max", .scalar .u32)]
   elemFields := [(idxF c, .scalar .u32), (inF c, .scalar .bool)]
-  funs := [reserveDef c, absReserveMaybeDef c, upheapDef c key, downheapDef c key, insertDef c, removeDef c, firstDef c,
+  funs := [reserveDef c, absReserveMaybeDef c, releaseDef c, upheapDef c key, downheapDef c key, insertDef c, removeDef c, firstDef c,
            removeFirstDef c, inQDef c, nDef c]
 
 end Bheap
