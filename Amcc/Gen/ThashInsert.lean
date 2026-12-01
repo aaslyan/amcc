@@ -37,6 +37,19 @@ theorem args_eval_e {m : Mem} {loc : Env} {o : Path} (hown : OwnerAt t.c o) (hpa
   | none => exact mapM_evalExpr_cons (ev_var hpar) (mapM_evalExpr_cons he rfl)
   | some _ => exact mapM_evalExpr_cons he rfl
 
+private theorem ex_when_res {p : Program} {d : Nat} {m m' : Mem} {loc : Env} {cond : Expr} {b : Bool}
+    {f : Ident} {args : List Expr} {vs : List Value} {ks : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    (hc : evalExpr (m.toStore loc) cond = .ok (.bool b))
+    (ha : args.mapM (evalExpr (m.toStore loc)) = .ok vs)
+    (hf : callAt p d m f vs = .ok (m', none))
+    (hskip : b = false → m' = m)
+    (k : Ex p (cl p (d + 1)) ks (m'.toStore loc) Q) :
+    Ex p (cl p (d + 1)) (when cond [call f args] :: ks) (m.toStore loc) Q := by
+  refine ex_when hc ?_
+  cases b
+  · simp only [Bool.false_eq_true, if_false, List.nil_append]; rw [← hskip rfl]; exact k
+  · simp only [if_true, List.cons_append]; exact ex_call (d := d) ha hf k
+
 /-- **`Reserve(o, k)`**: `AbsReserve(o, n + k)`. -/
 theorem reserve_spec (hv : t.Valid) {p : Program}
     (hlk : lookupFun p (t.c.fn "Reserve") = .ok (Thash.reserveDef t.c))
@@ -52,10 +65,15 @@ theorem reserve_spec (hv : t.Valid) {p : Program}
       (∀ b', rdP m' o t.bE = some (.ptr ⟨.blk b', []⟩) → t.blkW m o ⟨.blk b', []⟩ ∨ m.next ≤ b') ∧
       ∀ nb0 : UInt32, rdP m o t.bN = some (.u32 nb0) → rs.length + k.toNat ≤ nb0.toNat → m' = m := by
   have hg := t.rep_glob hr hown
-  have hcnt : rdP m o t.cnt = some (.u32 (UInt32.ofNat rs.length)) := by
-    obtain ⟨_, _, _, h, -⟩ := hr; exact h
+  obtain ⟨nb0, _, hbN0, hcnt, hcase0, -⟩ := id hr
+  have hnb030 : nb0 ≤ 2 ^ 30 := by
+    rcases hcase0 with ⟨rfl, -⟩ | ⟨⟨j, -, hj, rfl⟩, -⟩
+    · omega
+    · exact Nat.pow_le_pow_right (by decide) hj
   have hfr := frame_fnP (c := t.c) (m := m) hown hg (op := "Reserve") (ps := [("n", .scalar .u32)]) (r := none)
-    (ls := []) (body := [call (t.c.fn "AbsReserve") (t.c.args ++ [add (t.c.rpf "n") (rv "n")])])
+    (ls := [])
+    (body := [when (lt (t.c.rpf "buckets_n") (add (t.c.rpf "n") (rv "n")))
+      [call (t.c.fn "AbsReserve") (t.c.args ++ [add (t.c.rpf "n") (rv "n")])]])
     (by unfold FieldCtx.args; cases t.c.glob <;> rfl) (by simp)
     (vs := [.u32 k]) rfl
   generalize hloc : frameOf t.c o [("n", .scalar .u32)] [.u32 k] [] = loc at hfr
@@ -65,18 +83,34 @@ theorem reserve_spec (hv : t.Valid) {p : Program}
   have hsum : (UInt32.ofNat rs.length + k).toNat = rs.length + k.toNat := by
     rw [UInt32.toNat_add, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hlen32]
     exact Nat.mod_eq_of_lt (by omega)
-  have hargs := t.args_eval_e (m := m) hown hpar (e := add (t.c.rpf "n") (rv "n")) (v := .u32 (UInt32.ofNat rs.length + k))
-    (ev_bin_ok (by decide) (by decide) (ev_pq hpar hcnt) (ev_var hn) rfl)
+  have hnb0N : (UInt32.ofNat nb0).toNat = nb0 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hsumE : evalExpr (m.toStore loc) (add (t.c.rpf "n") (rv "n")) = .ok (.u32 (UInt32.ofNat rs.length + k)) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hcnt) (ev_var hn) rfl
+  have hcond : evalExpr (m.toStore loc) (lt (t.c.rpf "buckets_n") (add (t.c.rpf "n") (rv "n"))) =
+      .ok (.bool (decide (UInt32.ofNat nb0 < UInt32.ofNat rs.length + k))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hbN0) hsumE rfl
+  have hargs := t.args_eval_e (m := m) hown hpar (e := add (t.c.rpf "n") (rv "n")) (v := .u32 (UInt32.ofNat rs.length + k)) hsumE
   rcases t.absReserve_spec hv hlkA hown hr hfresh (UInt32.ofNat rs.length + k) (by rw [hsum]; exact hk) d with
     ⟨kt, nb', hc, hgr, hfew⟩ | ⟨m', hc, hr', ⟨nb, hbN, hnb, hnb30⟩, hpw, hblk', hsame⟩
   · left
-    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_call (as := []) hargs hc)
-    exact ⟨kt', nb', hc', hgr, fun nb0 h0 => by have := hfew nb0 h0; rwa [hsum] at this⟩
+    have hlt : decide (UInt32.ofNat nb0 < UInt32.ofNat rs.length + k) = true := by
+      have := hfew (UInt32.ofNat nb0) hbN0
+      rw [decide_eq_true_eq, UInt32.lt_iff_toNat_lt]; omega
+    rw [hlt] at hcond
+    obtain ⟨kt', hc'⟩ := callAt_tp hlk hfr rfl (tp_when hcond (by simp only [if_true]; exact tp_call (as := []) hargs hc))
+    exact ⟨kt', nb', hc', hgr, fun nb1 h1 => by have := hfew nb1 h1; rwa [hsum] at this⟩
   · right
-    obtain ⟨m'', hc', rfl⟩ := callAt_none (P := fun m'' => m'' = m') hlk hfr rfl
-      (ex_call (d := d) hargs hc (ex_nil ⟨rfl, rfl⟩))
+    obtain ⟨m'', hc', rfl⟩ := callAt_none (P := fun m'' => m'' = m') hlk hfr rfl (by
+      refine ex_when hcond ?_
+      by_cases hlt : UInt32.ofNat nb0 < UInt32.ofNat rs.length + k
+      · simp only [hlt, decide_true, if_true]
+        exact ex_call (d := d) hargs hc (ex_nil ⟨rfl, rfl⟩)
+      · simp only [hlt, decide_false, Bool.false_eq_true, if_false]
+        have hle : (UInt32.ofNat rs.length + k).toNat ≤ (UInt32.ofNat nb0).toNat := by
+          rw [UInt32.lt_iff_toNat_lt] at hlt; omega
+        exact ex_nil ⟨rfl, (hsame (UInt32.ofNat nb0) hbN0 hle).symm⟩)
     exact ⟨_, hc', hr', ⟨nb, hbN, by rw [hsum] at hnb; exact hnb, hnb30⟩, hpw, hblk',
-      fun nb0 h0 hle => hsame nb0 h0 (by rw [hsum]; exact hle)⟩
+      fun nb1 h1 hle => hsame nb1 h1 (by rw [hsum]; exact hle)⟩
 
 /-- **What `InsertMaybe`'s key-dependent parts do** in program `p`: the
 argument `harg` it hashes (the row's key) and the duplicate search `dup`
@@ -102,7 +136,7 @@ structure InsertCode (p : Program) (harg : Expr) (dup : Stmt) (xs : List LocalDe
 def insSS (harg : Expr) (dup : Stmt) : List Stmt :=
   [ callTo "_idx" (t.c.fn "Hash") [harg]
   , set (fx "row" (Thash.hashF t.c)) (rv "_idx")
-  , call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])
+  , when (le (t.c.rpf "buckets_n") (t.c.rpf "n")) [call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])]
   , set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
   , set (lv "_b") (t.c.rpf "buckets_elems")
   , set (lv "_e") (.rd (Thash.slot "_b" "_idx"))
@@ -141,7 +175,7 @@ theorem InsertCode.toHashCode {p : Program} {harg : Expr} {dup : Stmt} {xs : Lis
 def insNuSS (harg : Expr) : List Stmt :=
   [ callTo "_idx" (t.c.fn "Hash") [harg]
   , set (fx "row" (Thash.hashF t.c)) (rv "_idx")
-  , call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])
+  , when (le (t.c.rpf "buckets_n") (t.c.rpf "n")) [call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])]
   , set (lv "_idx") (.bin .band (rf "row" (Thash.hashF t.c)) (sub (t.c.rpf "buckets_n") (u32l 1)))
   , set (lv "_b") (t.c.rpf "buckets_elems")
   , set (fx "row" (Thash.nextF t.c)) (.rd (Thash.slot "_b" "_idx"))
@@ -474,15 +508,30 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
   have hargsR := t.args_eval_e (m := m1) hown h2par (e := u32l 1) (v := .u32 (Nat.toUInt32 1)) rfl
   have hbN1 : rdP m1 o t.bN = rdP m o t.bN := by
     rw [← hm1]; exact rdP_wrP_sep' hSoq.symm (fun _ => hd.bN_hv)
+  obtain ⟨nb1, _, hbN1v, hcnt1, hcase1, -⟩ := id hr1
+  have hnb130 : nb1 ≤ 2 ^ 30 := by
+    rcases hcase1 with ⟨rfl, -⟩ | ⟨⟨j, -, hj, rfl⟩, -⟩
+    · omega
+    · exact Nat.pow_le_pow_right (by decide) hj
+  have hnb1N : (UInt32.ofNat nb1).toNat = nb1 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hlen1N : (UInt32.ofNat rs.length).toNat = rs.length := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hcondR : evalExpr (m1.toStore loc2) (le (t.c.rpf "buckets_n") (t.c.rpf "n")) =
+      .ok (.bool (decide (UInt32.ofNat nb1 ≤ UInt32.ofNat rs.length))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq h2par hbN1v) (ev_pq h2par hcnt1) rfl
   rcases t.reserve_spec hv hlkR hlkA hown hr1 hfresh1 1 (by simp; omega) d with
     ⟨kt, nb', hc, hgr, hfew⟩ | ⟨m2, hcR, hr2, ⟨nb2, hbN2, hnb2, hnb230⟩, hpw2, hblk2, hsame⟩
   · -- refused: the trap
     left
+    have hleT : decide (UInt32.ofNat nb1 ≤ UInt32.ofNat rs.length) = true := by
+      have hlt := hfew (UInt32.ofNat nb1) hbN1v
+      simp only [UInt32.toNat_one] at hlt
+      rw [decide_eq_true_eq, UInt32.le_iff_toNat_le]; omega
+    rw [hleT] at hcondR
     obtain ⟨kt', hc'⟩ := callAt_tp hlkI hfr (t.insertMaybe_body harg dup xs) (by
       simp only [insertSS]
       refine tp_cons hx1 (tp_when hflag ?_)
       simp only [if_true, insSS, List.cons_append]
-      exact tp_cons hx2 (tp_cons hx3 (tp_call hargsR hc)))
+      exact tp_cons hx2 (tp_cons hx3 (tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargsR hc))))
     refine ⟨kt', nb', hc', ?_, fun nb0 h0 => by
       have := hfew nb0 (by rw [hbN1]; exact h0); simpa using this⟩
     rw [hagm1.1, hagm1.2] at hgr; exact hgr
@@ -597,7 +646,10 @@ theorem insertMaybe_spec (hv : t.Valid) {p : Program}
     simp only [insertSS]
     refine ex_cons hx1 (ex_when hflag ?_)
     simp only [if_true, insSS, List.cons_append]
-    refine ex_cons hx2 (ex_cons hx3 (ex_call (d := d + 1) hargsR hcR ?_))
+    refine ex_cons hx2 (ex_cons hx3 (ex_when_res hcondR hargsR hcR (fun hf =>
+      hsame (UInt32.ofNat nb1) hbN1v (by
+        rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hf
+        simp only [UInt32.toNat_one]; omega)) ?_))
     refine s_var (w := .u32 idx) (by rw [h2idx]; rfl)
       (ev_bin_ok (by decide) (by decide) (ev_pq h2row hq2hv)
         (ev_bin_ok (by decide) (by decide) (ev_pq hpar2 hbN2) rfl rfl) rfl) ?_
@@ -835,15 +887,30 @@ theorem insertMaybeNu_spec (hv : t.Valid) {p : Program}
   have hargsR := t.args_eval_e (m := m1) hown h2par (e := u32l 1) (v := .u32 (Nat.toUInt32 1)) rfl
   have hbN1 : rdP m1 o t.bN = rdP m o t.bN := by
     rw [← hm1]; exact rdP_wrP_sep' hSoq.symm (fun _ => hd.bN_hv)
+  obtain ⟨nb1, _, hbN1v, hcnt1, hcase1, -⟩ := id hr1
+  have hnb130 : nb1 ≤ 2 ^ 30 := by
+    rcases hcase1 with ⟨rfl, -⟩ | ⟨⟨j, -, hj, rfl⟩, -⟩
+    · omega
+    · exact Nat.pow_le_pow_right (by decide) hj
+  have hnb1N : (UInt32.ofNat nb1).toNat = nb1 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hlen1N : (UInt32.ofNat rs.length).toNat = rs.length := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hcondR : evalExpr (m1.toStore loc2) (le (t.c.rpf "buckets_n") (t.c.rpf "n")) =
+      .ok (.bool (decide (UInt32.ofNat nb1 ≤ UInt32.ofNat rs.length))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq h2par hbN1v) (ev_pq h2par hcnt1) rfl
   rcases t.reserve_spec hv hlkR hlkA hown hr1 hfresh1 1 (by simp; omega) d with
     ⟨kt, nb', hc, hgr, hfew⟩ | ⟨m2, hcR, hr2, ⟨nb2, hbN2, hnb2, hnb230⟩, hpw2, hblk2, hsame⟩
   · -- refused: the trap
     left
+    have hleT : decide (UInt32.ofNat nb1 ≤ UInt32.ofNat rs.length) = true := by
+      have hlt := hfew (UInt32.ofNat nb1) hbN1v
+      simp only [UInt32.toNat_one] at hlt
+      rw [decide_eq_true_eq, UInt32.le_iff_toNat_le]; omega
+    rw [hleT] at hcondR
     obtain ⟨kt', hc'⟩ := callAt_tp hlkI hfr (t.insertMaybeNu_body harg) (by
       simp only [insertNuSS]
       refine tp_cons hx1 (tp_when hflag ?_)
       simp only [if_true, insNuSS, List.cons_append]
-      exact tp_cons hx2 (tp_cons hx3 (tp_call hargsR hc)))
+      exact tp_cons hx2 (tp_cons hx3 (tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargsR hc))))
     refine ⟨kt', nb', hc', ?_, fun nb0 h0 => by
       have := hfew nb0 (by rw [hbN1]; exact h0); simpa using this⟩
     rw [hagm1.1, hagm1.2] at hgr; exact hgr
@@ -957,7 +1024,10 @@ theorem insertMaybeNu_spec (hv : t.Valid) {p : Program}
     simp only [insertNuSS]
     refine ex_cons hx1 (ex_when hflag ?_)
     simp only [if_true, insNuSS, List.cons_append]
-    refine ex_cons hx2 (ex_cons hx3 (ex_call (d := d + 1) hargsR hcR ?_))
+    refine ex_cons hx2 (ex_cons hx3 (ex_when_res hcondR hargsR hcR (fun hf =>
+      hsame (UInt32.ofNat nb1) hbN1v (by
+        rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hf
+        simp only [UInt32.toNat_one]; omega)) ?_))
     refine s_var (w := .u32 idx) (by rw [h2idx]; rfl)
       (ev_bin_ok (by decide) (by decide) (ev_pq h2row hq2hv)
         (ev_bin_ok (by decide) (by decide) (ev_pq hpar2 hbN2) rfl rfl) rfl) ?_

@@ -60,7 +60,7 @@ def reserveDef : FunDef :=
 
 /-- The append, after the flag test. -/
 def appendSS : List Stmt :=
-  [ call (c.fn "Reserve") (c.args ++ [u32l 1])
+  [ when (le (c.rpf "max") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
   , set (lv "_n") (c.rpf "n")
   , set (lv "_a") (c.rpf "elems")
   , set (at_ "_a" "_n") (rv "row")

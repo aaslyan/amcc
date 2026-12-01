@@ -39,7 +39,21 @@ def tailSS : List Stmt :=
   , set (Ptrary.at_ "_a" "_n") (rv "row")
   , set (t.c.pf "n") (add (rv "_n") (u32l 1)) ]
 
-theorem append_eq : Ptrary.appendSS t.c = call (t.c.fn "Reserve") (t.c.args ++ [u32l 1]) :: t.tailSS := rfl
+theorem append_eq : Ptrary.appendSS t.c =
+    when (le (t.c.rpf "max") (t.c.rpf "n")) [call (t.c.fn "Reserve") (t.c.args ++ [u32l 1])] :: t.tailSS := rfl
+
+theorem ex_when_res {p : Program} {d : Nat} {m m' : Mem} {loc : Env} {cond : Expr} {b : Bool}
+    {f : Ident} {args : List Expr} {vs : List Value} {ks : List Stmt} {Q : CSubset.Store → Outcome → Prop}
+    (hc : evalExpr (m.toStore loc) cond = .ok (.bool b))
+    (ha : args.mapM (evalExpr (m.toStore loc)) = .ok vs)
+    (hf : callAt p d m f vs = .ok (m', none))
+    (hskip : b = false → m' = m)
+    (k : Ex p (cl p (d + 1)) ks (m'.toStore loc) Q) :
+    Ex p (cl p (d + 1)) (when cond [call f args] :: ks) (m.toStore loc) Q := by
+  refine ex_when hc ?_
+  cases b
+  · simp only [Bool.false_eq_true, if_false, List.nil_append]; rw [← hskip rfl]; exact k
+  · simp only [if_true, List.cons_append]; exact ex_call (d := d) ha hf k
 
 /-- The memory after the append into block `b`. -/
 def mApp (m : Mem) (o : Path) (A : List Path) (q : Path) (b : Nat) (vs : List Value) : Mem :=
@@ -178,17 +192,30 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
   have hn0 : (loc0.get? "_n").isSome := by rw [← hloc]; pa_get hown
   have ha0 : (loc0.get? "_a").isSome := by rw [← hloc]; pa_get hown
   have hargsR := args_lit (m := m) (loc := loc0) hown hpar (u32l 1) (v := .u32 (UInt32.ofNat 1)) rfl
+  obtain ⟨mx0, hnN0, hmX0, -, -, hmx030, -⟩ := id hr
+  have hmx0N : (UInt32.ofNat mx0).toNat = mx0 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hlen0N : (UInt32.ofNat A.length).toNat = A.length := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hcondR : evalExpr (m.toStore loc0) (le (t.c.rpf "max") (t.c.rpf "n")) =
+      .ok (.bool (decide (UInt32.ofNat mx0 ≤ UInt32.ofNat A.length))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq hpar hmX0) (ev_pq hpar hnN0) rfl
   have hres := t.reserve_spec hv hlkR hown hr hf 1 hcap d
   rcases hres with ⟨k, -, hcR, -, hfew⟩ | ⟨m1, hcR, hr1, ⟨mx1, hmx1, hroom, hmx130⟩, hpw1, hf1, hblk1, hsame⟩
   · left
+    have hleT : decide (UInt32.ofNat mx0 ≤ UInt32.ofNat A.length) = true := by
+      have hlt := hfew (UInt32.ofNat mx0) hmX0
+      rw [decide_eq_true_eq, UInt32.le_iff_toNat_le]; omega
+    rw [hleT] at hcondR
     obtain ⟨k', hc'⟩ := callAt_tp hlk hfr t.ins_body (by
       unfold insSS
       cases hu : t.uniq
-      · simp only [Bool.false_eq_true, if_false, append_eq]; exact tp_call hargsR hcR
+      · simp only [Bool.false_eq_true, if_false, append_eq]
+        exact tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargsR hcR)
       · have hguard : evalExpr (m.toStore loc0) (lnot (rf "row" (Ptrary.inF t.c))) = .ok (.bool true) :=
           ev_lnot (ev_pq hrow (hq hu).1)
         simp only [if_true]
-        exact tp_when hguard (by simp only [if_true, append_eq, List.cons_append]; exact tp_call hargsR hcR))
+        exact tp_when hguard (by
+          simp only [if_true, append_eq, List.cons_append]
+          exact tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargsR hcR)))
     exact ⟨k', hc', hfew⟩
   right
   have hroom' := hroom (by decide)
@@ -290,7 +317,8 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
     unfold insSS
     cases hu : t.uniq
     · simp only [Bool.false_eq_true, if_false, append_eq]
-      refine ex_call hargsR hcR ?_
+      refine ex_when_res hcondR hargsR hcR (fun hfl =>
+        hsame (UInt32.ofNat mx0) hmX0 (by rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hfl; omega)) ?_
       rw [← List.append_nil t.tailSS]
       refine t.ex_tail hr1 hmx1 hroom' hmx130 hpar hrow hn0 ha0 (fun b vs hE hvs hvp hvl hob hcs => ex_nil ⟨rfl, ?_⟩)
       simp only [Mem.toStore_toMem]
@@ -300,7 +328,8 @@ theorem insert_spec (hv : t.Valid) {p : Program} (hlk : lookupFun p (t.c.fn "Ins
       simp only [if_true]
       refine ex_when hguard ?_
       simp only [if_true, append_eq, List.cons_append, List.append_nil]
-      refine ex_call hargsR hcR ?_
+      refine ex_when_res hcondR hargsR hcR (fun hfl =>
+        hsame (UInt32.ofNat mx0) hmX0 (by rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hfl; omega)) ?_
       refine t.ex_tail (ks := [set (fx "row" (Ptrary.inF t.c)) (bl true)]) hr1 hmx1 hroom' hmx130 hpar hrow hn0 ha0
         (fun b vs hE hvs hvp hvl hob hcs => ?_)
       obtain ⟨hqf, hsepq⟩ := hq hu

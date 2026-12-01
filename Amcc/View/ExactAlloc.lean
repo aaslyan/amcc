@@ -1585,21 +1585,15 @@ theorem ary_alloc_room_exact (hN : V.NamesOk) (hA : V.Abs m s)
   obtain ⟨m', hc, hA'⟩ := ary_alloc_room_callAt hN ⟨F, hAF⟩ hcw ho hown hlk hlkR hlkA hz hlen hroom d
   -- Trace `Alloc`'s body: `Reserve(1)` takes the no-growth branch (`m1 = m`), then pure `zeroAt` + `set` + `ret`
   have hT := hAF.ary c w hcw o ho
-  have h1 : (UInt32.ofNat 1).toNat = 1 := rfl
-  have hres := Tary.reserve_spec hlkR hlkA hz hown hT hAF.fresh (UInt32.ofNat 1) (by omega) d
-  rcases hres with ⟨_, _, _, _, hbad⟩ | ⟨m1, B1, mx1, hcR, -, -, -, -, -, hsame, -⟩
-  · omega
-  have h1m : m1 = m := (hsame (by omega)).1
-  rw [h1m] at hcR
   have hfr := frame_fnPV (c := c) (m := m) hown (hT.glob hown) (op := "Alloc") (ps := []) (r := some c.eT)
     (ls := [u32L "_i", Tary.arrL c "_a"])
-    (body := [ call (c.fn "Reserve") (c.args ++ [u32l 1])
+    (body := [ when (le (c.rpf "max") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
              , set (lv "_i") (c.rpf "n")
              , set (lv "_a") (c.rpf "elems") ]
              ++ zeroAt V.structs (Tary.at_ "_a" "_i") (.strct c.elem)
              ++ [ set (c.pf "n") (add (rv "_i") (u32l 1))
                 , ret (.addr (Tary.at_ "_a" "_i")) ])
-    (by simp [blk, Stmt.block, stmtMentions, exprMentions, lvalMentions, FieldCtx.rpf, FieldCtx.pf, fx, Gen.set, lv])
+    (by simp [blk, Stmt.block, when, Stmt.when, stmtMentions, exprMentions, lvalMentions, FieldCtx.rpf, FieldCtx.pf, fx, Gen.set, lv])
     (by simp [u32L, Tary.arrL, LocalDef.zeroed, ConstInit]) (vs := []) rfl
   rw [List.append_nil] at hfr
   change buildFrame m (Tary.allocDef c V.structs) (argsV c o.path) =
@@ -1615,7 +1609,7 @@ theorem ary_alloc_room_exact (hN : V.NamesOk) (hA : V.Abs m s)
     · simp only [callAt, hlk, hfr, hex, bind, Except.bind]; exact hc
     · rw [← hmf]
       have hbody : (Tary.allocDef c V.structs).body =
-          .seq (call (c.fn "Reserve") (c.args ++ [u32l 1]))
+          .seq (when (le (c.rpf "max") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])])
             (blk ([set (lv "_i") (c.rpf "n"), set (lv "_a") (c.rpf "elems")]
               ++ zeroAt V.structs (Tary.at_ "_a" "_i") (.strct c.elem)
               ++ [set (c.pf "n") (add (rv "_i") (u32l 1)), ret (.addr (Tary.at_ "_a" "_i"))])) := by
@@ -1626,20 +1620,21 @@ theorem ary_alloc_room_exact (hN : V.NamesOk) (hA : V.Abs m s)
         cases hcG : c.glob with
         | none => simp [frameOfV, hcG, Env.get?]
         | some g => simp [hcG] at hown; simp [frameOfV, hcG, hown]; rfl
-      have hargsR : (c.args ++ [u32l 1]).mapM (evalExpr (m.toStore (frameOfV c o.path [] [] [u32L "_i", Tary.arrL c "_a"]))) =
-          .ok (argsV c o.path ++ [.u32 (Nat.toUInt32 1)]) := by
-        unfold FieldCtx.args argsV
-        cases hcG : c.glob with
-        | none =>
-          simp only [List.cons_append, List.nil_append]
-          exact mapM_evalExpr_cons (ev_var hpar) (mapM_evalExpr_cons rfl rfl)
-        | some _ =>
-          simp only [List.nil_append]
-          exact mapM_evalExpr_cons rfl rfl
-      have hxR : execAt p (execStmt p (d + 1)) (call (c.fn "Reserve") (c.args ++ [u32l 1]))
+      have hmxN : (UInt32.ofNat (s.amax c o)).toNat = s.amax c o := by
+        have := hT.bound; rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+      have hlenN : (UInt32.ofNat (s.ary c o).length).toNat = (s.ary c o).length := by
+        rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+      have hcondR : evalExpr (m.toStore (frameOfV c o.path [] [] [u32L "_i", Tary.arrL c "_a"]))
+          (le (c.rpf "max") (c.rpf "n")) = .ok (.bool false) := by
+        have h := ev_bin_ok (o := .le) (by decide) (by decide) (ev_pq hpar hT.max) (ev_pq hpar hT.n) rfl
+        have hleF : decide (UInt32.ofNat (s.amax c o) ≤ UInt32.ofNat (s.ary c o).length) = false := by
+          rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le]; omega
+        rwa [hleF] at h
+      have hxR : execAt p (execStmt p (d + 1))
+          (when (le (c.rpf "max") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])])
           (m.toStore (frameOfV c o.path [] [] [u32L "_i", Tary.arrL c "_a"])) =
-          .ok (m.toStore (frameOfV c o.path [] [] [u32L "_i", Tary.arrL c "_a"]), .normal) :=
-        x_call_none hargsR hcR
+          .ok (m.toStore (frameOfV c o.path [] [] [u32L "_i", Tary.arrL c "_a"]), .normal) := by
+        simp only [when, Stmt.when, execAt, hcondR, bind, Except.bind]
       rw [hxR] at hex; simp only [bind, Except.bind] at hex
       have hnoRest : stmtNoAF (fun _ => false)
           (blk ([set (lv "_i") (c.rpf "n"), set (lv "_a") (c.rpf "elems")]

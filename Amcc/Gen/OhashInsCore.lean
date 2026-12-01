@@ -120,15 +120,34 @@ theorem insertMaybe_core (hv : t.Valid) {p : Program}
     cases t.c.glob with
     | none => exact mapM_evalExpr_cons (ev_var h2par) (mapM_evalExpr_cons rfl rfl)
     | some _ => exact mapM_evalExpr_cons rfl rfl
+  obtain ⟨S1, _, hsN1v, hcnt1, hcase1, -⟩ := id hr1
+  have hS130 : S1 ≤ 2 ^ 30 ∧ S1 % 2 = 0 := by
+    rcases hcase1 with ⟨rfl, -⟩ | ⟨⟨j, hj2, hj30, rfl⟩, -⟩
+    · exact ⟨by omega, rfl⟩
+    · refine ⟨Nat.pow_le_pow_right (by decide) hj30, ?_⟩
+      obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
+      rw [Nat.pow_succ]; omega
+  have hS1N : (UInt32.ofNat S1).toNat = S1 := by rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have h2len : (UInt32.ofNat rs.length + UInt32.ofNat rs.length).toNat = 2 * rs.length := by
+    rw [UInt32.toNat_add, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (show rs.length < 2 ^ 32 by omega)]; omega
+  have hcondR : evalExpr (m1.toStore loc2) (le (t.c.rpf "slots_n") (add (t.c.rpf "n") (t.c.rpf "n"))) =
+      .ok (.bool (decide (UInt32.ofNat S1 ≤ UInt32.ofNat rs.length + UInt32.ofNat rs.length))) :=
+    ev_bin_ok (by decide) (by decide) (ev_pq h2par hsN1v)
+      (ev_bin_ok (by decide) (by decide) (ev_pq h2par hcnt1) (ev_pq h2par hcnt1) rfl) rfl
   rcases hres m1 hr1 hfresh1 with
     ⟨kt, nb', hc, hgr, hfew⟩ | ⟨m2, hcR, hr2, ⟨S2, hS2, hroom2, hS230⟩, hpw2, hf2, hblk2, hsame⟩
   · -- refused: the trap
     left
+    have hleT : decide (UInt32.ofNat S1 ≤ UInt32.ofNat rs.length + UInt32.ofNat rs.length) = true := by
+      have hlt := hfew (UInt32.ofNat S1) hsN1v
+      simp only [UInt32.toNat_one] at hlt
+      rw [decide_eq_true_eq, UInt32.le_iff_toNat_le]; omega
+    rw [hleT] at hcondR
     obtain ⟨kt', hc'⟩ := callAt_tp hlkI hfr t.insertMaybe_body (by
       simp only [insertSS]
       refine tp_cons hx1 (tp_when hflag ?_)
       simp only [if_true, insSS, List.cons_append]
-      exact tp_cons hx2 (tp_cons hx3 (tp_call hargsR hc)))
+      exact tp_cons hx2 (tp_cons hx3 (tp_when hcondR (by simp only [if_true, List.cons_append]; exact tp_call hargsR hc))))
     refine ⟨kt', nb', hc', ?_, fun S0 h0 => by
       have := hfew S0 (by rw [hsN1]; exact h0); simpa using this⟩
     rw [hagm1.1, hagm1.2] at hgr; exact hgr
@@ -166,8 +185,8 @@ theorem insertMaybe_core (hv : t.Valid) {p : Program}
     simp only [UInt32.toNat_ofNat'] at this
     rcases hcase with ⟨rfl, -⟩ | ⟨⟨j, -, hj, rfl⟩, -⟩
     · rw [Nat.mod_eq_of_lt (by omega)] at this; simp at this; omega
-    · have : 2 ^ j ≤ 2 ^ 30 := Nat.pow_le_pow_right (by decide) hj
-      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at *; omega
+    · have h2j : 2 ^ j ≤ 2 ^ 30 := Nat.pow_le_pow_right (by decide) hj
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at this; omega
   subst hSe
   rcases hcase with ⟨rfl, -⟩ | ⟨⟨j, hj2, hj30, rfl⟩, b2, hsE2, hTl, hT, hsl, hob2, hrb2, hok⟩
   · simp at hroom2; omega
@@ -206,7 +225,10 @@ theorem insertMaybe_core (hv : t.Valid) {p : Program}
     simp only [insertSS]
     refine ex_cons hx1 (ex_when hflag ?_)
     simp only [if_true, insSS, List.cons_append]
-    refine ex_cons hx2 (ex_cons hx3 (ex_call (d := d + 1) hargsR hcR ?_))
+    refine ex_cons hx2 (ex_cons hx3 (ex_when_res hcondR hargsR hcR (fun hf =>
+      hsame (UInt32.ofNat S1) hsN1v (by
+        rw [decide_eq_false_iff_not, UInt32.le_iff_toNat_le] at hf
+        simp only [UInt32.toNat_one]; omega)) ?_))
     -- `_m`, `_s`, `_i`, `_e`, `_bd`
     refine s_var (w := .u32 (UInt32.ofNat (2 ^ j) - 1))
       (by rw [h2 _ (by decide), h1 _ (by decide)]; exact hsome "_m" (by simp))

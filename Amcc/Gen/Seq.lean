@@ -67,7 +67,9 @@ def absReserveDef : FunDef :=
       , set (c.pf "max") (rv "_nm") ] ]
 
 def reserveDef : FunDef :=
-  c.fnP "Reserve" [("n", .scalar .u32)] none [] [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]
+  c.fnP "Reserve" [("n", .scalar .u32)] none []
+    [when (lt (c.rpf "max") (add (c.rpf "n") (rv "n")))
+      [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]]
 
 /-- `AbsReserveMaybe(n)`: `AbsReserve(n)` that answers instead of stopping.
 With `n ≤ max` it answers true and changes nothing; else it asks the
@@ -96,7 +98,7 @@ def absReserveMaybeDef : FunDef :=
 
 def allocDef : FunDef :=
   c.fnP "Alloc" [] (some c.eT) [u32L "_i", arrL c "_a"]
-    ([ call (c.fn "Reserve") (c.args ++ [u32l 1])
+    ([ when (le (c.rpf "max") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
      , set (lv "_i") (c.rpf "n")
      , set (lv "_a") (c.rpf "elems") ]
      ++ zeroAt structs (at_ "_a" "_i") (.strct c.elem)
@@ -368,7 +370,7 @@ def downheapDef : FunDef :=
 def insertDef : FunDef :=
   c.fnP "Insert" [("row", c.eT)] none [u32L "_n", u32L "_ni", arrL c "_a"]
     [ when (lnot (rf "row" (inF c)))
-      [ call (c.fn "Reserve") (c.args ++ [u32l 1])
+      [ when (le (c.rpf "max") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
       , set (lv "_n") (c.rpf "n")
       , set (c.pf "n") (add (rv "_n") (u32l 1))
       , callTo "_ni" (c.fn "Upheap") (c.args ++ [rv "row", rv "_n"])

@@ -96,7 +96,8 @@ def absReserveDef : FunDef :=
 
 def reserveDef : FunDef :=
   c.fnP "Reserve" [("n", .scalar .u32)] none []
-    [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]
+    [when (lt (c.rpf "buckets_n") (add (c.rpf "n") (rv "n")))
+      [call (c.fn "AbsReserve") (c.args ++ [add (c.rpf "n") (rv "n")])]]
 
 /-- The search of a chain for a row with `row`'s key, scalar key. -/
 def dupLoop : Stmt :=
@@ -112,7 +113,7 @@ def insertMaybeG (harg : Expr) (dup : Stmt) (xs : List LocalDef) : FunDef :=
     , when (lnot (rf "row" (inF c)))
       [ callTo "_idx" (c.fn "Hash") [harg]
       , set (fx "row" (hashF c)) (rv "_idx")
-      , call (c.fn "Reserve") (c.args ++ [u32l 1])
+      , when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
       , set (lv "_idx") (.bin .band (rf "row" (hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
       , set (lv "_b") (c.rpf "buckets_elems")
       , set (lv "_e") (.rd (slot "_b" "_idx"))
@@ -137,7 +138,7 @@ def insertMaybeNuG (harg : Expr) : FunDef :=
     , when (lnot (rf "row" (inF c)))
       [ callTo "_idx" (c.fn "Hash") [harg]
       , set (fx "row" (hashF c)) (rv "_idx")
-      , call (c.fn "Reserve") (c.args ++ [u32l 1])
+      , when (le (c.rpf "buckets_n") (c.rpf "n")) [call (c.fn "Reserve") (c.args ++ [u32l 1])]
       , set (lv "_idx") (.bin .band (rf "row" (hashF c)) (sub (c.rpf "buckets_n") (u32l 1)))
       , set (lv "_b") (c.rpf "buckets_elems")
       , set (fx "row" (nextF c)) (.rd (slot "_b" "_idx"))
