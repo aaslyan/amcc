@@ -694,6 +694,208 @@ def ccmpSOf (d : Db) (r : Dmmeta.Ccmp) : Except String CcmpS.Cs := do
 def ccmpSs (d : Db) : Except String (List CcmpS.Cs) :=
   (d.ccmps.filter (fun r => ccmpHasStr d r.ctype)).mapM (ccmpSOf d)
 
+/-! ### Row struct packing and key/link co-location -/
+
+/-- Round `off` up to a multiple of `al` (`al = 0` or `1` leaves `off` unchanged). -/
+private def alignUp (off al : Nat) : Nat :=
+  if al ≤ 1 then off else ((off + al - 1) / al) * al
+
+/-- C17 ABI `(size, align)` on LP64 targets for a lowered `CSubset.Ty`, using
+already-computed sizes for earlier structs in topological order. -/
+private def tySizeAlign (env : List (CSubset.Ident × Nat × Nat)) : CSubset.Ty → Nat × Nat
+  | .scalar .bool | .scalar .u8 => (1, 1)
+  | .scalar .u32 => (4, 4)
+  | .scalar .u64 | .ptr _ => (8, 8)
+  | .span => (16, 8)
+  | .arr t n =>
+    let (s, a) := tySizeAlign env t
+    (s * n, a)
+  | .strct nm => (env.find? (·.1 == nm)).map (·.2) |>.getD (8, 8)
+
+private def structSizeAlign (env : List (CSubset.Ident × Nat × Nat))
+    (fs : List (CSubset.Ident × CSubset.Ty)) : Nat × Nat :=
+  let (off, ma) := fs.foldl (fun (off, ma) (_, t) =>
+    let (s, a) := tySizeAlign env t
+    (alignUp off a + s, max ma a)) (0, 1)
+  (alignUp off ma, ma)
+
+/-- Stable descending-alignment partition (`≥ 8`, then `4`, then `< 4`). -/
+private def sortByAlignDesc (env : List (CSubset.Ident × Nat × Nat))
+    (fs : List (CSubset.Ident × CSubset.Ty)) : List (CSubset.Ident × CSubset.Ty) :=
+  let al (f : CSubset.Ident × CSubset.Ty) := (tySizeAlign env f.2).2
+  fs.filter (fun f => al f ≥ 8) ++
+  fs.filter (fun f => al f == 4) ++
+  fs.filter (fun f => al f ≠ 4 && al f < 8)
+
+/-- Ctypes whose exact struct layout must not be altered:
+1. the root ctype (`full.root`),
+2. ssim records (`dmmeta.cfmt`),
+3. length-framed messages (`dmmeta.lenfld`, ctypes with an `Opt` field, or `Opt` target ctypes),
+4. Kafka wire codecs (`dmmeta.ckafka`, `dmmeta.fkafka`),
+5. ctypes carrying byte-oriented fields (`Varlen`, `Fbuf`, `Smallstr`, `Opt`),
+6. transitively, any ctype embedded by value (`Val`, `Base`, `Inlary`) inside any of the above. -/
+def pinnedCtypes (full : Db) : List Dmmeta.Ident :=
+  let direct : List Dmmeta.Ident :=
+    full.ctypes.filterMap fun c =>
+      let isPin :=
+        full.root == some c.name ||
+        full.cfmts.contains c.name ||
+        full.lenflds.any (·.ctype == c.name) ||
+        full.ckafkas.any (·.ctype == c.name) ||
+        full.fkafkas.any (·.ctype == c.name) ||
+        c.fields.any (fun f =>
+          f.reftype == .Varlen || f.reftype == .Fbuf || f.reftype == .Smallstr || f.reftype == .Opt) ||
+        full.ctypes.any (fun c' => c'.fields.any (fun f => f.reftype == .Opt && f.arg == c.name))
+      if isPin then some c.name else none
+  -- `full.ctypes` is topologically sorted (embedded ctypes precede enclosing ones),
+  -- so a single reverse pass propagates pinning to all transitively embedded ctypes.
+  full.ctypes.reverse.foldl (fun acc c =>
+    if acc.contains c.name then
+      let sub := c.fields.filterMap fun f =>
+        if f.reftype == .Val || f.reftype == .Base || f.reftype == .Inlary || f.reftype == .Varlen then some f.arg else none
+      acc ++ sub.filter (fun a => !acc.contains a)
+    else acc) direct
+
+/-- Pairs `(anchorFieldCName, generatedHotFieldCName)` for indexes targeting `elemName`.
+Keyed indexes anchor their hot search/link fields to their key field; `Llist` indexes
+with a `dmmeta.xref` anchor `next`/`prev` to their `via` up-pointer or single-field
+condition so the links stay in the same cache line as their guard and membership flag. -/
+private def hotFieldsByKey (full : Db) (ixs : List Indexed) (elemName : CSubset.Ident) :
+    List (CSubset.Ident × CSubset.Ident) :=
+  ixs.flatMap fun ix =>
+    if ix.ctx.elem != elemName then []
+    else match ix.field.reftype with
+      | .Rbtree =>
+        match full.attr? .sortfld ix.ownerName ix.field.name with
+        | some (.sortfld _ k) => [(mangle k, Rbtree.L ix.ctx), (mangle k, Rbtree.R ix.ctx)]
+        | _ => []
+      | .Thash =>
+        match full.attr? .thash ix.ownerName ix.field.name with
+        | some (.thash _ k _ true) => [(mangle k, Ohash.hashF ix.ctx)]
+        | some (.thash _ k _ false) => [(mangle k, Thash.nextF ix.ctx), (mangle k, Thash.hashF ix.ctx)]
+        | _ => []
+      | .Bheap =>
+        match full.attr? .sortfld ix.ownerName ix.field.name with
+        | some (.sortfld _ k) => [(mangle k, Bheap.idxF ix.ctx)]
+        | _ => []
+      | .Llist =>
+        match full.attr? .xref ix.ownerName ix.field.name with
+        | some (.xref ic via) =>
+          let anchor? : Option CSubset.Ident :=
+            if !via.isEmpty then (splitQual? via).map (fun p => mangle p.2)
+            else match Cond.parse ic with
+              | .ok (.fld f) | .ok (.not (.fld f)) | .ok (.cmp f _ _) => some (mangle f)
+              | _ => none
+          match anchor? with
+          | some k => [(k, Llist.nextF ix.ctx), (k, Llist.prevF ix.ctx)]
+          | none => []
+        | _ => []
+      | _ => []
+
+/-- Pairs `(generatedBoolCName, companionFieldCName)` linking each generated `bool`
+flag to its index's primary link/key-adjacent field so gap-packing places flags in
+the same cache line as their index whenever an alignment gap is available there. -/
+private def boolCompanions (ixs : List Indexed) (elemName : CSubset.Ident) :
+    List (CSubset.Ident × CSubset.Ident) :=
+  ixs.flatMap fun ix =>
+    if ix.ctx.elem != elemName then []
+    else match ix.field.reftype with
+      | .Rbtree => [(Rbtree.K ix.ctx, Rbtree.L ix.ctx), (Rbtree.I ix.ctx, Rbtree.L ix.ctx)]
+      | .Thash =>
+        if ix.openHash then [(Ohash.inF ix.ctx, Ohash.hashF ix.ctx)]
+        else [(Thash.inF ix.ctx, Thash.nextF ix.ctx)]
+      | .Bheap => [(Bheap.inF ix.ctx, Bheap.idxF ix.ctx)]
+      | .Llist => [(Llist.inF ix.ctx, Llist.nextF ix.ctx)]
+      | _ => []
+
+private def absDiff (a b : Nat) : Nat := if a ≥ b then a - b else b - a
+
+/-- Reorder generated fields of a non-pinned row struct: keep declared fields in
+their exact declared relative order, place each index's hot search/link fields
+immediately after its anchor/key field, group remaining non-`bool` generated fields
+by descending alignment, and pack generated `bool` flags into natural alignment
+gaps closest to their companion index fields (same 64-byte cache line first; any
+remainder contiguous at the end). -/
+private def packStructFields (env : List (CSubset.Ident × Nat × Nat))
+    (declFields allFields : List (CSubset.Ident × CSubset.Ty))
+    (hotPairs companions : List (CSubset.Ident × CSubset.Ident)) : List (CSubset.Ident × CSubset.Ty) :=
+  let declNames := declFields.map (·.1)
+  let genFields := allFields.filter (fun f => !declNames.contains f.1)
+  let (anchored, rem) := declFields.foldl (fun (acc, rem) df =>
+    let want := hotPairs.filterMap (fun (k, h) => if k == df.1 then some h else none)
+    let picked := sortByAlignDesc env (rem.filter (fun gf => want.contains gf.1))
+    let rem' := rem.filter (fun gf => !want.contains gf.1)
+    (acc ++ [df] ++ picked, rem')) ([], genFields)
+  let genBools := rem.filter (fun f => f.2 == .scalar .bool)
+  let genRest  := sortByAlignDesc env (rem.filter (fun f => f.2 != .scalar .bool))
+  let mainStream := anchored ++ genRest
+  -- Compute exact byte offsets of `mainStream` and natural alignment gaps before each slot.
+  -- Filling a gap of `g` bytes with `≤ g` 1-byte `bool`s never shifts any later field's offset.
+  let (_, fieldOffs, gaps0) := mainStream.zipIdx.foldl
+    (fun (off, foffs, gs) (f, idx) =>
+      let (sz, al) := tySizeAlign env f.2
+      let gap := if al ≤ 1 then 0 else (al - (off % al)) % al
+      let fOff := alignUp off al
+      let gs' := if gap > 0 then gs ++ [(idx, off, gap, ([] : List (CSubset.Ident × CSubset.Ty)))] else gs
+      (fOff + sz, foffs ++ [(f.1, fOff)], gs')) (0, [], [])
+  let targetOff? (b : CSubset.Ident × CSubset.Ty) : Option Nat :=
+    (companions.find? (·.1 == b.1)).bind fun (_, comp) =>
+      (fieldOffs.find? (·.1 == comp)).map (·.2)
+  let tryPlace (sameLineOnly : Bool)
+      (gs : List (Nat × Nat × Nat × List (CSubset.Ident × CSubset.Ty)))
+      (b : CSubset.Ident × CSubset.Ty) :
+      Option (List (Nat × Nat × Nat × List (CSubset.Ident × CSubset.Ty))) :=
+    let t? := targetOff? b
+    let bestIdx? := gs.zipIdx.foldl (fun (best : Option (Nat × Nat)) ((_, gOff, cap, _), gi) =>
+      if cap == 0 then best
+      else match t? with
+        | none =>
+          if sameLineOnly then best
+          else match best with | none => some (gi, 0) | some _ => best
+        | some tOff =>
+          let sameCL := gOff / 64 == tOff / 64
+          if sameLineOnly && !sameCL then best
+          else
+            let d := absDiff gOff tOff + (if sameCL then 0 else 1000000)
+            match best with
+            | none => some (gi, d)
+            | some (_, bd) => if d < bd then some (gi, d) else best) none
+    bestIdx?.map fun (bi, _) =>
+      gs.zipIdx.map fun ((idx, gOff, cap, bs), gi) =>
+        if gi == bi then (idx, gOff, cap - 1, bs ++ [b]) else (idx, gOff, cap, bs)
+  -- Pass 1: claim same-cache-line gaps first; Pass 2: fill nearest remaining gap, else overflow.
+  let (gaps1, deferred) := genBools.foldl (fun (gs, defd) b =>
+    match tryPlace true gs b with
+    | some gs' => (gs', defd)
+    | none => (gs, defd ++ [b])) (gaps0, [])
+  let (gaps2, overflow) := deferred.foldl (fun (gs, ov) b =>
+    match tryPlace false gs b with
+    | some gs' => (gs', ov)
+    | none => (gs, ov ++ [b])) (gaps1, [])
+  let placed := mainStream.zipIdx.flatMap fun (f, idx) =>
+    let bs := (gaps2.find? (·.1 == idx)).map (·.2.2.2) |>.getD []
+    bs ++ [f]
+  placed ++ overflow
+
+/-- Pack and co-locate non-pinned row structs that receive generated `elemFields`.
+Wire/file-layout ctypes (see `pinnedCtypes`) and structs without generated element
+fields keep their exact field order unchanged. -/
+def packRowStructs (full : Db) (ixs : List Indexed) (emits0 : List Emit)
+    (base rawStructs : List CSubset.StructDef) : List CSubset.StructDef :=
+  let pinned := (pinnedCtypes full).map mangle
+  let hasElem (nm : CSubset.Ident) : Bool :=
+    (ixs.zip emits0).any (fun (ix, em) => ix.ctx.elem == nm && !em.elemFields.isEmpty)
+  let (out, _) := rawStructs.foldl (fun (acc, env) sd =>
+    let sd' :=
+      if pinned.contains sd.name || !hasElem sd.name then sd
+      else
+        let decl := (base.find? (·.name == sd.name)).map (·.fields) |>.getD []
+        let fs := packStructFields env decl sd.fields
+          (hotFieldsByKey full ixs sd.name) (boolCompanions ixs sd.name)
+        { sd with fields := fs }
+    (acc ++ [sd'], env ++ [(sd'.name, structSizeAlign env sd'.fields)])) ([], [])
+  out
+
 /-- **The generator.** -/
 def genSchema (d0 : Db) : Except String Program := do
   let d := (atreeAsRbtree d0).layoutSorted   -- card `tier4`
@@ -716,11 +918,12 @@ def genSchema (d0 : Db) : Except String Program := do
   let xrefs ← xrefsByElem full ixs
   let unxrefOf : CSubset.Ident → Option CSubset.Ident := fun e =>
     if xrefs.any (fun p => p.1 == e) then some s!"{e}_Unxref" else none
-  -- pass 1: the fields every emitter adds
+  -- pass 1: the fields every emitter adds, then row layout packing/co-location
   let base := genStructs d
   let emits0 ← ixs.mapM (emitField full base unxrefOf)
-  let structs := emits0.flatMap (·.structs) ++ (ixs.zip emits0).foldl (fun ss (ix, em) =>
+  let rawStructs := (ixs.zip emits0).foldl (fun ss (ix, em) =>
       Templates.Layout.addFields ix.ctx.elem em.elemFields (Templates.Layout.addFields ix.ctx.owner em.ownerFields ss)) base
+  let structs := emits0.flatMap (·.structs) ++ packRowStructs full ixs emits0 base rawStructs
   -- pass 2: the functions, against the final structs
   let emits ← ixs.mapM (emitField full structs unxrefOf)
   -- card `lary`: a `Lary` comes after the xrefs, as a pool does
