@@ -202,6 +202,15 @@ private theorem ownedIxsEmptyB_seg (db : Amcc.View.State view.np view.ni) (b : N
   | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ =>
     simp [view, ownedObjsOfRow, p_Seg]
 
+/-- `Seg` owns no indexes in `committer.ssim`, so `ownedIxsUnallocB view db p_Seg b` holds for all `db, b`. -/
+private theorem ownedIxsUnallocB_seg (db : Amcc.View.State view.np view.ni) (b : Nat) :
+    ownedIxsUnallocB view db p_Seg b = true := by
+  simp only [ownedIxsUnallocB, List.all_eq_true]
+  intro k _
+  match k with
+  | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ =>
+    simp [view, ownedObjsOfRow, p_Seg]
+
 /-- `Seg` owns only `Seg.hdr` in `view.tarys`, so `ownedTarysUnallocB` reduces to `ablk ctx_Seg_hdr (.row b) = none`. -/
 private theorem ownedTarysUnallocB_seg {db : Amcc.View.State view.np view.ni} {b : Nat}
     (h : db.ablk ctx_Seg_hdr (.row b) = none) :
@@ -368,11 +377,12 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                   [.h p_Seg (some b)] = true := by
                 have hni := notInAnyIxB_of_forall hb_not_ix2
                 have hoi := ownedIxsEmptyB_seg s2.view b
+                have hou := ownedIxsUnallocB_seg s2.view b
                 have hot := ownedTarysUnallocB_seg habl2
                 have hop := ownedPoolsEmptyB_seg s2.view b
                 simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal,
                   show view.poolOwn p_Seg = .root from rfl, parseOwnArg, parseHandleVal,
-                  poolDelete_pre, ownObj, isOwnerB, hb_live2, hni, hoi, hot, hop]
+                  poolDelete_pre, ownObj, isOwnerB, hb_live2, hni, hoi, hou, hot, hop]
               have hlawDel := Store.law (G := CSig) s2 op_delSeg [.h p_Seg (some b)] hpreDel
               cases hrDel : Store.run (G := CSig) s2 op_delSeg [.h p_Seg (some b)] with
               | mk sDel resDel =>
@@ -776,11 +786,12 @@ theorem release_and_delete_seg_spec (s : WfState view) (b : Nat)
         [.h p_Seg (some b)] = true := by
       have hni := notInAnyIxB_of_forall hb_not_ix1
       have hoi := ownedIxsEmptyB_seg s1.view b
+      have hou := ownedIxsUnallocB_seg s1.view b
       have hot := ownedTarysUnallocB_seg habl1
       have hop := ownedPoolsEmptyB_seg s1.view b
       simp [Store.pre, GStore.pre, op_delSeg, poolDelOk_seg, toGVal,
         show view.poolOwn p_Seg = .root from rfl, parseOwnArg, parseHandleVal,
-        poolDelete_pre, ownObj, isOwnerB, hb_live1, hni, hoi, hot, hop]
+        poolDelete_pre, ownObj, isOwnerB, hb_live1, hni, hoi, hou, hot, hop]
     have hlaw2 := Store.law (G := CSig) s1 op_delSeg [.h p_Seg (some b)] hpre2
     cases hr2 : Store.run (G := CSig) s1 op_delSeg [.h p_Seg (some b)] with
     | mk s2 res2 =>

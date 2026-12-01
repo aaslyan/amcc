@@ -1,6 +1,7 @@
 import VLang.AmccStore
 import Generated.ExchangeStore
 import Amcc.Gen.C17Safety
+import Amcc.Alloc
 
 /-!
 # Second End-to-End Generic-Store VLang Client on `exchange.ssim`
@@ -191,6 +192,17 @@ private theorem ownedIxsEmptyB_Order (db : Amcc.View.State view.np view.ni) (b :
   have hall : (List.finRange view.ni).all
       (fun k => (view.own k).parentPool != some p_Order) = true := by decide
   simp only [ownedIxsEmptyB, List.all_eq_true]
+  intro k hk
+  have hne : (view.own k).parentPool ≠ some p_Order := by
+    have := List.all_eq_true.mp hall k hk
+    simpa using this
+  simp [ownedObjsOfRow_nil_of_parent_ne hne]
+
+private theorem ownedIxsUnallocB_Order (db : Amcc.View.State view.np view.ni) (b : Nat) :
+    ownedIxsUnallocB view db p_Order b = true := by
+  have hall : (List.finRange view.ni).all
+      (fun k => (view.own k).parentPool != some p_Order) = true := by decide
+  simp only [ownedIxsUnallocB, List.all_eq_true]
   intro k hk
   have hne : (view.own k).parentPool ≠ some p_Order := by
     have := List.all_eq_true.mp hall k hk
@@ -552,12 +564,13 @@ theorem order_lifecycle_spec (s : WfState view) (part bk lv oid : Nat)
                       [.h p_Partition (some part), .h p_Order (some b)] = true := by
                     have hni := notInAnyIxB_of_forall hb_not_ix6
                     have hoi := ownedIxsEmptyB_Order s6.view b
+                    have hou := ownedIxsUnallocB_Order s6.view b
                     have hot := ownedTarysUnallocB_Order s6.view b
                     have hop := ownedPoolsEmptyB_Order s6.view b
                     simp [Store.pre, GStore.pre, op_delOrder, poolDelOk_Order, poolOwn_Order,
                       toGVal, parseOwnArg, parseHandleVal, poolDelete_pre, ownObj, isOwnerB,
                       show view.allLive s6.view p_Partition = s6.view.live p_Partition (.glob view.g) from rfl,
-                      hpart_live6, hb_live6, hni, hoi, hot, hop]
+                      hpart_live6, hb_live6, hni, hoi, hou, hot, hop]
                   have hlaw7 := Store.law (G := ESig) s6 op_delOrder
                     [.h p_Partition (some part), .h p_Order (some b)] hpre7
                   cases hr7 : Store.run (G := ESig) s6 op_delOrder
@@ -1279,5 +1292,496 @@ theorem partition_new_c17_start_granted
     rcases hres with ⟨m', cm', cr, ht', hcc, hle, hmr, hcr, hmt, has, hA, _⟩ | htrap
     · exact Or.inl ⟨m', cm', cr, ht', hcc, hle, hmr, hcr, hmt, has, hA⟩
     · exact Or.inr htrap
+
+/-! ## 6. Index Buffer Release & Book Deletion Client (`book_reserve_release`) -/
+
+def op_rsvBookOrder : ESig.Op := .ixReserveMaybe i_Book_ind_order
+def op_relBookOrder : ESig.Op := .ixRelease i_Book_ind_order
+def op_delBook      : ESig.Op := .poolDelete p_Book
+
+/-- VLang function `book_reserve_release`:
+1. Reserves 4 buckets in `Book.ind_order` (`ixReserveMaybe i_Book_ind_order`); returns `false` on refusal.
+2. Inserts a live `Order` into `Book.ind_order` (`ixInsert`, allocator-free).
+3. Removes the `Order` from `Book.ind_order` (`ixRemove`, leaving it empty).
+4. Releases `Book.ind_order`'s bucket buffer (`ixRelease`, returning the block to the allocator).
+5. Deletes the `Book` row back to `Partition.book` (`poolDelete p_Book`, permitted because
+   `ixRelease` established `ownedIxsUnallocB`) and returns `true`. -/
+def bookReserveReleaseFn : VLang.FunDef ESig where
+  name   := "book_reserve_release"
+  params := [("part", .h p_Partition), ("book", .h p_Book), ("ord", .h p_Order)]
+  locals := [("ok", .bool)]
+  ret    := .bool
+  body   := VLang.Stmt.block [
+    .op (some "ok") op_rsvBookOrder [.var "book", .lit 4],
+    .ite (.not (.var "ok")) (.ret (.blit false)) .skip,
+    .op none op_insBookOrder [.var "book", .var "ord"],
+    .op none op_remBookOrder [.var "book", .var "ord"],
+    .op none op_relBookOrder [.var "book"],
+    .op none op_delBook [.var "part", .var "book"],
+    .ret (.blit true)
+  ]
+
+def bookReleaseProg : VLang.Program ESig := ⟨[bookReserveReleaseFn]⟩
+
+/-- The single allocator request made when reserving 4 buckets in `Book.ind_order`. -/
+def bookOrderReq : CSubset.AllocReq := ⟨.ptr (.strct "Order"), some 4⟩
+
+/-- Exact postcondition of `book_reserve_release` on `GState view`:
+- On refusal (`false`): database unchanged, `ah' = .refuse bookOrderReq :: ah`, `next' = next`.
+- On grant (`true`): `Book` row `bk` is deleted back to `part`'s free list, `Book.ind_order` is
+  released (`cap = 0`, `iblk = none`), and the allocator history records the exact paired
+  allocation and free `.free st.next :: .alloc bookOrderReq st.next :: st.ah` (zero blocks lost). -/
+def BookReserveReleasePost (st : GState view) (part bk : Nat)
+    (v : VLang.Val (Fin view.np)) (st' : GState view) : Prop :=
+  (st.al.grant st.ah bookOrderReq = false ∧
+    v = .bool false ∧
+    st'.db = st.db ∧
+    st'.al = st.al ∧
+    st'.ah = .refuse bookOrderReq :: st.ah ∧
+    st'.next = st.next) ∨
+  (st.al.grant st.ah bookOrderReq = true ∧
+    v = .bool true ∧
+    st'.db = view.deallocAt st.db p_Book (.row part) bk ∧
+    st'.al = st.al ∧
+    st'.ah = .free st.next :: .alloc bookOrderReq st.next :: st.ah ∧
+    st'.next = st.next + 1)
+
+private theorem poolDelOk_Book : storeCfg.poolDelOk p_Book = true := rfl
+
+private theorem ownedPoolsEmptyB_Book (db : Amcc.View.State view.np view.ni) (b : Nat) :
+    ownedPoolsEmptyB view db p_Book b = true := by
+  have hall : (List.finRange view.np).all
+      (fun t' => (view.poolOwn t').parentPool != some p_Book) = true := by decide
+  simp only [ownedPoolsEmptyB, List.all_eq_true]
+  intro t' ht'
+  have hne : (view.poolOwn t').parentPool ≠ some p_Book := by
+    have := List.all_eq_true.mp hall t' ht'
+    simpa using this
+  simp [ownedObjsOfRow_nil_of_parent_ne hne]
+
+private theorem ownedTarysUnallocB_Book (db : Amcc.View.State view.np view.ni) (b : Nat) :
+    ownedTarysUnallocB view db p_Book b = true := by
+  have hall : view.tarys.all (fun cw => cw.2.parentPool != some p_Book) = true := by decide
+  simp only [ownedTarysUnallocB, List.all_eq_true]
+  intro cw hcw
+  have hne : cw.2.parentPool ≠ some p_Book := by
+    have := List.all_eq_true.mp hall cw hcw
+    simpa using this
+  simp [ownedObjsOfRow_nil_of_parent_ne hne]
+
+private theorem storeRun_eq_runRaw (s : WfState view) (op : ESig.Op)
+    (vs : List (VLang.Val (Fin view.np)))
+    (hpre : Store.pre (G := ESig) (S := WfState view) s.view op vs = true) :
+    (Store.run (G := ESig) s op vs).1.1 = (GStore.runRaw view storeCfg s.1 op (vs.map toGVal)).1 ∧
+    (Store.run (G := ESig) s op vs).2 = (GStore.runRaw view storeCfg s.1 op (vs.map toGVal)).2.map ofGVal := by
+  have hpre' : GStore.pre view storeCfg s.1.db op (vs.map toGVal) = true := hpre
+  simp [Store.run, GStore.run, hpre']
+
+private theorem ixBookOrder_elem : (view.ixc i_Book_ind_order).elem = "Order" := rfl
+private theorem ixBookOrder_noGrow : (view.ix i_Book_ind_order).noGrow = false := rfl
+private theorem ixBookOrder_strKey : (view.ix i_Book_ind_order).strKey = none := rfl
+private theorem rsvKind_Book_ind_order :
+    (IxMeta.thash th_Book_ind_order).rsvKind = some .thash := rfl
+private theorem ixBookOrder_insN (db : Amcc.View.State view.np view.ni) (ord : Nat) :
+    (view.ix i_Book_ind_order).insN (view.key db i_Book_ind_order) [] ord = [ord] := rfl
+private theorem nextPow2Ge4_4 : Amcc.Gen.ThashC.nextPow2Ge4 4 = 4 := by decide
+
+/-- **VLang-level specification of `book_reserve_release`**:
+reserves `Book.ind_order`, inserts and removes `ord`, releases `Book.ind_order`, and
+deletes the `Book` row, proving that on grant the database is `view.deallocAt s.view p_Book (.row part) bk`
+and the allocator history is `.free s.1.next :: .alloc bookOrderReq s.1.next :: s.1.ah` (zero blocks lost). -/
+theorem book_reserve_release_spec (s : WfState view) (part bk ord : Nat)
+    (hpart : part ∈ s.view.live p_Partition (.glob view.g))
+    (hbk : bk ∈ s.view.live p_Book (.row part))
+    (hord : ord ∈ view.allLive s.view p_Order)
+    (hord_out : ∀ o, ord ∉ s.view.ix i_Book_ind_order o)
+    (hbk_out : ∀ k o, bk ∉ s.view.ix k o)
+    (hbk_ix0 : ownedIxsEmptyB view s.view p_Book bk = true)
+    (hbk_ixU : ownedIxsUnallocB view s.view p_Book bk = true)
+    (hbk_cap0 : s.view.cap i_Book_ind_order (.row bk) = 0) :
+    ∃ v s',
+      VLang.runEntry bookReleaseProg 20 "book_reserve_release"
+        [.h p_Partition (some part), .h p_Book (some bk), .h p_Order (some ord)] s = .ok (v, s') ∧
+      BookReserveReleasePost s.1 part bk v s'.1 := by
+  have hbkAll : bk ∈ view.allLive s.view p_Book := s.dbInv.mem_allLive_of_live view hbk
+  have hix0 : s.view.ix i_Book_ind_order (.row bk) = [] :=
+    ownedIxsEmptyB_of_dbInv view s.dbInv hbkAll hbk_ix0 i_Book_ind_order (.row bk) rfl
+  have hiblk0 : s.view.iblk i_Book_ind_order (.row bk) = none :=
+    ownedIxsUnallocB_of_dbInv view s.dbInv hbkAll hbk_ixU i_Book_ind_order (.row bk)
+      ⟨bk, hbkAll, rfl⟩ rfl
+  have hix0' : s.1.db.ix i_Book_ind_order (.row bk) = [] := hix0
+  have hcap0' : s.1.db.cap i_Book_ind_order (.row bk) = 0 := hbk_cap0
+  have hiblk0' : s.1.db.iblk i_Book_ind_order (.row bk) = none := hiblk0
+  have hrLit4 : VLang.ranged (G := ESig) 4 = .ok (.int 4) := by
+    simp [VLang.ranged, VLang.leI, ESig, amccSig]
+  have hreqEq : ixGrowthReq (view.ixc i_Book_ind_order) .thash 0 4 = bookOrderReq := by
+    simp [ixGrowthReq, bookOrderReq, ixBookOrder_elem, nextPow2Ge4_4]
+  have hcapEq : ixGrowthCap .thash 0 4 = 4 := by decide
+  -- Step 1: ixReserveMaybe i_Book_ind_order [bk, 4]
+  have hpre1 : Store.pre (G := ESig) (S := WfState view) s.view op_rsvBookOrder
+      [.h p_Book (some bk), .int 4] = true := by
+    simp [Store.pre, GStore.pre, op_rsvBookOrder, ixMeta_Book_ind_order, rsvKind_Book_ind_order,
+      own_Book_ind_order, toGVal, parseOwnArg, parseNatVal, ixReserveMaybe_pre, ownObj,
+      isOwnerB, hbkAll]
+  cases hr1 : Store.run (G := ESig) s op_rsvBookOrder [.h p_Book (some bk), .int 4] with
+  | mk s1 res1 =>
+    have h1 := storeRun_eq_runRaw s op_rsvBookOrder [.h p_Book (some bk), .int 4] hpre1
+    rw [hr1] at h1; dsimp only at h1
+    have hraw1 : GStore.runRaw view storeCfg s.1 op_rsvBookOrder
+        ([.h p_Book (some bk), .int 4].map toGVal) =
+        let r := ixReserveMaybe_run view i_Book_ind_order .thash s.1 (.row bk) 4
+        (r.1, some (.bool r.2)) := by
+      simp [GStore.runRaw, op_rsvBookOrder, ixMeta_Book_ind_order, rsvKind_Book_ind_order,
+        own_Book_ind_order, toGVal, parseOwnArg, parseNatVal]
+    cases hgr : s.1.al.grant s.1.ah bookOrderReq with
+    | false =>
+      have hrsv1 : ixReserveMaybe_run view i_Book_ind_order .thash s.1 (.row bk) 4 =
+          ({ s.1 with ah := .refuse bookOrderReq :: s.1.ah }, false) := by
+        simp [ixReserveMaybe_run, own_Book_ind_order, ownObj, hcap0', hreqEq, hgr]
+      have hs1_eq : s1.1 = { s.1 with ah := .refuse bookOrderReq :: s.1.ah } := by
+        rw [h1.1, hraw1, hrsv1]
+      have hres1 : res1 = some (.bool false) := by rw [h1.2, hraw1, hrsv1]; rfl
+      have hrunOp1 : VLang.runOp (G := ESig) s op_rsvBookOrder [.h p_Book (some bk), .int 4] =
+          .ok (s1, some (.bool false)) := runOp_ok rfl hpre1 (hres1 ▸ hr1) rfl
+      refine ⟨.bool false, s1, ?_, Or.inl ⟨hgr, rfl, ?_, ?_, ?_, ?_⟩⟩
+      · simp [VLang.runEntry, bookReleaseProg, VLang.lookupFun, bookReserveReleaseFn,
+          VLang.bindParams, Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt,
+          VLang.evalExpr, hrLit4, VLang.lookupVar, hrunOp1, VLang.bindResult, VLang.setVar,
+          VLang.asBool, bind, Except.bind, Functor.map, Except.map]
+      · rw [hs1_eq]
+      · rw [hs1_eq]
+      · rw [hs1_eq]
+      · rw [hs1_eq]
+    | true =>
+      have hrsv1 : ixReserveMaybe_run view i_Book_ind_order .thash s.1 (.row bk) 4 =
+          ({ db := s.1.db.setIxCB i_Book_ind_order (.row bk) [] 4 (some s.1.next)
+             al := s.1.al
+             ah := .alloc bookOrderReq s.1.next :: s.1.ah
+             next := s.1.next + 1 }, true) := by
+        simp [ixReserveMaybe_run, own_Book_ind_order, ownObj, hcap0',
+          hreqEq, hcapEq, hgr, hix0', hiblk0', ixGrowthAh, Amcc.Gen.ThashC.rsvGrowthAh]
+      have hs1_eq : s1.1 =
+          { db := s.1.db.setIxCB i_Book_ind_order (.row bk) [] 4 (some s.1.next)
+            al := s.1.al
+            ah := .alloc bookOrderReq s.1.next :: s.1.ah
+            next := s.1.next + 1 } := by
+        rw [h1.1, hraw1, hrsv1]
+      have hres1 : res1 = some (.bool true) := by rw [h1.2, hraw1, hrsv1]; rfl
+      have hrunOp1 : VLang.runOp (G := ESig) s op_rsvBookOrder [.h p_Book (some bk), .int 4] =
+          .ok (s1, some (.bool true)) := runOp_ok rfl hpre1 (hres1 ▸ hr1) rfl
+      have hs1_db : s1.view = s.view.setIxCB i_Book_ind_order (.row bk) [] 4 (some s.1.next) := by
+        show s1.1.db = _; rw [hs1_eq]; rfl
+      have hs1_live : s1.view.live = s.view.live := by rw [hs1_db]; rfl
+      have hbk1 : bk ∈ view.allLive s1.view p_Book := by simpa [VSch.allLive, hs1_live] using hbkAll
+      have hord1 : ord ∈ view.allLive s1.view p_Order := by simpa [VSch.allLive, hs1_live] using hord
+      have hord_out1 : ∀ o, ord ∉ s1.view.ix i_Book_ind_order o := by
+        intro o hm; rw [hs1_db] at hm; simp only [State.setIxCB] at hm
+        split at hm
+        · cases hm
+        · exact hord_out o hm
+      have hix1 : s1.view.ix i_Book_ind_order (.row bk) = [] := by rw [hs1_db]; simp [State.setIxCB]
+      have hcap1 : s1.view.cap i_Book_ind_order (.row bk) = 4 := by rw [hs1_db]; simp [State.setIxCB]
+      -- Step 2: ixInsert i_Book_ind_order [bk, ord]
+      have hpre2 : Store.pre (G := ESig) (S := WfState view) s1.view op_insBookOrder
+          [.h p_Book (some bk), .h p_Order (some ord)] = true := by
+        have hni := notInIxB_of_forall hord_out1
+        have hok : okBoundB view s1.view i_Book_ind_order (.row bk) = true := by
+          simp [okBoundB, ixBookOrder_noGrow, hix1, hcap1]
+        have hfit : fitB view s1.view i_Book_ind_order (.row bk) ord = true := by
+          simp [fitB, ixBookOrder_strKey, hix1]
+        simp [Store.pre, GStore.pre, op_insBookOrder, ixMeta_Book_ind_order, own_Book_ind_order,
+          elem_Book_ind_order, toGVal, parseOwnArg, parseHandleVal, ixInsert_pre, ownObj,
+          isOwnerB, hbk1, hord1, hni, hok, hfit]
+      cases hr2 : Store.run (G := ESig) s1 op_insBookOrder
+          [.h p_Book (some bk), .h p_Order (some ord)] with
+      | mk s2 res2 =>
+        have h2 := storeRun_eq_runRaw s1 op_insBookOrder
+          [.h p_Book (some bk), .h p_Order (some ord)] hpre2
+        rw [hr2] at h2; dsimp only at h2
+        have hraw2 : GStore.runRaw view storeCfg s1.1 op_insBookOrder
+            ([.h p_Book (some bk), .h p_Order (some ord)].map toGVal) =
+            ({ s1.1 with db := s1.1.db.setIx i_Book_ind_order (.row bk) [ord] }, none) := by
+          simp [GStore.runRaw, op_insBookOrder, own_Book_ind_order, elem_Book_ind_order,
+            toGVal, parseOwnArg, parseHandleVal, ixInsert_run, ownObj,
+            show s1.1.db.ix i_Book_ind_order (.row bk) = [] from hix1, ixBookOrder_insN]
+        have hs2_eq : s2.1 = { s1.1 with db := s1.1.db.setIx i_Book_ind_order (.row bk) [ord] } := by
+          rw [h2.1, hraw2]
+        have hres2 : res2 = none := by rw [h2.2, hraw2]; rfl
+        have hrunOp2 : VLang.runOp (G := ESig) s1 op_insBookOrder
+            [.h p_Book (some bk), .h p_Order (some ord)] = .ok (s2, none) :=
+          runOp_ok rfl hpre2 (hres2 ▸ hr2) trivial
+        have hs2_db : s2.view = s1.view.setIx i_Book_ind_order (.row bk) [ord] := by
+          show s2.1.db = _; rw [hs2_eq]; rfl
+        have hs2_live : s2.view.live = s.view.live := by rw [hs2_db]; exact hs1_live
+        have hbk2 : bk ∈ view.allLive s2.view p_Book := by simpa [VSch.allLive, hs2_live] using hbkAll
+        have hix2 : s2.view.ix i_Book_ind_order (.row bk) = [ord] := by
+          rw [hs2_db]; simp [State.setIx, State.setIxC]
+        -- Step 3: ixRemove i_Book_ind_order [bk, ord]
+        have hpre3 : Store.pre (G := ESig) (S := WfState view) s2.view op_remBookOrder
+            [.h p_Book (some bk), .h p_Order (some ord)] = true := by
+          simp [Store.pre, GStore.pre, op_remBookOrder, ixMeta_Book_ind_order, own_Book_ind_order,
+            elem_Book_ind_order, toGVal, parseOwnArg, parseHandleVal, ixRemove_pre, ownObj,
+            isOwnerB, hbk2, hix2]
+        cases hr3 : Store.run (G := ESig) s2 op_remBookOrder
+            [.h p_Book (some bk), .h p_Order (some ord)] with
+        | mk s3 res3 =>
+          have h3 := storeRun_eq_runRaw s2 op_remBookOrder
+            [.h p_Book (some bk), .h p_Order (some ord)] hpre3
+          rw [hr3] at h3; dsimp only at h3
+          have hraw3 : GStore.runRaw view storeCfg s2.1 op_remBookOrder
+              ([.h p_Book (some bk), .h p_Order (some ord)].map toGVal) =
+              ({ s2.1 with db := s2.1.db.setIx i_Book_ind_order (.row bk) [] }, none) := by
+            simp [GStore.runRaw, op_remBookOrder, own_Book_ind_order, elem_Book_ind_order,
+              toGVal, parseOwnArg, parseHandleVal, ixRemove_run, ownObj,
+              show s2.1.db.ix i_Book_ind_order (.row bk) = [ord] from hix2]
+          have hs3_eq : s3.1 = { s2.1 with db := s2.1.db.setIx i_Book_ind_order (.row bk) [] } := by
+            rw [h3.1, hraw3]
+          have hres3 : res3 = none := by rw [h3.2, hraw3]; rfl
+          have hrunOp3 : VLang.runOp (G := ESig) s2 op_remBookOrder
+              [.h p_Book (some bk), .h p_Order (some ord)] = .ok (s3, none) :=
+            runOp_ok rfl hpre3 (hres3 ▸ hr3) trivial
+          have hs3_db : s3.view = s2.view.setIx i_Book_ind_order (.row bk) [] := by
+            show s3.1.db = _; rw [hs3_eq]; rfl
+          have hs3_live : s3.view.live = s.view.live := by rw [hs3_db]; exact hs2_live
+          have hbk3 : bk ∈ view.allLive s3.view p_Book := by simpa [VSch.allLive, hs3_live] using hbkAll
+          have hix3 : s3.view.ix i_Book_ind_order (.row bk) = [] := by
+            rw [hs3_db]; simp [State.setIx, State.setIxC]
+          have hiblk3 : s3.1.db.iblk i_Book_ind_order (.row bk) = some s.1.next := by
+            show s3.view.iblk i_Book_ind_order (.row bk) = some s.1.next
+            rw [hs3_db, hs2_db, hs1_db]
+            simp [State.setIx, State.setIxC, State.setIxCB]
+          -- Step 4: ixRelease i_Book_ind_order [bk]
+          have hpre4 : Store.pre (G := ESig) (S := WfState view) s3.view op_relBookOrder
+              [.h p_Book (some bk)] = true := by
+            simp [Store.pre, GStore.pre, op_relBookOrder, ixMeta_Book_ind_order, rsvKind_Book_ind_order,
+              own_Book_ind_order, toGVal, parseOwnArg, ixRelease_pre, ownObj, isOwnerB, hbk3, hix3]
+          cases hr4 : Store.run (G := ESig) s3 op_relBookOrder [.h p_Book (some bk)] with
+          | mk s4 res4 =>
+            have h4 := storeRun_eq_runRaw s3 op_relBookOrder [.h p_Book (some bk)] hpre4
+            rw [hr4] at h4; dsimp only at h4
+            have hraw4 : GStore.runRaw view storeCfg s3.1 op_relBookOrder
+                ([.h p_Book (some bk)].map toGVal) =
+                ({ s3.1 with
+                   db := s3.1.db.setIxCB i_Book_ind_order (.row bk) [] 0 none
+                   ah := .free s.1.next :: s3.1.ah }, none) := by
+              simp [GStore.runRaw, op_relBookOrder, ixMeta_Book_ind_order, rsvKind_Book_ind_order,
+                own_Book_ind_order, toGVal, parseOwnArg, ixRelease_run, ownObj, hiblk3]
+            have hs4_eq : s4.1 =
+                { s3.1 with
+                  db := s3.1.db.setIxCB i_Book_ind_order (.row bk) [] 0 none
+                  ah := .free s.1.next :: s3.1.ah } := by
+              rw [h4.1, hraw4]
+            have hres4 : res4 = none := by rw [h4.2, hraw4]; rfl
+            have hrunOp4 : VLang.runOp (G := ESig) s3 op_relBookOrder [.h p_Book (some bk)] =
+                .ok (s4, none) := runOp_ok rfl hpre4 (hres4 ▸ hr4) trivial
+            -- After ixRelease, s4.view is literally restored to s.view!
+            have hs4_db : s4.view = s.view := by
+              show s4.1.db = s.1.db
+              rw [hs4_eq, hs3_eq, hs2_eq, hs1_eq]
+              dsimp only
+              cases hdb : s.1.db
+              simp only [hdb] at hix0' hcap0' hiblk0'
+              simp only [State.setIxCB, State.setIx, State.setIxC, State.mk.injEq, true_and, and_true]
+              refine ⟨funext fun k => funext fun o => ?_,
+                      funext fun k => funext fun o => ?_,
+                      funext fun k => funext fun o => ?_⟩
+              · by_cases h : k = i_Book_ind_order ∧ o = .row bk
+                · obtain ⟨rfl, rfl⟩ := h; simp [hix0']
+                · simp [h]
+              · by_cases h : k = i_Book_ind_order ∧ o = .row bk
+                · obtain ⟨rfl, rfl⟩ := h; simp [hcap0']
+                · simp [h]
+              · by_cases h : k = i_Book_ind_order ∧ o = .row bk
+                · obtain ⟨rfl, rfl⟩ := h; simp [hiblk0']
+                · simp [h]
+            -- Step 5: poolDelete p_Book [part, bk]
+            have hpre5 : Store.pre (G := ESig) (S := WfState view) s4.view op_delBook
+                [.h p_Partition (some part), .h p_Book (some bk)] = true := by
+              rw [hs4_db]
+              have hni := notInAnyIxB_of_forall hbk_out
+              have hot := ownedTarysUnallocB_Book s.view bk
+              have hop := ownedPoolsEmptyB_Book s.view bk
+              simp [Store.pre, GStore.pre, op_delBook, poolDelOk_Book, poolOwn_Book,
+                toGVal, parseOwnArg, parseHandleVal, poolDelete_pre, ownObj, isOwnerB,
+                show view.allLive s.view p_Partition = s.view.live p_Partition (.glob view.g) from rfl,
+                hpart, hbk, hni, hbk_ix0, hbk_ixU, hot, hop]
+            cases hr5 : Store.run (G := ESig) s4 op_delBook
+                [.h p_Partition (some part), .h p_Book (some bk)] with
+            | mk s5 res5 =>
+              have h5 := storeRun_eq_runRaw s4 op_delBook
+                [.h p_Partition (some part), .h p_Book (some bk)] hpre5
+              rw [hr5] at h5; dsimp only at h5
+              have hraw5 : GStore.runRaw view storeCfg s4.1 op_delBook
+                  ([.h p_Partition (some part), .h p_Book (some bk)].map toGVal) =
+                  ({ s4.1 with db := view.deallocAt s4.1.db p_Book (.row part) bk }, none) := by
+                simp [GStore.runRaw, op_delBook, poolOwn_Book, toGVal, parseOwnArg,
+                  parseHandleVal, poolDelete_run, ownObj]
+              have hs5_eq : s5.1 = { s4.1 with db := view.deallocAt s4.1.db p_Book (.row part) bk } := by
+                rw [h5.1, hraw5]
+              have hres5 : res5 = none := by rw [h5.2, hraw5]; rfl
+              have hrunOp5 : VLang.runOp (G := ESig) s4 op_delBook
+                  [.h p_Partition (some part), .h p_Book (some bk)] = .ok (s5, none) :=
+                runOp_ok rfl hpre5 (hres5 ▸ hr5) trivial
+              refine ⟨.bool true, s5, ?_, Or.inr ⟨hgr, rfl, ?_, ?_, ?_, ?_⟩⟩
+              · simp [VLang.runEntry, bookReleaseProg, VLang.lookupFun, bookReserveReleaseFn,
+                  VLang.bindParams, Val.ty, Ty.default, VLang.Stmt.block, VLang.execStmt,
+                  VLang.evalExpr, hrLit4, VLang.lookupVar, hrunOp1, hrunOp2, hrunOp3, hrunOp4,
+                  hrunOp5, VLang.bindResult, VLang.setVar, VLang.asBool, bind, Except.bind,
+                  Functor.map, Except.map]
+              · show s5.1.db = view.deallocAt s.1.db p_Book (.row part) bk
+                rw [hs5_eq]; exact congrArg (fun db => view.deallocAt db p_Book (.row part) bk) hs4_db
+              · rw [hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]
+              · rw [hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]
+              · rw [hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]
+
+/-- **Verified-allocator restoration corollary for `book_reserve_release`**:
+under any `Valloc.Heap` instance `H` via `Amcc.Alloc.ofValloc`, when the reserve is granted
+for the fresh block `s.1.next`, running `book_reserve_release` leaves the verified heap's
+live block list, pools, and block placement map **identical** to before the reserve (no block lost). -/
+theorem book_reserve_release_valloc_restored {H : Type} [Valloc.Heap H]
+    (route : CSubset.AllocReq → Amcc.Alloc.Route) (init : Amcc.Alloc.VState H)
+    {n al : Nat} (hroute : route bookOrderReq = .heap n al)
+    (s : WfState view) (part bk ord : Nat)
+    (hal : s.1.al = Amcc.Alloc.ofValloc route init)
+    (hgr : (Amcc.Alloc.ofValloc route init).grant s.1.ah bookOrderReq = true)
+    (hpl : ((Amcc.Alloc.vmachine route init).run s.1.ah).place s.1.next = none)
+    (hpart : part ∈ s.view.live p_Partition (.glob view.g))
+    (hbk : bk ∈ s.view.live p_Book (.row part))
+    (hord : ord ∈ view.allLive s.view p_Order)
+    (hord_out : ∀ o, ord ∉ s.view.ix i_Book_ind_order o)
+    (hbk_out : ∀ k o, bk ∉ s.view.ix k o)
+    (hbk_ix0 : ownedIxsEmptyB view s.view p_Book bk = true)
+    (hbk_ixU : ownedIxsUnallocB view s.view p_Book bk = true)
+    (hbk_cap0 : s.view.cap i_Book_ind_order (.row bk) = 0) :
+    ∃ s',
+      VLang.runEntry bookReleaseProg 20 "book_reserve_release"
+        [.h p_Partition (some part), .h p_Book (some bk), .h p_Order (some ord)] s =
+        .ok (.bool true, s') ∧
+      s'.view = view.deallocAt s.view p_Book (.row part) bk ∧
+      let st0 := (Amcc.Alloc.vmachine route init).run s.1.ah
+      let st1 := (Amcc.Alloc.vmachine route init).run s'.1.ah
+      (Valloc.Heap.view st1.heap).live = (Valloc.Heap.view st0.heap).live ∧
+      st1.pools = st0.pools ∧
+      st1.place = st0.place := by
+  obtain ⟨v, s', hrun, hpost⟩ :=
+    book_reserve_release_spec s part bk ord hpart hbk hord hord_out hbk_out hbk_ix0 hbk_ixU hbk_cap0
+  rcases hpost with ⟨href, _⟩ | ⟨_, rfl, hdb, _, hah, _⟩
+  · rw [hal, hgr] at href; cases href
+  · refine ⟨s', hrun, hdb, ?_⟩
+    rw [hah]
+    exact Amcc.Alloc.vmachine_free_alloc_heap route init s.1.ah bookOrderReq hroute hgr hpl
+
+/-- Compiled CSubset function for `book_reserve_release`. -/
+def compiledBookReserveReleaseFun : CSubset.FunDef :=
+  (cFun (amccTarget view storeCfg) (progSigs bookReleaseProg) bookReserveReleaseFn).get
+    (by decide)
+
+theorem cFun_bookReserveRelease :
+    cFun (amccTarget view storeCfg) (progSigs bookReleaseProg) bookReserveReleaseFn =
+      some compiledBookReserveReleaseFun := by
+  decide
+
+/-- Full linked CSubset program: `exchange.ssim` + generated generic-store shims +
+`vl_book_reserve_release`. -/
+def bookReleaseLinkedProg : CSubset.Program :=
+  linkProg (storeProg view storeCfg) [compiledBookReserveReleaseFun]
+
+theorem bookReleaseLinkedProg_ext : ExtOf (storeProg view storeCfg) bookReleaseLinkedProg :=
+  extOf_linkProg (storeProg view storeCfg) [compiledBookReserveReleaseFun]
+
+theorem bookReleaseLinkedProg_wf : bookReleaseLinkedProg.wf = true :=
+  wf_of_wfFast (by decide)
+
+theorem bookReleaseLinkedProg_lk_bookReserveRelease :
+    CSubset.lookupFun bookReleaseLinkedProg "vl_book_reserve_release" =
+      .ok compiledBookReserveReleaseFun := by
+  have hpw := (wf_unpack bookReleaseLinkedProg_wf).2.2.1
+  have hnm : compiledBookReserveReleaseFun.name = "vl_book_reserve_release" := by decide
+  rw [← hnm]
+  exact lookupFun_withShims_mem (p := storeProg view storeCfg)
+    (shims := [compiledBookReserveReleaseFun]) hpw (by simp)
+
+theorem bookReleaseLinkedProg_progLinked :
+    ProgLinked (amccTarget view storeCfg) bookReleaseProg bookReleaseLinkedProg := by
+  intro fd hmem
+  simp only [bookReleaseProg, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  subst hmem
+  exact ⟨compiledBookReserveReleaseFun, cFun_bookReserveRelease,
+    bookReleaseLinkedProg_lk_bookReserveRelease⟩
+
+theorem compiledBookReserveReleaseFun_c17Ok : shimC17Ok compiledBookReserveReleaseFun = true := by
+  decide
+
+theorem bookReleaseLinkedProg_c17Ok : C17Ok bookReleaseLinkedProg = true :=
+  c17Ok_withShims storeProg_c17Ok bookReleaseLinkedProg_wf (by
+    intro fd hmem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+    subst hmem
+    exact compiledBookReserveReleaseFun_c17Ok)
+
+theorem bookReleaseLinkedProg_printable_normPrint :
+    PrintableOkFast (Codegen.PrintParseProof.normPrint bookReleaseLinkedProg) = true := by
+  decide
+
+/-- **End-to-end ISO C17 theorem for `vl_book_reserve_release` on `exchange.ssim`**:
+transfers `book_reserve_release_spec` (including exact allocator-history restoration
+`m'.ah = .free m.next :: .alloc bookOrderReq m.next :: m.ah` on grant via `GAbs view m' s'.1`)
+to the printed ISO C17 program `bookReleaseLinkedProg` (`CSem.CCallFun`) with zero C17 UB. -/
+theorem book_reserve_release_c17
+    (instV : CSubset.Value) (s : WfState view) (m : CSubset.Mem)
+    (part bk ord : Nat)
+    (hA : GAbs view m s.1)
+    (hpart : part ∈ s.view.live p_Partition (.glob view.g))
+    (hbk : bk ∈ s.view.live p_Book (.row part))
+    (hord : ord ∈ view.allLive s.view p_Order)
+    (hord_out : ∀ o, ord ∉ s.view.ix i_Book_ind_order o)
+    (hbk_out : ∀ k o, bk ∉ s.view.ix k o)
+    (hbk_ix0 : ownedIxsEmptyB view s.view p_Book bk = true)
+    (hbk_ixU : ownedIxsUnallocB view s.view p_Book bk = true)
+    (hbk_cap0 : s.view.cap i_Book_ind_order (.row bk) = 0)
+    {ht : HeapTypes} {cm : CMem} {cargs : List CSem.Val}
+    (hht : HostTyped bookReleaseLinkedProg m.host)
+    (hmr : MemRep cm m) (hmt : MemTyped bookReleaseLinkedProg ht m)
+    (has : AllSizesOk bookReleaseLinkedProg ht)
+    (hrargs : Forall₂ ValRep cargs
+      (instV :: ([.h p_Partition (some part), .h p_Book (some bk), .h p_Order (some ord)] :
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg))))
+    (htyargs : Forall₂ (fun v vt => CRep.ValHasTy bookReleaseLinkedProg ht v vt.toTy ∧
+        (vt = .span → CSubset.SpanIn (m.toStore []) v))
+      (instV :: ([.h p_Partition (some part), .h p_Book (some bk), .h p_Order (some ord)] :
+        List (VLang.Val (Fin view.np))).map (encV (amccEnc view storeCfg)))
+      (compiledBookReserveReleaseFun.params.map Prod.snd)) :
+    ∃ cp, parseC bookReleaseLinkedProg.hosts
+        (Parse.headerBody (Codegen.header bookReleaseLinkedProg))
+        (Parse.implBody bookReleaseLinkedProg.structs (Codegen.impl bookReleaseLinkedProg)) = some cp ∧
+      ∃ (v : VLang.Val (Fin view.np)) (s' : WfState view),
+        BookReserveReleasePost s.1 part bk v s'.1 ∧
+        ((∃ m' cm' cr ht',
+            CCallFun cp cm "vl_book_reserve_release" cargs (.ok cm' cr) ∧
+            HtLe ht ht' ∧ MemRep cm' m' ∧
+            OptValRep cr (some (encV (amccEnc view storeCfg) v)) ∧
+            MemTyped bookReleaseLinkedProg ht' m' ∧ AllSizesOk bookReleaseLinkedProg ht' ∧
+            GAbs view m' s'.1 ∧ VOk (G := ESig) v) ∨
+         (∃ k, CCallFun cp cm "vl_book_reserve_release" cargs (.trap k) ∧ Soft k)) := by
+  obtain ⟨v, s', hrun, hpost⟩ :=
+    book_reserve_release_spec s part bk ord hpart hbk hord hord_out hbk_out hbk_ix0 hbk_ixU hbk_cap0
+  have hargs : ∀ x ∈ ([.h p_Partition (some part), .h p_Book (some bk), .h p_Order (some ord)] :
+      List (VLang.Val (Fin view.np))), VOk (G := ESig) x := by
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl <;> trivial
+  have hbp : VLang.bindParams bookReserveReleaseFn.params
+      [.h p_Partition (some part), .h p_Book (some bk), .h p_Order (some ord)] =
+      .ok [("part", .h p_Partition (some part)), ("book", .h p_Book (some bk)),
+           ("ord", .h p_Order (some ord))] := rfl
+  obtain ⟨cp, hpc, hres⟩ :=
+    compile_correct_c17_normPrint view storeCfg storeProofs bookReleaseLinkedProg_ext instV "vl_"
+      bookReleaseLinkedProg_wf bookReleaseLinkedProg_c17Ok bookReleaseLinkedProg_printable_normPrint
+      bookReleaseLinkedProg_progLinked
+      (fname := "book_reserve_release") (fd := bookReserveReleaseFn) (by rfl)
+      hargs hbp hA (c := 0) (d := 0) (Or.inr (by decide)) hrun
+      bookReleaseLinkedProg_lk_bookReserveRelease
+      hht hmr hmt has hrargs htyargs
+  exact ⟨cp, hpc, v, s', hpost, hres⟩
 
 end VLang.ExchangeStoreClient

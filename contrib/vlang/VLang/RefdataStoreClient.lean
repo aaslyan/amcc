@@ -175,6 +175,14 @@ private theorem ownedIxsEmptyB_Symbol (db : Amcc.View.State view.np view.ni) (b 
   | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ =>
     simp [view, ownedObjsOfRow]
 
+private theorem ownedIxsUnallocB_Symbol (db : Amcc.View.State view.np view.ni) (b : Nat) :
+    ownedIxsUnallocB view db p_Symbol b = true := by
+  simp only [ownedIxsUnallocB, List.all_eq_true]
+  intro k _
+  match k with
+  | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ =>
+    simp [view, ownedObjsOfRow]
+
 private theorem ownedTarysUnallocB_Symbol (db : Amcc.View.State view.np view.ni) (b : Nat) :
     ownedTarysUnallocB view db p_Symbol b = true := by
   simp [ownedTarysUnallocB, view]
@@ -250,7 +258,8 @@ private theorem step_delSym (s : WfState view) (b : Nat)
     have hniB := notInAnyIxB_of_forall hni
     simp [Store.pre, GStore.pre, op_delSym, poolDelOk_Symbol, poolOwn_Symbol,
       toGVal, parseOwnArg, parseHandleVal, poolDelete_pre, ownObj, isOwnerB,
-      hlive, hniB, ownedPoolsEmptyB_Symbol, ownedIxsEmptyB_Symbol, ownedTarysUnallocB_Symbol]
+      hlive, hniB, ownedPoolsEmptyB_Symbol, ownedIxsEmptyB_Symbol, ownedIxsUnallocB_Symbol,
+      ownedTarysUnallocB_Symbol]
   have hlaw := Store.law (G := RSig) s op_delSym [.h p_Symbol (some b)] hpre
   cases hr : Store.run (G := RSig) s op_delSym [.h p_Symbol (some b)] with
   | mk s' res =>
