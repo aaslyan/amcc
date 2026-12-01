@@ -229,3 +229,379 @@ cc "${SAN_FLAGS[@]}" -Iruntime -c -o "$tmp/amcc_region.o" runtime/amcc_region.c
 cc "${SAN_FLAGS[@]}" -o "$tmp/multi_tu_test" "$tmp/tu_alloc.o" "$tmp/tu_free.o" "$tmp/amcc_region.o"
 "$tmp/multi_tu_test"
 echo "smoke: alloc  OK — two-unit alloc/free shares one amcc_g state, pool, and heap under ASan/UBSan"
+
+# --- AbsReserveMaybe random allocator-refusal test under ASan/UBSan ----------
+# Exercises Thash (scalar unique, string-keyed, row-owned non-unique), Ohash,
+# and Bheap under random allocator refusals via a custom amcc_region:
+#   - AbsReserveMaybe returns false on refusal and never calls me_trap;
+#   - every previously inserted element is still found after refusal;
+#   - once allocation succeeds, a subsequent InsertMaybe/Insert makes 0
+#     allocator calls and succeeds without trapping.
+lake exe amcc --ssim scripts/ssim/strkey.ssim --out "$tmp/s_strkey" 2>/dev/null
+lake exe amcc --ssim scripts/ssim/nonunique.ssim --out "$tmp/s_nonunique" 2>/dev/null
+
+cat > "$tmp/rsv_refuse_round1.c" << 'EOF'
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
+#include "round1_gen.h"
+
+static void *g_regions[1024];
+static size_t g_nregions = 0;
+static uint64_t g_region_calls = 0;
+static uint64_t g_refuse_at = UINT64_MAX;
+static bool g_refuse_hit = false;
+static uint64_t g_alloc_calls = 0;
+
+void amcc_trace_alloc(int granted) {
+  (void)granted;
+  g_alloc_calls++;
+}
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  g_region_calls++;
+  if (g_region_calls == g_refuse_at) {
+    g_refuse_hit = true;
+    return NULL;
+  }
+  if (g_nregions >= 1024) return NULL;
+  void *p = malloc(bytes);
+  if (p) g_regions[g_nregions++] = p;
+  return p;
+}
+
+_Noreturn void me_trap(int code) {
+  fprintf(stderr, "UNEXPECTED me_trap(%d)\n", code);
+  abort();
+}
+
+static void reset_world(void) {
+  for (size_t i = 0; i < g_nregions; i++) free(g_regions[i]);
+  g_nregions = 0;
+  g_region_calls = 0;
+  g_refuse_at = UINT64_MAX;
+  g_refuse_hit = false;
+  g_alloc_calls = 0;
+  memset(&amcc_g, 0, sizeof(amcc_g));
+  memset(&g_Root, 0, sizeof(g_Root));
+}
+
+static uint64_t rng_state = 0x9e3779b97f4a7c15ull;
+static uint64_t rng_next(void) {
+  uint64_t x = rng_state;
+  x ^= x << 13;
+  x ^= x >> 7;
+  x ^= x << 17;
+  rng_state = x;
+  return x;
+}
+
+static void verify_all(struct Item **rows, uint32_t cnt, uint64_t min_dl) {
+  assert(Root_ind_item_N() == cnt);
+  assert(Root_ind_oitem_N() == cnt);
+  assert(Root_bh_item_N() == cnt);
+  for (uint32_t j = 0; j < cnt; j++) {
+    assert(Root_ind_item_Find(rows[j]->id) == rows[j]);
+    assert(Root_ind_item_InHashQ(rows[j]));
+    assert(Root_ind_oitem_Find(rows[j]->id) == rows[j]);
+    assert(Root_ind_oitem_InHashQ(rows[j]));
+    assert(Root_bh_item_InBheapQ(rows[j]));
+  }
+  if (cnt == 0) {
+    assert(Root_bh_item_First() == NULL);
+  } else {
+    struct Item *top = Root_bh_item_First();
+    assert(top != NULL && top->deadline == min_dl);
+  }
+}
+
+int main(void) {
+  enum { NITEMS = 400 };
+  struct Item *rows[NITEMS];
+  uint32_t thash_refusals = 0, ohash_refusals = 0, bheap_refusals = 0;
+
+  /* 48 trials: random refusal request indices across growth points. */
+  for (uint32_t trial = 0; trial < 48; trial++) {
+    reset_world();
+    /* Draw a random region-request index to refuse (1..12) so refusals land
+       across Thash, Ohash, and Bheap growth requests. */
+    g_refuse_at = 2u + (rng_next() % 11u);
+
+    uint32_t cnt = 0;
+    uint64_t min_dl = UINT64_MAX;
+    for (uint32_t i = 0; i < NITEMS; i++) {
+      struct Item *r = Root_item_pool_AllocMaybe();
+      if (!r) {
+        /* Pool growth hit the single refused region request; retry once. */
+        verify_all(rows, cnt, min_dl);
+        r = Root_item_pool_AllocMaybe();
+        assert(r != NULL);
+      }
+      r->id = 100000ull * (uint64_t)(trial + 1u) + (uint64_t)(i * 37u + 1u);
+      r->deadline = 1u + (rng_next() % 10000u);
+
+      /* Reserve for cnt + 1 on all three indexes; check refusal recovery. */
+      uint32_t target = (i % 64u == 63u) ? (cnt + 512u) : (cnt + 1u);
+      if (!Root_ind_item_AbsReserveMaybe(target)) {
+        thash_refusals++;
+        verify_all(rows, cnt, min_dl);
+        assert(Root_ind_item_AbsReserveMaybe(target));
+        verify_all(rows, cnt, min_dl);
+      }
+      if (!Root_ind_oitem_AbsReserveMaybe(target)) {
+        ohash_refusals++;
+        verify_all(rows, cnt, min_dl);
+        assert(Root_ind_oitem_AbsReserveMaybe(target));
+        verify_all(rows, cnt, min_dl);
+      }
+      if (!Root_bh_item_AbsReserveMaybe(target)) {
+        bheap_refusals++;
+        verify_all(rows, cnt, min_dl);
+        assert(Root_bh_item_AbsReserveMaybe(target));
+        verify_all(rows, cnt, min_dl);
+      }
+
+      /* After AbsReserveMaybe returned true, trapping inserts must make 0 allocator calls. */
+      uint64_t before = g_alloc_calls;
+      assert(Root_ind_item_InsertMaybe(r));
+      assert(Root_ind_oitem_InsertMaybe(r));
+      Root_bh_item_Insert(r);
+      assert(g_alloc_calls == before);
+
+      rows[cnt++] = r;
+      if (r->deadline < min_dl) min_dl = r->deadline;
+    }
+    verify_all(rows, cnt, min_dl);
+  }
+
+  /* Targeted check: force a refusal directly on each kind at non-empty state. */
+  reset_world();
+  uint32_t cnt = 0;
+  uint64_t min_dl = UINT64_MAX;
+  for (uint32_t i = 0; i < 64; i++) {
+    struct Item *r = Root_item_pool_AllocMaybe();
+    assert(r != NULL);
+    r->id = (uint64_t)(i + 1u) * 13u;
+    r->deadline = 5000u - i * 17u;
+    assert(Root_ind_item_AbsReserveMaybe(cnt + 1u));
+    assert(Root_ind_oitem_AbsReserveMaybe(cnt + 1u));
+    assert(Root_bh_item_AbsReserveMaybe(cnt + 1u));
+    assert(Root_ind_item_InsertMaybe(r));
+    assert(Root_ind_oitem_InsertMaybe(r));
+    Root_bh_item_Insert(r);
+    rows[cnt++] = r;
+    if (r->deadline < min_dl) min_dl = r->deadline;
+  }
+  /* Next region request refuses a large jump on each index in turn. */
+  g_refuse_at = g_region_calls + 1u;
+  if (!Root_ind_item_AbsReserveMaybe(4096u)) { thash_refusals++; verify_all(rows, cnt, min_dl); }
+  g_refuse_at = g_region_calls + 1u;
+  if (!Root_ind_oitem_AbsReserveMaybe(4096u)) { ohash_refusals++; verify_all(rows, cnt, min_dl); }
+  g_refuse_at = g_region_calls + 1u;
+  if (!Root_bh_item_AbsReserveMaybe(4096u)) { bheap_refusals++; verify_all(rows, cnt, min_dl); }
+
+  assert(thash_refusals > 0);
+  assert(ohash_refusals > 0);
+  assert(bheap_refusals > 0);
+  reset_world();
+  return 0;
+}
+EOF
+
+cat > "$tmp/rsv_refuse_str_nu.c" << 'EOF'
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
+#include "strkey_gen.h"
+
+static void *g_regions[512];
+static size_t g_nregions = 0;
+static uint64_t g_region_calls = 0;
+static uint64_t g_refuse_at = UINT64_MAX;
+static uint64_t g_alloc_calls = 0;
+
+void amcc_trace_alloc(int granted) { (void)granted; g_alloc_calls++; }
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  g_region_calls++;
+  if (g_region_calls == g_refuse_at) return NULL;
+  if (g_nregions >= 512) return NULL;
+  void *p = malloc(bytes);
+  if (p) g_regions[g_nregions++] = p;
+  return p;
+}
+
+_Noreturn void me_trap(int code) {
+  fprintf(stderr, "UNEXPECTED me_trap(%d)\n", code);
+  abort();
+}
+
+static void reset_world(void) {
+  for (size_t i = 0; i < g_nregions; i++) free(g_regions[i]);
+  g_nregions = 0;
+  g_region_calls = 0;
+  g_refuse_at = UINT64_MAX;
+  g_alloc_calls = 0;
+  memset(&amcc_g, 0, sizeof(amcc_g));
+  memset(&g_Exch, 0, sizeof(g_Exch));
+}
+
+int main(void) {
+  struct Symbol *rows[128];
+  uint32_t refusals = 0;
+  uint64_t rng = 0x123456789abcdef0ull;
+  for (uint32_t trial = 0; trial < 16; trial++) {
+    reset_world();
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    g_refuse_at = 2u + (rng % 5u);
+    uint32_t cnt = 0;
+    for (uint32_t i = 0; i < 128; i++) {
+      struct Symbol *s = Exch_sym_pool_AllocMaybe();
+      if (!s) { s = Exch_sym_pool_AllocMaybe(); assert(s != NULL); }
+      char buf[16];
+      int len = snprintf(buf, sizeof(buf), "SYM%04u", i);
+      assert(len > 0 && len < 16);
+      Symbol_sym_Init(s);
+      for (int c = 0; c < len; c++) Symbol_sym_Add(s, (uint8_t)buf[c]);
+      assert(s->n_sym == (uint8_t)len);
+      uint32_t target = (i == 60u) ? 2048u : (cnt + 1u);
+      if (!Exch_ind_sym_AbsReserveMaybe(target)) {
+        refusals++;
+        assert(Exch_ind_sym_N() == cnt);
+        for (uint32_t j = 0; j < cnt; j++) {
+          amcc_span k = amcc_span_of(rows[j]->sym, 0u, rows[j]->n_sym);
+          assert(Exch_ind_sym_Find(k) == rows[j]);
+          assert(Exch_ind_sym_InHashQ(rows[j]));
+        }
+        assert(Exch_ind_sym_AbsReserveMaybe(target));
+      }
+      uint64_t before = g_alloc_calls;
+      assert(Exch_ind_sym_InsertMaybe(s));
+      assert(g_alloc_calls == before);
+      rows[cnt++] = s;
+    }
+    assert(Exch_ind_sym_N() == cnt);
+    for (uint32_t j = 0; j < cnt; j++) {
+      amcc_span k = amcc_span_of(rows[j]->sym, 0u, rows[j]->n_sym);
+      assert(Exch_ind_sym_Find(k) == rows[j]);
+    }
+  }
+  assert(refusals > 0);
+  reset_world();
+  return 0;
+}
+EOF
+
+cat > "$tmp/rsv_refuse_nu.c" << 'EOF'
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define AMCC_STATE_IMPL
+#include "amcc_alloc.h"
+#include "nonunique_gen.h"
+
+static void *g_regions[512];
+static size_t g_nregions = 0;
+static uint64_t g_region_calls = 0;
+static uint64_t g_refuse_at = UINT64_MAX;
+static uint64_t g_alloc_calls = 0;
+
+void amcc_trace_alloc(int granted) { (void)granted; g_alloc_calls++; }
+
+void *amcc_region(void *ctx, size_t bytes) {
+  (void)ctx;
+  g_region_calls++;
+  if (g_region_calls == g_refuse_at) return NULL;
+  if (g_nregions >= 512) return NULL;
+  void *p = malloc(bytes);
+  if (p) g_regions[g_nregions++] = p;
+  return p;
+}
+
+_Noreturn void me_trap(int code) {
+  fprintf(stderr, "UNEXPECTED me_trap(%d)\n", code);
+  abort();
+}
+
+static void reset_world(void) {
+  for (size_t i = 0; i < g_nregions; i++) free(g_regions[i]);
+  g_nregions = 0;
+  g_region_calls = 0;
+  g_refuse_at = UINT64_MAX;
+  g_alloc_calls = 0;
+  memset(&amcc_g, 0, sizeof(amcc_g));
+  memset(&g_Shop, 0, sizeof(g_Shop));
+}
+
+int main(void) {
+  struct Order *rows[128];
+  uint32_t refusals = 0;
+  uint64_t rng = 0xfedcba9876543210ull;
+  for (uint32_t trial = 0; trial < 16; trial++) {
+    reset_world();
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    g_refuse_at = 2u + (rng % 5u);
+    struct Customer *cust = Shop_customer_pool_AllocMaybe();
+    assert(cust != NULL);
+    cust->id = 1u;
+    uint32_t cnt = 0;
+    for (uint32_t i = 0; i < 128; i++) {
+      struct Order *o = Shop_order_pool_AllocMaybe();
+      if (!o) { o = Shop_order_pool_AllocMaybe(); assert(o != NULL); }
+      o->id = i + 1u;
+      o->day = i % 17u; /* duplicate keys */
+      uint32_t target = (i == 60u) ? 2048u : (cnt + 1u);
+      if (!Customer_ind_day_AbsReserveMaybe(cust, target)) {
+        refusals++;
+        assert(Customer_ind_day_N(cust) == cnt);
+        for (uint32_t j = 0; j < cnt; j++) {
+          assert(Customer_ind_day_InHashQ(rows[j]));
+          struct Order *f = Customer_ind_day_Find(cust, rows[j]->day);
+          assert(f != NULL && f->day == rows[j]->day);
+        }
+        assert(Customer_ind_day_AbsReserveMaybe(cust, target));
+      }
+      uint64_t before = g_alloc_calls;
+      assert(Customer_ind_day_InsertMaybe(cust, o));
+      assert(g_alloc_calls == before);
+      rows[cnt++] = o;
+    }
+    assert(Customer_ind_day_N(cust) == cnt);
+    for (uint32_t j = 0; j < cnt; j++) {
+      assert(Customer_ind_day_InHashQ(rows[j]));
+      struct Order *f = Customer_ind_day_Find(cust, rows[j]->day);
+      assert(f != NULL && f->day == rows[j]->day);
+    }
+  }
+  assert(refusals > 0);
+  reset_world();
+  return 0;
+}
+EOF
+
+RSV_FLAGS=("${SAN_FLAGS[@]}" -DAMCC_TRACE_ALLOC -DAMCC_GROW_BYTES=4096 -DAMCC_POOL_ROWS=4)
+cc "${RSV_FLAGS[@]}" -Iruntime -I"$tmp/s_round1" -o "$tmp/rsv_refuse_round1" "$tmp/s_round1/round1_gen.c" "$tmp/rsv_refuse_round1.c"
+"$tmp/rsv_refuse_round1"
+cc "${RSV_FLAGS[@]}" -Iruntime -I"$tmp/s_strkey" -o "$tmp/rsv_refuse_str" "$tmp/s_strkey/strkey_gen.c" "$tmp/rsv_refuse_str_nu.c"
+"$tmp/rsv_refuse_str"
+cc "${RSV_FLAGS[@]}" -Iruntime -I"$tmp/s_nonunique" -o "$tmp/rsv_refuse_nu" "$tmp/s_nonunique/nonunique_gen.c" "$tmp/rsv_refuse_nu.c"
+"$tmp/rsv_refuse_nu"
+echo "smoke: rsv    OK — Thash (scalar, string, row-owned non-unique), Ohash, and Bheap AbsReserveMaybe return false on random allocator refusals without trapping, keep all lookups intact, and reserve zero-alloc inserts under ASan/UBSan"
