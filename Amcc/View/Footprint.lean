@@ -577,6 +577,15 @@ def keyWriteScalarB (st : ScalarTy) (g : Ident) : Bool :=
     !(V.ix k).on.contains g &&
       (!(V.ix k).rn.contains g || (V.keyF k == some g && (V.ix k).kT == some (g, st)))
 
+/-- Per-pool static check that `g` is, for every index over pool `t` that reads it,
+a key of scalar type `st`. Allows different pools to share a key field name with
+different scalar widths (e.g., `Partition.id : u32` and `Order.id : u64`). -/
+def keyWriteScalarAtB (t : Fin V.np) (st : ScalarTy) (g : Ident) : Bool :=
+  (List.finRange V.ni).all fun k =>
+    !(V.ix k).on.contains g &&
+      (V.elem k != t || !(V.ix k).rn.contains g ||
+        (V.keyF k == some g && (V.ix k).kT == some (g, st)))
+
 /-- Encode a `Nat` as a `ScalarTy` value (`bool` encodes `0 ↦ false`, nonzero `↦ true`). -/
 def encScalarNat : ScalarTy → Nat → Value
   | .u8,   n => .u8 (UInt8.ofNat n)
@@ -615,9 +624,33 @@ theorem writeOk_of_scalar {st : ScalarTy} (hne : st ≠ .bool) {g : Ident}
     Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     Bool.or_eq_true, beq_iff_eq] at hst
   obtain ⟨h1, h2⟩ := hst k
-  refine ⟨h1, fun hg b' e => ?_⟩
+  refine ⟨h1, fun hg b' e _ => ?_⟩
   cases e
   rcases h2 with h2 | ⟨hk, hkt⟩
+  · exact absurd hg h2
+  · refine ⟨hmem k hg, hk, ?_⟩
+    rw [hkn]
+    exact (V.ix k).kOk_of g st _ hkt (decKey_encScalarNat hne n)
+
+/-- Writing an integer scalar key (`u8`, `u32`, or `u64`) of a live row in pool `t`
+outside every index that reads it satisfies `V.WriteOk`, checking `kT` only against
+indexes whose element pool is `t`. -/
+theorem writeOk_of_scalarAt {m : Mem} {db : View.State V.np V.ni} {F : Fin V.np → Obj → List Nat}
+    (hN : V.NamesOk) (hA : V.AbsF m db F) {t : Fin V.np} {st : ScalarTy} (hne : st ≠ .bool)
+    {g : Ident} (hst : keyWriteScalarAtB V t st g = true) (hkn : ∀ k v, V.keyN k v = natOfV v)
+    {b : Nat} (hbt : b ∈ V.allLive db t)
+    (hmem : ∀ k, g ∈ (V.ix k).rn → ∀ o, b ∉ db.ix k o) (n : Nat) :
+    V.WriteOk db (.row b) g (encScalarNat st n) := by
+  intro k
+  simp only [keyWriteScalarAtB, List.all_eq_true, List.mem_finRange, forall_const,
+    Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
+    Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hst
+  obtain ⟨h1, h2⟩ := hst k
+  refine ⟨h1, fun hg b' e hbk => ?_⟩
+  cases e
+  have het : V.elem k = t := V.live_apart hN.poolOrd hA.nodup hA.pempty hbk hbt
+  rcases h2 with (h2 | h2) | ⟨hk, hkt⟩
+  · exact absurd het h2
   · exact absurd hg h2
   · refine ⟨hmem k hg, hk, ?_⟩
     rw [hkn]

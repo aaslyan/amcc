@@ -586,7 +586,7 @@ theorem reserve_append_index_spec (s : WfState view) (r base epoch stream_id pay
                           have hpre7 : Store.pre (G := CSig) (S := WfState view) s6.view op_setBase
                               [.h p_Seg (some b), .int base] = true := by
                             have hhf : tgtHasFieldB view (.row p_Seg) "base" = true := by decide
-                            have hkw : keyWriteScalarB view .u64 "base" = true := by decide
+                            have hkw : keyWriteScalarAtB view p_Seg .u64 "base" = true := by decide
                             have hwk : writeKeyOkB view s6.view "base" b = true :=
                               writeKeyOkB_of_not_in_any hb_not_ix6
                             have hbl : b ∈ s6.view.live p_Seg (.glob view.g) := by rw [hs6_live]; exact hb_live1

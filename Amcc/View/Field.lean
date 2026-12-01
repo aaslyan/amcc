@@ -46,9 +46,9 @@ theorem key_setVal (hN : V.NamesOk) {g : Ident} (hg : V.FieldFree g) (s : State 
     simp [State.setVal, hfg]
 
 /-- **Writing `g` of `y` with `v` keeps every index**: no index's owner names `g`, and an index that
-reads `g` (its key) holds no row `y`, and `v` is a key for it. -/
+reads `g` (its key) on `y`'s pool holds no row `y`, and `v` is a key for it. -/
 def WriteOk (s : State V.np V.ni) (y : Obj) (g : Ident) (v : Value) : Prop :=
-  ∀ k, g ∉ (V.ix k).on ∧ (g ∈ (V.ix k).rn → ∀ b, y = .row b →
+  ∀ k, g ∉ (V.ix k).on ∧ (g ∈ (V.ix k).rn → ∀ b, y = .row b → b ∈ V.allLive s (V.elem k) →
     (∀ o, b ∉ s.ix k o) ∧ V.keyF k = some g ∧ (V.ix k).kOk g v (V.keyN k v))
 
 theorem writeOk_of_free {g : Ident} (hg : V.FieldFree g) (s : State V.np V.ni) (y : Obj) (v : Value) :
@@ -67,7 +67,7 @@ theorem writeOk_u64 {g : Ident} (hst : V.keyWriteB g = true) (hkn : ∀ k v, V.k
   simp only [keyWriteB, List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.not_eq_true',
     List.contains_eq_mem, decide_eq_false_iff_not, Bool.or_eq_true, beq_iff_eq] at hst
   obtain ⟨h1, h2⟩ := hst k
-  refine ⟨h1, fun hg b' e => ?_⟩
+  refine ⟨h1, fun hg b' e _ => ?_⟩
   cases e
   rcases h2 with h2 | ⟨hk, hkt⟩
   · exact absurd hg h2
@@ -118,7 +118,7 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       · exact V.objOk_row r
     · rintro x f ⟨rfl, rfl⟩ (⟨-, hf⟩ | ⟨r, hr, e, hf⟩)
       · exact (hg k).1 hf
-      · exact ((hg k).2 hf r e).1 o hr
+      · exact ((hg k).2 hf r e (hA.live k o r hr)).1 o hr
   refine
     { fresh := hw.fresh'
       pool := fun t po hpo => pool_keep hw (hA.pool t po hpo) (V.ownerK_afree hpo _ _) (fun x f ⟨ex, ef⟩ => ?_)
@@ -212,10 +212,10 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
     refine (V.ix k).rep_key _ _ _ _ _ (fun a ha => (hkey k a ?_).symm) h
     rintro ⟨hk, e⟩
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ha
-    exact ((hg k).2 (hN.keyIn k g hk) r (by simpa using e.symm)).1 o hr
+    exact ((hg k).2 (hN.keyIn k g hk) r (by simpa using e.symm) (hA.live k o r hr)).1 o hr
   · by_cases hyb : y = .row b ∧ g ∈ (V.ix k).rn
     · obtain ⟨rfl, hgr⟩ := hyb
-      obtain ⟨-, hkf, hok⟩ := (hg k).2 hgr b rfl
+      obtain ⟨-, hkf, hok⟩ := (hg k).2 hgr b rfl hb
       refine (V.ix k).rreadyWrite _ _ _ _ g v _ hgr (hwn k) hok ?_ (hA.ready k b hb hno) (by simpa [rdP] using hrd)
       unfold VSch.key
       rw [hkf]

@@ -2114,7 +2114,7 @@ def fieldSet_pre (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
   tgtHasFieldB V tgt f && tgtLiveB V db tgt arg && fitsFTB ft fv &&
     (V.fieldFreeB f ||
       match tgt, ft, arg with
-      | .row _, .scalar st, some b => st != .bool && keyWriteScalarB V st f && writeKeyOkB V db f b
+      | .row t, .scalar st, some b => st != .bool && keyWriteScalarAtB V t st f && writeKeyOkB V db f b
       | _, _, _ => false)
 
 /-- Deterministic state transition for `fieldSet` on `GState V`. -/
@@ -2265,7 +2265,9 @@ theorem fieldSet_shim_callAt {q : Program} {instTy : Ty}
               | u32 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
               | u64 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
             obtain ⟨n, rfl⟩ := hvEnc
-            exact writeOk_of_scalar V hne hks hkn (writeKeyOkB_sound V ⟨F, hAF⟩ hwo) n
+            have hbt : b ∈ V.allLive st.db t := by
+              simpa [tgtLiveB, List.contains_iff_mem] using hlive
+            exact writeOk_of_scalarAt V hN hAF hne hks hkn hbt (writeKeyOkB_sound V ⟨F, hAF⟩ hwo) n
   have hAF' : V.AbsF (wrP m o.path f v) (st.db.setVal o f v) F :=
     field_writeW hN hAF hvalAt hWriteOk
   have hfr : ∃ loc, buildFrame m (fieldSetShim V instTy tgt f ft)
