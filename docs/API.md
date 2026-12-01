@@ -2,7 +2,7 @@
 
 `docs/METHODOLOGY.md` says how these facts are proved, `docs/RELEASE-1.1.md`
 summarizes release 1.1.0, and `docs/GENERIC-STORE.md` describes the unified
-31-operation store contract (`Amcc.View.GStore`) and start-state proofs
+32-operation store contract (`Amcc.View.GStore`) and start-state proofs
 (`Amcc.View.Start`, `Codegen.CStart`). Every fact below is listed
 with its Lean theorem name; a fact carried as a named hypothesis is marked so.
 
@@ -67,7 +67,9 @@ Facts:
   pools (`Valloc.Contract`, cited). `refuse_pool`: a refused row had no spare
   row and the heap could not grow a chunk (`Pool.alloc_none`). `refuse_heap`:
   a refused array had no fit and the region source gave nothing or too
-  little (`Heap.grow_none`).
+  little (`Heap.grow_none`). `vmachine_free_alloc_heap`: freeing a freshly
+  granted heap block restores `(Heap.view st.heap).live`, `pools`, and `place`
+  to their state before the allocation.
 - small-step: rules `allocSome`, `allocNone`, `free`; `execAt_sound` and
   `step_det` cover them.
 - `execStmt_al`, `callFun_al`: every run keeps the allocator, and an
@@ -108,11 +110,11 @@ layouts are `docs/DIVERGENCE.md` §4.
 | `Llist` (`zd`) | `Insert(parent,row)`, `Remove(parent,row)`, `First`, `Last`, `Next(row)`, `Prev(row)`, `RemoveFirst`, `InLlistQ(row)`, `N`, `EmptyQ` | the list of rows: insert at the tail, remove that row, walk in insertion order | proved: `Amcc.Gen.Llist.rep_*`, below |
 | `Atree` | `Insert`, `Remove`, `First`, `Last`, `Next(row)`, `Prev(row)`, `Find(key)`, `FirstGe(key)`, `InTreeQ(row)`, `N`, `EmptyQ` | the rows sorted by the sort field: walks ascending (`First`/`Next`) and descending (`Last`/`Prev`) | lowered to `Rbtree` (`Gen.atreeAsRbtree`), proved via `Amcc.Gen.Rbtree.rep_*`, below |
 | `Rbtree` | the same as `Atree` | the rows sorted by the sort field, equal keys in insertion order | proved: `Amcc.Gen.Rbtree.rep_*`, below |
-| `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `AbsReserveMaybe(n)` → `bool` *(AMCC addition)*, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map; `AbsReserveMaybe` never traps | proved: `Amcc.Gen.ThashC.Th.*` (chained) and `Amcc.Gen.OhashC.Oh.*` (`open:Y`), below |
+| `Thash` | `InsertMaybe(row)` → `bool`, `Find(key)`, `Remove(row)`, `N`, `Reserve(n)`, `AbsReserve(n)`, `AbsReserveMaybe(n)` → `bool` *(AMCC addition)*, `Release` *(AMCC addition)*, `InHashQ(row)`, `Hash(key)` | a finite map from key to row; `false` when another row has the key; growth keeps the map; `AbsReserveMaybe` never traps; `Release` frees an empty table's buffer | proved: `Amcc.Gen.ThashC.Th.*` (chained) and `Amcc.Gen.OhashC.Oh.*` (`open:Y`), below |
 | `Tpool` | `Alloc` (traps on refusal), `AllocMaybe` (`NULL` on refusal), `Delete(row)`, `Reserve(n)` | the set of live rows: a fresh row distinct from every live one, or `NULL`; `Delete` unxrefs and returns the row | proved: `Amcc.Gen.Tpool.*`, below |
 | `Inlary` of a ctype | `Find(i)` (`NULL` past the bound), `qFind(i)`, `N` | the `i`-th element, inline in the owner | proved: `Amcc.Gen.Inlary.*` and `Amcc.Gen.InlaryVar.*`, below |
 | `Smallstr` (`rpascal`) | `Init(row)`, `N(row)`, `Max()`, `Add(row, c)`, `Getary(row)`, `SetStrptr(row, s)`, `AddStrptr(row, s)` | the string of at most `N` bytes; `Add` appends when there is room; the copies clip at `N` | proved: `Amcc.Gen.Smallstr.*`, below |
-| `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `Reserve(n)`, `AbsReserveMaybe(n)` → `bool` *(AMCC addition)*, `InBheapQ(row)`, `N`; `EmptyQ`, `RemoveAll`, `Reheap`, `ReheapFirst`, `Set`, `SetIfBetter`, `Dealloc`, `ElemLt`, `ElemLtval` (card `bheap-rest`) | the multiset with its minimum by the sort field; `AbsReserveMaybe` never traps | proved: `Amcc.Gen.BheapC.Bh.*`, below |
+| `Bheap` | `Insert`, `Remove`, `First`, `RemoveFirst`, `Reserve(n)`, `AbsReserveMaybe(n)` → `bool` *(AMCC addition)*, `Release` *(AMCC addition)*, `InBheapQ(row)`, `N`; `EmptyQ`, `RemoveAll`, `Reheap`, `ReheapFirst`, `Set`, `SetIfBetter`, `Dealloc`, `ElemLt`, `ElemLtval` (card `bheap-rest`) | the multiset with its minimum by the sort field; `AbsReserveMaybe` never traps; `Release` frees an empty heap's buffer | proved: `Amcc.Gen.BheapC.Bh.*`, below |
 | `Tary` | `Alloc` (append), `N`, `qFind(i)`, `Find(i)`, `RemoveAll`, `Reserve(n)`, `AbsReserveMaybe(n)`, `Release` *(AMCC addition)* | the list of elements, in index order | proved: `Amcc.Gen.Tary.*`, below |
 | `xref` | `E_XrefMaybe(row)` → `bool`, `E_Unxref(row)` | into every index whose `inscond` holds and none on failure; out of every index, `via`s cleared | proved: `Amcc.Gen.Xref.*`, below, for elements whose indexes are all `Llist`/`Rbtree`/`Bheap`/`Thash` (any key, either uniqueness) |
 
@@ -244,6 +246,7 @@ fields, the link, hash and flag of the rows `S`, and the bucket block.
 | `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear, its link `NULL`, its stored hash and key unchanged; `buckets_elems` and `buckets_n` unchanged | `opW m o rs` |
 | `reserve_spec` / `absReserve_spec` | `Reserve(o, k)` / `AbsReserve(o, n)`, `≤ 2^30` | — | `Rep … rs` with at least `n + k` / `n` buckets; memory unchanged when there were already that many | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array, only when there were fewer |
 | `absReserveMaybe_spec` | `AbsReserveMaybe(o, n)`, `n ≤ 2^30` *(AMCC addition)* | `true` on room or grant, `false` on refusal | `true`: `Rep … rs` with at least `max(n, old)` buckets, unchanged when already enough; `false`: unchanged (only refusal in `ah`), `old < n` | `opW m o rs`; **never traps** (view rule: `Amcc.View.thash_absReserveMaybe_callAt`) |
+| `release_spec` | `Release(o)`, `rs = []` *(AMCC addition)* | — | `Rep … []` with `buckets_elems = NULL`, `buckets_n = 0`, `n = 0` (frees bucket array if allocated, records `.free ob` on `ah`) | `opW m o []`; **never traps**, never allocates (view rule: `Amcc.View.thash_release_callAt`) |
 | `n_spec` | `N(o)` | `rs.length` | unchanged | nothing |
 | `inHashQ_spec` | `InHashQ(q)`, `q ∈ rs` | `true` | unchanged | nothing |
 
@@ -267,7 +270,7 @@ statements above are unchanged. `ThashStr.strG c k` is `G` at the string key
 `strKey k`: the bytes `k[0 .. n_k)` of an `rpascal` `Smallstr` field
 (`strGet`), hashed by FNV-1a (`fnv`). A schema's Lean file states, for each
 string-keyed field, `G.remove_spec`, `G.reserve_spec`, `G.absReserve_spec`,
-`G.absReserveMaybe_spec`, `G.insertMaybe_spec` and `G.insertMaybe_reserved` (with
+`G.absReserveMaybe_spec`, `G.release_spec`, `G.insertMaybe_spec` and `G.insertMaybe_reserved` (with
 `ThashStr.insertCode`: the row's key span hashed, the duplicate search by
 `span_eq`), `G.n_spec`, `G.inHashQ_spec`, and:
 
@@ -297,7 +300,7 @@ search (`amc`: `if (thash.unique)` guards it).
 | `G.insertMaybeNu_spec` | `InsertMaybe(o, q)`, `uniq = false`, `q ∉ rs` ready | `true` | `Rep … (q :: rs)` (keys may repeat); with `buckets_n ≥ |rs| + 1` before, `buckets_n` unchanged | `opW m o (q :: rs)`; or a trap when the growth it needs is refused, only when `buckets_n < |rs| + 1` |
 | `G.insertMaybeNu_reserved` | as above, with `|rs| + 1 ≤ buckets_n` | `true` | as above; **never traps** | as above |
 
-`remove_spec`, `reserve_spec`, `absReserve_spec`, `absReserveMaybe_spec`, `n_spec`, `inHashQ_spec`
+`remove_spec`, `reserve_spec`, `absReserve_spec`, `absReserveMaybe_spec`, `release_spec`, `n_spec`, `inHashQ_spec`
 hold for either value of `uniq`. `G.find_spec` (the row `rs.find?` gives) is
 `find_spec_nu` with `uniq = true`.
 
@@ -364,6 +367,7 @@ and flag of the rows `S`, and the slot array (whole).
 | `remove_spec` | `Remove(o, q)`, `q ∈ rs` | — | `Rep … (rs.erase q)`, `q`'s flag clear, its stored hash and key unchanged; `slots` and `slots_n` unchanged | `opW m o rs` |
 | `reserve_spec` / `absReserve_spec` | `Reserve(o, k)` / `AbsReserve(o, n)`, `≤ 2^29` | — | `Rep … rs` with at least `2(|rs| + k)` / `2n` slots; memory unchanged when there were already that many | `opW m o rs`; a trap only when there were fewer and the allocator refuses |
 | `absReserveMaybe_spec` | `AbsReserveMaybe(o, n)`, `n ≤ 2^29` *(AMCC addition)* | `true` on room or grant, `false` on refusal | `true`: `Rep … rs` with at least `max(2n, old)` slots, unchanged when already enough; `false`: unchanged (only refusal in `ah`), `old < 2n` | `opW m o rs`; **never traps** (view rule: `Amcc.View.ohash_absReserveMaybe_callAt`) |
+| `release_spec` | `Release(o)`, `rs = []` *(AMCC addition)* | — | `Rep … []` with `slots = NULL`, `slots_n = 0`, `n = 0` (frees slot array if allocated, records `.free ob` on `ah`) | `opW m o []`; **never traps**, never allocates (view rule: `Amcc.View.ohash_release_callAt`) |
 | `n_spec` | `N(o)` | `|rs|` | unchanged | nothing |
 | `inHashQ_spec` | `InHashQ(q)`, `q ∈ rs` | `true` | unchanged | nothing |
 | `rep_frame` | — | — | `Rep` depends only on `repFp` (the owner's three, the rows' three, the slot array) | — |
@@ -403,6 +407,7 @@ owner's three fields, the `idx` and flag of the rows `S`, and the block.
 | `removeFirst_spec` | `RemoveFirst(o)` | as `First` | as `Remove` of that row (unchanged when empty) | as `Remove` |
 | `reserve_spec` | `Reserve(o, r)`, `|rs| + r ≤ 2^29` | — | `Rep … rs`; `max` at least `|rs| + 1` when `r > 0`; memory unchanged when `max ≥ |rs| + r` before | `opW m o rs` (the new block is fresh); or a trap when the allocator refuses the array, only when `max < |rs| + r` |
 | `absReserveMaybe_spec` | `AbsReserveMaybe(o, n)`, `n ≤ 2^29` *(AMCC addition)* | `true` on room or grant, `false` on refusal | `true`: `Rep … rs` with `max ≥ max(n, old)`, unchanged when already enough; `false`: unchanged (only refusal in `ah`), `old < n` | `opW m o rs`; **never traps** (view rule: `Amcc.View.bheap_absReserveMaybe_callAt`) |
+| `release_spec` | `Release(o)`, `rs = []` *(AMCC addition)* | — | `Rep … []` with `elems = NULL`, `max = 0`, `n = 0` (frees backing array if allocated, records `.free ob` on `ah`) | `opW m o []`; **never traps**, never allocates (view rule: `Amcc.View.bheap_release_callAt`) |
 | `n_spec` | `N(o)` | `rs.length` | unchanged | nothing |
 | `inBheapQ_spec` | `InBheapQ(q)` | `q`'s flag (`true` for `q ∈ rs`, `false` for a ready row) | unchanged | nothing |
 
