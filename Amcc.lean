@@ -17,6 +17,7 @@ import Amcc.View.GStoreAry
 import Amcc.View.GStoreIx
 import Amcc.View.GStoreRsv
 import Amcc.View.GStore
+import Amcc.View.Start
 import Amcc.Generated.Round1View
 import Amcc.Generated.WideView
 import Amcc.Generated.ManyView
