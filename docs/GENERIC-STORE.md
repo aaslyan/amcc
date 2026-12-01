@@ -375,4 +375,84 @@ Every operational theorem of `GStore` is an invariant preservation step (`GAbs V
    - **Entry-point arguments**: `main` must pass valid C17 representations (`Forall₂ ValRep`) of the first call's arguments — specifically `&g_<Root>` (or `NULL`) for `_inst`, scalars, or `NULL` handles (never a non-null row handle before any row exists).
    - **Allocator oracle & trusted toolchain**: the start-state theorems quantify over any allocator `al : CSubset.Alloc`; guaranteeing grant (rather than clean refusal) depends on a concrete `al.grant` hypothesis matching the linked allocator (`runtime/amcc_alloc.h` / `runtime/valloc.h`), while the C compiler, linker, and OS loader remain outside the Lean model.
 
+## 12. Design for Field Coverage (Sub-Object Fields, Pointers, `Smallstr`, and Field Completeness)
+
+Sections 1–11 closed container coverage (`Tpool`, `VIx`, `Tary`) and the start-state base case, but plain field access (`fieldGet` / `fieldSet`) only reached top-level root and pool-row fields (`FTgt.root | FTgt.row t`), `Smallstr` fields could not be written or read through the store contract, unique string-keyed `Thash` indexes lacked `hashFind`, and `store_coverage_complete` did not audit declared fields. This section specifies Parts A–E closing those gaps without modifying any C emitter (`*_gen.c` / `*_gen.h` stay byte-identical to v1.0.0).
+
+### 12.1 Part A — Fields of sub-objects (`Own` as field target)
+
+1. **View metadata (`Amcc/View/Abs.lean`, `Op.lean`, `Check.lean`, `Alloc.lean`, `Ary.lean`, `Start.lean`)**:
+   - Extend `VSch` with three defaulted fields (keeping backwards compatibility for existing `VSch` values; `inlVals` already exists):
+     ```lean
+     rootInlVals : Ident → List Ident := fun _ => []
+     rootSubVals : List Ident → List Ident := fun _ => []
+     subVals     : Fin np → List Ident → List Ident := fun _ _ => []
+     ```
+   - Extend `VSch.ValAt` to all six live object kinds: `.glob V.g`, `.inl (.glob V.g) a i` (`(a, n) ∈ V.rootInls ∧ i < n`), `.sub (.glob V.g) f1 fs` (`(f1 :: fs) ∈ V.rootSubs`), `.row b`, `.inl (.blk b) a i`, and `.sub (.blk b) f1 fs` (`(f1 :: fs) ∈ V.subs t`).
+   - Extend `VSch.valNames` to include `rootInlVals`, `rootSubVals`, and `subVals`. Extend `NamesOk` / `namesOkB` with `subVRootSub` (`∀ p ∈ V.rootSubs, ∀ g ∈ V.rootSubVals p, p ++ [g] ∉ V.rootSubs`) and `subVRowSub` (`∀ t, ∀ p ∈ V.subs t, ∀ g ∈ V.subVals t p, p ++ [g] ∉ V.subs t`) so `notNest_val` holds for embedded struct objects at any depth.
+   - Extend `ZeroOk` / `zeroOkB` with `sub : ∀ t, ∀ p ∈ V.subs t, ∀ g ∈ V.subVals t p, V.hasZ t ((p ++ [g]).map .fld) = true`; `VSch.allocAt` already zeroes `.sub (.blk b)` and `.inl (.blk b)` fields.
+   - Generalize start-state emptiness (`Ary.lean`, `Start.lean`): `VSch.emptyAt (rz : Obj → Ident → Value)` and `abs_initAt` cover root inline-array and root embedded-struct value fields (`V.rootFieldZeroAt`), checked in O(1) per inline array by `V.startOkB` via `rootOwnerTy`. `V.empty rz` stays as an abbreviation for `V.emptyAt (fun y f => if y = .glob V.g then rz f else .null)`.
+   - In `viewFile` (`Amcc/Gen/Statements.lean`), populate `rootInls` with all struct inline arrays on the root, `rootSubs` with all embedded struct chains below the root, and `rootInlVals`, `rootSubVals`, `subVals` with `valFields` of their element/embedded ctypes.
+
+2. **Field targets in `GStoreBase` and `GStore`**:
+   - Reuse `Own V.np` directly as the field target (`abbrev FTgt := Own`; `StoreCfg.fields : List (Own V.np × Ident × FieldTy V.np)`), eliminating the two-variant `FTgt` split and reusing `OwnArg`, `ownObj`, `ownArgTys`, `parseOwnArg`, `ownParams`, `ownLocals`, `ownFieldLVal`, and `buildFrame_own_shim`:
+     - `.root` → `[]` (0 args; C `g_Root.f`; shim `gs_{get,set}_<g>_<f>`, unchanged).
+     - `.rootInl a n` → `[.int]` (index `j`, precondition `j < n ∧ j < 2^32`; C `g_Root.a[_oi].f`; shim `gs_{get,set}_<g>__inl_<a>__<f>`).
+     - `.rootSub a fs` → `[]` (0 args; C `g_Root.a.fs...f`; shim `gs_{get,set}_<g>__sub_<chain>__<f>`).
+     - `.rows t` → `[.h t]` (row handle; C `own->f`; shim `gs_{get,set}_<Elem>_<f>`, unchanged).
+     - `.inl t a n` → `[.h t, .int]` (row handle + index `j`, precondition `j < n ∧ j < 2^32`; C `own->a[_oi].f`; shim `gs_{get,set}_<Elem>__inl_<a>__<f>`).
+     - `.sub t a fs` → `[.h t]` (row handle; C `own->a.fs...f`; shim `gs_{get,set}_<Elem>__sub_<chain>__<f>`).
+   - **Key-write rule (`fieldSet_pre`, `keyWriteScalarAtB`) and frame law**:
+     - For any non-`.rows` target (`w ≠ .rows t`), `ownObj V w oa = some o` guarantees `∀ b, o ≠ .row b`, and `f ∈ V.valNames` gives `∀ k, f ∉ (V.ix k).on` by `NamesOk.vals`, so `V.WriteOk db o f v` holds unconditionally — even if a sub-object field happens to share a name with an index key on some pool row.
+     - For `.rows t`, `fieldSet_pre` accepts either `fieldFreeB f`, or no index on pool `t` reading `f` (`rowFieldSafeB V t f`), or an integer key (`st ≠ .bool ∧ keyWriteScalarAtB V t st f ∧ writeKeyOkB V db f b`).
+     - `fieldSet_fp V w f oa` is `{.val o f}` for `ownObj V w oa = some o`, and `fieldSet_frame` proves `SameOutside V (fieldSet_fp V w f oa)` uniformly for all six `Own` variants.
+
+### 12.2 Part B — Pointer fields (decision and rationale)
+
+- **Pointers to pool rows** (`Upptr` / `Ptr` whose target ctype is a `Tpool` element `pt : Fin V.np`): exposed via `FieldTy.upptr pt` on **every** `Own` target — root, pool rows, embedded struct chains at any depth (such as `Call.p_partition`, `Call.p_book`, `FokScan.c_level`, `ProRataClass.c_level`, `ProRataClass.c_top` in `exchange.ssim`), and inline array elements.
+- **Pointers to non-pool objects** (sub-objects such as `Level.p_side`, `Order.p_side`, `Partition.c_call`, `CascadeFrame.p_cascade`, or root globals such as `Book.p_partition`, `Client.p_partition` when `Partition` is the root in `store.ssim`): **excluded with explicit reason in `storeExclusions`**, rather than adding sub-object handles to the value universe.
+  - *Cost / compatibility rationale*: `VLang.Ty σ` / `VLang.Val σ` (pinned in `stream-engine` at `302204b`) only carries integers, booleans, and pool-row handles (`h : σ → Option Nat`, encoded in `VLang.Compile.Enc` as a heap-block root `Tpool.rowP b`). A pointer to an embedded struct (`⟨.blk b, [.fld "call"]⟩`), inline array element (`⟨.blk b, [.fld "side", .idx i]⟩`), or global (`⟨.glob g, []⟩`) cannot be represented as a single block id without extending `VLang.Core` and `VLang.Compile`. Moreover, every such target is already uniquely addressable through its owner row handle plus static struct chain or inline index (`Own.root`, `Own.rootInl`, `Own.rootSub`, `Own.inl`, `Own.sub`), so no data or operation is inaccessible. Each such field is listed in `storeExclusions` as `("field", "<Owner>.<fld>", "pointer to non-pool <Target> (reachable via owner and path/index)")` (or `"pointer to root global <Target> (addressed implicitly by root operations)"`).
+
+### 12.3 Part C — `Smallstr` fields and string-keyed `hashFind`
+
+1. **Value universe and `VLang` alignment**:
+   - Inspection of `VLang.Core.lean` (`302204b`) shows that `VLang.Ty σ` has only `int | bool | h s` and `VLang.Val σ` has only `int | bool | h s mb`; VLang has no byte-span value constructor. To preserve the exact isomorphism `GTy ↔ VLang.Ty` and `GVal ↔ VLang.Val` (so `contrib/vlang/VLang/AmccStore.lean` and all compiled VLang clients work with zero edits to `VLang`), `GStore` exposes byte-level `Smallstr` operations and probe-row `hashFind` within the `int | bool | h t` universe, keeping `funHasSpan = false` on every shim (so `c17Ok_storeProg` stays universal). In addition, `Amcc/View/GStoreStr.lean` exports direct CSubset span theorems (`strSetSpan_callAt` and `hashFindStr_span_callAt`) for CSubset callers that already hold an `amcc_span`.
+
+2. **View layer (`Amcc/View/Str.lean`, `Abs.lean`, `Op.lean`, `Check.lean`, `Ix.lean`, `IxStr.lean`)**:
+   - `viewFile` tracks **every** `rpascal` `Smallstr` field (`N < 256`) on every pool row in `V.strFlds t` (not only `Thash` keys).
+   - `NamesOk` / `namesOkB` checks `strPairDisj` (distinct `Smallstr` fields on the same pool do not collide with each other's `n_f` count bytes) and `strIxRn` (any index `k` on pool `t` reading `f` or `n_f` has `(V.ix k).strKey = some f`). `thashStrNuV` also sets `strKey := some key`, and `VIx` adds `rreadyStrWrite` preserving `RReady` when a `Smallstr` field is updated while the row is outside the index.
+   - `VSch.LeafB t` admits `[.fld f, .idx i]` for `(f, N) ∈ V.strFlds t` and `i < N + 1` (and `isFlatPool` in `Statements.lean` mirrors this), so pools whose rows carry `rpascal` `Smallstr` fields (`Symbol`, `User`, `Param`, `ProducerInc`, `DecoderReplica`, `Checkpoint`) satisfy `flatB = true` and `poolDelOk = true`.
+   - `str_write_frame` proves `V.AbsF m' (s.setSVal (.row b) f v') F` whenever a memory step writes only `Smallstr.Foot (rowP b) f`, restores `Smallstr.Rep f N m' (rowP b) v'`, preserves `(al, ah, next)`, and row `b` is outside every index reading `f` or `n_f` (`writeStrKeyOkB`).
+
+3. **Store operations (`StoreCfg.strFields`, `GOp`, `Amcc/View/GStoreStr.lean`)**:
+   - `StoreCfg.strFields : List (Fin V.np × Ident × Nat) := []` lists exposed `rpascal` `Smallstr` fields `(t, f, N)` with `N < 256`; `StoreProofs.str` supplies `(f, N) ∈ V.strFlds t`, `N < 256`, and lookups of `<Elem>_<f>_{Init,N,Add,SetStrptr}`.
+   - `IxMeta.hashStrKey : Option (Ident × Nat) := none` is set to `some (kf, N)` for unique string-keyed `Thash` (`IxMeta.thashStr`) and `none` for non-unique string-keyed `Thash` (`IxMeta.thashStrNu`).
+   - **Length / overflow rule**: every write clips silently to capacity `N` without trapping, matching AMCC's generated `rpascal` C functions:
+     - `strPush` calls `<Elem>_<f>_Add(row, (uint8_t) c)` and models `Smallstr.addM N v c := if v.length < N then v ++ [c] else v` (when `v.length = N`, bytes past `N` are ignored and the stored string is unchanged).
+     - `strSetSpan_callAt` calls `<Elem>_<f>_SetStrptr(row, span)` and models `Smallstr.setM N bs := bs.take N` (when `bs.length > N`, only the first `N` bytes are stored).
+   - **Operations added to `GOp`**:
+     - `strClear si` (`[.h t] → none`): calls `<Elem>_<f>_Init(row)`. Precondition: live row + `writeStrKeyOkB`. Sets `sval (.row b) f := []`. Footprint: `{.sval (.row b) f}`.
+     - `strPush si` (`[.h t, .int] → none`): calls `<Elem>_<f>_Add(row, (uint8_t) c)`. Precondition: live row + `c < 256` + `writeStrKeyOkB`. Sets `sval (.row b) f := Smallstr.addM N (sval (.row b) f) (UInt8.ofNat c)`. Footprint: `{.sval (.row b) f}`.
+     - `strLen si` (`[.h t] → some .int`): calls `(uint64_t) <Elem>_<f>_N(row)`. Precondition: live row. Pure read returning `(db.sval (.row b) f).length`. Footprint: `∅`.
+     - `strGetByte si` (`[.h t, .int] → some .int`): reads `(uint64_t) row->f[(uint32_t) i]`. Precondition: live row + `i < (db.sval (.row b) f).length`. Pure read returning `((db.sval (.row b) f).getD i 0).toNat`. Footprint: `∅`.
+     - `strEq si` (`[.h t, .h t] → some .bool`): bounded loop comparing `n_f` and bytes `0 .. n_f - 1` of two live rows (`funHasSpan = false`, `stmtLoopOk = true`). Pure read returning `decide (db.sval (.row b1) f = db.sval (.row b2) f)`. Footprint: `∅`.
+     - `hashFind k` (extended for `im.hashStrKey = some (kf, N)`): arguments `ownArgTys (V.own k) ++ [.h (V.elem k)]`, result `some (.h (V.elem k))`. Shim calls `<Owner>_<ix>_Find(own..., amcc_span_of(key->kf, 0u, (uint32_t) key->n_kf))` (no `.span` parameter or local, so `funHasSpan = false`). Precondition: live owner `o` and live probe row `kb` (which need not be in the hash). Pure read returning `(db.ix k o).find? (fun b => decide (db.sval (.row b) kf = db.sval (.row kb) kf))`. Footprint: `∅`.
+
+### 12.4 Part D — Coverage theorem over fields
+
+- Every generated `<Stem>Store.lean` emits `storeDeclaredFields : List String` listing every `dmmeta.field` in `<stem>.ssim` that is not in `storeDeclaredPools` (`Tpool`), `storeDeclaredIxs` (`Llist`/`Rbtree`/`Thash`/`Bheap`/`Atree`/`Ptrary`), or `storeDeclaredTarys` (`Tary`) — so the four declared lists partition 100% of `dmmeta.field` records.
+- `storeCoverageOk V cfg declPools declIxs declTarys declFields excl` computes `exposedFields V cfg` purely from `V`, `cfg`, `p.structs`, and `p.globals` as the union of:
+  1. `cfg.fields` (root, pool-row, embedded-struct, and inline-array scalar/pool-pointer fields, mapped to `"<Ctype>.<fld>"` via `ownCtypeName`);
+  2. `cfg.aryFields` (`Tary` element scalar fields for `cfg.aryOk ai = true`);
+  3. `cfg.strFields` (`rpascal` `Smallstr` fields on pool rows);
+  4. structural sub-object container fields registered in `V.rootInls`, `V.rootSubs`, `V.inls`, and `V.subs` (embedded `Val`/`Base` structs and struct `Inlary` fields whose members are reached via `Own`).
+- `storeExclusions` accepts five categories: `"pool"`, `"ix"`, `"tary"`, `"field"`, and `"ctype"`. A ctype whose fields are never stored in any covered container (unreachable ctypes such as `Trade`, `Report`, `Posting`, `Params`, or `Lary`-only element ctypes such as `PartRec` in `stream.ssim`) is recorded as **one** `("ctype", "<Ctype>", "<reason>")` exclusion covering all of its fields (and `exclValid` forbids excluding a ctype if any of its fields is exposed, or double-excluding a field of an excluded ctype).
+- `scripts/store-coverage.sh` independently parses all four declared categories (`pools`, `ixs`, `tarys`, `fields`) from the raw `.ssim`, reconciles them against `storeDeclared*` and `storeExclusions`, verifies the kernel-checked `theorem store_coverage_complete`, and prints exposed field counts by kind.
+
+### 12.5 Part E — Client proofs
+
+- `contrib/vlang/VLang/ExchangeStoreClient.lean` adds a second VLang function (`subobj_roundtrip`) that writes and reads `Partition.call.cursor` (`f_Partition_call_cursor`) and `Book.side[1].mask` (`f_Book_side_mask`), with its pure view specification (`SubobjRoundtripPost` / `subobj_roundtrip_spec`) and its end-to-end ISO C17 theorem (`subobj_roundtrip_c17`).
+- `contrib/vlang/VLang/RefdataStoreClient.lean` proves a VLang client (`symbol_name_roundtrip`) on `refdata.ssim` that allocates a `Symbol`, sets `Symbol.name` via `strClear` + `strPush`, reserves and inserts it into `RefDb.ind_symname`, allocates a probe `Symbol` with the same name, finds the original row via `hashFind i_RefDb_ind_symname`, verifies its length and bytes via `strLen` / `strGetByte`, deletes the probe row via `poolDelete p_Symbol`, and carries both its view specification and its end-to-end ISO C17 theorem (from start memory via `compile_correct_c17_normPrint_start`).
+
+
 
