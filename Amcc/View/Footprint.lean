@@ -1,4 +1,5 @@
 import Amcc.View.ExactAlloc
+import Amcc.View.IxStr
 
 /-!
 # Generic Store State, Footprint Frame, and Computable Preconditions (`Amcc.View.Footprint`)
@@ -123,6 +124,7 @@ kind adds a constructor here, to `SlotVal`, and to `read` without changing
 inductive Slot {p : Program} (V : VSch p) where
   | pool   (t : Fin V.np) (o : Obj)
   | val    (o : Obj) (f : Ident)
+  | sval   (o : Obj) (f : Ident)
   | ix     (k : Fin V.ni) (o : Obj)
   | ary    (c : FieldCtx) (o : Obj)
   | alloc
@@ -132,6 +134,7 @@ inductive Slot {p : Program} (V : VSch p) where
 inductive SlotVal where
   | pool   (live free : List Nat)
   | val    (v : Value)
+  | sval   (v : List UInt8)
   | ix     (rows : List Nat) (cap : Nat) (blk : Option Nat)
   | ary    (rows : List Tary.Row) (blk : Option Nat) (max : Nat)
   | alloc  (ah : List CSubset.AllocEv) (next : Nat)
@@ -141,6 +144,7 @@ inductive SlotVal where
 def read {p : Program} (V : VSch p) : Slot V → GState V → SlotVal
   | .pool t o, st => .pool (st.db.live t o) (st.db.free t o)
   | .val o f,  st => .val (st.db.val o f)
+  | .sval o f, st => .sval (st.db.sval o f)
   | .ix k o,   st => .ix (st.db.ix k o) (st.db.cap k o) (st.db.iblk k o)
   | .ary c o,  st => .ary (st.db.ary c o) (st.db.ablk c o) (st.db.amax c o)
   | .alloc,    st => .alloc st.ah st.next
@@ -165,9 +169,9 @@ theorem sameOutside_empty {st st' : GState V}
     cases st' with
     | mk db' al' ah' next' =>
       cases db with
-      | mk live free val ix cap iblk ary ablk amax =>
+      | mk live free val sval ix cap iblk ary ablk amax =>
         cases db' with
-        | mk live' free' val' ix' cap' iblk' ary' ablk' amax' =>
+        | mk live' free' val' sval' ix' cap' iblk' ary' ablk' amax' =>
           have hpool : ∀ t o, live' t o = live t o ∧ free' t o = free t o := fun t o => by
             have := h (.pool t o) id
             simp only [read, SlotVal.pool.injEq] at this
@@ -175,6 +179,10 @@ theorem sameOutside_empty {st st' : GState V}
           have hval : ∀ o f, val' o f = val o f := fun o f => by
             have := h (.val o f) id
             simp only [read, SlotVal.val.injEq] at this
+            exact this
+          have hsval : ∀ o f, sval' o f = sval o f := fun o f => by
+            have := h (.sval o f) id
+            simp only [read, SlotVal.sval.injEq] at this
             exact this
           have hix : ∀ k o, ix' k o = ix k o ∧ cap' k o = cap k o ∧ iblk' k o = iblk k o := fun k o => by
             have := h (.ix k o) id
@@ -195,13 +203,14 @@ theorem sameOutside_empty {st st' : GState V}
           have hlive : live' = live := funext fun t => funext fun o => (hpool t o).1
           have hfree : free' = free := funext fun t => funext fun o => (hpool t o).2
           have hvalF : val' = val := funext fun o => funext fun f => hval o f
+          have hsvalF : sval' = sval := funext fun o => funext fun f => hsval o f
           have hixF  : ix' = ix := funext fun k => funext fun o => (hix k o).1
           have hcapF : cap' = cap := funext fun k => funext fun o => (hix k o).2.1
           have hiblF : iblk' = iblk := funext fun k => funext fun o => (hix k o).2.2
           have haryF : ary' = ary := funext fun c => funext fun o => (hary c o).1
           have hablF : ablk' = ablk := funext fun c => funext fun o => (hary c o).2.1
           have hamaF : amax' = amax := funext fun c => funext fun o => (hary c o).2.2
-          subst hlive hfree hvalF hixF hcapF hiblF haryF hablF hamaF horacle
+          subst hlive hfree hvalF hsvalF hixF hcapF hiblF haryF hablF hamaF horacle
           obtain ⟨rfl, rfl⟩ := halloc
           rfl
 
@@ -245,6 +254,11 @@ theorem SameOutside.val {fp : Slot V → Prop} {st st' : GState V}
     (h : SameOutside V fp st st') {o : Obj} {f : Ident} (hn : ¬ fp (.val o f)) :
     st'.db.val o f = st.db.val o f := by
   have := h (.val o f) hn; simp only [read, SlotVal.val.injEq] at this; exact this
+
+theorem SameOutside.sval {fp : Slot V → Prop} {st st' : GState V}
+    (h : SameOutside V fp st st') {o : Obj} {f : Ident} (hn : ¬ fp (.sval o f)) :
+    st'.db.sval o f = st.db.sval o f := by
+  have := h (.sval o f) hn; simp only [read, SlotVal.sval.injEq] at this; exact this
 
 theorem SameOutside.ix {fp : Slot V → Prop} {st st' : GState V}
     (h : SameOutside V fp st st') {k : Fin V.ni} {o : Obj} (hn : ¬ fp (.ix k o)) :
@@ -613,13 +627,15 @@ theorem writeOk_of_scalar {st : ScalarTy} (hne : st ≠ .bool) {g : Ident}
 - For `Llist`, `Rbtree`, `ThashNu`, `Bheap` (`uniqKey = none ∧ getChk = false`):
   returns `true` unconditionally.
 - For key-unique hash indexes (`Thash`, `Ohash`): checks that no row currently
-  in `db.ix k o` shares the key of `b`.
+  in `db.ix k o` shares the scalar or string key of `b`.
 - For singleton `Ptr` indexes (`getChk = true`): checks `db.ix k o = [] ∨ db.ix k o = [b]`. -/
 def fitB (db : View.State V.np V.ni) (k : Fin V.ni) (o : Obj) (b : Nat) : Bool :=
   let sp := V.spec db k
   if sp.uniqKey.isNone && !sp.getChk then true
   else if sp.uniqKey.isSome then
-    (db.ix k o).all fun r => V.key db k (rowP r) != V.key db k (rowP b)
+    match (V.ix k).strKey with
+    | some kf => (db.ix k o).all fun r => db.sval (.row r) kf != db.sval (.row b) kf
+    | none    => (db.ix k o).all fun r => V.key db k (rowP r) != V.key db k (rowP b)
   else
     (db.ix k o).isEmpty || db.ix k o == [b]
 
@@ -645,9 +661,10 @@ theorem fitSound_of_triv {k : Fin V.ni}
     (hg : ∀ db, (V.spec db k).getChk = false) :
     FitSound V k := fun _ _ _ _ _ => (V.spec _ k).fitTriv (hu _) (hg _)
 
-/-- Helper: key-uniqueness `fitB` soundness for any unique-key hash index
+/-- Helper: key-uniqueness `fitB` soundness for any unique-key scalar hash index
 (`Thash` or `Ohash`) whose `Fit` is `∀ r ∈ v, decKey kt (rdP m r kf) ≠ decKey kt (rdP m q kf)`. -/
 theorem fitSound_of_uniqKey {k : Fin V.ni} {kf : Ident} {kt : ScalarTy}
+    (hstr : (V.ix k).strKey = none)
     (hkf : V.keyF k = some kf)
     (hkn : ∀ v, V.keyN k v = natOfV v)
     (hval : kf ∈ V.rowVals (V.elem k))
@@ -662,7 +679,7 @@ theorem fitSound_of_uniqKey {k : Fin V.ni} {kf : Ident} {kt : ScalarTy}
   intro m db o b hA _ hb hnot hfb
   obtain ⟨F, hAF⟩ := hA
   have hfitList : ∀ r ∈ db.ix k o, V.key db k (rowP r) ≠ V.key db k (rowP b) := by
-    simp only [fitB, hu db, Option.isNone_some, Bool.false_and, Bool.false_eq_true, if_false,
+    simp only [fitB, hu db, hstr, Option.isNone_some, Bool.false_and, Bool.false_eq_true, if_false,
       Option.isSome_some, if_true, List.all_eq_true, bne_iff_ne] at hfb
     exact hfb
   rw [hfit_iff]
@@ -683,6 +700,34 @@ theorem fitSound_of_uniqKey {k : Fin V.ni} {kf : Ident} {kt : ScalarTy}
   have hkeyEq : V.key db k (rowP rb) = V.key db k (rowP b) := by
     simp only [VSch.key, hkf, hkn, Obj.ofPath_rowP, ← hkr, hkb']
   exact hfitList rb hrb hkeyEq
+
+/-- Helper: key-uniqueness `fitB` soundness for any unique string-keyed `Thash`
+whose `Fit` is `∀ r ∈ v, ThashStr.strGet kf m r ≠ ThashStr.strGet kf m q`. -/
+theorem fitSound_of_strKey {k : Fin V.ni} {kf : Ident} {N : Nat}
+    (hstr : (V.ix k).strKey = some kf)
+    (hsf : (kf, N) ∈ V.strFlds (V.elem k))
+    (hu : ∀ db, (V.spec db k).uniqKey = some kf)
+    (hfit_iff : ∀ m db o b,
+      (V.spec db k).Fit m o.path (V.viewOf db k o) (rowP b) ↔
+        ∀ r ∈ (db.ix k o).map rowP,
+          ThashStr.strGet kf m r ≠ ThashStr.strGet kf m (rowP b)) :
+    FitSound V k := by
+  intro m db o b hA _ hb _ hfb
+  obtain ⟨F, hAF⟩ := hA
+  have hfitList : ∀ r ∈ db.ix k o, db.sval (.row r) kf ≠ db.sval (.row b) kf := by
+    simp only [fitB, hu db, hstr, Option.isNone_some, Bool.false_and, Bool.false_eq_true, if_false,
+      Option.isSome_some, if_true, List.all_eq_true, bne_iff_ne] at hfb
+    exact hfb
+  rw [hfit_iff]
+  intro r hr heq
+  obtain ⟨rb, hrb, rfl⟩ := List.mem_map.mp hr
+  have hrLive : rb ∈ V.allLive db (V.elem k) := hAF.live k o rb hrb
+  have hgr : ThashStr.strGet kf m (rowP rb) = some (db.sval (.row rb) kf) :=
+    strGet_of_smallstr_rep (hAF.sval (V.elem k) rb hrLive kf N hsf)
+  have hgb : ThashStr.strGet kf m (rowP b) = some (db.sval (.row b) kf) :=
+    strGet_of_smallstr_rep (hAF.sval (V.elem k) b hb kf N hsf)
+  rw [hgr, hgb] at heq
+  exact hfitList rb hrb (Option.some.inj heq)
 
 /-- Computable insert size & room bound check for index `k` at owner `o`. -/
 def okBoundB (db : View.State V.np V.ni) (k : Fin V.ni) (o : Obj) : Bool :=

@@ -159,9 +159,14 @@ def thashStrOps : List (String × String) :=
   -- card `thash-rest`
   , ("EmptyQ", "Thash.emptyQDef T.c"), ("FindX", "Thash.findXG T.c .span"), ("FindRemove", "Thash.findRemoveG T.c .span") ]
 
+/-- The key field and `rpascal` capacity of a string-keyed `Thash`, mangled. -/
+def strKeyInfoOf (d : Dmmeta.Db) (ix : Indexed) : Option (CSubset.Ident × Nat) :=
+  if ix.openHash then none
+  else (Dmmeta.thashStrKey? d ix.ownerName ix.field.name).map fun (k, n) => (Dmmeta.mangle k, n)
+
 /-- The key field of a string-keyed `Thash`, mangled. -/
 def strKeyOf (d : Dmmeta.Db) (ix : Indexed) : Option CSubset.Ident :=
-  if ix.openHash then none else (Dmmeta.thashStrKey? d ix.ownerName ix.field.name).map (Dmmeta.mangle ·.1)
+  (strKeyInfoOf d ix).map (·.1)
 
 /-- A chained `Thash` stated through `ThashC.G` (its field's `th` is a `G`):
 a string key, or `unique:N` (card `thash-nonunique`). -/
@@ -1392,14 +1397,12 @@ def ixCtxTerm (ix : Indexed) : String :=
   else if ix.field.reftype == .Thash then (if ix.openHash then s!"oh_{t}.c" else s!"th_{t}.c")
   else s!"ctx_{t}"
 
-/-- An index with an `IxSpec`, outside an xref: a list, a tree, a unique hash. -/
+/-- An index with an `IxSpec`, outside an xref: a list, a tree, a heap, or a hash (scalar or string-keyed). -/
 def hasIxSpec (d : Dmmeta.Db) (ix : Indexed) : Bool :=
   match ix.field.reftype with
   | .Llist | .Rbtree | .Bheap => true
   | .Thash => match d.attr? .thash ix.ownerName ix.field.name with
-    -- card `thash-g-ixspec`: a `unique:N` scalar key has its view (`thashNuV`);
-    -- a string key's waits for card `smallstr-view`
-    | some (.thash _ _ _ _) => (strKeyOf d ix).isNone
+    | some (.thash _ _ _ _) => true
     | _ => false
   | _ => false
 
@@ -1994,10 +1997,16 @@ def vixTerm (d : Dmmeta.Db) (ix : Indexed) : String :=
     s!"bheapV bh_{t} program {t}_valid (by decide) {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove"
   else if ix.field.reftype == .Thash && ix.openHash then
     s!"ohashV oh_{t} program {t}_valid {t}_slotApart {t}_slotZero (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
-  else if ix.field.reftype == .Thash && isNuHash d ix then
-    s!"thashNuV thg_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove"
   else if ix.field.reftype == .Thash then
-    s!"thashV th_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+    match strKeyInfoOf d ix, isNuHash d ix with
+    | some (sk, n), false =>
+      s!"thashStrV ctx_{t} {sk.quote} {n} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_span_eq {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
+    | some (sk, n), true =>
+      s!"thashStrNuV ctx_{t} {sk.quote} {n} program {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove"
+    | none, true =>
+      s!"thashNuV thg_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove"
+    | none, false =>
+      s!"thashV th_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"llistV ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
 
 /-- All non-empty embedded `Val`/`Base` non-scalar struct field chains below ctype `ctName`,
@@ -2158,19 +2167,24 @@ def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String :
   let subsOf (e : CSubset.Ident) : List (List CSubset.Ident) :=
     ((subChainsOf d (d.ctypes.length + 1) e).map (·.1)).eraseDups
   let hasPoolSubs := pools.any (fun q => !(subsOf q.ctx.elem).isEmpty)
+  let strFldsOf (e : CSubset.Ident) : List (CSubset.Ident × Nat) :=
+    (vixs.filterMap fun ix =>
+      if ix.ctx.elem == e then strKeyInfoOf d ix else none).eraseDups
+  let hasStrFlds := pools.any (fun q => !(strFldsOf q.ctx.elem).isEmpty)
   let keyOf (ix : Indexed) : String :=
     if ix.field.reftype == .Rbtree || ix.field.reftype == .Bheap then s!"some {(sortKey d ix).1.quote}"
-    else if ix.field.reftype == .Thash then s!"some {(hashKey d ix).1.quote}"
+    else if ix.field.reftype == .Thash && (strKeyOf d ix).isNone then s!"some {(hashKey d ix).1.quote}"
     else "none"
   let valsOf (e : CSubset.Ident) : List CSubset.Ident := ((ctypeOf d e).map (valFields d)).getD []
   let inlsOf (e : CSubset.Ident) : List (CSubset.Ident × Nat × CSubset.Ident) :=
     inlaries.filterMap (fun j => if j.ctx.owner == e then (inlaryBound d j).map (fun n => (j.ctx.fld, n, j.ctx.elem)) else none)
   let np := pools.length
   let ni := vixs.length
+  let ixStrImport := if hasStrFlds then "import Amcc.View.IxStr\n" else ""
   let mut out := s!"import {pre}.{M}Specs
 import Amcc.View.Ary
 import Amcc.View.ReadOnly
-
+{ixStrImport}
 /-!
 # `{stem}`: the database view
 
@@ -2204,6 +2218,10 @@ open CSubset Amcc.Gen Amcc.View
     if hasPoolSubs then
       s!"\n  subs := {finFun (pools.map (fun q => pr (subsOf q.ctx.elem))) "[]"}"
     else ""
+  let strFldsLine :=
+    if hasStrFlds then
+      s!"\n  strFlds := {finFun (pools.map (fun q => pr (strFldsOf q.ctx.elem))) "[]"}"
+    else ""
   out := out ++ s!"
 def view : VSch program where
   g := {g.quote}
@@ -2219,7 +2237,7 @@ def view : VSch program where
   keyN := fun _ => natOfV
   rootVals := {strs ((root.map (valFields d)).getD [])}
   rowVals := {finFun (pools.map (fun q => strs (valsOf q.ctx.elem))) "[]"}
-  inls := {finFun (pools.map (fun q => s!"{pr ((inlsOf q.ctx.elem).map (fun (a, n, _) => (a, n)))}")) "[]"}{rootInlsLine}{rootSubsLine}{subsLine}
+  inls := {finFun (pools.map (fun q => s!"{pr ((inlsOf q.ctx.elem).map (fun (a, n, _) => (a, n)))}")) "[]"}{rootInlsLine}{rootSubsLine}{subsLine}{strFldsLine}
   tarys := [{", ".intercalate (taries.map (fun ix => s!"(ctx_{tag ix}, ({((ownOf ix).map DiscOwn.toExpr).getD ".root"} : Own {np}))"))}]
   inlVals := fun t a => {finFun (pools.map (fun q => String.join ((inlsOf q.ctx.elem).map (fun (a, _, e) =>
       s!"if a == {a.quote} then {strs (valsOf e)} else ")) ++ "[]")) "[]" |>.replace "fun t => " ""}
@@ -2367,6 +2385,8 @@ def storeFile (stem pre : String) (d : Dmmeta.Db) (p : Program) (ixs : List Inde
       some s!"IxMeta.bheap bh_{t}"
     else if ix.field.reftype == .Thash && ix.openHash then
       if (valsOf ix.ctx.elem).contains (hashKey d ix).1 then some s!"IxMeta.ohash oh_{t}" else none
+    else if ix.field.reftype == .Thash && (strKeyOf d ix).isSome then
+      some s!"IxMeta.thashStr th_{t}"
     else if ix.field.reftype == .Thash && isNuHash d ix then
       some s!"IxMeta.thashNu thg_{t}"
     else if ix.field.reftype == .Thash then
@@ -2514,6 +2534,11 @@ theorem storeProg_c17Ok : Codegen.CCompileProof.C17Ok (storeProg view storeCfg) 
               s!"ixProof_bheap view view_names rfl rfl {t}_valid (by decide) {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove rfl"
             else if ix.field.reftype == .Thash && ix.openHash then
               s!"ixProof_ohash view view_names rfl rfl {t}_valid {t}_slotApart {t}_slotZero (by decide) (by decide) rfl (fun _ => rfl) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove rfl"
+            else if ix.field.reftype == .Thash && (strKeyInfoOf d ix).isSome then
+              if isNuHash d ix then
+                s!"ixProof_thashStrNu view view_names rfl rfl {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove rfl"
+              else
+                s!"ixProof_thashStr view view_names rfl rfl {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_span_eq {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove rfl"
             else if ix.field.reftype == .Thash && isNuHash d ix then
               s!"ixProof_thashNu view view_names rfl rfl {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove rfl"
             else if ix.field.reftype == .Thash then

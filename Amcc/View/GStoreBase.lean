@@ -898,6 +898,7 @@ def poolAllocMaybe_fp (t : Fin V.np) (oa : OwnArg) (res : Option Nat) (sl : Slot
   | some po, some b =>
     sl = .pool t po ∨
     (∃ o f, sl = .val o f ∧ OfRow b o) ∨
+    (∃ o f, sl = .sval o f ∧ OfRow b o) ∨
     (∃ k o, sl = .ix k o ∧ OfRow b o) ∨
     (∃ c o, sl = .ary c o ∧ OfRow b o) ∨
     sl = .alloc
@@ -983,8 +984,16 @@ private theorem allocAt_sameOutside_core (t : Fin V.np) (oa : OwnArg) (po : Obj)
     have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inl ⟨o, f, rfl, h⟩))
     simp only [read, SlotVal.val.injEq]
     exact val_alloc_other hno f
+  | sval o f =>
+    have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inl ⟨o, f, rfl, h⟩)))
+    simp only [read, VSch.allocAt, SlotVal.sval.injEq]
+    cases o with
+    | row b' =>
+      have hne : b' ≠ b := hno
+      simp [hne]
+    | glob _ | inl _ _ _ | sub _ _ _ | elem _ _ => rfl
   | ix k o =>
-    have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inl ⟨k, o, rfl, h⟩)))
+    have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inr (Or.inl ⟨k, o, rfl, h⟩))))
     simp only [read, VSch.allocAt, SlotVal.ix.injEq, true_and]
     cases o with
     | row b' =>
@@ -1004,7 +1013,7 @@ private theorem allocAt_sameOutside_core (t : Fin V.np) (oa : OwnArg) (po : Obj)
       | glob _ | ro _ => simp
     | glob _ | elem _ _ => simp
   | ary c o =>
-    have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, o, rfl, h⟩))))
+    have hno : ¬ OfRow b o := fun h => hnot (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, o, rfl, h⟩)))))
     simp only [read, VSch.allocAt, SlotVal.ary.injEq]
     cases o with
     | row b' =>
@@ -1023,7 +1032,7 @@ private theorem allocAt_sameOutside_core (t : Fin V.np) (oa : OwnArg) (po : Obj)
         simp [hne]
       | glob _ | ro _ => exact ⟨rfl, rfl, rfl⟩
     | glob _ | elem _ _ => exact ⟨rfl, rfl, rfl⟩
-  | alloc => exact absurd (Or.inr (Or.inr (Or.inr (Or.inr rfl)))) hnot
+  | alloc => exact absurd (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) hnot
   | oracle => rfl
 
 /-- Frame law for `poolAllocMaybe`: every slot outside `poolAllocMaybe_fp` is preserved. -/
@@ -1047,7 +1056,7 @@ theorem poolAllocMaybe_frame (t : Fin V.np) (st : GState V) (oa : OwnArg) :
         simp only [poolAllocMaybe_fp, hpo] at hnot
         cases sl with
         | alloc => exact absurd rfl hnot
-        | pool _ _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+        | pool _ _ | val _ _ | sval _ _ | ix _ _ | ary _ _ | oracle => rfl
 
 /-! ### Run-level exact progress laws for `poolAllocMaybe` -/
 
@@ -1318,7 +1327,7 @@ theorem poolDelete_frame (t : Fin V.np) (st : GState V) (oa : OwnArg) (mb : Opti
       | pool t' o' =>
         have hne : ¬ (t' = t ∧ o' = po) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
         simp [read, VSch.deallocAt, hne]
-      | val _ _ | ix _ _ | ary _ _ | alloc | oracle => rfl
+      | val _ _ | sval _ _ | ix _ _ | ary _ _ | alloc | oracle => rfl
 
 /-- Leak-freedom guarantee of `poolDelete_pre`: every `Tary` owned by the
 deleted row has `ablk = none`. -/
@@ -1606,7 +1615,7 @@ theorem poolReserve_frame (t : Fin V.np) (st : GState V) (oa : OwnArg) (n : Nat)
         exact absurd heq hne
       · rfl
     | alloc => exact absurd (Or.inr rfl) hnot
-    | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+    | val _ _ | sval _ _ | ix _ _ | ary _ _ | oracle => rfl
 
 /-- **`Iface`-shaped theorem for `poolReserve t oa n`**: always succeeds without trapping,
 returns `(uint64_t) k`, and preserves `GAbs`. -/
@@ -2176,7 +2185,7 @@ theorem fieldSet_frame (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
       | val o' f' =>
         have hne : ¬ (o' = o ∧ f' = f) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
         simp [read, State.setVal, hne]
-      | pool _ _ | ix _ _ | ary _ _ | alloc | oracle => rfl
+      | pool _ _ | sval _ _ | ix _ _ | ary _ _ | alloc | oracle => rfl
 
 private theorem eval_fieldSetRhs {m : Mem} {loc : Env} {ft : FieldTy V.np} {fv : FVal} {v : Value}
     (hvLoc : loc.get? "v" = some fv.toAbi) (hv : encFieldVal ft fv = some v) :

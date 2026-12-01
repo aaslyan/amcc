@@ -252,6 +252,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     (hout : ∀ k o, b ∉ s.ix k o) (hown0 : ∀ k o, OfRow b o → s.ix k o = [])
     (hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [])
     {W : Path → Prop} (hw : PWrites W m m') (hW : ∀ w, W w → w.root = .blk b ∨ w = fldPath po.path (freeF (V.pool t)))
+    (hWstr : ∀ f N, (f, N) ∈ V.strFlds t → ∀ w, W w → w.overlaps (fldPath (rowP b) f) = false)
     (hf' : m'.Fresh) (hpool : PoolRep (V.pool t) V.structs m' po.path (b :: F t po) ((s.live t po).erase b)) :
     V.AbsF m' (V.deallocAt s t po b) (fun t' o => if t' = t ∧ o = po then b :: F t po else F t' o) := by
   have hpo_nd : (V.ownersOf s (V.poolOwn t)).Nodup := V.ownersOf_nodup hN.poolOrd hA.nodup (V.poolOwn t)
@@ -379,6 +380,8 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       clear := fun t' ht' b' hb' => ?_
       nodup := ?_
       val := fun y f hy => ?_
+      sbytes := fun t' po' b' hpo' hb' f N hsf => ?_
+      sval := fun t' b' hb' f N hsf => ?_
       rep := fun k o ho => ?_
       empty := fun k o hno => ?_
       live := fun k o b' hb' => (hlive' _ b').mpr ⟨hA.live k o b' hb', fun ⟨_, e⟩ => hout k o (e ▸ hb')⟩
@@ -551,6 +554,45 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     rw [← hv]
     exact awayF y f hy0.2 (noClash_pool y f (V.valAt_objOk hy0.1) (V.notNest_val hN hA.nodup hA.pempty hy0.1)
       (fun _ ef => hN.freeV t (ef ▸ V.valAt_name hy0.1))) (by simp only [rdP] at hv; rw [hv]; rfl)
+  · -- free-row tracked Smallstr byte arrays
+    obtain ⟨ho0, _⟩ := ownerK_d (V.poolOwn t') po' hpo'
+    by_cases eb : b' = b
+    · subst eb
+      have het : t' = t := by
+        by_cases e : t' = t ∧ po' = po
+        · exact e.1
+        · simp only [e, ↓reduceIte] at hb'
+          exact absurd hb' (fun h => V.live_not_free hN.poolOrd hA.nodup hA.pempty hbAll h)
+      subst het
+      obtain ⟨bs, _, h1, _, hinv, _⟩ := hA.sval t' b' hbAll f N hsf
+      have heq : rdP m' (rowP b') f = rdP m (rowP b') f :=
+        hw.2 (fldPath (rowP b') f) (hWstr f N hsf) (by show (rdP m (rowP b') f).isSome; rw [h1]; rfl)
+      exact ⟨bs.map .u8, heq.trans h1, by rw [List.length_map]; exact hinv.size⟩
+    · have hbF : b' ∈ F t' po' := by
+        by_cases e : t' = t ∧ po' = po
+        · obtain ⟨rfl, rfl⟩ := e
+          simp only [and_self, ↓reduceIte, List.mem_cons] at hb'
+          exact hb'.resolve_left eb
+        · simp only [e, ↓reduceIte] at hb'; exact hb'
+      obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t' po' b' ho0 hbF f N hsf
+      have hsd := hN.strDisj t' f N hsf f (Or.inl rfl)
+      have heq := awayF (.row b') f (by simpa [Obj.path] using eb)
+        (noClash_pool (.row b') f (V.objOk_row b') (V.notNest_of_name hsd.1 hsd.2.1)
+          (fun _ ef => (hsd.2.2.2.2.1 t).1 ef))
+        (by show (rdP m (rowP b') f).isSome; rw [hvs]; rfl)
+      exact ⟨vs, heq.trans hvs, hlen⟩
+  · -- live-row tracked Smallstr representations
+    have hb0 : b' ∈ V.allLive s t' := ((hlive' _ _).mp hb').1
+    have hbb : b' ≠ b := notb t' b' hb'
+    obtain ⟨bs, kk, h1, h2, hinv, hrepS⟩ := hA.sval t' b' hb0 f N hsf
+    have hkeepS : ∀ g, (g = f ∨ g = Smallstr.cntF f) → (rdP m (rowP b') g).isSome →
+        rdP m' (rowP b') g = rdP m (rowP b') g := fun g hg hrd => by
+      have hsd := hN.strDisj t' f N hsf g hg
+      exact awayF (.row b') g (by simpa [Obj.path] using hbb)
+        (noClash_pool (.row b') g (V.objOk_row b') (V.notNest_of_name hsd.1 hsd.2.1)
+          (fun _ ef => (hsd.2.2.2.2.1 t).1 ef)) hrd
+    exact ⟨bs, kk, (hkeepS f (Or.inl rfl) (by rw [h1]; rfl)).trans h1,
+      (hkeepS _ (Or.inr rfl) (by rw [h2]; rfl)).trans h2, hinv, hrepS⟩
   · -- the representations
     obtain ⟨ho0, hob⟩ := owner_d k o ho
     exact rep_old k o ho0 hob
@@ -691,7 +733,16 @@ theorem pool_deleteAt (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
   obtain ⟨m', hc, hpool', hpw2⟩ := Tpool.delete_after hlkD hz hn hown ((hA.pool t po hpo).glob hown) hu hpool1 hb hcl1
   have hf' : m'.Fresh := (callAt_fresh hc).2 hA.fresh
   refine ⟨m', hc, _, dealloc_frame hN hZ hA hpo hflat hn hb hout hown0 hownP0
-    ((hpw1.mono (fun w h => Or.inl h)).trans (hpw2.mono (fun w h => Or.inr h))) (fun w hw => ?_) hf' hpool'⟩
+    ((hpw1.mono (fun w h => Or.inl h)).trans (hpw2.mono (fun w h => Or.inr h))) (fun w hw => ?_)
+    (fun f N hsf w hw => by
+      have hsd := hN.strDisj t f N hsf f (Or.inl rfl)
+      rcases hw with ⟨x, hx, v, hv, rfl⟩ | rfl | rfl
+      · have hnv : v ≠ f := fun e => hsd.2.2.1 (e ▸ hvs x hx v hv)
+        simp [fldPath, rowP, Path.overlaps, List.isPrefixOf, hnv, hnv.symm]
+      · have hnx : nextF (V.pool t) ≠ f := (hsd.2.2.2.2.1 t).2.symm
+        simp [fldPath, rowP, Path.overlaps, List.isPrefixOf, hnx, hnx.symm]
+      · exact overlaps_of_root_ne (by simpa [fldPath, rowP] using (hA.pool t po hpo).sep b (List.mem_append_right _ hb)))
+    hf' hpool'⟩
   rcases hw with h | h | h
   · exact Or.inl (hW1 w h)
   · rw [h]; exact Or.inl rfl

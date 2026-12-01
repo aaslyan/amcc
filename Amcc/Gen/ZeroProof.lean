@@ -398,4 +398,131 @@ theorem ex_writes {prog : Program} {c : Cl} {Q : CSubset.Store → Outcome → P
         Amcc.Gen.PWrites.wrAt (PWrites.refl _ m) ⟨w, by simp, rfl⟩ _
       exact h0.trans (hpw.mono (fun r ⟨w', hw', e⟩ => ⟨w', by simp [hw'], e⟩))
 
+/-! ## Preserving inline byte-array lengths across clearing writes -/
+
+private theorem setStep_arr_len {vs : List Value} {s : PathStep} {w u' : Value}
+    (hs : (Value.arr vs).setStep s w = some u') :
+    ∃ vs', u' = .arr vs' ∧ vs'.length = vs.length := by
+  cases s with
+  | fld _ => simp [Value.setStep] at hs
+  | idx i =>
+    simp only [Value.setStep] at hs
+    split at hs
+    · cases hs; exact ⟨vs.set i w, rfl, List.length_set⟩
+    · cases hs
+
+private theorem setPath_arr_len_inner {vs : List Value} {s : PathStep} {rest : List PathStep}
+    {w u' : Value} (hp : (Value.arr vs).setPath (s :: rest) w = some u') :
+    ∃ vs', u' = .arr vs' ∧ vs'.length = vs.length := by
+  simp only [Value.setPath] at hp
+  cases hg : (Value.arr vs).getStep s with
+  | none => simp [hg] at hp
+  | some v1 =>
+    simp only [hg] at hp
+    cases hr : v1.setPath rest w with
+    | none => simp [hr] at hp
+    | some v1' =>
+      simp only [hr] at hp
+      exact setStep_arr_len hp
+
+private theorem setPath_fld_arr_len {rv rv' : Value} {f g : Ident} {rest : List PathStep}
+    {w : Value} {vs : List Value}
+    (hf : rv.getStep (.fld f) = some (.arr vs))
+    (hne : g = f → rest ≠ [])
+    (hp : rv.setPath (.fld g :: rest) w = some rv') :
+    ∃ vs', rv'.getStep (.fld f) = some (.arr vs') ∧ vs'.length = vs.length := by
+  cases rv with
+  | strct fs =>
+    simp only [Value.setPath] at hp
+    cases hg : (Value.strct fs).getStep (.fld g) with
+    | none => simp [hg] at hp
+    | some v1 =>
+      simp only [hg] at hp
+      cases hr : v1.setPath rest w with
+      | none => simp [hr] at hp
+      | some v1' =>
+        simp only [hr] at hp
+        by_cases eg : g = f
+        · subst eg
+          cases rest with
+          | nil => exact absurd rfl (hne rfl)
+          | cons s rest' =>
+            rw [hf] at hg; cases hg
+            obtain ⟨vs', rfl, hlen⟩ := setPath_arr_len_inner hr
+            exact ⟨vs', Value.getStep_setStep hp, hlen⟩
+        · exact ⟨vs, (Value.getStep_setStep_ne (by simp [eg]) hp).trans hf, rfl⟩
+  | _ => simp [Value.getStep] at hf
+
+/-- Writing any non-whole-field path inside row `b` preserves the array length of field `f`. -/
+theorem wrAt_row_arr_len {m : Mem} {b : Nat} {f : Ident} {vs : List Value} {st : List PathStep}
+    {w : Value} (hf : rdP m (⟨.blk b, []⟩ : Path) f = some (.arr vs))
+    (hhead : ∃ g rest, st = .fld g :: rest) (hne : st ≠ [.fld f]) :
+    ∃ vs', rdP (wrAt m (pathApp ⟨.blk b, []⟩ st) w) ⟨.blk b, []⟩ f = some (.arr vs') ∧
+      vs'.length = vs.length := by
+  obtain ⟨g, rest, rfl⟩ := hhead
+  unfold wrAt
+  cases hw : (m.toStore []).writePath (pathApp ⟨.blk b, []⟩ (.fld g :: rest)) w with
+  | none => exact ⟨vs, hf, rfl⟩
+  | some σ =>
+    simp only [Store.writePath, pathApp, List.nil_append] at hw
+    cases hrv : (m.toStore []).rootVal (.blk b) with
+    | none => simp [hrv] at hw
+    | some rv =>
+      simp only [hrv] at hw
+      cases hsp : rv.setPath (.fld g :: rest) w with
+      | none => simp [hsp] at hw
+      | some rv' =>
+        simp only [hsp, Option.some.injEq] at hw
+        subst hw
+        have hgf : rv.getStep (.fld f) = some (.arr vs) := by
+          simp only [rdP, readMem, fldPath, List.nil_append, Root.isRo, Bool.false_eq_true, ↓reduceIte,
+            Store.readPath, hrv, Value.getPath] at hf
+          cases hg : rv.getStep (.fld f) with
+          | none => simp [hg] at hf
+          | some u => simp only [hg] at hf; exact hf
+        have hne' : g = f → rest ≠ [] := fun eg er => hne (by rw [eg, er])
+        obtain ⟨vs', hgf', hlen⟩ := setPath_fld_arr_len hgf hne' hsp
+        refine ⟨vs', ?_, hlen⟩
+        have hrv' : (((m.toStore []).setRoot (.blk b) rv').toMem).hp.get? b = some rv' := by
+          simp only [Store.setRoot, Store.toMem, Mem.toStore, Heap.get?_set_self]
+          simp only [Store.rootVal, Mem.toStore] at hrv
+          rw [hrv]; rfl
+        simp only [rdP, readMem, fldPath, List.nil_append, Root.isRo, Bool.false_eq_true, ↓reduceIte,
+          Store.readPath, Store.rootVal]
+        rw [show ((((m.toStore []).setRoot (.blk b) rv').toMem).toStore []).hp.get? b = some rv' from hrv']
+        simp only [Value.getPath, hgf']
+
+/-- Variant of `ex_writes` that also preserves array lengths of fields `f` whose whole path `[.fld f]`
+is never written directly. -/
+theorem ex_writes_arrLen {prog : Program} {c : Cl} {Q : CSubset.Store → Outcome → Prop} {as : List Stmt}
+    {loc : Env} {x : Ident} {b : Nat} (hx : loc.get? x = some (.ptr ⟨.blk b, []⟩)) :
+    ∀ (ws : List (List PathStep × Expr × Value)) (m : Mem),
+      ws.Pairwise (fun a b => Disj a.1 b.1) →
+      (∀ w ∈ ws, (readMem m (pathApp ⟨.blk b, []⟩ w.1)).isSome) →
+      (∀ w ∈ ws, ∃ g rest, w.1 = .fld g :: rest) →
+      (∀ w ∈ ws, ∀ σ, evalExpr σ w.2.1 = .ok w.2.2) →
+      (∀ m', (∀ f vs, rdP m ⟨.blk b, []⟩ f = some (.arr vs) → (∀ w ∈ ws, w.1 ≠ [.fld f]) →
+          ∃ vs', rdP m' ⟨.blk b, []⟩ f = some (.arr vs') ∧ vs'.length = vs.length) →
+        Ex prog c as (m'.toStore loc) Q) →
+      Ex prog c (ws.map (fun w => set (lvChain x w.1) w.2.1) ++ as) (m.toStore loc) Q
+  | [], m, _, _, _, _, k => by
+    simpa using k m (fun _ vs h _ => ⟨vs, h, rfl⟩)
+  | w :: ws, m, hd, hr, hhd, he, k => by
+    rw [List.pairwise_cons] at hd
+    have hrw := hr w (by simp)
+    have h1 := x_assign_path (p := prog) (c := c) (l := lvChain x w.1) (e := w.2.1)
+      (resolve_chain hx _ hrw) hrw (he w (by simp) _)
+    refine ex_cons h1 ?_
+    refine ex_writes_arrLen hx ws (wrAt m (pathApp ⟨.blk b, []⟩ w.1) w.2.2) hd.2
+      (fun w' hw' => by
+        have := overlaps_pathApp (P := ⟨.blk b, []⟩) (fs := []) (hd.1 w' hw')
+        simp only [List.nil_append] at this
+        rw [readMem_wrAt_of this]; exact hr w' (by simp [hw']))
+      (fun w' hw' => hhd w' (by simp [hw']))
+      (fun w' hw' => he w' (by simp [hw']))
+      (fun m' hlen => k m' fun f vs hf hne => ?_)
+    obtain ⟨vs1, h1', hl1⟩ := wrAt_row_arr_len hf (hhd w (by simp)) (hne w (by simp))
+    obtain ⟨vs2, h2', hl2⟩ := hlen f vs1 h1' (fun w' hw' => hne w' (by simp [hw']))
+    exact ⟨vs2, h2', hl2.trans hl1⟩
+
 end Amcc.Gen

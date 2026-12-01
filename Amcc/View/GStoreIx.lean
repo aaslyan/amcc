@@ -283,7 +283,7 @@ theorem setIx_sameOutside {st : GState V} {k : Fin V.ni} {oa : OwnArg} {o : Obj}
       rintro ⟨rfl, rfl⟩
       exact hnot (by simp [ixOnly_fp, ho])
     simp [read, State.setIx, State.setIxC, hne]
-  | pool _ _ | val _ _ | ary _ _ | alloc | oracle => rfl
+  | pool _ _ | val _ _ | sval _ _ | ary _ _ | alloc | oracle => rfl
 
 /-- Closed set of `Rbtree` function names (all alloc-free and free-free). -/
 def rbtreeNoAFSet (c : FieldCtx) (nm : Ident) : Bool :=
@@ -766,7 +766,11 @@ def ixOps_ohash {k : Fin V.ni} {t : OhashC.Oh} (hN : V.NamesOk) (hc : V.ixc k = 
       have hfn : (V.ixc k).fn "Remove" = t.c.fn "Remove" := congrArg (·.fn "Remove") hc
       rw [hfn] at hcall
       exact ohash_remove_noAF hlkD hcall
-    fitSound := fitSound_of_uniqKey V hkf hkn hkv (fun db => hpr.2.2.1 (V.key db k))
+    fitSound := fitSound_of_uniqKey V (by
+        have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+            ix0 = e ▸ ohashV t p hv hsa hz hkz hlkI hlkH hlkR hlkA hlkF hlkD → ix0.strKey = none := by
+          intro c0 ix0 e hix'; subst e; subst hix'; rfl
+        exact haux hc hix) hkf hkn hkv (fun db => hpr.2.2.1 (V.key db k))
       (fun m db o b => hpr.2.2.2.2.2.1 (V.key db k) m o.path ((db.ix k o).map rowP) (rowP b))
       (fun m db b hrdy => by
         obtain ⟨-, -, kv, hkv', hdq⟩ := hpr.2.2.2.2.1 _ _ _ hrdy
@@ -880,7 +884,11 @@ def ixOps_thash {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k = 
       have hfn : (V.ixc k).fn "Remove" = t.c.fn "Remove" := congrArg (·.fn "Remove") hc
       rw [hfn] at hcall
       exact thash_remove_noAF hlkD hcall
-    fitSound := fitSound_of_uniqKey V hkf hkn hkv (fun db => hpr.2.2.1 (V.key db k))
+    fitSound := fitSound_of_uniqKey V (by
+        have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = t.c),
+            ix0 = e ▸ thashV t p hv hkz hlkI hlkH hlkR hlkA hlkF hlkD → ix0.strKey = none := by
+          intro c0 ix0 e hix'; subst e; subst hix'; rfl
+        exact haux hc hix) hkf hkn hkv (fun db => hpr.2.2.1 (V.key db k))
       (fun m db o b => hpr.2.2.2.2.2.1 (V.key db k) m o.path ((db.ix k o).map rowP) (rowP b))
       (fun m db b hrdy => by
         obtain ⟨-, -, -, kv, hkv', hdq⟩ := hpr.2.2.2.2.1 _ _ _ hrdy
@@ -990,6 +998,152 @@ def ixOps_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc k 
       exact thash_remove_noAF hlkD hcall
     fitSound := fitSound_of_triv V (fun db => hpr.2.2.1 (V.key db k)) (fun db => hpr.2.2.2.1 (V.key db k))
     cntField := t.cnt
+    hcnt := hpr.2.2.2.2.2.2.1 }
+
+private theorem vix_eq_thashStr_props {c0 c : FieldCtx} {ix0 : VIx p c0} {key : Ident} {N : Nat}
+    (hc : c0 = c) (hv : (ThashStr.strG c key).Valid)
+    (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Thash.insertMaybeStrDef c key))
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c))
+    (hlkE : lookupFun p "span_eq" = .ok SpanLib.eqDef)
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkF : lookupFun p (c.fn "Find") = .ok (Thash.findStrDef c key))
+    (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
+    (hix : ix0 = hc ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD) :
+    (∀ key', (ix0.S key').insOp = "InsertMaybe") ∧
+    (∀ key', (ix0.S key').insRet = some (.bool true)) ∧
+    (∀ key', (ix0.S key').uniqKey = some key) ∧
+    (∀ key' m o v, (ix0.S key').Rep m o (ix0.tv key' v) → (ThashStr.strG c key).Rep m o v) ∧
+    (∀ key' m q, ix0.RReady key' m q → (ThashStr.strG c key).Ready m q) ∧
+    (∀ key' m o v q, (ix0.S key').Fit m o (ix0.tv key' v) q ↔
+      ∀ r ∈ v, ThashStr.strGet key m r ≠ ThashStr.strGet key m q) ∧
+    ix0.cntF = some (ThashStr.strG c key).cnt ∧
+    ix0.noGrow = false ∧
+    ix0.kIns = 2 ∧
+    ix0.strKey = some key ∧
+    (∀ m o, ix0.room m o = match rdP m o (ThashStr.strG c key).bN with | some (.u32 nb) => nb.toNat | _ => 0) := by
+  subst hc; subst hix
+  exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ h => h, fun _ _ _ h => h,
+    fun _ _ _ _ _ => Iff.rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+
+/-- Build `IxOps` for any unique string-keyed `Thash` index whose `V.ix k` is `thashStrV`. -/
+def ixOps_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
+    (hN : V.NamesOk) (hc : V.ixc k = c)
+    (hv : (ThashStr.strG c key).Valid)
+    (hsf : (key, N) ∈ V.strFlds (V.elem k))
+    (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Thash.insertMaybeStrDef c key))
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c))
+    (hlkE : lookupFun p "span_eq" = .ok SpanLib.eqDef)
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkF : lookupFun p (c.fn "Find") = .ok (Thash.findStrDef c key))
+    (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
+    (hix : V.ix k = hc ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD) :
+    IxOps V k :=
+  let hpr := vix_eq_thashStr_props hc hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD hix
+  { insOp := "InsertMaybe"
+    insHasRet := true
+    insOp_eq := hpr.1
+    insRet_eq := hpr.2.1
+    insNoAF := fun m db o b m' r d hA hown hlive hout hbound hcall => by
+      obtain ⟨F, hAF⟩ := hA
+      obtain ⟨hlen, _, hcapOf⟩ := okBoundB_sound V hbound
+      have hcap : (db.ix k o).length + 1 ≤ db.cap k o := hcapOf hpr.2.2.2.2.2.2.2.1
+      have hrep : (ThashStr.strG c key).Rep m o.path ((db.ix k o).map rowP) :=
+        hpr.2.2.2.1 _ _ _ _ (hAF.rep k o hown)
+      have hrdy : (ThashStr.strG c key).Ready m (rowP b) := hpr.2.2.2.2.1 _ _ _ (hAF.ready k b hlive hout)
+      have hsep := sepOn_of_absF V hN hAF hown hlive
+      have hroomEq : (V.ix k).room m o.path = db.cap k o := hAF.room k o hown
+      rw [hpr.2.2.2.2.2.2.2.2.2.2] at hroomEq
+      have ⟨nb, hbN⟩ : ∃ nb, rdP m o.path (ThashStr.strG c key).bN = some (.u32 (UInt32.ofNat nb)) := by
+        obtain ⟨nb, _, hbN, -⟩ := hrep; exact ⟨nb, hbN⟩
+      rw [hbN] at hroomEq; dsimp only at hroomEq
+      have hq : rowP b ∉ (db.ix k o).map rowP := by
+        intro hm; obtain ⟨a, ha, heq⟩ := List.mem_map.mp hm
+        have hba : a = b := by injection heq with h1; injection h1
+        exact hout o (hba ▸ ha)
+      have hownAt : OwnerAt c o.path := hc ▸ V.ownerAt hN hown
+      have hcall' : callAt p (d + 2) m (c.fn "InsertMaybe") (argsV c o.path ++ [.ptr (rowP b)]) = .ok (m', r) := by
+        rw [hpr.2.2.2.2.2.2.2.2.1] at hcall
+        simpa only [hc] using hcall
+      exact thashStr_insert_noAF hv hlkI hlkH hlkE hlkR hlkA hownAt hrep hAF.fresh hq hrdy hsep
+        (by simpa using hlen) hbN (by simp only [List.length_map]; omega) hcall'
+    remNoAF := fun _ _ _ _ _ _ _ _ _ hcall => by
+      have hfn : (V.ixc k).fn "Remove" = c.fn "Remove" := congrArg (·.fn "Remove") hc
+      rw [hfn] at hcall
+      exact thash_remove_noAF hlkD hcall
+    fitSound := fitSound_of_strKey V hpr.2.2.2.2.2.2.2.2.2.1 hsf (fun db => hpr.2.2.1 (V.key db k))
+      (fun m db o b => hpr.2.2.2.2.2.1 (V.key db k) m o.path ((db.ix k o).map rowP) (rowP b))
+    cntField := (ThashStr.strG c key).cnt
+    hcnt := hpr.2.2.2.2.2.2.1 }
+
+private theorem vix_eq_thashStrNu_props {c0 c : FieldCtx} {ix0 : VIx p c0} {key : Ident} {N : Nat}
+    (hc : c0 = c) (hv : (ThashStr.strG c key false).Valid)
+    (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuStrDef c key))
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c))
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
+    (hix : ix0 = hc ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD) :
+    (∀ key', (ix0.S key').insOp = "InsertMaybe") ∧
+    (∀ key', (ix0.S key').insRet = some (.bool true)) ∧
+    (∀ key', (ix0.S key').uniqKey = none) ∧
+    (∀ key', (ix0.S key').getChk = false) ∧
+    (∀ key' m o v, (ix0.S key').Rep m o (ix0.tv key' v) → (ThashStr.strG c key false).Rep m o v) ∧
+    (∀ key' m q, ix0.RReady key' m q → (ThashStr.strG c key false).Ready m q) ∧
+    ix0.cntF = some (ThashStr.strG c key false).cnt ∧
+    ix0.noGrow = false ∧
+    ix0.kIns = 2 ∧
+    (∀ m o, ix0.room m o = match rdP m o (ThashStr.strG c key false).bN with | some (.u32 nb) => nb.toNat | _ => 0) := by
+  subst hc; subst hix
+  exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ h => h, fun _ _ _ h => h,
+    rfl, rfl, rfl, fun _ _ => rfl⟩
+
+/-- Build `IxOps` for any non-unique string-keyed `Thash` index whose `V.ix k` is `thashStrNuV`. -/
+def ixOps_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
+    (hN : V.NamesOk) (hc : V.ixc k = c)
+    (hv : (ThashStr.strG c key false).Valid)
+    (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuStrDef c key))
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c))
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
+    (hix : V.ix k = hc ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD) :
+    IxOps V k :=
+  let hpr := vix_eq_thashStrNu_props hc hv hlkI hlkH hlkR hlkA hlkD hix
+  { insOp := "InsertMaybe"
+    insHasRet := true
+    insOp_eq := hpr.1
+    insRet_eq := hpr.2.1
+    insNoAF := fun m db o b m' r d hA hown hlive hout hbound hcall => by
+      obtain ⟨F, hAF⟩ := hA
+      obtain ⟨hlen, _, hcapOf⟩ := okBoundB_sound V hbound
+      have hcap : (db.ix k o).length + 1 ≤ db.cap k o := hcapOf hpr.2.2.2.2.2.2.2.1
+      have hrep : (ThashStr.strG c key false).Rep m o.path ((db.ix k o).map rowP) :=
+        hpr.2.2.2.2.1 _ _ _ _ (hAF.rep k o hown)
+      have hrdy : (ThashStr.strG c key false).Ready m (rowP b) := hpr.2.2.2.2.2.1 _ _ _ (hAF.ready k b hlive hout)
+      have hsep := sepOn_of_absF V hN hAF hown hlive
+      have hroomEq : (V.ix k).room m o.path = db.cap k o := hAF.room k o hown
+      rw [hpr.2.2.2.2.2.2.2.2.2] at hroomEq
+      have ⟨nb, hbN⟩ : ∃ nb, rdP m o.path (ThashStr.strG c key false).bN = some (.u32 (UInt32.ofNat nb)) := by
+        obtain ⟨nb, _, hbN, -⟩ := hrep; exact ⟨nb, hbN⟩
+      rw [hbN] at hroomEq; dsimp only at hroomEq
+      have hq : rowP b ∉ (db.ix k o).map rowP := by
+        intro hm; obtain ⟨a, ha, heq⟩ := List.mem_map.mp hm
+        have hba : a = b := by injection heq with h1; injection h1
+        exact hout o (hba ▸ ha)
+      have hownAt : OwnerAt c o.path := hc ▸ V.ownerAt hN hown
+      have hcall' : callAt p (d + 2) m (c.fn "InsertMaybe") (argsV c o.path ++ [.ptr (rowP b)]) = .ok (m', r) := by
+        rw [hpr.2.2.2.2.2.2.2.2.1] at hcall
+        simpa only [hc] using hcall
+      exact thashStrNu_insert_noAF hv hlkI hlkH hlkR hlkA hownAt hrep hAF.fresh hq hrdy hsep
+        (by simpa using hlen) hbN (by simp only [List.length_map]; omega) hcall'
+    remNoAF := fun _ _ _ _ _ _ _ _ _ hcall => by
+      have hfn : (V.ixc k).fn "Remove" = c.fn "Remove" := congrArg (·.fn "Remove") hc
+      rw [hfn] at hcall
+      exact thash_remove_noAF hlkD hcall
+    fitSound := fitSound_of_triv V (fun db => hpr.2.2.1 (V.key db k)) (fun db => hpr.2.2.2.1 (V.key db k))
+    cntField := (ThashStr.strG c key false).cnt
     hcnt := hpr.2.2.2.2.2.2.1 }
 
 private theorem vix_eq_bheap_props {c0 : FieldCtx} {ix0 : VIx p c0} {t : BheapC.Bh}

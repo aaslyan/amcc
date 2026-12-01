@@ -519,12 +519,12 @@ theorem ixReserveMaybe_frame (k : Fin V.ni) (rk : IxRsvKind) (st : GState V)
             exact hnotIx (by simp [ixOnly_fp, ho])
           simp [read, State.setIxCB, hne]
         | alloc => exact absurd rfl hnotAl
-        | pool _ _ | val _ _ | ary _ _ | oracle => rfl
+        | pool _ _ | val _ _ | sval _ _ | ary _ _ | oracle => rfl
       · intro sl hnot
         have hnotAl : sl ≠ .alloc := fun h => hnot (Or.inr h)
         cases sl with
         | alloc => exact absurd rfl hnotAl
-        | pool _ _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+        | pool _ _ | val _ _ | sval _ _ | ix _ _ | ary _ _ | oracle => rfl
 
 /-- Exact run-level law: if `n ≤ cap`, `ixReserveMaybe_run` returns `(st, true)`. -/
 theorem ixReserveMaybe_run_room (k : Fin V.ni) (rk : IxRsvKind) (st : GState V)

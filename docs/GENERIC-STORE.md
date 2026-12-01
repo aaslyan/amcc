@@ -60,8 +60,9 @@ abbrev WfState {p : Program} (V : VSch p) := { st : GState V // GWf V st }
 
 ```lean
 inductive Slot {p : Program} (V : VSch p) where
-  | pool   (t : Fin V.np)
+  | pool   (t : Fin V.np) (o : Obj)
   | val    (o : Obj) (f : Ident)
+  | sval   (o : Obj) (f : Ident)
   | ix     (k : Fin V.ni) (o : Obj)
   | ary    (c : FieldCtx) (o : Obj)
   | alloc
@@ -70,14 +71,16 @@ inductive Slot {p : Program} (V : VSch p) where
 inductive SlotVal where
   | pool   (live free : List Nat)
   | val    (v : Value)
+  | sval   (v : List UInt8)
   | ix     (rows : List Nat) (cap : Nat) (blk : Option Nat)
   | ary    (rows : List Tary.Row) (blk : Option Nat) (max : Nat)
   | alloc  (ah : List CSubset.AllocEv) (next : Nat)
   | oracle (al : CSubset.Alloc)
 
 def read {p : Program} (V : VSch p) : Slot V → GState V → SlotVal
-  | .pool t,   st => .pool (st.db.live t) (st.db.free t)
+  | .pool t o, st => .pool (st.db.live t o) (st.db.free t o)
   | .val o f,  st => .val (st.db.val o f)
+  | .sval o f, st => .sval (st.db.sval o f)
   | .ix k o,   st => .ix (st.db.ix k o) (st.db.cap k o) (st.db.iblk k o)
   | .ary c o,  st => .ary (st.db.ary c o) (st.db.ablk c o) (st.db.amax c o)
   | .alloc,    st => .alloc st.ah st.next
@@ -180,7 +183,8 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`)
 ## 8. Known limits and follow-ups
 
 - **Deleting a row that owns a `Tary` block**: `Tary` `Release` (`Tary.releaseDef`) is an AMCC addition not emitted by `amc`. Unlike `amc` — whose `Tpool::Delete` runs the row destructor (`Uninit`) and frees owned `Tary` blocks — AMCC's `Tpool.Delete` does not free a row's `Tary` block (and `AllocMaybe` zeroes a reused row's fields). `poolDelete` therefore requires `ownedTarysUnallocB db t b = true`, matching `Tpool.Delete`. Callers that allocate a `Tary` on a row and later delete that row must call `Release` / `aryRelease ai` first (footprint `{.ary c o, .alloc}`), which frees the backing block and resets `ary = []`, `ablk = none`, `amax = 0`, establishing `ownedTarysUnallocB`.
-- **Growing hash/heap capacity**: `ixInsert` on growing indexes (`Ohash`, `Thash`, `ThashNu`, `Bheap`) checks `len + 1 ≤ db.cap k o` via `okBoundB`, keeping `ixInsert` trap-free and allocator-free. Clients grow hash/heap capacity dynamically via the non-trapping `ixReserveMaybe k` operation (Section 6, analogous to `aryReserveMaybe`), which doubles to a power of two (`Thash`/`ThashNu`/`Ohash`) or `max (max (2·cap) n) 4` (`Bheap`), returns `false` on allocator refusal without trapping, and tracks the backing block in `View.State.iblk` (observed in `SlotVal.ix`).
+- **Growing hash/heap capacity**: `ixInsert` on growing indexes (`Ohash`, `Thash`, `ThashNu`, `Bheap`, and string-keyed `Thash`) checks `len + 1 ≤ db.cap k o` via `okBoundB`, keeping `ixInsert` trap-free and allocator-free. Clients grow hash/heap capacity dynamically via the non-trapping `ixReserveMaybe k` operation (Section 6, analogous to `aryReserveMaybe`), which doubles to a power of two (`Thash`/`ThashNu`/`Ohash`/string-keyed `Thash`) or `max (max (2·cap) n) 4` (`Bheap`), returns `false` on allocator refusal without trapping, and tracks the backing block in `View.State.iblk` (observed in `SlotVal.ix`).
+- **String-keyed `Thash` (`rpascal` `Smallstr` keys)**: tracked in `VSch.strFlds`, `View.State.sval`, and `Slot.sval` (with `Amcc.View.IxStr` providing `thashStrV`, `thashStrNuV`, and alloc-free insert lemmas). Unique string-keyed `Thash` checks string-key freshness in `fitB` against `db.sval (.row r) kf`, supports `ixInsert`/`ixRemove`/`ixN`/`ixCap`/`ixReserveMaybe` via `IxMeta.thashStr` / `ixProof_thashStr` / `ixProof_thashStrNu`, and clears new rows' tracked `Smallstr` fields to `[]` on `poolAllocMaybe`.
 - **Additional containers (`Wheel`, `Lru`, `Ufind`, `Winmm`, `Rangemap`)**: each adds a constructor to `Slot`/`SlotVal` and a case to `read` without modifying any existing op statement or frame law.
 
 ## 9. Per-schema discharge, generated `<Stem>Store.lean`, `ProgExt` lifting, and end-to-end client

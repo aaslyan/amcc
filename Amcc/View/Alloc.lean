@@ -75,6 +75,14 @@ structure ZeroOk : Prop where
     V.hasZ t [.fld a, .idx i, .fld x.1] = true ∧ V.zeroAt t [.fld a, .idx i, .fld x.1] = x.2.val
   tzS : ∀ c t f fs, (c, Own.sub t f fs) ∈ V.tarys → ∀ x ∈ Empty.taryZ c,
     V.hasZ t ((f :: fs ++ [x.1]).map PathStep.fld) = true ∧ V.zeroAt t ((f :: fs ++ [x.1]).map PathStep.fld) = x.2.val
+  rzArr : ∀ k, ∀ x ∈ (V.ix k).rzArr, x ∈ V.strFlds (V.elem k)
+  strZ : ∀ t f N, (f, N) ∈ V.strFlds t →
+    (∀ i < N + 1, V.hasZ t [.fld f, .idx i] = true ∧ V.zeroAt t [.fld f, .idx i] = .u8 0) ∧
+    V.hasZ t [.fld (Smallstr.cntF f)] = true ∧ V.zeroAt t [.fld (Smallstr.cntF f)] = .u8 0 ∧
+    (∀ w ∈ Zw V.structs (V.pool t).elem, w.1 ≠ [.fld f]) ∧
+    (match zeroOfTy (zeroTable p.structs) (.strct (V.pool t).elem) with
+     | some z => ∃ vs, z.getStep (.fld f) = some (.arr vs) ∧ vs.length = N + 1
+     | none => False)
 
 theorem ZeroOk.root {V : VSch p} (hZ : V.ZeroOk) {t : Fin V.np} (hr : V.poolOwn t = .root) :
     (V.pool t).glob = some V.g := by
@@ -104,6 +112,9 @@ def allocAt (s : State V.np V.ni) (t : Fin V.np) (po : Obj) (b : Nat) : State V.
     | .inl (.blk b') a i => if b' = b then V.zeroAt t [.fld a, .idx i, .fld f] else s.val y f
     | .sub (.blk b') f1 fs1 => if b' = b then V.zeroAt t ((f1 :: fs1 ++ [f]).map PathStep.fld) else s.val y f
     | _ => s.val y f
+  sval y f := match y with
+    | .row b' => if b' = b then [] else s.sval y f
+    | _ => s.sval y f
   ix := s.ix
   cap k o := match o with
     | .row b' => if b' = b then (V.ix k).roomZ else s.cap k o
@@ -588,6 +599,31 @@ theorem key_alloc {t : Fin V.np} {po : Obj} {b : Nat} (k : Fin V.ni) {q : Path} 
     | ⟨.blk _, _ :: _⟩, _, h => simp [Obj.ofPath, OfRow] at h
     | ⟨.glob _, _⟩, _, h => simp [Obj.ofPath, OfRow] at h
 
+/-- If an inline array field `f` on row `b` has length `N + 1` and every byte `0..N` reads as `u8 0`,
+then the whole array equals `List.replicate (N + 1) (.u8 0)`. -/
+private theorem arr_eq_replicate_of_elems {m : Mem} {b : Nat} {f : Ident} {N : Nat} {vs : List Value}
+    (harr : rdP m (rowP b) f = some (.arr vs)) (hlen : vs.length = N + 1)
+    (helem : ∀ i < N + 1, readMem m (pathApp (rowP b) [.fld f, .idx i]) = some (.u8 0)) :
+    vs = List.replicate (N + 1) (.u8 0) := by
+  refine List.ext_getElem? (fun i => ?_)
+  by_cases hi : i < N + 1
+  · have hstep : readMem m (pathApp (rowP b) [.fld f, .idx i]) = vs[i]? := by
+      simp only [rdP, readMem, Store.readPath, Root.isRo, Bool.false_eq_true, ↓reduceIte,
+        fldPath, pathApp, rowP, List.nil_append] at harr ⊢
+      cases hroot : (m.toStore []).rootVal (.blk b) with
+      | none => simp [hroot] at harr
+      | some v =>
+        simp only [hroot, Value.getPath] at harr ⊢
+        cases hfld : v.getStep (.fld f) with
+        | none => simp [hfld] at harr
+        | some u =>
+          simp only [hfld] at harr ⊢
+          cases harr
+          simp only [Value.getStep]
+          cases vs[i]? <;> rfl
+    rw [← hstep, helem i hi, List.getElem?_replicate, if_pos hi]
+  · rw [List.getElem?_eq_none (by omega), List.getElem?_replicate, if_neg hi]
+
 /-- **A row that was not live becomes a cleared live row of pool `t` at owner `po`**: the frame of
 both ways `AllocMaybe` takes a row (off the free list, or new from the allocator). -/
 theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fin V.np} {po : Obj} {b : Nat}
@@ -600,6 +636,7 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
     (hfr : F' t po = (s.free t po).tail)
     (hnd : (V.poolRows (V.allocAt s t po b) F').Nodup)
     (hcl : Cleared (V.pool t) V.structs m' b)
+    (hsb : ∀ f N, (f, N) ∈ V.strFlds t → ∃ vs', rdP m' (rowP b) f = some (.arr vs') ∧ vs'.length = N + 1)
     (hpw : PWrites (fun r => r = fldPath po.path (freeF (V.pool t)) ∨
       ∃ w ∈ Zw V.structs (V.pool t).elem, r = pathApp (rowP b) w.1) m m') :
     V.AbsF m' (V.allocAt s t po b) F' := by
@@ -684,6 +721,15 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
     intro f fs g h
     have hc := V.cleared_at hcl h
     simpa [rdP, fldPath, pathApp, rowP, Obj.path, List.map_append] using hc
+  have new_arr : ∀ f N, (f, N) ∈ V.strFlds t → rdP m' (rowP b) f = some (.arr (List.replicate (N + 1) (.u8 0))) := by
+    intro f N hsf
+    obtain ⟨vs', hvs', hlen⟩ := hsb f N hsf
+    have helem : ∀ i < N + 1, readMem m' (pathApp (rowP b) [.fld f, .idx i]) = some (.u8 0) := by
+      intro i hi
+      obtain ⟨h1, h2⟩ := (hZ.strZ t f N hsf).1 i hi
+      have hc := V.cleared_at hcl h1
+      rw [h2] at hc; exact hc
+    rw [hvs', arr_eq_replicate_of_elems hvs' hlen helem]
   -- a new owner's zeros
   have new_zero : ∀ k o, V.Owner (V.allocAt s t po b) k o → OfRow b o →
       ∀ x ∈ (V.ix k).oz, rdP m' o.path x.1 = some x.2 := by
@@ -776,6 +822,8 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
       clear := fun t' ht' b' hb' => ?_
       nodup := hnd
       val := fun y f hy => ?_
+      sbytes := fun t' po' b' hpo' hb' f N hsf => ?_
+      sval := fun t' b' hb' f N hsf => ?_
       rep := fun k o ho => ?_
       empty := fun k o hno => hA.empty k o (fun h => hno (owner_old k o h))
       live := fun k o b' hb' => (hlive' _ b').mpr (Or.inr (hA.live k o b' hb'))
@@ -901,6 +949,54 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
         (noClash_pool y f (V.valAt_objOk hy0) (V.notNest_val hN hA.nodup hA.pempty hy0)
           (fun _ ef => hN.freeV t (ef ▸ hfV)))
         (by simp only [rdP] at hv; rw [hv]; rfl)
+  · -- free-row tracked Smallstr byte arrays
+    rcases ownerK_alloc (V.poolOwn t') po' hpo' with ho0 | hob
+    · have hbF : b' ∈ F t' po' ∧ b' ≠ b := by
+        by_cases e : t' = t ∧ po' = po
+        · obtain ⟨rfl, rfl⟩ := e
+          have hb_tail : b' ∈ (F t' po').tail := by rw [hA.freeN t' po', ← hfr]; exact hb'
+          have hnd_po := V.pool_nodup_at hnd (ownerK_old _ _ hpo)
+          have hnb : b' ≠ b := fun eb => by
+            subst eb
+            exact (List.nodup_append.mp hnd_po).2.2 b' hb' b' (by simp [VSch.allocAt]) rfl
+          exact ⟨List.mem_of_mem_tail hb_tail, hnb⟩
+        · have hne : (t', po') ≠ (t, po) := fun h => e (Prod.mk.inj h)
+          rw [hF' t' po' hne] at hb'
+          exact ⟨hb', fun eb => hbo t' po' hne (eb ▸ hb')⟩
+      obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t' po' b' ho0 hbF.1 f N hsf
+      have hsd := hN.strDisj t' f N hsf f (Or.inl rfl)
+      have heq := awayF (.row b') f (by simpa [OfRow] using hbF.2) (fun _ e => by cases e)
+        (noClash_pool (.row b') f (V.objOk_row b') (V.notNest_of_name hsd.1 hsd.2.1)
+          (fun _ ef => (hsd.2.2.2.2.1 t).1 ef))
+        (by show (rdP m (rowP b') f).isSome; rw [hvs]; rfl)
+      exact ⟨vs, heq.trans hvs, hlen⟩
+    · have hne : (t', po') ≠ (t, po) := fun e => by
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
+        exact ownerK_not_ofRow hbl hpo hob
+      rw [hF' t' po' hne, (hA.pempty t' po' (ofRow_notOwnerK _ _ hob)).1] at hb'
+      cases hb'
+  · -- live-row tracked Smallstr representations
+    by_cases e : b' = b
+    · subst e
+      obtain rfl := hbt _ hb'
+      simp only [VSch.allocAt, ↓reduceIte]
+      obtain ⟨-, hcz1, hcz2, -⟩ := hZ.strZ t' f N hsf
+      have hcnt : rdP m' (rowP b') (Smallstr.cntF f) = some (.u8 0) := by
+        have := zero_row _ hcz1; rw [hcz2] at this; exact this
+      exact ⟨List.replicate (N + 1) 0, 0,
+        by rw [List.map_replicate]; exact new_arr f N hsf,
+        hcnt, ⟨List.length_replicate, Nat.zero_le N⟩, rfl⟩
+    · have hb0 : b' ∈ V.allLive s t' := ((hlive' _ _).mp hb').resolve_left (fun ⟨_, e'⟩ => e e')
+      simp only [VSch.allocAt, e, ↓reduceIte]
+      obtain ⟨bs, kk, h1, h2, hinv, hrepS⟩ := hA.sval t' b' hb0 f N hsf
+      have hkeepS : ∀ g, (g = f ∨ g = Smallstr.cntF f) → (rdP m (rowP b') g).isSome →
+          rdP m' (rowP b') g = rdP m (rowP b') g := fun g hg hrd => by
+        have hsd := hN.strDisj t' f N hsf g hg
+        exact awayF (.row b') g (by simpa [OfRow] using e) (fun _ ex => by cases ex)
+          (noClash_pool (.row b') g (V.objOk_row b') (V.notNest_of_name hsd.1 hsd.2.1)
+            (fun _ ef => (hsd.2.2.2.2.1 t).1 ef)) hrd
+      exact ⟨bs, kk, (hkeepS f (Or.inl rfl) (by rw [h1]; rfl)).trans h1,
+        (hkeepS _ (Or.inr rfl) (by rw [h2]; rfl)).trans h2, hinv, hrepS⟩
   · -- the representations
     rcases owner_alloc k o ho with ho0 | hob
     · have h1 := rep_old k o ho0
@@ -919,7 +1015,7 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
     by_cases e : b' = b
     · subst e
       obtain rfl := hbt _ hb'
-      refine (V.ix k).readyZero _ m' (rowP b') (fun x hx => ?_) ?_
+      refine (V.ix k).readyZero _ m' (rowP b') (fun x hx => ?_) (fun x hx => new_arr x.1 x.2 (hZ.rzArr k x hx)) ?_
       · obtain ⟨h1, h2⟩ := hZ.rz k x hx
         have := zero_row _ h1; rw [h2] at this; exact this
       · unfold VSch.key
@@ -1067,7 +1163,11 @@ theorem pool_allocAt (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : F
     (fun t' po' hne hb' => by
       obtain ⟨rfl, rfl⟩ := V.free_apart_at hA.nodup hA.pempty hbF hb'
       exact hne rfl)
-    (fun vs hvs => ?_) (by simpa [F'] using hr') hF' (by simp [F', hf]) ?_ hcl hpw⟩
+    (fun vs hvs => ?_) (by simpa [F'] using hr') hF' (by simp [F', hf]) ?_ hcl
+    (fun f N hsf => by
+      obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t po b hpo hbF f N hsf
+      obtain ⟨vs', hvs', hlen'⟩ := Tpool.allocMaybe_pop_arrLen hlk hz hown hr d hc hvs (hZ.strZ t f N hsf).2.2.2.1
+      exact ⟨vs', hvs', hlen'.trans hlen⟩) hpw⟩
   · have hnext : (readMem m (fldPath (rowP b) (nextF (V.pool t)))).isSome := by
       have := Tpool.FreeSeg.readable hr.seg b (by simp)
       simpa [rdP] using this
@@ -1122,6 +1222,12 @@ theorem abs_nowrite (hA : V.AbsF m s F) {m' : Mem} (hw : PWrites (fun _ => False
       nodup := hA.nodup
       val := fun y f hy => by
         rw [agP _ _ (by rw [hA.val y f hy]; rfl)]; exact hA.val y f hy
+      sbytes := fun t o b ho hb f N hsf => by
+        obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t o b ho hb f N hsf
+        exact ⟨vs, (agP _ _ (by rw [hvs]; rfl)).trans hvs, hlen⟩
+      sval := fun t b hb f N hsf => by
+        obtain ⟨bs, kk, h1, h2, hinv, hrepS⟩ := hA.sval t b hb f N hsf
+        exact ⟨bs, kk, (agP _ _ (by rw [h1]; rfl)).trans h1, (agP _ _ (by rw [h2]; rfl)).trans h2, hinv, hrepS⟩
       rep := fun k o ho => (V.spec s k).repReads (hA.rep k o ho) (fun r hr => by
         rcases hr with ⟨x, f, rfl, hf, rfl⟩ | ⟨x, f, hx, hf, rfl⟩ | hx
         · exact ag _ ((V.spec s k).repReadable (hA.rep k o ho) _ (Or.inl ⟨o.path, f, rfl, hf, rfl⟩))
@@ -1180,7 +1286,15 @@ theorem pool_allocAt_new (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t
       (fun t' po' _ h => Nat.lt_irrefl _ (hlt t' po' _ (List.mem_append_left _ h)))
       (fun vs hvs => by
         have := readMem_root_lt hA.fresh (P := ⟨.blk m.next, []⟩) rfl (by rw [hvs]; rfl); omega)
-      (by rw [hF]; simpa using hr') (fun _ _ _ => rfl) (by rw [hF, hf]; rfl) ?_ hcl (hpw.mono (fun _ h => h.elim))⟩
+      (by rw [hF]; simpa using hr') (fun _ _ _ => rfl) (by rw [hF, hf]; rfl) ?_ hcl
+      (fun f N hsf => by
+        obtain ⟨z, hz0, hget⟩ := Tpool.allocMaybe_new_zeroVal hlk hz hown hr hg d hc
+        have hstr := (hZ.strZ t f N hsf).2.2.2.2
+        rw [hz0] at hstr
+        obtain ⟨vs, hvs, hlen⟩ := hstr
+        refine ⟨vs, ?_, hlen⟩
+        simp [rdP, readMem, Store.readPath, Store.rootVal, Mem.toStore, Root.isRo, fldPath, rowP, hget, Value.getPath, hvs])
+      (hpw.mono (fun _ h => h.elim))⟩
     have hpo_nd : (V.ownersOf s (V.poolOwn t)).Nodup := V.ownersOf_nodup hN.poolOrd hA.nodup (V.poolOwn t)
     have hpeL : ∀ t' o, ¬ V.OwnerK s (V.poolOwn t') o → s.live t' o = [] := fun t' o h => (hA.pempty t' o h).2
     have hown_eq : V.ownersOf (V.allocAt s t po m.next) (V.poolOwn t) = V.ownersOf s (V.poolOwn t) :=
@@ -1304,12 +1418,23 @@ def zeroOkB : Bool :=
     | .rows t => (Empty.taryZ cw.1).all (fun x => zx t [.fld x.1] x.2.val)
     | .inl t a n => (List.range n).all (fun i => (Empty.taryZ cw.1).all (fun x => zx t [.fld a, .idx i, .fld x.1] x.2.val))
     | .sub t f fs => (Empty.taryZ cw.1).all (fun x => zx t ((f :: fs ++ [x.1]).map PathStep.fld) x.2.val)
-    | .root | .rootInl _ _ | .rootSub _ _ => true)
+    | .root | .rootInl _ _ | .rootSub _ _ => true) &&
+  ks.all (fun k => (V.ix k).rzArr.all (fun x => (V.strFlds (V.elem k)).contains x)) &&
+  ts.all (fun t => (V.strFlds t).all (fun fn =>
+    (List.range (fn.2 + 1)).all (fun i => zx t [.fld fn.1, .idx i] (.u8 0)) &&
+    zx t [.fld (Smallstr.cntF fn.1)] (.u8 0) &&
+    (Zw V.structs (V.pool t).elem).all (fun w => w.1 != [.fld fn.1]) &&
+    match zeroOfTy (zeroTable p.structs) (.strct (V.pool t).elem) with
+    | some z =>
+      match z.getStep (.fld fn.1) with
+      | some (.arr vs) => vs.length == fn.2 + 1
+      | _ => false
+    | none => false))
 
 theorem zeroOk_of (h : V.zeroOkB = true) : V.ZeroOk := by
   simp only [zeroOkB, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, forall_const, List.mem_range,
-    Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hpz⟩, h6⟩, h7⟩, h8⟩ := h
+    Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, List.contains_eq_mem, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hpz⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
   refine
     { row := h1
       inl := fun t a n hn i hi g hg => h2 t (a, n) hn i hi g hg
@@ -1347,7 +1472,25 @@ theorem zeroOk_of (h : V.zeroOkB = true) : V.ZeroOk := by
         exact ⟨(this i hi x hx).1, valEqB_eq (this i hi x hx).2⟩
       tzS := fun c t f fs hc x hx => by
         have := h8 _ hc; simp only [List.all_eq_true, Bool.and_eq_true] at this
-        exact ⟨(this x hx).1, valEqB_eq (this x hx).2⟩ }
+        exact ⟨(this x hx).1, valEqB_eq (this x hx).2⟩
+      rzArr := h9
+      strZ := fun t f N hsf => by
+        have ht := h10 t (f, N) hsf
+        obtain ⟨⟨⟨helem, hcnt⟩, hne⟩, hzero⟩ := ht
+        refine ⟨fun i hi => ⟨(helem i hi).1, valEqB_eq (helem i hi).2⟩,
+          hcnt.1, valEqB_eq hcnt.2, hne, ?_⟩
+        cases hz : zeroOfTy (zeroTable p.structs) (.strct (V.pool t).elem) with
+        | none => rw [hz] at hzero; cases hzero
+        | some z =>
+          rw [hz] at hzero
+          dsimp only at hzero ⊢
+          cases hg : z.getStep (.fld f) with
+          | none => rw [hg] at hzero; cases hzero
+          | some v =>
+            rw [hg] at hzero
+            cases v with
+            | arr vs => exact ⟨vs, rfl, by simpa using hzero⟩
+            | u8 _ | u32 _ | u64 _ | bool _ | null | ptr _ | strct _ | span _ _ _ => cases hzero }
 
 end VSch
 

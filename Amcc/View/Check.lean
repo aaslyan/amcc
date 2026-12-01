@@ -104,18 +104,24 @@ def namesOkB : Bool :=
   V.tarys.all (fun cw => V.ownDeclB cw.2) &&
   V.tarys.all (fun cw => (Tpool.Zw V.structs cw.1.elem).any (fun z => match z.1.getLast? with
     | some (.fld g) => !V.A.contains g
-    | _ => false))
+    | _ => false)) &&
+  ts.all (fun t => (V.strFlds t).all (fun fn => [fn.1, Smallstr.cntF fn.1].all (fun g =>
+    !V.inlNames.contains g && !V.subNames.contains g && !(V.rowVals t).contains g &&
+    ks.all (fun k => !(V.ix k).on.contains g && !(V.ix k).wn.contains g) &&
+    ts.all (fun t' => g != Tpool.freeF (V.pool t') && g != Tpool.nextF (V.pool t')) &&
+    V.tarys.all (fun cw => g != Tary.nF cw.1 && g != Tary.mF cw.1 && g != Tary.eF cw.1))))
 
 theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
   unfold namesOkB at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hord, hspR⟩, hspT⟩, hpD⟩, h1⟩, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩,
-    h6r⟩, h6rs⟩, h6⟩, h6s⟩, h7⟩, h7r⟩, h7i⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hord, hspR⟩, hspT⟩, hpD⟩, h1⟩, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩,
+    h6r⟩, h6rs⟩, h6⟩, h6s⟩, h7⟩, h7r⟩, h7i⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩, hstr⟩ := h
   simp only [List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.or_eq_true,
     beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     decide_eq_true_eq, List.mem_append] at hord hspT hpD h1 h1w h1o h2 h3 h4 h5 h6r h6rs h6 h6s
   simp only [List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.or_eq_true,
-    beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h7 h7r h7i h8 h9 h10 h11 hdist h12 h13
+    beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
+    bne_iff_ne, ne_eq] at h7 h7r h7i h8 h9 h10 h11 hdist h12 h13 hstr
   have hown : ∀ k, V.ownOkB k = true := h8
   refine
     { poolOrd := fun t pt hpt => by have := hord t; rw [hpt] at this; simpa using this
@@ -177,7 +183,11 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
           | idx _ => cases hl
           | fld g =>
             obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp e
-            exact ⟨z, hz, ys, g, hys, by simpa using hl⟩ }
+            exact ⟨z, hz, ys, g, hys, by simpa using hl⟩
+      strDisj := fun t f N hsf g hg => by
+        have h' := hstr t (f, N) hsf g (by rcases hg with rfl | rfl <;> simp)
+        exact ⟨h'.1.1.1.1.1, h'.1.1.1.1.2, h'.1.1.1.2, h'.1.1.2, h'.1.2,
+          fun c w hcw => ⟨(h'.2 (c, w) hcw).1.1, (h'.2 (c, w) hcw).1.2, (h'.2 (c, w) hcw).2⟩⟩ }
   · rcases h1 k k' with e | h
     · exact absurd e hne
     · exact h f hf

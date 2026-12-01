@@ -54,6 +54,9 @@ def State.setIx {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj) (l : List
 @[simp] theorem State.setIxCB_val {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj)
     (l : List Nat) (c : Nat) (b : Option Nat) :
     (s.setIxCB k o l c b).val = s.val := rfl
+@[simp] theorem State.setIxCB_sval {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj)
+    (l : List Nat) (c : Nat) (b : Option Nat) :
+    (s.setIxCB k o l c b).sval = s.sval := rfl
 @[simp] theorem State.setIxCB_self {np ni : Nat} (s : State np ni) (k : Fin ni) (o : Obj)
     (l : List Nat) (c : Nat) (b : Option Nat) :
     (s.setIxCB k o l c b).ix k o = l := by simp [State.setIxCB]
@@ -202,6 +205,14 @@ structure NamesOk : Prop where
     ∀ f, (f = Tary.nF c ∨ f = Tary.mF c ∨ f = Tary.eF c) → f ≠ Tary.nF c' ∧ f ≠ Tary.mF c' ∧ f ≠ Tary.eF c'
   /-- An array's elements have a leaf named unlike any index's block records. -/
   tleaf : ∀ c w, (c, w) ∈ V.tarys → ∃ z ∈ Tpool.Zw V.structs c.elem, ∃ st g, z.1 = st ++ [.fld g] ∧ g ∉ V.A
+  /-- Tracked `Smallstr` fields `(f, N)` and their count byte `n_f` are disjoint from
+  inline arrays, embedded structs, value fields of the same pool, index owner/written names,
+  pool free/next pointers, and `Tary` owner fields. -/
+  strDisj : ∀ t f N, (f, N) ∈ V.strFlds t → ∀ g, (g = f ∨ g = Smallstr.cntF f) →
+    g ∉ V.inlNames ∧ g ∉ V.subNames ∧ g ∉ V.rowVals t ∧
+    (∀ k, g ∉ (V.ix k).on ∧ g ∉ (V.ix k).wn) ∧
+    (∀ t', g ≠ Tpool.freeF (V.pool t') ∧ g ≠ Tpool.nextF (V.pool t')) ∧
+    (∀ c w, (c, w) ∈ V.tarys → g ≠ Tary.nF c ∧ g ≠ Tary.mF c ∧ g ≠ Tary.eF c)
 
 /-- `a` is an inline array of the root global or of a live row at root `r`. -/
 def InlAt (s : State V.np V.ni) (r : Root) (a : Ident) : Prop :=
@@ -1009,6 +1020,8 @@ theorem op_frameB (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
       freeN := hA.freeN
       clear := V.clear_keep hA.clear hpw (fun w hwW t ht b hb z hz hov => ?_)
       val := fun y g hy => ?_
+      sbytes := fun t po b hpo hb f N hsf => ?_
+      sval := fun t b hb f N hsf => ?_
       rep := fun k' o' ho' => ?_
       empty := fun k' o' hno => ?_
       live := fun k' o' b hb => ?_
@@ -1081,6 +1094,40 @@ theorem op_frameB (hN : V.NamesOk) (hA : V.AbsF m s F) {k : Fin V.ni} {o : Obj} 
       (fun y' g' ⟨e1, e2⟩ => by subst e1; subst e2; exact V.valAt_afree hy _)
     rw [hag y g ⟨rfl, rfl⟩]
     exact hA.val y g hy
+  · -- free-row tracked Smallstr byte arrays
+    obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t po b hpo hb f N hsf
+    have hsd := hN.strDisj t f N hsf f (Or.inl rfl)
+    have hag := hw.agree (RS := fun y' g' => y' = .row b ∧ g' = f)
+      (V.noclash_of hN.subPref hwN hwI
+        (fun _ _ ⟨_, e2⟩ => e2 ▸ V.notNest_of_name hsd.1 hsd.2.1)
+        (fun _ _ ⟨e1, _⟩ => e1 ▸ V.objOk_row b)
+        (fun _ g hx ⟨_, e2⟩ => by
+          subst e2
+          rcases hx with ⟨-, hf⟩ | ⟨_, -, -, hf⟩
+          · exact (hsd.2.2.2.1 k).1 hf
+          · exact (hsd.2.2.2.1 k).2 hf))
+      (fun _ _ ⟨e1, e2⟩ => by rw [e1, e2]; show (rdP m (rowP b) f).isSome; rw [hvs]; rfl)
+      (fun _ _ ⟨e1, _⟩ => by rw [e1]; exact AFree.row _ b _)
+    exact ⟨vs, (hag (.row b) f ⟨rfl, rfl⟩).trans hvs, hlen⟩
+  · -- live-row tracked Smallstr representations
+    obtain ⟨bs, kk, h1, h2, hinv, hrepS⟩ := hA.sval t b hb f N hsf
+    have hkeepS : ∀ g, (g = f ∨ g = Smallstr.cntF f) → (rdP m (rowP b) g).isSome →
+        rdP m' (rowP b) g = rdP m (rowP b) g := fun g hg hrd => by
+      have hsd := hN.strDisj t f N hsf g hg
+      exact hw.agree (RS := fun y' g' => y' = .row b ∧ g' = g)
+        (V.noclash_of hN.subPref hwN hwI
+          (fun _ _ ⟨_, e2⟩ => e2 ▸ V.notNest_of_name hsd.1 hsd.2.1)
+          (fun _ _ ⟨e1, _⟩ => e1 ▸ V.objOk_row b)
+          (fun _ g' hx ⟨_, e2⟩ => by
+            subst e2
+            rcases hx with ⟨-, hf⟩ | ⟨_, -, -, hf⟩
+            · exact (hsd.2.2.2.1 k).1 hf
+            · exact (hsd.2.2.2.1 k).2 hf))
+        (fun _ _ ⟨e1, e2⟩ => by rw [e1, e2]; exact hrd)
+        (fun _ _ ⟨e1, _⟩ => by rw [e1]; exact AFree.row _ b _)
+        (.row b) g ⟨rfl, rfl⟩
+    exact ⟨bs, kk, (hkeepS f (Or.inl rfl) (by rw [h1]; rfl)).trans h1,
+      (hkeepS _ (Or.inr rfl) (by rw [h2]; rfl)).trans h2, hinv, hrepS⟩
   · -- the representations
     by_cases e : k' = k ∧ o' = o
     · obtain ⟨rfl, rfl⟩ := e

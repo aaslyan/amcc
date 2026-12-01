@@ -330,6 +330,19 @@ def IxMeta.thashNu (t : ThashC.Th) : IxMeta where
   rbKeyTy   := none
   hashKeyTy := none
 
+/-- Convenience `IxMeta` for a string-keyed chained `Thash` index (unique or non-unique)
+with context `t : ThashC.G`. -/
+def IxMeta.thashStr (t : ThashC.G) : IxMeta where
+  insOp     := "InsertMaybe"
+  insHasRet := true
+  cntField  := t.cnt
+  capSrc    := some (.field t.bN)
+  rsvKind   := some .thash
+  hasFirst  := false
+  hasNext   := false
+  rbKeyTy   := none
+  hashKeyTy := none
+
 /-- Convenience `IxMeta` for a `Bheap` index with context `t : BheapC.Bh`. -/
 def IxMeta.bheap (t : BheapC.Bh) : IxMeta where
   insOp     := "Insert"
@@ -2859,6 +2872,125 @@ def ixProof_thashNu {k : Fin V.ni} {t : ThashC.Th} (hN : V.NamesOk) (hc : V.ixc 
         exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
       obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
       exact .thash (t.toGU false) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+
+/-- Build `IxProof` for any unique string-keyed chained `Thash` index with metadata
+`IxMeta.thashStr (ThashStr.strG c key)`. -/
+def ixProof_thashStr {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
+    (hN : V.NamesOk) (hc : V.ixc k = c)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hv : (ThashStr.strG c key).Valid)
+    (hsf : (key, N) ∈ V.strFlds (V.elem k))
+    (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Thash.insertMaybeStrDef c key))
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c))
+    (hlkE : lookupFun p "span_eq" = .ok SpanLib.eqDef)
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkF : lookupFun p (c.fn "Find") = .ok (Thash.findStrDef c key))
+    (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
+    (hix : V.ix k = hc ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD) :
+    IxProof V k (IxMeta.thashStr (ThashStr.strG c key)) :=
+  let ops := ixOps_thashStr V hN hc hv hsf hlkI hlkH hlkE hlkR hlkA hlkF hlkD hix
+  have hR : ∀ key' m o v, ((V.ix k).S key').Rep m o ((V.ix k).tv key' v) → (ThashStr.strG c key).Rep m o v := by
+    intro key' m o v hr
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
+        ix0 = e ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD →
+        (ix0.S key').Rep m o (ix0.tv key' v) → (ThashStr.strG c key).Rep m o v := by
+      intro c0 ix0 e hix' hr'; subst e; subst hix'; exact hr'
+    exact haux hc hix hr
+  have hroom : ∀ m o, (V.ix k).room m o = match rdP m o (ThashStr.strG c key).bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+    intro m o
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
+        ix0 = e ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD →
+        ix0.room m o = match rdP m o (ThashStr.strG c key).bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+      intro c0 ix0 e hix'; subst e; subst hix'; rfl
+    exact haux hc hix
+  { hgl := hgl
+    ops := ops
+    hinsOp := rfl
+    hinsRet := rfl
+    hcntF := rfl
+    capConst _ h := by simp [IxMeta.thashStr] at h
+    capField f hf key' m o v hr := by
+      simp only [IxMeta.thashStr, Option.some.injEq, IxCapCfg.field.injEq] at hf
+      subst hf
+      obtain ⟨nb, _, hbN, -⟩ := hR key' m o v hr
+      rw [hroom, hbN]; simp only [UInt32.ofNat_toNat]
+    capHalfField _ h := by simp [IxMeta.thashStr] at h
+    first? h := by cases h
+    next? h := by cases h
+    rbtree? _ h := by simp [IxMeta.thashStr] at h
+    hash? _ h := by simp [IxMeta.thashStr] at h
+    rsv? rk hrk := by
+      simp only [IxMeta.thashStr, Option.some.injEq] at hrk
+      subst hrk
+      have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
+          ix0 = e ▸ thashStrV c key N p hv hlkI hlkH hlkE hlkR hlkA hlkF hlkD →
+          (∀ key' m o v, (ThashStr.strG c key).Rep m o v → (ix0.S key').Rep m o (ix0.tv key' v)) ∧
+          (∀ m o, ix0.blk m o = match rdP m o (ThashStr.strG c key).bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) ∧
+          (∀ m o w, ix0.aux m o w ↔ (ThashStr.strG c key).blkW m o w) ∧
+          ix0.on = (ThashStr.strG c key).parFields ∧ ix0.wn = (ThashStr.strG c key).wFields := by
+        intro c0 ix0 e hix'; subst e; subst hix'
+        exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
+      obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
+      exact .thash (ThashStr.strG c key) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
+
+/-- Build `IxProof` for any non-unique string-keyed chained `Thash` index with metadata
+`IxMeta.thashStr (ThashStr.strG c key false)`. -/
+def ixProof_thashStrNu {k : Fin V.ni} {c : FieldCtx} {key : Ident} {N : Nat}
+    (hN : V.NamesOk) (hc : V.ixc k = c)
+    (hgl : ownGlobOk V (V.ixc k) (V.own k) = true)
+    (hv : (ThashStr.strG c key false).Valid)
+    (hlkI : lookupFun p (c.fn "InsertMaybe") = .ok (Thash.insertMaybeNuStrDef c key))
+    (hlkH : lookupFun p (c.fn "Hash") = .ok (Thash.hashStrDef c))
+    (hlkR : lookupFun p (c.fn "Reserve") = .ok (Thash.reserveDef c))
+    (hlkA : lookupFun p (c.fn "AbsReserve") = .ok (Thash.absReserveDef c))
+    (hlkD : lookupFun p (c.fn "Remove") = .ok (Thash.removeDef c))
+    (hix : V.ix k = hc ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD) :
+    IxProof V k (IxMeta.thashStr (ThashStr.strG c key false)) :=
+  let ops := ixOps_thashStrNu V hN hc hv hlkI hlkH hlkR hlkA hlkD hix
+  have hR : ∀ key' m o v, ((V.ix k).S key').Rep m o ((V.ix k).tv key' v) → (ThashStr.strG c key false).Rep m o v := by
+    intro key' m o v hr
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
+        ix0 = e ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD →
+        (ix0.S key').Rep m o (ix0.tv key' v) → (ThashStr.strG c key false).Rep m o v := by
+      intro c0 ix0 e hix' hr'; subst e; subst hix'; exact hr'
+    exact haux hc hix hr
+  have hroom : ∀ m o, (V.ix k).room m o = match rdP m o (ThashStr.strG c key false).bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+    intro m o
+    have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
+        ix0 = e ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD →
+        ix0.room m o = match rdP m o (ThashStr.strG c key false).bN with | some (.u32 nb) => nb.toNat | _ => 0 := by
+      intro c0 ix0 e hix'; subst e; subst hix'; rfl
+    exact haux hc hix
+  { hgl := hgl
+    ops := ops
+    hinsOp := rfl
+    hinsRet := rfl
+    hcntF := rfl
+    capConst _ h := by simp [IxMeta.thashStr] at h
+    capField f hf key' m o v hr := by
+      simp only [IxMeta.thashStr, Option.some.injEq, IxCapCfg.field.injEq] at hf
+      subst hf
+      obtain ⟨nb, _, hbN, -⟩ := hR key' m o v hr
+      rw [hroom, hbN]; simp only [UInt32.ofNat_toNat]
+    capHalfField _ h := by simp [IxMeta.thashStr] at h
+    first? h := by cases h
+    next? h := by cases h
+    rbtree? _ h := by simp [IxMeta.thashStr] at h
+    hash? _ h := by simp [IxMeta.thashStr] at h
+    rsv? rk hrk := by
+      simp only [IxMeta.thashStr, Option.some.injEq] at hrk
+      subst hrk
+      have haux : ∀ {c0 : FieldCtx} {ix0 : VIx p c0} (e : c0 = c),
+          ix0 = e ▸ thashStrNuV c key N p hv hlkI hlkH hlkR hlkA hlkD →
+          (∀ key' m o v, (ThashStr.strG c key false).Rep m o v → (ix0.S key').Rep m o (ix0.tv key' v)) ∧
+          (∀ m o, ix0.blk m o = match rdP m o (ThashStr.strG c key false).bE with | some (.ptr ⟨.blk b, []⟩) => some b | _ => none) ∧
+          (∀ m o w, ix0.aux m o w ↔ (ThashStr.strG c key false).blkW m o w) ∧
+          ix0.on = (ThashStr.strG c key false).parFields ∧ ix0.wn = (ThashStr.strG c key false).wFields := by
+        intro c0 ix0 e hix'; subst e; subst hix'
+        exact ⟨fun _ _ _ _ h => h, fun _ _ => rfl, fun _ _ _ => Iff.rfl, rfl, rfl⟩
+      obtain ⟨hRBack, hblk, hauxW, hon, hwn⟩ := haux hc hix
+      exact .thash (ThashStr.strG c key false) hc hv ops.hcnt hR hRBack hroom hblk hauxW hon hwn }
 
 /-- Build `IxProof` for any `Bheap` index with metadata `IxMeta.bheap t`. -/
 def ixProof_bheap {k : Fin V.ni} {t : BheapC.Bh} (hN : V.NamesOk) (hc : V.ixc k = t.c)

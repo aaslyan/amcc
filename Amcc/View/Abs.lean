@@ -3,6 +3,7 @@ import Amcc.View.Ix
 import Amcc.Gen.TpoolProof
 import Amcc.Gen.DeleteProof
 import Amcc.Gen.TaryWrite
+import Amcc.Gen.SmallstrProof
 
 /-!
 # The database view of a schema, and what it means for memory to hold it
@@ -87,6 +88,8 @@ structure VSch (p : Program) where
   inlVals : Fin np → Ident → List Ident
   /-- The arrays (`Tary`): each field and who owns its instances. -/
   tarys : List (FieldCtx × Own np) := []
+  /-- Tracked `rpascal` `Smallstr` fields `(fld, cap)` on pool `t`'s rows (e.g. string hash keys). -/
+  strFlds : Fin np → List (Ident × Nat) := fun _ => []
   /-- The program makes no host call: its calls keep the trace and the host. -/
   hf : p.hostFree = true
 
@@ -97,6 +100,8 @@ structure State (np ni : Nat) where
   /-- Each pool's free list at each owner object, head first: the rows it hands out next. -/
   free : Fin np → Obj → List Nat
   val : Obj → Ident → Value
+  /-- Tracked `rpascal` `Smallstr` byte-string field values (defaults to `[]`). -/
+  sval : Obj → Ident → List UInt8 := fun _ _ => []
   ix : Fin ni → Obj → List Nat
   /-- Each index instance's room: how many rows it holds without growing. -/
   cap : Fin ni → Obj → Nat
@@ -322,6 +327,12 @@ structure AbsF (m : Mem) (s : State V.np V.ni) (F : Fin V.np → Obj → List Na
   clear : ∀ t, V.flatB t = true → ∀ b ∈ V.allLive s t, Tpool.Clearable (V.pool t) V.structs m b
   nodup : (V.poolRows s F).Nodup
   val : ∀ o f, V.ValAt s o f → rdP m o.path f = some (s.val o f)
+  /-- Every free row of pool `t` keeps its tracked `Smallstr` byte-array slot of length `N + 1`. -/
+  sbytes : ∀ t o b, V.OwnerK s (V.poolOwn t) o → b ∈ F t o → ∀ f N, (f, N) ∈ V.strFlds t →
+    ∃ vs, rdP m (rowP b) f = some (.arr vs) ∧ vs.length = N + 1
+  /-- Every live row of pool `t` represents its tracked `Smallstr` fields as `s.sval (.row b) f`. -/
+  sval : ∀ t b, b ∈ V.allLive s t → ∀ f N, (f, N) ∈ V.strFlds t →
+    Smallstr.Rep f N m (rowP b) (s.sval (.row b) f)
   rep : ∀ k o, V.Owner s k o → (V.spec s k).Rep m o.path (V.viewOf s k o)
   empty : ∀ k o, ¬ V.Owner s k o → s.ix k o = []
   live : ∀ k o b, b ∈ s.ix k o → b ∈ V.allLive s (V.elem k)

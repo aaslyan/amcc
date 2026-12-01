@@ -10,6 +10,7 @@ import Amcc.View.ReadOnly
 import Amcc.View.Laws
 import Amcc.View.NoAF
 import Amcc.View.ExactAlloc
+import Amcc.View.IxStr
 import Amcc.View.Footprint
 import Amcc.View.GStoreBase
 import Amcc.View.GStoreAry

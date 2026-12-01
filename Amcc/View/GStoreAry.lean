@@ -78,7 +78,7 @@ private theorem tupd_sameOutside {c : FieldCtx} {o : Obj} {st : GState V}
   | ary c' o' =>
     have hne : ¬ (c' = c ∧ o' = o) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
     simp [read, VSch.tupd, hne]
-  | pool _ _ | val _ _ | ix _ _ | alloc | oracle => rfl
+  | pool _ _ | val _ _ | sval _ _ | ix _ _ | alloc | oracle => rfl
 
 private theorem tset_sameOutside {c : FieldCtx} {o : Obj} {st : GState V}
     (i : Nat) (f : Ident) (v : Value) :
@@ -89,7 +89,7 @@ private theorem tset_sameOutside {c : FieldCtx} {o : Obj} {st : GState V}
   | ary c' o' =>
     have hne : ¬ (c' = c ∧ o' = o) := fun ⟨e1, e2⟩ => hnot (by rw [e1, e2])
     simp [read, VSch.tset, hne]
-  | pool _ _ | val _ _ | ix _ _ | alloc | oracle => rfl
+  | pool _ _ | val _ _ | sval _ _ | ix _ _ | alloc | oracle => rfl
 
 end TaryCommon
 
@@ -230,11 +230,11 @@ theorem aryReserveMaybe_frame (ai : Fin V.tarys.length) (st : GState V)
           have hne : ¬ (c' = taryCtx V ai ∧ o' = o) := fun ⟨e1, e2⟩ => hnot (Or.inl (by rw [e1, e2]))
           simp [read, VSch.tupd, hne]
         | alloc => exact absurd (Or.inr rfl) hnot
-        | pool _ _ | val _ _ | ix _ _ | oracle => rfl
+        | pool _ _ | val _ _ | sval _ _ | ix _ _ | oracle => rfl
       · intro sl hnot
         cases sl with
         | alloc => exact absurd (Or.inr rfl) hnot
-        | pool _ _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+        | pool _ _ | val _ _ | sval _ _ | ix _ _ | ary _ _ | oracle => rfl
 
 /-! ### Run-level exact progress laws for `aryReserveMaybe` -/
 
@@ -1428,7 +1428,7 @@ theorem aryRelease_frame (ai : Fin V.tarys.length) (st : GState V) (oa : OwnArg)
     intro sl hnot
     cases sl with
     | alloc => exact absurd rfl hnot
-    | pool _ _ | val _ _ | ix _ _ | ary _ _ | oracle => rfl
+    | pool _ _ | val _ _ | sval _ _ | ix _ _ | ary _ _ | oracle => rfl
   | some o =>
     intro sl hnot
     cases sl with
@@ -1437,7 +1437,7 @@ theorem aryRelease_frame (ai : Fin V.tarys.length) (st : GState V) (oa : OwnArg)
         rintro ⟨rfl, rfl⟩; exact hnot (Or.inl rfl)
       simp [read, VSch.tupd, hne]
     | alloc => exact absurd (Or.inr rfl) hnot
-    | pool _ _ | val _ _ | ix _ _ | oracle => rfl
+    | pool _ _ | val _ _ | sval _ _ | ix _ _ | oracle => rfl
 
 theorem aryRelease_shim_callAt {q : Program} {instTy : Ty}
     {ai : Fin V.tarys.length} {m : Mem} {st : GState V} {oa : OwnArg} {instV : Value}

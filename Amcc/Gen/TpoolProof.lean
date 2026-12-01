@@ -304,6 +304,65 @@ theorem allocMaybe_pop {p : Program} (hlk : lookupFun p (c.fn "AllocMaybe") = .o
       exact ex_ret (x_ret_some (ev_var hr1)) ⟨_, rfl, rfl, post m' hvals hpw hfr' hnx⟩)
   exact ⟨m', hcall, hbL, hpost⟩
 
+private theorem zw_strct_head (structs : List StructDef) (n : Nat) (e : Ident) :
+    ∀ w ∈ zw structs n (.strct e), ∃ g rest, w.1 = .fld g :: rest := by
+  cases n with
+  | zero => intro w hw; simp [zw] at hw
+  | succ n' =>
+    intro w hw
+    simp only [zw] at hw
+    split at hw
+    · simp only [List.mem_flatMap, List.mem_map] at hw
+      obtain ⟨⟨g, _⟩, -, ⟨q, _, _⟩, -, rfl⟩ := hw
+      exact ⟨g, q, rfl⟩
+    · simp at hw
+
+/-- Companion to `allocMaybe_pop`: clearing a popped row preserves the length of any inline array
+field `f` that `Zw` does not assign as a whole field (`[.fld f]`). -/
+theorem allocMaybe_pop_arrLen {p : Program} (hlk : lookupFun p (c.fn "AllocMaybe") = .ok (allocMaybeDef c structs))
+    (hz : ZOk c structs p) {m m' : Mem} {o : Path} {b : Nat} {F L : List Nat} (hown : OwnerAt c o)
+    (hr : PoolRep c structs m o (b :: F) L) (d : Nat)
+    (hcall : callAt p d m (c.fn "AllocMaybe") (argsV c o) = .ok (m', some (encR (some b))))
+    {f : Ident} {vs : List Value} (hf : rdP m (rowP b) f = some (.arr vs))
+    (hne : ∀ w ∈ Zw structs c.elem, w.1 ≠ [.fld f]) :
+    ∃ vs', rdP m' (rowP b) f = some (.arr vs') ∧ vs'.length = vs.length := by
+  have hfr := allocMaybe_frame (structs := structs) hown (hr.glob hown)
+  generalize hloc : frameOf c o [] [] [ptrL "_r" c.elem] = loc at hfr
+  have hpar : loc.get? "parent" = some (.ptr o) := by rw [← hloc]; frame_get hown
+  have hr0 : loc.get? "_r" = some .null := by rw [← hloc]; frame_get hown
+  obtain ⟨v, hv, _⟩ := hr.seg.2
+  have hsep : o.root ≠ .blk b := hr.sep b (by simp)
+  have hcl := hr.clear b (by simp)
+  let loc1 := loc.set "_r" (encR (some b))
+  have hr1 : loc1.get? "_r" = some (.ptr (rowP b)) := by simp only [loc1]; rw [Env.get?_set_self, hr0]; rfl
+  have hpar1 : loc1.get? "parent" = some (.ptr o) := by
+    simp only [loc1]; rw [Env.get?_set_ne _ (by decide), hpar]
+  let m1 := wrP m o (freeF c) (encR v)
+  have hsepw : ∀ q, (fldPath o (freeF c)).overlaps (pathApp (rowP b) q) = false := fun q =>
+    rowP_overlaps (by simpa [fldPath] using hsep)
+  have hcl1 : ∀ w ∈ Zw structs c.elem, (readMem m1 (pathApp (rowP b) w.1)).isSome := fun w hw => by
+    simp only [m1, wrP_eq_wrAt]; rw [readMem_wrAt_of (hsepw w.1)]; exact hcl w hw
+  have hf1 : rdP m1 (rowP b) f = some (.arr vs) := by
+    simp only [m1, rdP, wrP_eq_wrAt]
+    rw [readMem_wrAt_of (by simpa [pathApp, rowP, fldPath] using hsepw [.fld f])]
+    exact hf
+  obtain ⟨m2, w2, hc2, hres2⟩ := callAt_some
+    (P := fun m2 _ => ∃ vs', rdP m2 (rowP b) f = some (.arr vs') ∧ vs'.length = vs.length)
+    hlk hfr allocMaybe_body (by
+      refine s_var (by simp [hr0]) (ev_pq hpar hr.head) ?_
+      refine ex_if (ev_ne_null_encR (by rw [Env.get?_set_self, hr0]; rfl)) ?_
+      simp only [List.cons_append]
+      refine ex_cons (x_set_pq hpar1 hr.head (ev_pq hr1 hv)) ?_
+      rw [zeroAt_row]
+      have hmap : (Zw structs c.elem).map (fun w => set (lvChain "_r" ([] ++ w.1)) w.2.1) =
+          (Zw structs c.elem).map (fun w => set (lvChain "_r" w.1) w.2.1) := by simp
+      rw [hmap]
+      refine ex_writes_arrLen hr1 (Zw structs c.elem) m1 hz.1 hcl1
+        (zw_strct_head structs _ c.elem) (fun w hw σ => zw_eval structs _ _ w hw σ)
+        (fun m2 hlen => ex_ret (x_ret_some (ev_var hr1)) ⟨_, rfl, hlen f vs hf1 hne⟩))
+  rw [hcall] at hc2; cases hc2
+  exact hres2
+
 /-- A readable path of a fresh memory is in a block below the counter. -/
 theorem root_ne_next {m : Mem} (hf : m.Fresh) {P : Path} (h : (readMem m P).isSome) : P.root ≠ .blk m.next := by
   intro e
@@ -418,6 +477,18 @@ theorem allocMaybe_new {p : Program} (hlk : lookupFun p (c.fn "AllocMaybe") = .o
     · exact hr.sep b (by simp [hb])
   · simp only [pathApp, rowP, List.nil_append]
     rw [readMem_addRow_new, hzw w hw]
+
+/-- Companion to `allocMaybe_new`: on a fresh allocation, the new block holds `zeroOfTy`. -/
+theorem allocMaybe_new_zeroVal {p : Program} (hlk : lookupFun p (c.fn "AllocMaybe") = .ok (allocMaybeDef c structs))
+    (hz : ZOk c structs p) {m m' : Mem} {o : Path} {L : List Nat} (hown : OwnerAt c o)
+    (hr : PoolRep c structs m o [] L) (hg : m.al.grant m.ah ⟨.strct c.elem, none⟩ = true) (d : Nat)
+    (hcall : callAt p d m (c.fn "AllocMaybe") (argsV c o) = .ok (m', some (encR (some m.next)))) :
+    ∃ z, zeroOfTy (zeroTable p.structs) (.strct c.elem) = some z ∧ m'.hp.get? m.next = some z := by
+  obtain ⟨z, hz0, -⟩ := hz.zero
+  have h1 := allocMaybe_empty hlk hown hr hz0 d
+  rw [hg] at h1; simp only [if_true] at h1
+  rw [hcall] at h1; cases h1
+  exact ⟨z, hz0, by simp [addRow, Heap.get?]⟩
 
 /-- **`AllocMaybe`, refused.** With the free list empty and the allocator
 refusing, `NULL`; the memory is unchanged but for the refusal recorded. -/

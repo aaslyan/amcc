@@ -89,7 +89,13 @@ structure VIx (p : Program) (c : FieldCtx) where
   kRem_eq : ∀ key, (S key).kRem = kRem
   /-- A row whose index fields hold these zeros (a new row) is ready, its key `0`. -/
   rz : List (Ident × Value)
-  readyZero : ∀ key m q, (∀ x ∈ rz, rdP m q x.1 = some x.2) → key q = 0 → RReady key m q
+  /-- String key field name for unique string-keyed hashes (`none` for all others). -/
+  strKey : Option Ident := none
+  /-- Inline byte-array fields of capacity `N` (`N + 1` bytes) that a ready new row needs zeroed. -/
+  rzArr : List (Ident × Nat) := []
+  readyZero : ∀ key m q, (∀ x ∈ rz, rdP m q x.1 = some x.2) →
+    (∀ x ∈ rzArr, rdP m q x.1 = some (.arr (List.replicate (x.2 + 1) (.u8 0)))) →
+    key q = 0 → RReady key m q
   /-- An owner whose index fields hold these zeros (a new row) holds the empty index, with no blocks. -/
   oz : List (Ident × Value)
   repZero : ∀ key m o, (∀ x ∈ oz, rdP m o x.1 = some x.2) → (S key).Rep m o (tv key [])
@@ -186,7 +192,7 @@ def llistV (p : Program) (hv : Valid c) (hlkI : lookupFun p (c.fn "Insert") = .o
   rep_nodup _ _ _ _ hr := by obtain ⟨_, hc, _, _⟩ := hr; exact hc.nodup
   rready_reads _ m m' q h hag := lready_reads c q m m' hag h
   rz := [(nextF c, .null), (prevF c, .null), (inF c, .bool false)]
-  readyZero _ m q h _ := ⟨⟨none, none, false⟩, ⟨h (nextF c, .null) (by simp), h (prevF c, .null) (by simp),
+  readyZero _ m q h _ _ := ⟨⟨none, none, false⟩, ⟨h (nextF c, .null) (by simp), h (prevF c, .null) (by simp),
     h (inF c, .bool false) (by simp)⟩, rfl⟩
   oz := (Empty.llistZ c).map (fun x => (x.1, x.2.val))
   repZero _ m o h := Empty.Llist.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
@@ -296,7 +302,7 @@ def rbtreeV (p : Program) (hv : t.Valid) (hok' : TreeNamesOk p t) (hkz : decKey 
     · rw [hR _ (by simp [Tr.rowFields])]; exact hI
   rz := [(t.key, zval t.kt), (t.left, .null), (t.right, .null), (t.parent, .null), (t.red, .bool false),
     (t.next, .null), (t.prev, .null), (t.inl, .bool false)]
-  readyZero key m q h hk := by
+  readyZero key m q h _ hk := by
     have hn : node t m q = some ⟨0, none, none, none, false⟩ := by
       unfold node
       rw [h (t.key, zval t.kt) (by simp), h (t.left, .null) (by simp), h (t.right, .null) (by simp), h (t.parent, .null) (by simp),
@@ -417,7 +423,7 @@ def thashV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     exact ⟨by rw [hR _ (by simp [Th.rowFields])]; exact h1, by rw [hR _ (by simp [Th.rowFields])]; exact h2,
       by rw [hR _ (by simp [Th.rowFields])]; exact h3, kv, by rw [hR _ (by simp [Th.rowFields])]; exact h4, h5⟩
   rz := [(t.inl, .bool false), (t.nx, .null), (t.hv, .u32 0), (t.key, zval t.kt)]
-  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.nx, .null) (by simp)]; rfl,
+  readyZero _ m q h _ _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.nx, .null) (by simp)]; rfl,
     by rw [h (t.hv, .u32 0) (by simp)]; rfl, _, h (t.key, zval t.kt) (by simp), by rw [hkz]; rfl⟩
   oz := (Empty.thashZ t).map (fun x => (x.1, x.2.val))
   repZero _ m o h := Empty.Th.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
@@ -556,7 +562,7 @@ def thashNuV (p : Program) (hv : (t.toGU false).Valid) (hkz : RbtreeC.decKey t.k
   rready_reads _ m m' q h hag :=
     Xref.thashG_ready_reads (t.toGU false) h (fun f hf => hag _ ⟨q, f, rfl, hf, rfl⟩)
   rz := [(t.inl, .bool false), (t.nx, .null), (t.hv, .u32 0), (t.key, zval t.kt)]
-  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp),
+  readyZero _ m q h _ _ := ⟨h (t.inl, .bool false) (by simp),
     by show (rdP m q t.nx).isSome; rw [h (t.nx, .null) (by simp)]; rfl,
     by show (rdP m q t.hv).isSome; rw [h (t.hv, .u32 0) (by simp)]; rfl,
     by show (RbtreeC.decKey t.kt (rdP m q t.key)).isSome; rw [h (t.key, zval t.kt) (by simp), hkz]; rfl⟩
@@ -709,7 +715,7 @@ def ohashV (p : Program) (hv : t.Valid) (hsa : t.SlotApart) (hz : t.SlotZero p)
     exact ⟨by rw [hR _ (by simp [Oh.rowFields])]; exact h1, by rw [hR _ (by simp [Oh.rowFields])]; exact h2,
       kv, by rw [hR _ (by simp [Oh.rowFields])]; exact h4, h5⟩
   rz := [(t.inl, .bool false), (t.hv, .u32 0), (t.key, zval t.kt)]
-  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.hv, .u32 0) (by simp)]; rfl,
+  readyZero _ m q h _ _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.hv, .u32 0) (by simp)]; rfl,
     _, h (t.key, zval t.kt) (by simp), by rw [hkz]; rfl⟩
   oz := (Empty.ohashZ t).map (fun x => (x.1, x.2.val))
   repZero _ m o h := Empty.Oh.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))
@@ -852,7 +858,7 @@ def bheapV (p : Program) (hv : t.Valid) (hkz : RbtreeC.decKey t.kt (some (zval t
     refine ⟨by rw [hR _ (by simp [Bh.rowFields])]; exact h1, by rw [hR _ (by simp [Bh.rowFields])]; exact h2, ?_⟩
     unfold Bh.keyN; rw [hR _ (by simp [Bh.rowFields])]; exact h3
   rz := [(t.inl, .bool false), (t.ix, .u32 0), (t.key, zval t.kt)]
-  readyZero _ m q h _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.ix, .u32 0) (by simp)]; rfl,
+  readyZero _ m q h _ _ := ⟨h (t.inl, .bool false) (by simp), by rw [h (t.ix, .u32 0) (by simp)]; rfl,
     by unfold Bh.keyN; rw [h (t.key, zval t.kt) (by simp), hkz]; rfl⟩
   oz := (Empty.bheapZ t).map (fun x => (x.1, x.2.val))
   repZero _ m o h := Empty.Bh.rep_zero (fun x hx => h (x.1, x.2.val) (List.mem_map_of_mem hx))

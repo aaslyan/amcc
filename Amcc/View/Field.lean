@@ -127,6 +127,8 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       freeN := hA.freeN
       clear := V.clear_keep hA.clear hpw (fun w hwW t ht b hb z hz hov => ?_)
       val := fun y' g' hy' => ?_
+      sbytes := fun t po b hpo hb f N hsf => ?_
+      sval := fun t b hb f N hsf => ?_
       rep := fun k o ho => ?_
       empty := hA.empty
       live := hA.live
@@ -171,6 +173,40 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
         (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.valAt_afree hy' _)
       rw [hag y' g' ⟨rfl, rfl⟩, hA.val y' g' hy']
       simp [State.setVal, e]
+  · obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t po b hpo hb f N hsf
+    have hsd := hN.strDisj t f N hsf f (Or.inl rfl)
+    have hag := hw.agree (RS := fun y' g' => y' = .row b ∧ g' = f)
+      (V.noclash_of hN.subPref hwN hwI
+        (fun _ _ ⟨_, e2⟩ => e2 ▸ V.notNest_of_name hsd.1 hsd.2.1)
+        (fun _ _ ⟨e1, _⟩ => e1 ▸ V.objOk_row b)
+        (fun _ _ ⟨e1, e2⟩ ⟨e3, _⟩ => by
+          have hyb : y = .row b := e1.symm.trans e3
+          subst hyb
+          obtain ⟨t', hb', -⟩ := hy
+          exact V.live_not_free hN.poolOrd hA.nodup hA.pempty hb' hb))
+      (fun _ _ ⟨e1, e2⟩ => by rw [e1, e2]; show (rdP m (rowP b) f).isSome; rw [hvs]; rfl)
+      (fun _ _ ⟨e1, _⟩ => by rw [e1]; exact AFree.row _ b _)
+    exact ⟨vs, (hag (.row b) f ⟨rfl, rfl⟩).trans hvs, hlen⟩
+  · obtain ⟨bs, kk, h1, h2, hinv, hrepS⟩ := hA.sval t b hb f N hsf
+    have hkeepS : ∀ g', (g' = f ∨ g' = Smallstr.cntF f) → (rdP m (rowP b) g').isSome →
+        rdP (wrP m y.path g v) (rowP b) g' = rdP m (rowP b) g' := fun g' hg' hrd' => by
+      have hsd := hN.strDisj t f N hsf g' hg'
+      exact hw.agree (RS := fun y' g'' => y' = .row b ∧ g'' = g')
+        (V.noclash_of hN.subPref hwN hwI
+          (fun _ _ ⟨_, e2⟩ => e2 ▸ V.notNest_of_name hsd.1 hsd.2.1)
+          (fun _ _ ⟨e1, _⟩ => e1 ▸ V.objOk_row b)
+          (fun _ _ ⟨e1, e2⟩ ⟨e3, e4⟩ => by
+            have hyb : y = .row b := e1.symm.trans e3
+            have hgg : g = g' := e2.symm.trans e4
+            subst hyb; subst hgg
+            obtain ⟨t', hb', hrv⟩ := hy
+            obtain rfl := V.live_apart hN.poolOrd hA.nodup hA.pempty hb' hb
+            exact hsd.2.2.1 hrv))
+        (fun _ _ ⟨e1, e2⟩ => by rw [e1, e2]; exact hrd')
+        (fun _ _ ⟨e1, _⟩ => by rw [e1]; exact AFree.row _ b _)
+        (.row b) g' ⟨rfl, rfl⟩
+    exact ⟨bs, kk, (hkeepS f (Or.inl rfl) (by rw [h1]; rfl)).trans h1,
+      (hkeepS _ (Or.inr rfl) (by rw [h2]; rfl)).trans h2, hinv, hrepS⟩
   · have h := rep_keep hA ho hw (hreps k o ho)
       (fun x f ⟨ex, _⟩ => Or.inl ⟨g, ex ▸ hrd, ex ▸ V.valAt_afree hy _⟩) (fun _ h => h.elim)
     refine (V.ix k).rep_key _ _ _ _ _ (fun a ha => (hkey k a ?_).symm) h

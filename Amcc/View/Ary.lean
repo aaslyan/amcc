@@ -169,6 +169,13 @@ theorem ary_write (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V
         rw [awayF y g (fun b' i' e => by subst e; exact hy.elim) (by
           have := hA.val y g hy; simp only [rdP] at this; rw [this]; rfl)]
         exact hA.val y g hy
+      sbytes := fun t po b' hpo hb' f' N hsf => by
+        obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t po b' hpo hb' f' N hsf
+        exact ⟨vs, (awayF (.row b') f' (fun _ _ e => by cases e) (by show (rdP m (rowP b') f').isSome; rw [hvs]; rfl)).trans hvs, hlen⟩
+      sval := fun t b' hb' f' N hsf => by
+        obtain ⟨bs, kk, h1, h2, hinv, hrepS⟩ := hA.sval t b' hb' f' N hsf
+        exact ⟨bs, kk, (awayF (.row b') f' (fun _ _ e => by cases e) (by show (rdP m (rowP b') f').isSome; rw [h1]; rfl)).trans h1,
+          (awayF (.row b') _ (fun _ _ e => by cases e) (by show (rdP m (rowP b') _).isSome; rw [h2]; rfl)).trans h2, hinv, hrepS⟩
       rep := repOk
       empty := hA.empty
       live := hA.live
@@ -390,6 +397,8 @@ theorem ary_op (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np
       clear := V.clear_keep hA.clear hpw (fun w0 hw0 t ht b hb z hz hov => ?_)
       nodup := hA.nodup
       val := fun y g hy => ?_
+      sbytes := fun t po b' hpo hb' f' N hsf => ?_
+      sval := fun t b' hb' f' N hsf => ?_
       rep := fun k o' ho' => (V.spec s k).repReads (hA.rep k o' ho') (fun r hr => ?_)
       empty := hA.empty
       live := hA.live
@@ -464,6 +473,22 @@ theorem ary_op (hN : V.NamesOk) (hA : V.AbsF m s F) {c : FieldCtx} {w : Own V.np
     rw [awayF y g (fun b i e => by subst e; exact hy.elim) (V.notNest_val hN hA.nodup hA.pempty hy) (V.valAt_objOk hy)
       (notT g (Or.inl (V.valAt_name hy))) (by have := hA.val y g hy; simp only [rdP] at this; rw [this]; rfl)]
     exact hA.val y g hy
+  · -- free-row tracked Smallstr byte arrays
+    obtain ⟨vs, hvs, hlen⟩ := hA.sbytes t po b' hpo hb' f' N hsf
+    have hsd := hN.strDisj t f' N hsf f' (Or.inl rfl)
+    have ht := hsd.2.2.2.2.2 c w hcw
+    exact ⟨vs, (awayF (.row b') f' (fun _ _ e => by cases e) (V.notNest_of_name hsd.1 hsd.2.1) (V.objOk_row b')
+      ⟨ht.2.2, ht.1, ht.2.1⟩ (by show (rdP m (rowP b') f').isSome; rw [hvs]; rfl)).trans hvs, hlen⟩
+  · -- live-row tracked Smallstr representations
+    obtain ⟨bs, kk, h1, h2, hinv, hrepS⟩ := hA.sval t b' hb' f' N hsf
+    have hkeepS : ∀ g, (g = f' ∨ g = Smallstr.cntF f') → (rdP m (rowP b') g).isSome →
+        rdP m' (rowP b') g = rdP m (rowP b') g := fun g hg hrd => by
+      have hsd := hN.strDisj t f' N hsf g hg
+      have ht := hsd.2.2.2.2.2 c w hcw
+      exact awayF (.row b') g (fun _ _ e => by cases e) (V.notNest_of_name hsd.1 hsd.2.1) (V.objOk_row b')
+        ⟨ht.2.2, ht.1, ht.2.1⟩ hrd
+    exact ⟨bs, kk, (hkeepS f' (Or.inl rfl) (by show (rdP m (rowP b') f').isSome; rw [h1]; rfl)).trans h1,
+      (hkeepS _ (Or.inr rfl) (by show (rdP m (rowP b') _).isSome; rw [h2]; rfl)).trans h2, hinv, hrepS⟩
   · -- the representations
     rcases hr with ⟨x, g, rfl, hg, rfl⟩ | ⟨x, g, hx, hg, rfl⟩ | hx
     · exact ownerAway k o' ho' g (by rw [← (V.ix k).on_eq (V.key s k)]; exact hg)
@@ -746,6 +771,8 @@ theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
           (V.ownersOf (V.empty rz) (V.poolOwn t)).flatMap fun _ => ([] : List Nat) ++ []).Nodup
         simp only [List.append_nil, hnil]; exact List.nodup_nil
       val := fun y f hy => ?_
+      sbytes := fun _ _ _ _ h => by cases h
+      sval := fun _ _ hb => by simp at hb
       rep := fun k o ho => (V.ix k).repZero _ m _ (hoz k o ho)
       empty := fun _ _ _ => rfl
       live := fun _ _ _ h => by cases h

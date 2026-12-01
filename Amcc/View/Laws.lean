@@ -2144,7 +2144,14 @@ theorem pool_delete_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} {s
     intro k o hof; simpa [s1] using hown0_rem es.reverse s hown0 k o hof
   have hownP1 : ∀ t' o, OfRow b o → s1.live t' o = [] ∧ s1.free t' o = [] := by
     intro t' o hof; rw [hs1L, hs1F]; exact hownP0 t' o hof
-  refine ⟨m', hc, _, dealloc_frame hN hZ hAF1 hpo1 hflat hn hb1 hout1 hown1 hownP1 hpw2 (fun w hw => ?_) hf' hpool'⟩
+  refine ⟨m', hc, _, dealloc_frame hN hZ hAF1 hpo1 hflat hn hb1 hout1 hown1 hownP1 hpw2 (fun w hw => ?_)
+    (fun f N hsf w hw => by
+      have hsd := hN.strDisj t f N hsf f (Or.inl rfl)
+      rcases hw with rfl | rfl
+      · have hnx : Tpool.nextF (V.pool t) ≠ f := (hsd.2.2.2.2.1 t).2.symm
+        simp [fldPath, Tpool.rowP, Path.overlaps, List.isPrefixOf, hnx, hnx.symm]
+      · exact overlaps_of_root_ne (by simp [VSch.gP, fldPath, Tpool.rowP]))
+    hf' hpool'⟩
   rcases hw with rfl | rfl
   · exact Or.inl rfl
   · exact Or.inr rfl
