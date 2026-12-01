@@ -907,56 +907,105 @@ theorem min_sim (hlk : lookupFun prog (t.c.fn "FirstImpl") = .ok t.minFn) {x r :
     exact ex_ret (x_ret_some (ev_var (by rfl))) ⟨rfl, rfl⟩
 
 /-- `LowerBound`'s frame. -/
-def frLb (db k cur best bd i : Value) : Env :=
-  [(DB, db), ("k", k), ("cur", cur), ("best", best), ("bound", bd), ("i", i)]
+def frLb (db k cur side bd i : Value) : Env :=
+  [(DB, db), ("k", k), ("cur", cur), ("side", side), ("bound", bd), ("i", i)]
 
 /-- **`LowerBound`.** It reads only: the memory is unchanged. `kv` is the
-key argument, a value of the field's key type. -/
+key argument, a value of the field's key type; `nx` is the threaded `next`
+link of every node in `H`. -/
 theorem lb_sim (hlk : lookupFun prog (t.c.fn "LowerBound") = .ok t.lbFn) {kv : Value} {k : Nat}
-    {r : Ptr} (hk : decKey t.kt (some kv) = some k)
-    (hs : L.St rh0 m H) (hc : H.cnt + 1 < 2 ^ 32) (h : Rbtree.Tree.lbF H k = some r) (dd : Nat) :
-    callAt prog dd m (t.c.fn "LowerBound") [encPtr (some rh0.o), kv] = .ok (m, some (encPtr r)) := by
+    {res : Option (Path × Bool)} {nx : Path → Ptr} (hk : decKey t.kt (some kv) = some k)
+    (hs : L.St rh0 m H) (hc : H.cnt + 1 < 2 ^ 32)
+    (hnx : ∀ a, (H.nodes a).isSome → rdP m a (Rbtree.N t.c) = some (encPtr (nx a)))
+    (h : Rbtree.Tree.lbLeafF H k = some res) (dd : Nat) :
+    callAt prog dd m (t.c.fn "LowerBound") [encPtr (some rh0.o), kv] =
+      .ok (m, some (encPtr (match res with
+        | none => none
+        | some (a, true) => nx a
+        | some (a, false) => some a))) := by
   refine callAt_val (fr := frLb (encPtr (some rh0.o)) kv .null .null (.u32 0) (.u32 0)) hlk (by rfl) rfl ?_
   unfold_body
   refine s_var (by rfl) (ev_root hs) ?_
-  refine s_setBound hs hc (by rfl) fun n hn => ?_
-  rw [Rbtree.Tree.lbF, ← hn] at h
-  refine ex_forN_sim (Rbtree.Tree.lbBody H k) (fun s => some s.2)
-    (fun s σ => ∃ bd i, σ = m.toStore (frLb (encPtr (some rh0.o)) kv (encPtr s.1) (encPtr s.2) bd i))
-    (fun r σ v => σ.toMem = m ∧ v = some (encPtr r))
-    (evalIndex_var (by rfl)) (fun _ _ w ⟨bd, _, e⟩ => ⟨bd, w, by subst e; rfl⟩) ?_
-    ⟨.u32 n, .u32 0, rfl⟩ h (fun σ' v ⟨e1, e2⟩ => ⟨e1, e2⟩) ?_
-  · rintro ⟨cur, best⟩ _ cr ⟨bd, i, rfl⟩ hm
-    rw [Rbtree.Tree.lbBody] at hm
-    refine ex_whenNull (by rfl) (fun hn => ?_) (fun a ha => ?_)
-    · subst hn
-      simp only [if_true, pure, Option.some.injEq] at hm
-      subst hm
-      exact ex_ret (x_ret_some (ev_var (by rfl))) ⟨_, rfl, rfl, rfl⟩
-    · subst ha
-      simp only [reduceCtorEq, if_false] at hm
-      obtain ⟨kc, hkc, hm⟩ := bind_some hm
-      obtain ⟨kcv, hk1, hk2⟩ := ev_key (loc := frLb (encPtr (some rh0.o)) kv (encPtr (some a)) (encPtr best) bd i)
-        hs (x := "cur") (by rfl) hkc
-      refine ex_ifB (ev_bin_ok (by decide) (by decide) hk1 (ev_var (by rfl)) (key_lt hk2 hk))
-        (fun hl => ?_) (fun hl => ?_)
-      · rw [decide_eq_true_iff] at hl
-        rw [if_pos hl] at hm
-        obtain ⟨c', hc', hm⟩ := bind_some hm
-        simp only [pure, Option.some.injEq] at hm
-        subst hm
-        exact s_ld (f := .right) hs (by rfl) (by rfl) hc' (ex_nil ⟨rfl, _, _, rfl⟩)
-      · rw [decide_eq_false_iff_not] at hl
-        rw [if_neg hl] at hm
-        obtain ⟨c', hc', hm⟩ := bind_some hm
-        simp only [pure, Option.some.injEq] at hm
-        subst hm
-        refine s_var (by rfl) (ev_var (by rfl)) ?_
-        exact s_ld (f := .left) hs (by rfl) (by rfl) hc' (ex_nil ⟨rfl, _, _, rfl⟩)
-  · rintro ⟨cur, best⟩ _ hf ⟨bd, i, rfl⟩
-    simp only [Option.some.injEq] at hf
-    subst hf
-    exact ex_ret (x_ret_some (ev_var (by rfl))) ⟨rfl, rfl⟩
+  refine ex_whenNull (by rfl) (fun hrt => ?_) (fun rt hrt => ?_)
+  · simp only [Rbtree.Tree.lbLeafF, hrt, pure, Option.some.injEq] at h
+    subst h
+    exact ex_ret (x_ret_some (ev_null _)) ⟨rfl, rfl⟩
+  · simp only [Rbtree.Tree.lbLeafF, hrt] at h
+    cases hlp : loopN (Rbtree.Tree.lbLeafBody H k) (fun cur => some (cur, false)) (H.cnt + 1) rt with
+    | none => rw [hlp] at h; cases h
+    | some ab =>
+      rw [hlp] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
+      refine s_setBound hs hc (by rfl) fun n hn => ?_
+      rw [← hn] at hlp
+      refine ex_forN_sim (Rbtree.Tree.lbLeafBody H k) (fun cur => some (cur, false))
+        (fun cur σ => ∃ side bd i, σ = m.toStore (frLb (encPtr (some rh0.o)) kv (encPtr (some cur)) side bd i))
+        (fun p σ v => σ.toMem = m ∧ v = some (encPtr (if p.2 then nx p.1 else some p.1)))
+        (evalIndex_var (by rfl)) (fun _ _ w ⟨side, bd, _, e⟩ => ⟨side, bd, w, by subst e; rfl⟩) ?_
+        ⟨.null, .u32 n, .u32 0, by rw [hrt]; rfl⟩ hlp (fun σ' v ⟨e1, e2⟩ => by cases ab with | mk a b => cases b <;> exact ⟨e1, e2⟩) ?_
+      · rintro a _ cr ⟨side, bd, i, rfl⟩ hm
+        rw [Rbtree.Tree.lbLeafBody] at hm
+        obtain ⟨kc, hkc, hm⟩ := bind_some hm
+        have han : (H.nodes a).isSome := by
+          unfold Rbtree.Tree.Heap.rdKey at hkc
+          cases hna : H.nodes a with
+          | none => simp [hna] at hkc
+          | some _ => rfl
+        obtain ⟨kcv, hk1, hk2⟩ := ev_key (loc := frLb (encPtr (some rh0.o)) kv (encPtr (some a)) side bd i)
+          hs (x := "cur") (by rfl) hkc
+        have hltE : evalExpr (m.toStore (frLb (encPtr (some rh0.o)) kv (encPtr (some a)) side bd i))
+            (.bin .lt (.rd (.fld (.deref "cur") t.key)) (.rd (.var "k"))) = .ok (.bool (decide (kc < k))) :=
+          ev_bin_ok (by decide) (by decide) hk1 (ev_var (by rfl)) (key_lt hk2 hk)
+        by_cases hlt : kc < k
+        · rw [if_pos hlt] at hm
+          obtain ⟨ch, hch, hm⟩ := bind_some hm
+          obtain ⟨_, hae, hrd⟩ := hs.rd hch
+          injection hae with hae; subst hae
+          have hcondE : evalExpr (m.toStore (frLb (encPtr (some rh0.o)) kv (encPtr (some a)) side bd i))
+              (.cond (.bin .lt (.rd (.fld (.deref "cur") t.key)) (.rd (.var "k")))
+                (.rd (.fld (.deref "cur") t.right)) (.rd (.fld (.deref "cur") t.left))) = .ok (encPtr ch) := by
+            rw [evalExpr, hltE]; simp only [hlt, decide_true, bind, Except.bind]
+            exact ev_pq (by rfl) hrd
+          refine s_var (by rfl) hcondE ?_
+          refine ex_whenNull (by rfl) (fun hcn => ?_) (fun c' hcs => ?_)
+          · subst hcn
+            simp only [pure, Option.some.injEq] at hm; subst hm
+            have hltE' : evalExpr (m.toStore (frLb (encPtr (some rh0.o)) kv (encPtr (some a)) .null bd i))
+                (.bin .lt (.rd (.fld (.deref "cur") t.key)) (.rd (.var "k"))) = .ok (.bool true) := by
+              have ⟨_, hk1', hk2'⟩ := ev_key (loc := frLb (encPtr (some rh0.o)) kv (encPtr (some a)) .null bd i)
+                hs (x := "cur") (by rfl) hkc
+              simpa [hlt] using ev_bin_ok (by decide) (by decide) hk1' (ev_var (by rfl)) (key_lt hk2' hk)
+            refine ex_ifB hltE' (fun _ => ?_) (fun h => by cases h)
+            refine s_var (by rfl) (ev_pq (by rfl) (hnx a han)) ?_
+            exact ex_ret (x_ret_some (ev_var (by rfl))) ⟨_, rfl, rfl, rfl⟩
+          · subst hcs
+            simp only [pure, Option.some.injEq] at hm; subst hm
+            exact s_var (by rfl) (ev_var (by rfl)) (ex_nil ⟨rfl, _, _, _, rfl⟩)
+        · rw [if_neg hlt] at hm
+          obtain ⟨ch, hch, hm⟩ := bind_some hm
+          obtain ⟨_, hae, hrd⟩ := hs.rd hch
+          injection hae with hae; subst hae
+          have hcondE : evalExpr (m.toStore (frLb (encPtr (some rh0.o)) kv (encPtr (some a)) side bd i))
+              (.cond (.bin .lt (.rd (.fld (.deref "cur") t.key)) (.rd (.var "k")))
+                (.rd (.fld (.deref "cur") t.right)) (.rd (.fld (.deref "cur") t.left))) = .ok (encPtr ch) := by
+            rw [evalExpr, hltE]; simp only [hlt, decide_false, bind, Except.bind]
+            exact ev_pq (by rfl) hrd
+          refine s_var (by rfl) hcondE ?_
+          refine ex_whenNull (by rfl) (fun hcn => ?_) (fun c' hcs => ?_)
+          · subst hcn
+            simp only [pure, Option.some.injEq] at hm; subst hm
+            have hltE' : evalExpr (m.toStore (frLb (encPtr (some rh0.o)) kv (encPtr (some a)) .null bd i))
+                (.bin .lt (.rd (.fld (.deref "cur") t.key)) (.rd (.var "k"))) = .ok (.bool false) := by
+              have ⟨_, hk1', hk2'⟩ := ev_key (loc := frLb (encPtr (some rh0.o)) kv (encPtr (some a)) .null bd i)
+                hs (x := "cur") (by rfl) hkc
+              simpa [hlt] using ev_bin_ok (by decide) (by decide) hk1' (ev_var (by rfl)) (key_lt hk2' hk)
+            refine ex_ifB hltE' (fun h => by cases h) (fun _ => ?_)
+            exact ex_ret (x_ret_some (ev_var (by rfl))) ⟨_, rfl, rfl, rfl⟩
+          · subst hcs
+            simp only [pure, Option.some.injEq] at hm; subst hm
+            exact s_var (by rfl) (ev_var (by rfl)) (ex_nil ⟨rfl, _, _, _, rfl⟩)
+      · rintro a _ hf ⟨side, bd, i, rfl⟩
+        simp only [Option.some.injEq] at hf; subst hf
+        exact ex_ret (x_ret_some (ev_var (by rfl))) ⟨rfl, rfl⟩
 
 end funs2
 

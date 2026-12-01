@@ -230,16 +230,20 @@ def treeRemoveDef : FunDef :=
     set (fx "z" (L c)) c.enul, set (fx "z" (R c)) c.enul,
     set (fx "z" (U c)) c.enul, set (fx "z" (K c)) (bl false)]
 
-/-- The first row, in order, whose key is at least `k`, or NULL. -/
+/-- The first row, in order, whose key is at least `k`, or NULL.
+Single-pointer descent with `?:` so the compiler turns the step into a
+conditional move, followed by at most one `rb_next` step at the leaf. -/
 def lowerBoundDef : FunDef :=
-  fnI c "LowerBound" [("k", .scalar kt)] (some c.eT) (locs c ["cur", "best"] ++ counters) [
+  fnI c "LowerBound" [("k", .scalar kt)] (some c.eT) (locs c ["cur", "side"] ++ counters) [
     set (lv "cur") (c.rpf "root"),
+    when (isN c "cur") [ret c.enul],
     setBound c,
     .forN "i" (.var "bound") (blk [
-      when (isN c "cur") [ret (rv "best")],
-      ifte (lt (rf "cur" key) (rv "k")) [ld "cur" "cur" (R c)]
-        [set (lv "best") (rv "cur"), ld "cur" "cur" (L c)]]),
-    ret (rv "best")]
+      set (lv "side") (.cond (lt (rf "cur" key) (rv "k")) (rf "cur" (R c)) (rf "cur" (L c))),
+      when (isN c "side") [
+        ifte (lt (rf "cur" key) (rv "k")) [ld "cur" "cur" (N c), ret (rv "cur")] [ret (rv "cur")]],
+      set (lv "cur") (rv "side")]),
+    ret (rv "cur")]
 
 /-- Count `l`, link it into the tree, then into the list before `Place`'s
 successor (at the tail if none); mark it. -/

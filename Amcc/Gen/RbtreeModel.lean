@@ -467,6 +467,27 @@ def lbBody (H : Heap α) (k : Nat) :
 def lbF (H : Heap α) (k : Nat) : Option (Option α) :=
   loopN (lbBody H k) (fun s => some s.2) (H.cnt + 1) (H.root, none)
 
+/-- Single-pointer descent for `LowerBound`: steps to `right` if `cur.key < k`
+else `left`, returning `(cur, cur.key < k)` when that child is `none`. -/
+def lbLeafBody (H : Heap α) (k : Nat) (cur : α) : Option (Ctl α (α × Bool)) := do
+  let kc ← H.rdKey (some cur)
+  if kc < k then
+    match ← H.rd (some cur) .right with
+    | none => pure (.ret (cur, true))
+    | some r => pure (.next r)
+  else
+    match ← H.rd (some cur) .left with
+    | none => pure (.ret (cur, false))
+    | some l => pure (.next l)
+
+/-- Single-pointer `LowerBound` walk: `none` on an empty tree, or
+`some (cur, goRight)` where the answer is `cur` if `goRight = false` and
+`cur`'s in-order successor if `goRight = true`. -/
+def lbLeafF (H : Heap α) (k : Nat) : Option (Option (α × Bool)) :=
+  match H.root with
+  | none => pure none
+  | some rt => (loopN (lbLeafBody H k) (fun cur => some (cur, false)) (H.cnt + 1) rt).map some
+
 /-- The insert of `Tree.insertStmts`: `place`, `ins_fix`, root black;
 returns `place`'s neighbour. The caller has counted `x` in `cnt`. -/
 def insertF (ws : Bool) (H : Heap α) (x : Option α) : Option (Heap α × Option α) := do
@@ -1837,6 +1858,98 @@ theorem lbF_eq {H : Heap α} {xs : List α} (hs : Shape H xs) (hcnt : xs.length 
     (fun r => r = t.toList.find? (Ge H k)) (lbBody_spec ht k) (H.cnt + 1) t.size (H.root, none)
     ⟨.top, t, rfl, ht.root, Nat.le_refl _, by simp⟩ (by rw [Bt.size_eq_length]; omega)
   exact h
+
+/-- Invariant for single-pointer `lbLeafBody`: `cur` is the root of the current
+non-empty subtree, every node in `c.pre` has key `< k`, and the first node of
+`c.post` (if any) has key `≥ k`. -/
+def LbLeafInv (H : Heap α) (t : Bt α) (k : Nat) (m : Nat) (cur : α) : Prop :=
+  ∃ (c : Ctx α) (l r : Bt α), t = c.fill (.node l cur r) ∧ (Bt.node l cur r).size ≤ m ∧
+    (∀ b ∈ c.pre, Ge H k b = false) ∧
+    (∀ b, c.post.head? = some b → Ge H k b = true)
+
+/-- Postcondition of `lbLeafBody` on a non-empty tree `t`. -/
+def LbLeafPost (H : Heap α) (t : Bt α) (k : Nat) : α × Bool → Prop
+  | (a, false) => a ∈ t.toList ∧ t.toList.find? (Ge H k) = some a
+  | (a, true) => ∃ pre suf, t.toList = pre ++ a :: suf ∧ t.toList.find? (Ge H k) = suf.head?
+
+theorem lbLeafBody_spec {H : Heap α} {t : Bt α} (ht : IsTree H t) (k : Nat) :
+    ∀ m cur, LbLeafInv H t k m cur →
+      (∃ res, lbLeafBody H k cur = some (.ret res) ∧ LbLeafPost H t k res) ∨
+      (∃ cur' m', lbLeafBody H k cur = some (.next cur') ∧ m' < m ∧ LbLeafInv H t k m' cur') := by
+  rintro m a ⟨c, l, r, rfl, hm, hpre, hpost⟩
+  obtain ⟨n, hn, -, hl, hr⟩ := node_of_fill ht
+  obtain ⟨hlk, -⟩ := sorted_node_fill ht.sorted
+  have hka : keyOf H.nodes a = n.key := by simp [keyOf, hn]
+  by_cases hlt : n.key < k
+  · have hga : Ge H k a = false := by simp [Ge, hka]; omega
+    have hgl : ∀ b ∈ l.toList, Ge H k b = false := fun b hb => by
+      have := hlk b hb; simp [Ge]; omega
+    cases r with
+    | leaf =>
+      left
+      refine ⟨(a, true), by simp [lbLeafBody, Heap.rdKey_some hn, hlt, Heap.rd_some hn, hr], ?_⟩
+      refine ⟨c.pre ++ l.toList, c.post, by simp [Ctx.toList_fill, List.append_assoc], ?_⟩
+      have hlist : (c.fill (.node l a .leaf)).toList = (c.pre ++ l.toList) ++ a :: c.post := by
+        simp [Ctx.toList_fill, List.append_assoc]
+      rw [hlist, find_cons_append (fun b hb => by
+        rcases List.mem_append.mp hb with h | h
+        · exact hpre b h
+        · exact hgl b h)]
+      simp only [hga, Bool.false_eq_true, ↓reduceIte]
+      cases hp : c.post with
+      | nil => rfl
+      | cons b rest =>
+        have hgb : Ge H k b = true := hpost b (by simp [hp])
+        simp [hgb]
+    | node rl ra rr =>
+      right
+      refine ⟨ra, (Bt.node rl ra rr).size, by simp [lbLeafBody, Heap.rdKey_some hn, hlt, Heap.rd_some hn, hr],
+        by simp [Bt.size] at hm ⊢; omega, .R l a c, rl, rr, rfl, Nat.le_refl _, ?_, hpost⟩
+      intro b hb
+      simp only [Ctx.pre_R, List.mem_append, List.mem_singleton] at hb
+      rcases hb with (h | h) | rfl
+      · exact hpre b h
+      · exact hgl b h
+      · exact hga
+  · have hga : Ge H k a = true := by simp [Ge, hka]; omega
+    cases l with
+    | leaf =>
+      left
+      refine ⟨(a, false), by simp [lbLeafBody, Heap.rdKey_some hn, hlt, Heap.rd_some hn, hl], ?_⟩
+      refine ⟨by simp [Ctx.toList_fill], ?_⟩
+      have hlist : (c.fill (.node .leaf a r)).toList = c.pre ++ a :: (r.toList ++ c.post) := by
+        simp [Ctx.toList_fill, List.append_assoc]
+      rw [hlist, find_cons_append hpre]
+      simp [hga]
+    | node ll la lr =>
+      right
+      refine ⟨la, (Bt.node ll la lr).size, by simp [lbLeafBody, Heap.rdKey_some hn, hlt, Heap.rd_some hn, hl],
+        by simp [Bt.size] at hm ⊢; omega, .L c a r, ll, lr, rfl, Nat.le_refl _, hpre, ?_⟩
+      intro b hb
+      simp only [Ctx.post_L, List.cons_append, List.head?_cons, Option.some.injEq] at hb
+      subst hb; exact hga
+
+/-- Single-pointer `LowerBound` specification on a valid tree. -/
+theorem lbLeafF_eq {H : Heap α} {xs : List α} (hs : Shape H xs) (hcnt : xs.length ≤ H.cnt) (k : Nat) :
+    ∃ res, lbLeafF H k = some res ∧
+      match res with
+      | none => xs = [] ∧ xs.find? (Ge H k) = none
+      | some (a, false) => a ∈ xs ∧ xs.find? (Ge H k) = some a
+      | some (a, true) => ∃ pre suf, xs = pre ++ a :: suf ∧ xs.find? (Ge H k) = suf.head? := by
+  obtain ⟨t, ht, rfl⟩ := hs
+  cases t with
+  | leaf =>
+    refine ⟨none, by simp [lbLeafF, ht.root], rfl, rfl⟩
+  | node l rt r =>
+    have hrt : H.root = some rt := ht.root
+    obtain ⟨res, hloop, hpost⟩ := loopN_bound (lbLeafBody H k) (fun cur => some (cur, false))
+      (LbLeafInv H (.node l rt r) k) (LbLeafPost H (.node l rt r) k) (lbLeafBody_spec ht k)
+      (H.cnt + 1) (Bt.node l rt r).size rt
+      ⟨.top, l, r, rfl, Nat.le_refl _, (fun _ h => by cases h), (fun _ h => by cases h)⟩
+      (by rw [Bt.size_eq_length]; omega)
+    refine ⟨some res, by simp [lbLeafF, hrt, hloop], ?_⟩
+    cases res with
+    | mk a b => cases b <;> exact hpost
 
 /-- On a sorted list, the first element whose key is at least `k`, if its key
 is `k`, is the first element of key `k`; otherwise there is none. -/
