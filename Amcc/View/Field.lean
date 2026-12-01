@@ -152,7 +152,12 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       have : a = b := by simpa [Obj.path] using e
       subst this; exact V.live_not_free hN.poolOrd hA.nodup hA.pempty ha hbF
     | .glob _, _ => simp [Obj.path] at e
+    | .inl (.glob _) _ _, _ => simp [Obj.path] at e
+    | .sub (.glob _) _ _, _ => simp [Obj.path] at e
     | .inl (.blk a) _ _, ⟨t', ha, _⟩ =>
+      have : a = b := by simpa [Obj.path] using e
+      subst this; exact V.live_not_free hN.poolOrd hA.nodup hA.pempty ha hbF
+    | .sub (.blk a) _ _, ⟨t', ha, _⟩ =>
       have : a = b := by simpa [Obj.path] using e
       subst this; exact V.live_not_free hN.poolOrd hA.nodup hA.pempty ha hbF
   · subst hwW

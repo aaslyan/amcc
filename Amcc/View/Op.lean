@@ -123,7 +123,13 @@ variable {p : Program} (V : VSch p)
 
 /-- Every value field's name. -/
 def valNames : List Ident :=
-  V.rootVals ++ (List.finRange V.np).flatMap (fun t => V.rowVals t ++ (V.inls t).flatMap (fun a => V.inlVals t a.1))
+  V.rootVals ++
+  V.rootInls.flatMap (fun a => V.rootInlVals a.1) ++
+  V.rootSubs.flatMap V.rootSubVals ++
+  (List.finRange V.np).flatMap fun t =>
+    V.rowVals t ++
+    (V.inls t).flatMap (fun a => V.inlVals t a.1) ++
+    (V.subs t).flatMap (V.subVals t)
 
 /-- Every inline array's name (on the root and on all pools). -/
 def inlNames : List Ident :=
@@ -180,9 +186,11 @@ structure NamesOk : Prop where
   /-- The root's value fields are not named like its own inline arrays or embedded structs. -/
   inlVRoot : ∀ g ∈ V.rootVals, ∀ n, (g, n) ∉ V.rootInls
   subVRoot : ∀ g ∈ V.rootVals, [g] ∉ V.rootSubs
+  subVRootSub : ∀ p ∈ V.rootSubs, ∀ g ∈ V.rootSubVals p, (p ++ [g]) ∉ V.rootSubs
   /-- A row's value fields are not named like its own inline arrays or embedded structs. -/
   inlVRow : ∀ t g, g ∈ V.rowVals t → ∀ n, (g, n) ∉ V.inls t
   subVRow : ∀ t g, g ∈ V.rowVals t → [g] ∉ V.subs t
+  subVRowSub : ∀ t, ∀ p ∈ V.subs t, ∀ g ∈ V.subVals t p, (p ++ [g]) ∉ V.subs t
   free : ∀ k t, Tpool.freeF (V.pool t) ∉ (V.ix k).on
   freeR : ∀ k t, Tpool.freeF (V.pool t) ∉ (V.ix k).rn
   freeInl : ∀ t, Tpool.freeF (V.pool t) ∉ V.inlNames
@@ -355,22 +363,43 @@ theorem valAt_objOk {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y
   refine ⟨fun r a i e => ?_, fun r f fs e => ?_⟩
   · subst e
     cases r with
-    | glob _ => exact h.elim
+    | glob g' =>
+      obtain ⟨rfl, n, hn, -, -⟩ := h
+      exact Or.inl ⟨rfl, n, hn⟩
     | ro _ => exact h.elim
     | blk b =>
       obtain ⟨t, hb, n, hn, -, -⟩ := h
       exact Or.inr ⟨t, b, hb, rfl, n, hn⟩
-  · subst e; exact h.elim
+  · subst e
+    cases r with
+    | glob g' =>
+      obtain ⟨rfl, hp, -⟩ := h
+      exact Or.inl ⟨rfl, hp⟩
+    | ro _ => exact h.elim
+    | blk b =>
+      obtain ⟨t, hb, hp, -⟩ := h
+      exact Or.inr ⟨t, b, hb, rfl, hp⟩
 
 theorem valAt_name {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y g) : g ∈ V.valNames := by
   unfold valNames
   match y, h with
-  | .glob _, ⟨_, hg⟩ => exact List.mem_append_left _ hg
+  | .glob _, ⟨_, hg⟩ =>
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hg))
+  | .inl (.glob _) a _, ⟨_, n, hn, _, hg⟩ =>
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨(a, n), hn, hg⟩)))
+  | .sub (.glob _) f1 fs, ⟨_, hp, hg⟩ =>
+    exact List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨f1 :: fs, hp, hg⟩))
   | .row b, ⟨t, _, hg⟩ =>
-    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, List.mem_finRange t, List.mem_append_left _ hg⟩)
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, List.mem_finRange t,
+      List.mem_append_left _ (List.mem_append_left _ hg)⟩)
   | .inl (.blk b) a i, ⟨t, _, n, hn, _, hg⟩ =>
     exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, List.mem_finRange t,
-      List.mem_append_right _ (List.mem_flatMap.mpr ⟨(a, n), hn, hg⟩)⟩)
+      List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(a, n), hn, hg⟩))⟩)
+  | .sub (.blk b) f1 fs, ⟨t, _, hp, hg⟩ =>
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, List.mem_finRange t,
+      List.mem_append_right _ (List.mem_flatMap.mpr ⟨f1 :: fs, hp, hg⟩)⟩)
 
 theorem valAt_afree {s : State V.np V.ni} {y : Obj} {g : Ident} (h : V.ValAt s y g) (B : List Ident) :
     AFree B y g := by
@@ -558,7 +587,7 @@ theorem notNest_val (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → Obj
     (h : (V.poolRows s F).Nodup)
     (hpe : ∀ t o, ¬ V.OwnerK s (V.poolOwn t) o → F t o = [] ∧ s.live t o = [])
     {y : Obj} {g : Ident} (hy : V.ValAt s y g) : V.NotNest s y g := by
-  refine ⟨fun r hr hi => ?_, ⟨fun r hr hs => ?_, fun r f1 fs1 hy' _ => by subst hy'; exact hy.elim⟩⟩
+  refine ⟨fun r hr hi => ?_, ⟨fun r hr hs => ?_, fun r f1 fs1 hy' hs => ?_⟩⟩
   · rcases hi with ⟨rfl, n, hn⟩ | ⟨t', b, hb', rfl, n, hn⟩
     · subst hr; exact hN.inlVRoot g hy.2 n hn
     · subst hr
@@ -571,6 +600,13 @@ theorem notNest_val (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → Obj
       obtain ⟨t, hb, hg⟩ := hy
       obtain rfl := V.live_apart hN.poolOrd h hpe hb hb'
       exact hN.subVRow t g hg hp
+  · subst hy'
+    rcases hs with ⟨rfl, hp⟩ | ⟨t', b, hb', rfl, hp⟩
+    · obtain ⟨_, hsub, hg⟩ := hy
+      exact hN.subVRootSub (f1 :: fs1) hsub g hg hp
+    · obtain ⟨t, hb, hsub, hg⟩ := hy
+      obtain rfl := V.live_apart hN.poolOrd h hpe hb hb'
+      exact hN.subVRowSub t (f1 :: fs1) hsub g hg hp
 
 /-- Owners of owner kinds that are apart are different objects. -/
 theorem ownerK_apart (hord : V.PoolOrd) {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat}

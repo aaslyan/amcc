@@ -53,6 +53,7 @@ theorem cleared_at {m : Mem} {b : Nat} {t : Fin V.np} {st : List PathStep}
 structure ZeroOk : Prop where
   row : ∀ t, ∀ f ∈ V.rowVals t, V.hasZ t [.fld f] = true
   inl : ∀ t a n, (a, n) ∈ V.inls t → ∀ i < n, ∀ g ∈ V.inlVals t a, V.hasZ t [.fld a, .idx i, .fld g] = true
+  sub : ∀ t, ∀ p ∈ V.subs t, ∀ g ∈ V.subVals t p, V.hasZ t ((p ++ [g]).map PathStep.fld) = true
   rz : ∀ k, ∀ x ∈ (V.ix k).rz, V.hasZ (V.elem k) [.fld x.1] = true ∧ V.zeroAt (V.elem k) [.fld x.1] = x.2
   key : ∀ k f, V.keyF k = some f → V.keyN k (V.zeroAt (V.elem k) [.fld f]) = 0
   ozR : ∀ k t, V.own k = .rows t → ∀ x ∈ (V.ix k).oz, V.hasZ t [.fld x.1] = true ∧ V.zeroAt t [.fld x.1] = x.2
@@ -934,13 +935,21 @@ theorem alloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : Fi
         obtain rfl := hbt _ hb''
         simp only [VSch.allocAt, ↓reduceIte]
         exact zero_inl a i f (hZ.inl _ a n hn i hi f hf'')
+      | .sub (.blk _) f1 fs1, rfl, ⟨t'', hb'', hp, hf''⟩ =>
+        obtain rfl := hbt _ hb''
+        simp only [VSch.allocAt, ↓reduceIte]
+        exact zero_sub f1 fs1 f (hZ.sub _ (f1 :: fs1) hp f hf'')
     · have hy0 : V.ValAt s y f := by
         match y, hob, hy with
         | .glob _, _, hy => exact hy
+        | .inl (.glob _) _ _, _, hy => exact hy
+        | .sub (.glob _) _ _, _, hy => exact hy
         | .row b', hob, ⟨t'', hb'', hf''⟩ =>
           exact ⟨t'', ((hlive' _ _).mp hb'').resolve_left (fun ⟨_, e⟩ => hob e), hf''⟩
         | .inl (.blk b') a i, hob, ⟨t'', hb'', n, hn, hi, hf''⟩ =>
           exact ⟨t'', ((hlive' _ _).mp hb'').resolve_left (fun ⟨_, e⟩ => hob e), n, hn, hi, hf''⟩
+        | .sub (.blk b') f1 fs1, hob, ⟨t'', hb'', hp, hf''⟩ =>
+          exact ⟨t'', ((hlive' _ _).mp hb'').resolve_left (fun ⟨_, e⟩ => hob e), hp, hf''⟩
       rw [val_alloc_other hob]
       have hv := hA.val y f hy0
       rw [← hv]
@@ -1399,6 +1408,7 @@ def zeroOkB : Bool :=
   ts.all (fun t => (V.rowVals t).all (fun f => V.hasZ t [.fld f])) &&
   ts.all (fun t => (V.inls t).all (fun an => (List.range an.2).all (fun i =>
     (V.inlVals t an.1).all (fun g => V.hasZ t [.fld an.1, .idx i, .fld g])))) &&
+  ts.all (fun t => (V.subs t).all (fun p => (V.subVals t p).all (fun g => V.hasZ t ((p ++ [g]).map PathStep.fld)))) &&
   ks.all (fun k => (V.ix k).rz.all (fun x => zx (V.elem k) [.fld x.1] x.2)) &&
   ks.all (fun k => match V.keyF k with | some f => V.keyN k (V.zeroAt (V.elem k) [.fld f]) == 0 | none => true) &&
   ks.all (fun k => match V.own k with
@@ -1434,10 +1444,11 @@ def zeroOkB : Bool :=
 theorem zeroOk_of (h : V.zeroOkB = true) : V.ZeroOk := by
   simp only [zeroOkB, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, forall_const, List.mem_range,
     Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, List.contains_eq_mem, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hpz⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h2s⟩, h3⟩, h4⟩, h5⟩, hpz⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
   refine
     { row := h1
       inl := fun t a n hn i hi g hg => h2 t (a, n) hn i hi g hg
+      sub := fun t p hp g hg => h2s t p hp g hg
       rz := fun k x hx => ⟨(h3 k x hx).1, valEqB_eq (h3 k x hx).2⟩
       key := fun k f hk => by have := h4 k; rw [hk] at this; simpa using this
       ozR := fun k t hk x hx => by

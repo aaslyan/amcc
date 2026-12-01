@@ -45,7 +45,7 @@ inductive Own (np : Nat) where
   | inl (t : Fin np) (f : Ident) (n : Nat)
   /-- Embedded struct chain `row.f.fs...` inside each live row of pool `t`. -/
   | sub (t : Fin np) (f : Ident) (fs : List Ident)
-  deriving DecidableEq
+  deriving DecidableEq, Repr
 
 /-- The parent pool referenced by an owner kind (`none` for root-anchored owners). -/
 def Own.parentPool {np : Nat} : Own np → Option (Fin np)
@@ -85,7 +85,13 @@ structure VSch (p : Program) where
   inls : Fin np → List (Ident × Nat)
   /-- Prefix-closed non-empty embedded struct chains inside pool `t`'s rows. -/
   subs : Fin np → List (List Ident) := fun _ => []
+  /-- Value fields of the elements of root inline array `a`. -/
+  rootInlVals : Ident → List Ident := fun _ => []
+  /-- Value fields of the root embedded struct at chain `p`. -/
+  rootSubVals : List Ident → List Ident := fun _ => []
   inlVals : Fin np → Ident → List Ident
+  /-- Value fields of pool `t`'s embedded struct at chain `p`. -/
+  subVals : Fin np → List Ident → List Ident := fun _ _ => []
   /-- The arrays (`Tary`): each field and who owns its instances. -/
   tarys : List (FieldCtx × Own np) := []
   /-- Tracked `rpascal` `Smallstr` fields `(fld, cap)` on pool `t`'s rows (e.g. string hash keys). -/
@@ -256,8 +262,11 @@ theorem mem_allLive_iff (hord : V.PoolOrd) (s : State V.np V.ni) (t : Fin V.np) 
 /-- `f` is a value field of the live object `o`. -/
 def ValAt (s : State V.np V.ni) : Obj → Ident → Prop
   | .glob g, f => g = V.g ∧ f ∈ V.rootVals
+  | .inl (.glob g) a i, f => g = V.g ∧ ∃ n, (a, n) ∈ V.rootInls ∧ i < n ∧ f ∈ V.rootInlVals a
+  | .sub (.glob g) f1 fs, f => g = V.g ∧ (f1 :: fs) ∈ V.rootSubs ∧ f ∈ V.rootSubVals (f1 :: fs)
   | .row b, f => ∃ t, b ∈ V.allLive s t ∧ f ∈ V.rowVals t
   | .inl (.blk b) a i, f => ∃ t, b ∈ V.allLive s t ∧ ∃ n, (a, n) ∈ V.inls t ∧ i < n ∧ f ∈ V.inlVals t a
+  | .sub (.blk b) f1 fs, f => ∃ t, b ∈ V.allLive s t ∧ (f1 :: fs) ∈ V.subs t ∧ f ∈ V.subVals t (f1 :: fs)
   | _, _ => False
 
 end VSch

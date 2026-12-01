@@ -586,10 +586,34 @@ def _root_.Amcc.View.VSch.rootFieldZero {p : Program} (V : VSch p) (f : Ident) :
   | some v => v
   | none   => .null
 
-/-- Start generic-store state: empty database with the root's zero values,
-allocator `al`, empty allocation history, and `next = 0`. -/
+/-- The zero value of any root-anchored object's field `f` of `V` (the root global,
+an element of a root inline array, or a root embedded struct), computed structurally
+from `p.globals` and `p.structs`. -/
+def _root_.Amcc.View.VSch.rootFieldZeroAt {p : Program} (V : VSch p) (y : Obj) (f : Ident) : Value :=
+  match y with
+  | .glob g =>
+    if g == V.g then V.rootFieldZero f else .null
+  | .inl (.glob g) a i =>
+    if g == V.g then
+      match (p.globals.find? (·.name == V.g)).bind fun gd =>
+              (tyAtPath p.structs gd.ty [.fld a, .idx i, .fld f]).bind leafZeroOfTy with
+      | some v => v
+      | none   => .null
+    else .null
+  | .sub (.glob g) f1 fs =>
+    if g == V.g then
+      match (p.globals.find? (·.name == V.g)).bind fun gd =>
+              (tyAtPath p.structs gd.ty (.fld f1 :: fs.map .fld ++ [.fld f])).bind leafZeroOfTy with
+      | some v => v
+      | none   => .null
+    else .null
+  | _ => .null
+
+/-- Start generic-store state: empty database with the root's zero values
+(including root inline-array and root embedded-struct fields), allocator `al`,
+empty allocation history, and `next = 0`. -/
 def startState {p : Program} (V : VSch p) (al : Alloc := Alloc.always) : GState V where
-  db   := V.empty V.rootFieldZero
+  db   := V.emptyAt V.rootFieldZeroAt
   al   := al
   ah   := []
   next := 0
@@ -641,6 +665,19 @@ def _root_.Amcc.View.VSch.startOkB {p : Program} (V : VSch p) : Bool :=
       rootOwnFieldsOk p.structs gty (V.poolOwn t) [(Tpool.freeF (V.pool t), .null)]) &&
     V.rootVals.all (fun f =>
       ((tyAtPath p.structs gty [.fld f]).bind leafZeroOfTy).isSome) &&
+    V.rootInls.all (fun an =>
+      match rootOwnerTy (np := V.np) p.structs gty (.rootInl an.1 an.2) with
+      | some ety => (V.rootInlVals an.1).all fun f =>
+          ((tyAtPath p.structs ety [.fld f]).bind leafZeroOfTy).isSome
+      | none => (V.rootInlVals an.1).isEmpty) &&
+    V.rootSubs.all (fun ch =>
+      match ch with
+      | f1 :: fs =>
+        match rootOwnerTy (np := V.np) p.structs gty (.rootSub f1 fs) with
+        | some sty => (V.rootSubVals ch).all fun f =>
+            ((tyAtPath p.structs sty [.fld f]).bind leafZeroOfTy).isSome
+        | none => (V.rootSubVals ch).isEmpty
+      | [] => true) &&
     (List.finRange V.ni).all (fun k =>
       rootOwnFieldsOk p.structs gty (V.own k) (V.ix k).oz) &&
     V.tarys.all (fun cw =>
@@ -670,7 +707,7 @@ private theorem rdP_of_rootOwnFieldsOk {p : Program} {V : VSch p}
     (hwf : p.wf = true) {gd : GlobalDef} (hgd : p.globals.find? (·.name == V.g) = some gd)
     {w : Own V.np} {reqs : List (Ident × Value)}
     (hok : rootOwnFieldsOk p.structs gd.ty w reqs = true)
-    {o : Obj} (ho : V.OwnerK (V.empty V.rootFieldZero) w o)
+    {o : Obj} (ho : V.OwnerK (V.emptyAt V.rootFieldZeroAt) w o)
     {x : Ident × Value} (hx : x ∈ reqs)
     (al : Alloc) (host : Host) (ro : Env) :
     rdP (startMem p al host ro) o.path x.1 = some x.2 := by
@@ -749,24 +786,96 @@ theorem gAbs_startMem {p : Program} (V : VSch p)
   | none => simp [hgd] at hok
   | some gd =>
     simp only [hgd, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, forall_const] at hok
-    obtain ⟨⟨⟨⟨hpools, hroots⟩, hixs⟩, htarys⟩, _⟩ := hok
+    obtain ⟨⟨⟨⟨⟨⟨hpools, hroots⟩, hrinls⟩, hrsubs⟩, hixs⟩, htarys⟩, _⟩ := hok
     refine ⟨?_, rfl, rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
-    refine abs_init (startMem p al host ro) (startMem_fresh p al host ro) V.rootFieldZero ?_ ?_ ?_ ?_
+    refine abs_initAt (startMem p al host ro) (startMem_fresh p al host ro) V.rootFieldZeroAt ?_ ?_ ?_ ?_
     · intro t o ho
       exact rdP_of_rootOwnFieldsOk hwf hgd (hpools t) ho (List.mem_cons_self ..) al host ro
-    · intro f hf
-      have his := hroots f hf
-      cases htf : tyAtPath p.structs gd.ty [.fld f] with
-      | none => simp [htf] at his
-      | some ft =>
-        simp only [htf, Option.bind_some] at his
-        cases hlz : leafZeroOfTy ft with
-        | none => simp [hlz] at his
-        | some zv =>
-          have hrz : V.rootFieldZero f = zv := by
-            simp [VSch.rootFieldZero, hgd, htf, hlz]
-          rw [hrz]
-          exact rdP_startMem_of_tyAtPath hwf hgd (steps := []) htf hlz al host ro
+    · intro y f hy
+      match y, hy with
+      | .glob _, ⟨rfl, hf⟩ =>
+        have his := hroots f hf
+        cases htf : tyAtPath p.structs gd.ty [.fld f] with
+        | none => simp [htf] at his
+        | some ft =>
+          simp only [htf, Option.bind_some] at his
+          cases hlz : leafZeroOfTy ft with
+          | none => simp [hlz] at his
+          | some zv =>
+            have hrz : V.rootFieldZeroAt (.glob V.g) f = zv := by
+              simp [VSch.rootFieldZeroAt, VSch.rootFieldZero, hgd, htf, hlz]
+            rw [hrz]
+            exact rdP_startMem_of_tyAtPath hwf hgd (steps := []) htf hlz al host ro
+      | .inl (.glob _) a i, ⟨rfl, n, hn, hi, hf⟩ =>
+        have his := hrinls (a, n) hn
+        cases hty : rootOwnerTy (np := V.np) p.structs gd.ty (.rootInl a n) with
+        | none =>
+          rw [hty] at his
+          have hne : V.rootInlVals a ≠ [] := List.ne_nil_of_mem hf
+          simp [hne] at his
+        | some ety =>
+          rw [hty] at his
+          have hisf := List.all_eq_true.mp his f hf
+          simp only [rootOwnerTy] at hty
+          cases hta : tyAtPath p.structs gd.ty [.fld a] with
+          | none => simp [hta] at hty
+          | some aty =>
+            rw [hta] at hty
+            cases aty with
+            | arr elem m =>
+              simp only at hty
+              split at hty
+              · rename_i hnm
+                cases hty
+                cases htf : tyAtPath p.structs ety [.fld f] with
+                | none => simp [htf] at hisf
+                | some ft =>
+                  simp only [htf, Option.bind_some] at hisf
+                  cases hlz : leafZeroOfTy ft with
+                  | none => simp [hlz] at hisf
+                  | some zv =>
+                    have hstep : tyAtPath p.structs gd.ty ([.fld a, .idx i] ++ [.fld f]) = some ft :=
+                      tyAtPath_append p.structs [.fld a, .idx i] [.fld f]
+                        (tyAtPath_append p.structs [.fld a] [.idx i] hta
+                          (by simp [tyAtPath, Nat.lt_of_lt_of_le hi hnm]))
+                        htf
+                    have hrz : V.rootFieldZeroAt (.inl (.glob V.g) a i) f = zv := by
+                      have hstep' : tyAtPath p.structs gd.ty [PathStep.fld a, .idx i, .fld f] = some ft := hstep
+                      simp [VSch.rootFieldZeroAt, hgd, hstep', hlz]
+                    rw [hrz]
+                    exact rdP_startMem_of_tyAtPath hwf hgd (steps := [.fld a, .idx i]) hstep hlz al host ro
+              · cases hty
+            | scalar _ | strct _ | ptr _ | span => simp at hty
+      | .sub (.glob _) f1 fs, ⟨rfl, hp, hf⟩ =>
+        have his := hrsubs (f1 :: fs) hp
+        simp only at his
+        cases hty : rootOwnerTy (np := V.np) p.structs gd.ty (.rootSub f1 fs) with
+        | none =>
+          rw [hty] at his
+          have hne : V.rootSubVals (f1 :: fs) ≠ [] := List.ne_nil_of_mem hf
+          simp [hne] at his
+        | some sty =>
+          rw [hty] at his
+          have hisf := List.all_eq_true.mp his f hf
+          simp only [rootOwnerTy] at hty
+          cases htf : tyAtPath p.structs sty [.fld f] with
+          | none => simp [htf] at hisf
+          | some ft =>
+            simp only [htf, Option.bind_some] at hisf
+            cases hlz : leafZeroOfTy ft with
+            | none => simp [hlz] at hisf
+            | some zv =>
+              have hstep : tyAtPath p.structs gd.ty ((.fld f1 :: fs.map .fld) ++ [.fld f]) = some ft :=
+                tyAtPath_append p.structs (.fld f1 :: fs.map .fld) [.fld f] hty htf
+              have hrz : V.rootFieldZeroAt (.sub (.glob V.g) f1 fs) f = zv := by
+                simp only [VSch.rootFieldZeroAt, beq_self_eq_true, ↓reduceIte, hgd, Option.bind_some]
+                have hstep' : tyAtPath p.structs gd.ty (.fld f1 :: fs.map .fld ++ [.fld f]) = some ft := hstep
+                rw [hstep', Option.bind_some, hlz]
+              rw [hrz]
+              exact rdP_startMem_of_tyAtPath hwf hgd (steps := .fld f1 :: fs.map .fld) hstep hlz al host ro
+      | .row _, ⟨_, h, _⟩ => simp at h
+      | .inl (.blk _) _ _, ⟨_, h, _⟩ => simp at h
+      | .sub (.blk _) _ _, ⟨_, h, _⟩ => simp at h
     · intro k o ho x hx
       exact rdP_of_rootOwnFieldsOk hwf hgd (hixs k) ho hx al host ro
     · intro c w hcw o ho x hx
@@ -800,7 +909,7 @@ theorem wfStartState_val {p : Program} (V : VSch p) (hord : V.PoolOrd)
 theorem wfStartState_view {p : Program} (V : VSch p) (hord : V.PoolOrd)
     (hwf : p.wf = true) (hok : V.startOkB = true)
     (al : Alloc := Alloc.always) :
-    (wfStartState V hord hwf hok al).view = V.empty V.rootFieldZero :=
+    (wfStartState V hord hwf hok al).view = V.emptyAt V.rootFieldZeroAt :=
   rfl
 
 /-- Every component of `startState V al`'s view is empty: no live or free rows
@@ -808,7 +917,7 @@ in any pool, every index empty with no backing block and capacity `roomZ` (`0`
 for every growing index), and every array empty with `ablk = none` and `amax = 0`. -/
 theorem startState_empty {p : Program} (V : VSch p) (hok : V.startOkB = true)
     (al : Alloc := Alloc.always) :
-    (startState V al).db = V.empty V.rootFieldZero ∧
+    (startState V al).db = V.emptyAt V.rootFieldZeroAt ∧
     (∀ t o, (startState V al).db.live t o = [] ∧ (startState V al).db.free t o = []) ∧
     (∀ t, V.allLive (startState V al).db t = []) ∧
     (∀ k o, (startState V al).db.ix k o = [] ∧
@@ -829,7 +938,7 @@ theorem startState_empty {p : Program} (V : VSch p) (hok : V.startOkB = true)
       rcases hok.2 k with h1 | h2
       · rw [hng] at h1; cases h1
       · exact h2
-  refine ⟨rfl, fun _ _ => ⟨rfl, rfl⟩, fun t => V.allLive_empty V.rootFieldZero t,
+  refine ⟨rfl, fun _ _ => ⟨rfl, rfl⟩, fun t => V.allLive_emptyAt V.rootFieldZeroAt t,
     fun k _ => ⟨rfl, rfl, fun hng => hroom0 k hng, rfl⟩,
     fun _ _ => ⟨rfl, rfl, rfl⟩⟩
 

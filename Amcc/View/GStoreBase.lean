@@ -136,11 +136,9 @@ theorem c17Ok_withShims {p : Program} {shims : List FunDef}
 
 /-! ## 2. Value and target types for field operations -/
 
-/-- Target of a field read/write: either the root global (`V.g`) or a row of pool `t`. -/
-inductive FTgt (np : Nat) where
-  | root
-  | row (t : Fin np)
-  deriving DecidableEq
+/-- Target of a field read/write: any `Own np` object (root, root inline-array element,
+root embedded struct chain, pool row, row inline-array element, or row embedded struct chain). -/
+abbrev FTgt (np : Nat) := Own np
 
 /-- Supported value-field types on root or pool rows. -/
 inductive FieldTy (np : Nat) where
@@ -1739,159 +1737,268 @@ theorem poolReserve_shim_callAt {q : Program} {instTy : Ty}
 
 end PoolReserve
 
-/-! ## 5. Field helpers (shared by `fieldGet` and `fieldSet`) -/
+/-! ## 5. Field helpers (shared by `fieldGet` and `fieldSet`, over all `Own` targets) -/
 
 section FieldCommon
 
 variable {p : Program} (V : VSch p)
 
-/-- Target object for a field operation, given the optional row handle. -/
-def tgtObj : FTgt V.np → Option Nat → Option Obj
-  | .root,  _      => some (.glob V.g)
-  | .row _, some b => some (.row b)
-  | .row _, none   => none
+/-- Static check that `f` is a declared value field of owner target `w`. -/
+def tgtHasFieldB (w : Own V.np) (f : Ident) : Bool :=
+  match w with
+  | .root         => V.rootVals.contains f
+  | .rootInl a n  => V.rootInls.contains (a, n) && (V.rootInlVals a).contains f
+  | .rootSub a fs => V.rootSubs.contains (a :: fs) && (V.rootSubVals (a :: fs)).contains f
+  | .rows t       => (V.rowVals t).contains f
+  | .inl t a n    => (V.inls t).contains (a, n) && (V.inlVals t a).contains f
+  | .sub t a fs   => (V.subs t).contains (a :: fs) && (V.subVals t (a :: fs)).contains f
 
-/-- Runtime argument list after `_inst` for a field target (`[]` for `.root`, `[encR mb]` for `.row t`). -/
-def tgtArgs : FTgt V.np → Option Nat → List Value
-  | .root,  _  => []
-  | .row _, mb => [encR mb]
+/-- Direct `LVal` addressing field `f` of owner `w` inside a shim frame built by
+`ownParams V w` and `ownLocals V w`. Uses `.glob V.g` for root owners so local
+variable names never shadow the global. -/
+def ownFieldLVal (w : Own V.np) (f : Ident) : LVal :=
+  match w with
+  | .root         => .fld (.glob V.g) f
+  | .rootInl a _  => .fld (.idx (.fld (.glob V.g) a) (.var "_oi")) f
+  | .rootSub a fs => .fld (foldFld (.glob V.g) (a :: fs)) f
+  | .rows _       => .fld (.deref "own") f
+  | .inl _ a _    => .fld (.idx (.fld (.deref "own") a) (.var "_oi")) f
+  | .sub _ a fs   => .fld (foldFld (.deref "own") (a :: fs)) f
 
-/-- Static check that `f` is a declared value field of `tgt`. -/
-def tgtHasFieldB : FTgt V.np → Ident → Bool
-  | .root,  f => V.rootVals.contains f
-  | .row t, f => (V.rowVals t).contains f
+theorem ownFieldLVal_idxOk (w : Own V.np) (f : Ident) :
+    lvalIdxOk (ownFieldLVal V w f) = true := by
+  cases w with
+  | root | rootInl _ _ | rows _ | inl _ _ _ => rfl
+  | rootSub a fs => exact lvalIdxOk_foldFld (.glob V.g) (a :: fs) rfl
+  | sub _ a fs => exact lvalIdxOk_foldFld (.deref "own") (a :: fs) rfl
 
-/-- Computable liveness check for `tgt` on `View.State`. -/
-def tgtLiveB (db : View.State V.np V.ni) : FTgt V.np → Option Nat → Bool
-  | .root,  _      => true
-  | .row t, some b => (V.allLive db t).contains b
-  | .row _, none   => false
-
-/-- Target `LVal` used inside `fieldGet`/`fieldSet` shims. -/
-def tgtLVal : FTgt V.np → Ident → LVal
-  | .root,  f => .fld (.glob V.g) f
-  | .row _, f => .fld (.deref "row") f
-
-/-- Target parameter list after `_inst` in `fieldGet`/`fieldSet` shims. -/
-def tgtParams : FTgt V.np → List (Ident × ValTy)
-  | .root  => []
-  | .row t => [("row", .ptr (.strct (V.pool t).elem))]
-
-theorem tgt_valAt {db : View.State V.np V.ni} {tgt : FTgt V.np} {f : Ident} {arg : Option Nat} {o : Obj}
-    (hf : tgtHasFieldB V tgt f = true) (hl : tgtLiveB V db tgt arg = true)
-    (ho : tgtObj V tgt arg = some o) :
+theorem tgt_valAt {db : View.State V.np V.ni} {w : Own V.np} {f : Ident} {o : Obj}
+    (hf : tgtHasFieldB V w f = true) (hok : isOwnerB V db w o = true) :
     V.ValAt db o f := by
-  cases tgt with
+  have hO : V.OwnerK db w o := (isOwnerB_iff V db w o).mp hok
+  cases w with
   | root =>
-    cases ho
+    simp only [VSch.OwnerK] at hO; subst hO
     simp only [tgtHasFieldB, List.contains_eq_mem, decide_eq_true_eq] at hf
     exact ⟨rfl, hf⟩
-  | row t =>
-    cases arg with
-    | none => cases hl
-    | some b =>
-      cases ho
-      simp only [tgtHasFieldB, tgtLiveB, List.contains_eq_mem, decide_eq_true_eq] at hf hl
-      exact ⟨t, hl, hf⟩
+  | rootInl a n =>
+    obtain ⟨i, hi, rfl⟩ := hO
+    simp only [tgtHasFieldB, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hf
+    exact ⟨rfl, n, hf.1, hi, hf.2⟩
+  | rootSub a fs =>
+    simp only [VSch.OwnerK] at hO; subst hO
+    simp only [tgtHasFieldB, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hf
+    exact ⟨rfl, hf.1, hf.2⟩
+  | rows t =>
+    obtain ⟨b, hb, rfl⟩ := hO
+    simp only [tgtHasFieldB, List.contains_eq_mem, decide_eq_true_eq] at hf
+    exact ⟨t, hb, hf⟩
+  | inl t a n =>
+    obtain ⟨b, hb, i, hi, rfl⟩ := hO
+    simp only [tgtHasFieldB, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hf
+    exact ⟨t, hb, n, hf.1, hi, hf.2⟩
+  | sub t a fs =>
+    obtain ⟨b, hb, rfl⟩ := hO
+    simp only [tgtHasFieldB, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hf
+    exact ⟨t, hb, hf.1, hf.2⟩
 
-/-- Resolve `.fld (.glob g) f` from `rdP m ⟨.glob g, []⟩ f = some v`. -/
-private theorem resolve_glob_fld {m : Mem} {loc : Env} {g f : Ident} {v : Value}
-    (h : rdP m ⟨.glob g, []⟩ f = some v) :
-    resolve (m.toStore loc) (.fld (.glob g) f) = .ok (.glb (fldPath ⟨.glob g, []⟩ f)) := by
-  have hmem : (m.toStore loc).readPath ⟨.glob g, [.fld f]⟩ = some v := h
-  simp only [Store.readPath, Store.rootVal, Mem.toStore] at hmem
-  cases hglb : m.glb.get? g with
-  | none => simp [hglb] at hmem
-  | some rv =>
-    simp only [hglb] at hmem
-    simp only [resolve, Mem.toStore, hglb, Store.readPath, Store.rootVal, fldPath, List.nil_append,
-      hmem, bind, Except.bind]
-
-/-- Resolve `.fld (.deref "row") f` from `loc.get? "row" = some (.ptr (rowP b))` and `rdP m (rowP b) f = some v`. -/
-private theorem resolve_row_fld {m : Mem} {loc : Env} {b : Nat} {f : Ident} {v : Value}
-    (hrow : loc.get? "row" = some (.ptr (rowP b)))
-    (h : rdP m (rowP b) f = some v) :
-    resolve (m.toStore loc) (.fld (.deref "row") f) = .ok (.glb (fldPath (rowP b) f)) := by
-  have hmem : (m.toStore loc).readPath ⟨.blk b, [.fld f]⟩ = some v := h
-  simp only [Store.readPath, Store.rootVal, Mem.toStore] at hmem
-  cases hhp : m.hp.get? b with
-  | none => simp [hhp] at hmem
-  | some rv =>
-    simp only [hhp] at hmem
-    simp only [resolve, Store.getLocal, Mem.toStore, hrow, rowP, Store.rootVal, hhp,
-      Store.readPath, fldPath, List.nil_append, hmem, bind, Except.bind]
-
-/-- Evaluate `.rd (tgtLVal V tgt f)` in a field shim frame. -/
-private theorem eval_tgt_rd {m : Mem} {loc : Env} {tgt : FTgt V.np} {arg : Option Nat}
-    {o : Obj} {f : Ident} {v : Value}
-    (ho : tgtObj V tgt arg = some o)
-    (hrow : ∀ t b, tgt = .row t → arg = some b → loc.get? "row" = some (.ptr (rowP b)))
+/-- Resolve `ownFieldLVal V w f` to `.glb (fldPath o.path f)` whenever `rdP m o.path f = some v`. -/
+theorem resolve_ownFieldLVal {w : Own V.np} {oa : OwnArg} {o : Obj} {f : Ident} {v : Value}
+    {m : Mem} {instV : Value} {extraE extraInit : Env}
+    (ho : ownObj V w oa = some o)
+    (hnoOi : extraE.get? "_oi" = none)
     (hrd : rdP m o.path f = some v) :
-    evalExpr (m.toStore loc) (.rd (tgtLVal V tgt f)) = .ok v := by
-  cases tgt with
+    resolve (m.toStore (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit))
+      (ownFieldLVal V w f) = .ok (.glb (fldPath o.path f)) := by
+  let loc : Env := ("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit
+  change resolve (m.toStore loc) (ownFieldLVal V w f) = .ok (.glb (fldPath o.path f))
+  cases w with
   | root =>
-    cases ho
-    have hrp : (m.toStore loc).readPath (fldPath ⟨.glob V.g, []⟩ f) = some v := hrd
-    simp only [tgtLVal, evalExpr, resolve_glob_fld hrd, readLoc, hrp, bind, Except.bind]
-  | row t =>
-    cases arg with
-    | none => cases ho
-    | some b =>
-      cases ho
-      have hr := hrow t b rfl rfl
-      have hrp : (m.toStore loc).readPath (fldPath (rowP b) f) = some v := hrd
-      simp only [tgtLVal, evalExpr, resolve_row_fld hr hrd, readLoc, hrp, bind, Except.bind]
-
-/-- Execute `.assign (tgtLVal V tgt f) rhs` in a field shim frame, updating memory via `wrP`. -/
-private theorem exec_tgt_assign {q : Program} {cc : Cl} {m : Mem} {loc : Env}
-    {tgt : FTgt V.np} {arg : Option Nat} {o : Obj} {f : Ident} {v0 w : Value} {rhs : Expr}
-    (ho : tgtObj V tgt arg = some o)
-    (hrow : ∀ t b, tgt = .row t → arg = some b → loc.get? "row" = some (.ptr (rowP b)))
-    (hrd : rdP m o.path f = some v0)
-    (he : evalExpr (m.toStore loc) rhs = .ok w) :
-    execAt q cc (.assign (tgtLVal V tgt f) rhs) (m.toStore loc) =
-      .ok ((wrP m o.path f w).toStore loc, .normal) := by
-  have hres : resolve (m.toStore loc) (tgtLVal V tgt f) = .ok (.glb (fldPath o.path f)) := by
-    cases tgt with
-    | root => cases ho; exact resolve_glob_fld hrd
-    | row t =>
-      cases arg with
-      | none => cases ho
-      | some b => cases ho; exact resolve_row_fld (hrow t b rfl rfl) hrd
-  have hnotRo : (fldPath o.path f).root.isRo = false := by
-    cases tgt with
-    | root => cases ho; rfl
-    | row t =>
-      cases arg with
-      | none => cases ho
-      | some b => cases ho; rfl
-  have hsteps : (fldPath o.path f).steps = [.fld f] := by
-    cases tgt with
-    | root => cases ho; rfl
-    | row t => cases arg with | none => cases ho | some b => cases ho; rfl
-  -- Direct witness that `(m.toStore []).writePath (fldPath o.path f) w` succeeds
-  have hwSome : ∃ σ0, (m.toStore []).writePath (fldPath o.path f) w = some σ0 := by
-    have hrp : (m.toStore []).readPath (fldPath o.path f) = some v0 :=
-      (by simpa [rdP, readMem] using hrd : (fldPath o.path f).root.isRo = false ∧ _).2
-    simp only [Store.readPath, hsteps] at hrp
-    simp only [Store.writePath, hsteps]
-    cases hrv : (m.toStore []).rootVal (fldPath o.path f).root with
-    | none => simp [hrv] at hrp
+    cases oa <;> simp [ownObj] at ho
+    subst ho
+    have hmem : (m.toStore loc).readPath ⟨.glob V.g, [.fld f]⟩ = some v := hrd
+    simp only [Store.readPath, Store.rootVal, Mem.toStore] at hmem
+    cases hglb : m.glb.get? V.g with
+    | none => simp [hglb] at hmem
     | some rv =>
-      simp only [hrv] at hrp ⊢
-      cases rv with
-      | strct fs =>
-        simp only [Value.getPath, Value.getStep] at hrp
-        cases hfs : Env.get? fs f with
-        | none => simp [hfs] at hrp
-        | some _ =>
-          exact ⟨(m.toStore []).setRoot (fldPath o.path f).root (.strct (Env.set fs f w)),
-            by simp [Value.setPath, Value.setStep, Value.getStep, hfs]⟩
-      | u8 _ | u32 _ | u64 _ | bool _ | null | ptr _ | arr _ | span _ _ _ =>
-        simp [Value.getPath, Value.getStep] at hrp
-  obtain ⟨σ0, hσ0⟩ := hwSome
-  have hwrEq : wrP m o.path f w = σ0.toMem := by unfold wrP; rw [hσ0]
-  have hwpLoc : (m.toStore loc).writePath (fldPath o.path f) w = some (σ0.toMem.toStore loc) := by
+      simp only [hglb] at hmem
+      simp only [ownFieldLVal, resolve, Mem.toStore, hglb, Store.readPath, Store.rootVal,
+        fldPath, Obj.path, List.nil_append, hmem, bind, Except.bind]
+  | rootInl a n =>
+    cases oa with
+    | rootInl j =>
+      simp only [ownObj] at ho
+      split at ho
+      · rename_i hjn
+        simp only [Option.some.injEq] at ho
+        subst ho
+        have hoi : loc.get? "_oi" = some (.u32 (UInt32.ofNat j)) := by
+          have hpre : Env.get? (("_inst", instV) :: ownEnv V (.rootInl a n) (.rootInl j) ++ extraE) "_oi" = none := by
+            simp only [ownEnv, List.cons_append, Env.get?]
+            simpa using hnoOi
+          show Env.get? ((("_inst", instV) :: ownEnv V (.rootInl a n) (.rootInl j) ++ extraE) ++
+              ownLocEnv V (.rootInl a n) (.rootInl j) ++ extraInit) "_oi" = _
+          rw [List.append_assoc, env_get?_append_right hpre]
+          simp [ownLocEnv, Env.get?]
+        have hrdSome : (rdP m (Obj.inl (.glob V.g) a j).path f).isSome = true := by rw [hrd]; rfl
+        have haddr := eval_rootInl_addr hoi hjn.2 hrdSome
+        simp only [evalExpr] at haddr
+        cases hri : resolve (m.toStore loc) (.idx (.fld (.glob V.g) a) (.var "_oi")) with
+        | error e => simp [hri, bind, Except.bind] at haddr
+        | ok lc =>
+          simp only [hri, bind, Except.bind] at haddr
+          cases lc with
+          | lcl _ => cases haddr
+          | glb pt =>
+            simp only [Except.ok.injEq, Value.ptr.injEq] at haddr
+            subst haddr
+            have hrm : (m.toStore loc).readPath ⟨.glob V.g, [.fld a, .idx j, .fld f]⟩ = some v := hrd
+            unfold ownFieldLVal resolve
+            rw [hri]
+            simp [fldPath, Obj.path, bind, Except.bind, hrm]
+      · cases ho
+    | root | row _ | inl _ _ => simp [ownObj] at ho
+  | rootSub a fs =>
+    cases oa <;> simp [ownObj] at ho
+    subst ho
+    have hrm : (m.toStore loc).readPath ⟨.glob V.g, (a :: fs).map PathStep.fld ++ [.fld f]⟩ = some v := hrd
+    have hmem : ((m.toStore loc).readPath ⟨.glob V.g, (a :: fs).map PathStep.fld ++ [.fld f]⟩).isSome = true := by
+      rw [hrm]; rfl
+    have hglb : (m.glb.get? V.g).isSome = true := by
+      have h0 := hmem
+      simp only [Store.readPath, Store.rootVal, Mem.toStore] at h0
+      cases h : m.glb.get? V.g <;> simp [h] at h0 ⊢
+    obtain ⟨rv, hrv⟩ := Option.isSome_iff_exists.mp hglb
+    have hbase : resolve (m.toStore loc) (.glob V.g) = .ok (.glb ⟨.glob V.g, []⟩) := by
+      simp [resolve, Mem.toStore, hrv]
+    have hresSub := resolve_foldFld (m.toStore loc) (a :: fs) (.glob V.g) ⟨.glob V.g, []⟩ [.fld f] hbase hmem
+    unfold ownFieldLVal resolve
+    rw [hresSub]
+    simp only [fldPath, Obj.path, List.nil_append, bind, Except.bind]
+    rw [hrm]; rfl
+  | rows t =>
+    cases oa with
+    | row mb =>
+      cases mb with
+      | none => simp [ownObj] at ho
+      | some b =>
+        simp only [ownObj, Option.some.injEq] at ho
+        subst ho
+        have hown : loc.get? "own" = some (.ptr (rowP b)) := by
+          simp [loc, ownEnv, Env.get?, encR]
+        have hmem : (m.toStore loc).readPath ⟨.blk b, [.fld f]⟩ = some v := hrd
+        simp only [Store.readPath, Store.rootVal, Mem.toStore] at hmem
+        cases hhp : m.hp.get? b with
+        | none => simp [hhp] at hmem
+        | some rv =>
+          simp only [hhp] at hmem
+          simp only [ownFieldLVal, resolve, Store.getLocal, Mem.toStore, hown, rowP, Store.rootVal, hhp,
+            Store.readPath, fldPath, Obj.path, List.nil_append, hmem, bind, Except.bind]
+    | root | rootInl _ | inl _ _ => simp [ownObj] at ho
+  | inl t a n =>
+    cases oa with
+    | inl mb j =>
+      cases mb with
+      | none => simp [ownObj] at ho
+      | some b =>
+        simp only [ownObj] at ho
+        split at ho
+        · rename_i hjn
+          simp only [Option.some.injEq] at ho
+          subst ho
+          have hown : loc.get? "own" = some (.ptr (rowP b)) := by
+            simp [loc, ownEnv, Env.get?, encR]
+          have hoi : loc.get? "_oi" = some (.u32 (UInt32.ofNat j)) := by
+            have hpre : Env.get? (("_inst", instV) :: ownEnv V (.inl t a n) (.inl (some b) j) ++ extraE) "_oi" = none := by
+              simp only [ownEnv, List.cons_append, Env.get?]
+              simpa using hnoOi
+            show Env.get? ((("_inst", instV) :: ownEnv V (.inl t a n) (.inl (some b) j) ++ extraE) ++
+                ownLocEnv V (.inl t a n) (.inl (some b) j) ++ extraInit) "_oi" = _
+            rw [List.append_assoc, env_get?_append_right hpre]
+            simp [ownLocEnv, Env.get?]
+          have hrdSome : (rdP m (Obj.inl (.blk b) a j).path f).isSome = true := by rw [hrd]; rfl
+          have haddr := eval_inl_addr hown hoi hjn.2 hrdSome
+          simp only [evalExpr] at haddr
+          cases hri : resolve (m.toStore loc) (.idx (.fld (.deref "own") a) (.var "_oi")) with
+          | error e => simp [hri, bind, Except.bind] at haddr
+          | ok lc =>
+            simp only [hri, bind, Except.bind] at haddr
+            cases lc with
+            | lcl _ => cases haddr
+            | glb pt =>
+              simp only [Except.ok.injEq, Value.ptr.injEq] at haddr
+              subst haddr
+              have hrm : (m.toStore loc).readPath ⟨.blk b, [.fld a, .idx j, .fld f]⟩ = some v := hrd
+              unfold ownFieldLVal resolve
+              rw [hri]
+              simp [fldPath, Obj.path, bind, Except.bind, hrm]
+        · cases ho
+    | root | rootInl _ | row _ => simp [ownObj] at ho
+  | sub t a fs =>
+    cases oa with
+    | row mb =>
+      cases mb with
+      | none => simp [ownObj] at ho
+      | some b =>
+        simp only [ownObj, Option.some.injEq] at ho
+        subst ho
+        have hown : loc.get? "own" = some (.ptr (rowP b)) := by
+          simp [loc, ownEnv, Env.get?, encR]
+        have hrm : (m.toStore loc).readPath ⟨.blk b, (a :: fs).map PathStep.fld ++ [.fld f]⟩ = some v := hrd
+        have hmem : ((m.toStore loc).readPath ⟨.blk b, (a :: fs).map PathStep.fld ++ [.fld f]⟩).isSome = true := by
+          rw [hrm]; rfl
+        have hhp : (m.hp.get? b).isSome = true := by
+          have h0 := hmem
+          simp only [Store.readPath, Store.rootVal, Mem.toStore] at h0
+          cases h : m.hp.get? b <;> simp [h] at h0 ⊢
+        obtain ⟨rv, hrv⟩ := Option.isSome_iff_exists.mp hhp
+        have hbase : resolve (m.toStore loc) (.deref "own") = .ok (.glb (rowP b)) := by
+          simp [resolve, Store.getLocal, Mem.toStore, hown, rowP, Store.rootVal, hrv]
+        have hresSub := resolve_foldFld (m.toStore loc) (a :: fs) (.deref "own") (rowP b) [.fld f] hbase hmem
+        unfold ownFieldLVal resolve
+        rw [hresSub]
+        simp only [fldPath, Obj.path, rowP, List.nil_append, bind, Except.bind]
+        rw [hrm]; rfl
+    | root | rootInl _ | inl _ _ => simp [ownObj] at ho
+
+/-- Evaluate `.rd (ownFieldLVal V w f)` to `v` whenever `rdP m o.path f = some v`. -/
+theorem eval_ownFieldLVal {w : Own V.np} {oa : OwnArg} {o : Obj} {f : Ident} {v : Value}
+    {m : Mem} {instV : Value} {extraE extraInit : Env}
+    (ho : ownObj V w oa = some o)
+    (hnoOi : extraE.get? "_oi" = none)
+    (hrd : rdP m o.path f = some v) :
+    evalExpr (m.toStore (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit))
+      (.rd (ownFieldLVal V w f)) = .ok v := by
+  have hres := resolve_ownFieldLVal V (instV := instV) (extraE := extraE) (extraInit := extraInit) ho hnoOi hrd
+  have hrp : (m.toStore (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit)).readPath
+      (fldPath o.path f) = some v := by
+    have hro : (fldPath o.path f).root.isRo = false := readMem_not_isRo hrd
+    simpa [rdP, readMem, hro] using hrd
+  simp only [evalExpr, hres, readLoc, hrp, bind, Except.bind]
+
+/-- Execute `.assign (ownFieldLVal V w f) rhs` in an owner-shim frame, updating memory via `wrP`. -/
+theorem exec_ownField_assign {q : Program} {cc : Cl} {m : Mem} {instV : Value} {extraE extraInit : Env}
+    {w : Own V.np} {oa : OwnArg} {o : Obj} {f : Ident} {v0 val : Value} {rhs : Expr}
+    (ho : ownObj V w oa = some o)
+    (hnoOi : extraE.get? "_oi" = none)
+    (hrd : rdP m o.path f = some v0)
+    (he : evalExpr (m.toStore (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit))
+        rhs = .ok val) :
+    execAt q cc (.assign (ownFieldLVal V w f) rhs)
+        (m.toStore (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit)) =
+      .ok ((wrP m o.path f val).toStore
+        (("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit), .normal) := by
+  let loc : Env := ("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ extraInit
+  change execAt q cc (.assign (ownFieldLVal V w f) rhs) (m.toStore loc) =
+    .ok ((wrP m o.path f val).toStore loc, .normal)
+  have hres : resolve (m.toStore loc) (ownFieldLVal V w f) = .ok (.glb (fldPath o.path f)) :=
+    resolve_ownFieldLVal V (instV := instV) (extraE := extraE) (extraInit := extraInit) ho hnoOi hrd
+  have he' : evalExpr (m.toStore loc) rhs = .ok val := he
+  have hnotRo : (fldPath o.path f).root.isRo = false := readMem_not_isRo hrd
+  have hrp0 : (m.toStore []).readPath (fldPath o.path f) = some v0 := readPath_of_readMem hrd
+  obtain ⟨σ0, hσ0⟩ := Store.writePath_isSome (w := val) hrp0
+  have hwrEq : wrP m o.path f val = σ0.toMem := by unfold wrP; rw [hσ0]
+  have hwpLoc : (m.toStore loc).writePath (fldPath o.path f) val = some (σ0.toMem.toStore loc) := by
     unfold Store.writePath at hσ0 ⊢
     cases hrv : (m.toStore []).rootVal (fldPath o.path f).root with
     | none => rw [hrv] at hσ0; cases hσ0
@@ -1900,15 +2007,25 @@ private theorem exec_tgt_assign {q : Program} {cc : Cl} {m : Mem} {loc : Env}
         cases hrt : (fldPath o.path f).root <;> simpa [hrt] using hrv
       rw [hrv] at hσ0; rw [hrv']
       simp only at hσ0 ⊢
-      cases hsp : rv.setPath (fldPath o.path f).steps w with
+      cases hsp : rv.setPath (fldPath o.path f).steps val with
       | none => rw [hsp] at hσ0; cases hσ0
       | some rv' =>
         rw [hsp] at hσ0
         simp only [Option.some.injEq] at hσ0 ⊢
         subst hσ0
         cases (fldPath o.path f).root <;> rfl
-  simp only [execAt, hres, he, writeLoc, hnotRo, Bool.false_eq_true, if_false, hwpLoc, hwrEq,
+  simp only [execAt, hres, he', writeLoc, hnotRo, Bool.false_eq_true, if_false, hwpLoc, hwrEq,
     bind, Except.bind]
+
+/-- Prefix tag for `fieldGet`/`fieldSet` shim names: keeps root (`V.g`) and pool-row
+(`(V.pool t).elem`) names unchanged while avoiding collisions across sub-objects. -/
+def ownFieldTag : Own V.np → Ident
+  | .root         => V.g
+  | .rootInl a _  => s!"{V.g}__inl_{a}"
+  | .rootSub a fs => s!"{V.g}__sub_{"_".intercalate (a :: fs)}"
+  | .rows t       => (V.pool t).elem
+  | .inl t a _    => s!"{(V.pool t).elem}__inl_{a}"
+  | .sub t a fs   => s!"{(V.pool t).elem}__sub_{"_".intercalate (a :: fs)}"
 
 end FieldCommon
 
@@ -1918,92 +2035,99 @@ section FieldGet
 
 variable {p : Program} (V : VSch p)
 
-/-- Shim function name for `fieldGet tgt f`. -/
-def fieldGetShimName : FTgt V.np → Ident → Ident
-  | .root,  f => s!"gs_get_{V.g}_{f}"
-  | .row t, f => s!"gs_get_{(V.pool t).elem}_{f}"
+/-- Shim function name for `fieldGet w f`. -/
+def fieldGetShimName (w : Own V.np) (f : Ident) : Ident :=
+  s!"gs_get_{ownFieldTag V w}_{f}"
 
 /-- Return expression for `fieldGetShim` (widening `u8`/`u32` to `u64`). -/
-def fieldGetExpr (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np) : Expr :=
-  let rd := Expr.rd (tgtLVal V tgt f)
+def fieldGetExpr (w : Own V.np) (f : Ident) (ft : FieldTy V.np) : Expr :=
+  let rd := Expr.rd (ownFieldLVal V w f)
   match ft with
   | .scalar .u8  => .cast .u64 rd
   | .scalar .u32 => .cast .u64 rd
   | _            => rd
 
-/-- Calling-convention shim for `fieldGet tgt f ft`: reads `g.f` or `row->f`,
-widening `u8`/`u32` to `u64` at the ABI boundary. -/
-def fieldGetShim (instTy : Ty) (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np) : FunDef :=
-  { name   := fieldGetShimName V tgt f
-    params := ("_inst", .ptr instTy) :: tgtParams V tgt
+/-- Calling-convention shim for `fieldGet w f ft`: reads the field at any `Own` target
+(root, pool row, embedded struct chain, or inline array element), widening `u8`/`u32` to `u64`. -/
+def fieldGetShim (instTy : Ty) (w : Own V.np) (f : Ident) (ft : FieldTy V.np) : FunDef :=
+  { name   := fieldGetShimName V w f
+    params := ("_inst", .ptr instTy) :: ownParams V w
     ret    := some (ft.abiTy V)
-    locals := []
-    body   := .ret (some (fieldGetExpr V tgt f ft)) }
+    locals := ownLocals V w
+    body   := .ret (some (fieldGetExpr V w f ft)) }
 
-theorem fieldGetShim_c17Ok (instTy : Ty) (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np) :
-    shimC17Ok (fieldGetShim V instTy tgt f ft) = true := by
-  cases tgt <;> cases ft with
-  | scalar st => cases st <;> rfl
-  | upptr _   => rfl
+theorem fieldGetShim_c17Ok (instTy : Ty) (w : Own V.np) (f : Ident) (ft : FieldTy V.np) :
+    shimC17Ok (fieldGetShim V instTy w f ft) = true := by
+  cases ft with
+  | scalar st =>
+    cases st <;>
+      simp only [shimC17Ok, fieldGetShim, fieldGetExpr, funHasSpan, List.any_cons,
+        ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk,
+        exprIdxOk, ownFieldLVal_idxOk] <;> rfl
+  | upptr _ =>
+    simp only [shimC17Ok, fieldGetShim, fieldGetExpr, funHasSpan, List.any_cons,
+      ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk,
+      exprIdxOk, ownFieldLVal_idxOk]
+    rfl
 
 /-- Computable precondition for `fieldGet` on `View.State`. -/
-def fieldGet_pre (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (db : View.State V.np V.ni) (arg : Option Nat) : Bool :=
-  tgtHasFieldB V tgt f && tgtLiveB V db tgt arg &&
-    match tgtObj V tgt arg with
-    | some o => (decFieldVal ft (db.val o f)).isSome
+def fieldGet_pre (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (db : View.State V.np V.ni) (oa : OwnArg) : Bool :=
+  tgtHasFieldB V w f &&
+    match ownObj V w oa with
+    | some o => isOwnerB V db w o && (decFieldVal ft (db.val o f)).isSome
     | none   => false
 
 /-- Deterministic read for `fieldGet` on `GState V` (pure: state unchanged). -/
-def fieldGet_run (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (st : GState V) (arg : Option Nat) : FVal :=
-  match tgtObj V tgt arg with
+def fieldGet_run (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (st : GState V) (oa : OwnArg) : FVal :=
+  match ownObj V w oa with
   | some o => (decFieldVal ft (st.db.val o f)).getD ft.defaultFVal
   | none   => ft.defaultFVal
 
 /-- Allocator-free relational specification of `fieldGet`. -/
-def fieldGet_spec (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (db db' : View.State V.np V.ni) (arg : Option Nat) (res : FVal) : Prop :=
+def fieldGet_spec (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (db db' : View.State V.np V.ni) (oa : OwnArg) (res : FVal) : Prop :=
   db' = db ∧
-    ∃ o, tgtObj V tgt arg = some o ∧ decFieldVal ft (db.val o f) = some res
+    ∃ o, ownObj V w oa = some o ∧ decFieldVal ft (db.val o f) = some res
 
 /-- Footprint of `fieldGet`: empty (`fun _ => False`). -/
 def fieldGet_fp : Slot V → Prop := fun _ => False
 
-theorem fieldGet_spec_holds (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (st : GState V) (arg : Option Nat)
-    (hpre : fieldGet_pre V tgt f ft st.db arg = true) :
-    fieldGet_spec V tgt f ft st.db st.db arg (fieldGet_run V tgt f ft st arg) := by
+theorem fieldGet_spec_holds (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (st : GState V) (oa : OwnArg)
+    (hpre : fieldGet_pre V w f ft st.db oa = true) :
+    fieldGet_spec V w f ft st.db st.db oa (fieldGet_run V w f ft st oa) := by
   simp only [fieldGet_pre, Bool.and_eq_true] at hpre
-  cases ho : tgtObj V tgt arg with
+  cases ho : ownObj V w oa with
   | none => simp [ho] at hpre
   | some o =>
-    simp only [ho] at hpre
-    obtain ⟨fv, hfv⟩ := Option.isSome_iff_exists.mp hpre.2
+    simp only [ho, Bool.and_eq_true] at hpre
+    obtain ⟨fv, hfv⟩ := Option.isSome_iff_exists.mp hpre.2.2
     refine ⟨rfl, o, ho, ?_⟩
     simp [fieldGet_run, ho, hfv]
 
 theorem fieldGet_frame (st : GState V) :
     SameOutside V (fieldGet_fp V) st st := SameOutside.refl _ _
 
-private theorem eval_fieldGetExpr {m : Mem} {loc : Env} {tgt : FTgt V.np} {f : Ident}
+private theorem eval_fieldGetExpr {m : Mem} {loc : Env} {w : Own V.np} {f : Ident}
     {ft : FieldTy V.np} {v : Value} {fv : FVal}
-    (hevRd : evalExpr (m.toStore loc) (.rd (tgtLVal V tgt f)) = .ok v)
+    (hevRd : evalExpr (m.toStore loc) (.rd (ownFieldLVal V w f)) = .ok v)
     (hfv : decFieldVal ft v = some fv) :
-    evalExpr (m.toStore loc) (fieldGetExpr V tgt f ft) = .ok fv.toAbi := by
+    evalExpr (m.toStore loc) (fieldGetExpr V w f ft) = .ok fv.toAbi := by
   cases ft with
   | scalar st' =>
     cases st' with
     | u8 =>
       cases v <;> simp [decFieldVal] at hfv
       subst hfv
-      change (evalExpr (m.toStore loc) (.rd (tgtLVal V tgt f)) >>= evalCast .u64) = _
+      change (evalExpr (m.toStore loc) (.rd (ownFieldLVal V w f)) >>= evalCast .u64) = _
       rw [hevRd]
       simp only [bind, Except.bind, evalCast, FVal.toAbi, u8_toUInt64_eq_ofNat]
     | u32 =>
       cases v <;> simp [decFieldVal] at hfv
       subst hfv
-      change (evalExpr (m.toStore loc) (.rd (tgtLVal V tgt f)) >>= evalCast .u64) = _
+      change (evalExpr (m.toStore loc) (.rd (ownFieldLVal V w f)) >>= evalCast .u64) = _
       rw [hevRd]
       simp only [bind, Except.bind, evalCast, FVal.toAbi, u32_toUInt64_eq_ofNat]
     | u64 =>
@@ -2030,45 +2154,40 @@ private theorem eval_fieldGetExpr {m : Mem} {loc : Env} {tgt : FTgt V.np} {f : I
 /-- **`Iface`-shaped theorem for `fieldGet`**:
 pure read (memory and allocator state unchanged, depth `d`, never traps). -/
 theorem fieldGet_shim_callAt {q : Program} {instTy : Ty}
-    {tgt : FTgt V.np} {f : Ident} {ft : FieldTy V.np}
-    {m : Mem} {st : GState V} {arg : Option Nat} {instV : Value}
+    {w : Own V.np} {f : Ident} {ft : FieldTy V.np}
+    {m : Mem} {st : GState V} {oa : OwnArg} {instV : Value}
     (hA : GAbs V m st)
-    (hlkS : lookupFun q (fieldGetShimName V tgt f) = .ok (fieldGetShim V instTy tgt f ft))
-    (hpre : fieldGet_pre V tgt f ft st.db arg = true) (d : Nat) :
-    callAt q d m (fieldGetShimName V tgt f) (instV :: tgtArgs V tgt arg) =
-      .ok (m, some (fieldGet_run V tgt f ft st arg).toAbi) := by
+    (hlkS : lookupFun q (fieldGetShimName V w f) = .ok (fieldGetShim V instTy w f ft))
+    (hpre : fieldGet_pre V w f ft st.db oa = true) (d : Nat) :
+    callAt q d m (fieldGetShimName V w f) (instV :: ownArgVals V w oa) =
+      .ok (m, some (fieldGet_run V w f ft st oa).toAbi) := by
   obtain ⟨⟨F, hAF⟩, -, -, -, -⟩ := hA
   simp only [fieldGet_pre, Bool.and_eq_true] at hpre
-  obtain ⟨⟨hhas, hlive⟩, hdecSome⟩ := hpre
-  cases ho : tgtObj V tgt arg with
-  | none => simp [ho] at hdecSome
+  obtain ⟨hhas, hrest⟩ := hpre
+  cases ho : ownObj V w oa with
+  | none => simp [ho] at hrest
   | some o =>
-    simp only [ho] at hdecSome
+    simp only [ho, Bool.and_eq_true] at hrest
+    obtain ⟨hok, hdecSome⟩ := hrest
     obtain ⟨fv, hfv⟩ := Option.isSome_iff_exists.mp hdecSome
-    have hrun : fieldGet_run V tgt f ft st arg = fv := by simp [fieldGet_run, ho, hfv]
+    have hrun : fieldGet_run V w f ft st oa = fv := by simp [fieldGet_run, ho, hfv]
     rw [hrun]
-    have hvalAt : V.ValAt st.db o f := tgt_valAt V hhas hlive ho
+    have hvalAt : V.ValAt st.db o f := tgt_valAt V hhas hok
     have hrd : rdP m o.path f = some (st.db.val o f) := field_read hAF hvalAt
-    have hfr : ∃ loc, buildFrame m (fieldGetShim V instTy tgt f ft) (instV :: tgtArgs V tgt arg) = .ok loc ∧
-        ∀ t b, tgt = .row t → arg = some b → loc.get? "row" = some (.ptr (rowP b)) := by
-      cases tgt with
-      | root =>
-        refine ⟨[("_inst", instV)], ?_, fun _ _ h => by cases h⟩
-        simp [buildFrame, bindParams, fieldGetShim, tgtParams, tgtArgs, bind, Except.bind, pure, Except.pure]
-      | row t =>
-        cases arg with
-        | none => cases ho
-        | some b =>
-          refine ⟨[("_inst", instV), ("row", .ptr (rowP b))], ?_, fun _ _ _ hb => by
-            cases hb; simp [Env.get?]⟩
-          simp [buildFrame, bindParams, fieldGetShim, tgtParams, tgtArgs, encR, bind, Except.bind, pure, Except.pure]
-    obtain ⟨loc, hfr, hrow⟩ := hfr
-    have hevRd := eval_tgt_rd V ho hrow hrd
+    have hfr : buildFrame m (fieldGetShim V instTy w f ft) (instV :: ownArgVals V w oa) =
+        .ok (("_inst", instV) :: ownEnv V w oa ++ [] ++ ownLocEnv V w oa ++ []) := by
+      simpa [fieldGetShim] using
+        buildFrame_own_shim V (m := m) (instTy := instTy) ho instV
+          (nm := fieldGetShimName V w f) (ret := some (ft.abiTy V))
+          (body := .ret (some (fieldGetExpr V w f ft)))
+          (extraP := []) (extraV := []) (extraE := []) rfl
+          (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
+    have hevRd := eval_ownFieldLVal V (instV := instV) (extraE := []) (extraInit := []) ho rfl hrd
     have hevRet := eval_fieldGetExpr V hevRd hfv
     simp only [callAt, hlkS, hfr, bind, Except.bind]
-    have hbody : (fieldGetShim V instTy tgt f ft).body = .ret (some (fieldGetExpr V tgt f ft)) := rfl
+    have hbody : (fieldGetShim V instTy w f ft).body = .ret (some (fieldGetExpr V w f ft)) := rfl
     rw [hbody]
-    cases d <;> simp [execStmt, execAt, hevRet, bind, Except.bind]
+    cases d <;> simp only [execStmt, execAt, hevRet, bind, Except.bind] <;> rfl
 
 end FieldGet
 
@@ -2078,10 +2197,9 @@ section FieldSet
 
 variable {p : Program} (V : VSch p)
 
-/-- Shim function name for `fieldSet tgt f`. -/
-def fieldSetShimName : FTgt V.np → Ident → Ident
-  | .root,  f => s!"gs_set_{V.g}_{f}"
-  | .row t, f => s!"gs_set_{(V.pool t).elem}_{f}"
+/-- Shim function name for `fieldSet w f`. -/
+def fieldSetShimName (w : Own V.np) (f : Ident) : Ident :=
+  s!"gs_set_{ownFieldTag V w}_{f}"
 
 /-- RHS expression for `fieldSetShim` (narrowing `u64` to `u8`/`u32`). -/
 def fieldSetRhs (ft : FieldTy V.np) : Expr :=
@@ -2090,48 +2208,70 @@ def fieldSetRhs (ft : FieldTy V.np) : Expr :=
   | .scalar .u32 => .cast .u32 (rv "v")
   | _            => rv "v"
 
-/-- Calling-convention shim for `fieldSet tgt f ft`: writes `g.f` or `row->f`,
+/-- Calling-convention shim for `fieldSet w f ft`: writes the field at any `Own` target,
 narrowing `u64` to `u8`/`u32` at the ABI boundary. -/
-def fieldSetShim (instTy : Ty) (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np) : FunDef :=
-  { name   := fieldSetShimName V tgt f
-    params := ("_inst", .ptr instTy) :: tgtParams V tgt ++ [("v", ft.abiTy V)]
+def fieldSetShim (instTy : Ty) (w : Own V.np) (f : Ident) (ft : FieldTy V.np) : FunDef :=
+  { name   := fieldSetShimName V w f
+    params := ("_inst", .ptr instTy) :: ownParams V w ++ [("v", ft.abiTy V)]
     ret    := none
-    locals := []
-    body   := .assign (tgtLVal V tgt f) (fieldSetRhs V ft) }
+    locals := ownLocals V w
+    body   := .assign (ownFieldLVal V w f) (fieldSetRhs V ft) }
 
-theorem fieldSetShim_c17Ok (instTy : Ty) (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np) :
-    shimC17Ok (fieldSetShim V instTy tgt f ft) = true := by
-  cases tgt <;> cases ft with
-  | scalar st => cases st <;> rfl
-  | upptr _   => rfl
+theorem fieldSetShim_c17Ok (instTy : Ty) (w : Own V.np) (f : Ident) (ft : FieldTy V.np) :
+    shimC17Ok (fieldSetShim V instTy w f ft) = true := by
+  cases ft with
+  | scalar st =>
+    cases st <;>
+      simp only [shimC17Ok, fieldSetShim, fieldSetRhs, funHasSpan, List.any_cons, List.any_append,
+        ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk,
+        exprIdxOk, ownFieldLVal_idxOk, FieldTy.abiTy] <;> rfl
+  | upptr _ =>
+    simp only [shimC17Ok, fieldSetShim, fieldSetRhs, funHasSpan, List.any_cons, List.any_append,
+      ownParams_noSpan, ownLocals_noSpan, ownLocals_idxOk, stmtLoopOk, stmtIdxOk,
+      ownFieldLVal_idxOk, FieldTy.abiTy]
+    rfl
+
+/-- True when no index on element pool `t` reads field `f`. -/
+def rowFieldSafeB (t : Fin V.np) (f : Ident) : Bool :=
+  (List.finRange V.ni).all fun k => V.elem k != t || !(V.ix k).rn.contains f
 
 /-- Computable precondition for `fieldSet` on `View.State`:
-field exists on `tgt`, target is live, value fits `ft`, and either no index
-touches `f` (`fieldFreeB`) or `f` is an integer key of a row currently outside
-every index reading `f` (`keyWriteScalarB ∧ writeKeyOkB`). -/
-def fieldSet_pre (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (db : View.State V.np V.ni) (arg : Option Nat) (fv : FVal) : Bool :=
-  tgtHasFieldB V tgt f && tgtLiveB V db tgt arg && fitsFTB ft fv &&
-    (V.fieldFreeB f ||
-      match tgt, ft, arg with
-      | .row t, .scalar st, some b => st != .bool && keyWriteScalarAtB V t st f && writeKeyOkB V db f b
-      | _, _, _ => false)
+field exists on `w`, target is live, value fits `ft`, and:
+- for any non-`.rows` target (`.root`, `.rootInl`, `.rootSub`, `.inl`, `.sub`): always allowed
+  (no index key lives on a sub-object or root, and `NamesOk.vals` keeps `f ∉ on`);
+- for `.rows t`: either no index touches `f` (`fieldFreeB`), no index on pool `t` reads `f`
+  (`rowFieldSafeB`), or `f` is an integer key of a row currently outside every index reading `f`
+  (`keyWriteScalarAtB ∧ writeKeyOkB`). -/
+def fieldSet_pre (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (db : View.State V.np V.ni) (oa : OwnArg) (fv : FVal) : Bool :=
+  tgtHasFieldB V w f && fitsFTB ft fv &&
+    match ownObj V w oa with
+    | some o =>
+      isOwnerB V db w o &&
+        match w with
+        | .rows t =>
+          V.fieldFreeB f || rowFieldSafeB V t f ||
+            match ft, oa with
+            | .scalar st, .row (some b) => st != .bool && keyWriteScalarAtB V t st f && writeKeyOkB V db f b
+            | _, _ => false
+        | _ => true
+    | none => false
 
 /-- Deterministic state transition for `fieldSet` on `GState V`. -/
-def fieldSet_run (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (st : GState V) (arg : Option Nat) (fv : FVal) : GState V :=
-  match tgtObj V tgt arg, encFieldVal ft fv with
+def fieldSet_run (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (st : GState V) (oa : OwnArg) (fv : FVal) : GState V :=
+  match ownObj V w oa, encFieldVal ft fv with
   | some o, some v => { st with db := st.db.setVal o f v }
   | _,      _      => st
 
 /-- Allocator-free relational specification of `fieldSet`. -/
-def fieldSet_spec (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (db db' : View.State V.np V.ni) (arg : Option Nat) (fv : FVal) : Prop :=
-  ∃ o v, tgtObj V tgt arg = some o ∧ encFieldVal ft fv = some v ∧ db' = db.setVal o f v
+def fieldSet_spec (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (db db' : View.State V.np V.ni) (oa : OwnArg) (fv : FVal) : Prop :=
+  ∃ o v, ownObj V w oa = some o ∧ encFieldVal ft fv = some v ∧ db' = db.setVal o f v
 
 /-- Footprint of `fieldSet`: `{val o f}` (for the target object `o`). -/
-def fieldSet_fp (tgt : FTgt V.np) (f : Ident) (arg : Option Nat) (sl : Slot V) : Prop :=
-  match tgtObj V tgt arg with
+def fieldSet_fp (w : Own V.np) (f : Ident) (oa : OwnArg) (sl : Slot V) : Prop :=
+  match ownObj V w oa with
   | some o => sl = .val o f
   | none   => False
 
@@ -2141,40 +2281,36 @@ private theorem encFieldVal_of_fitsFTB {ft : FieldTy V.np} {fv : FVal}
   | scalar st => cases st <;> cases fv <;> simp [fitsFTB, encFieldVal] at h ⊢
   | upptr pt  => cases fv <;> simp [fitsFTB, encFieldVal] at h ⊢
 
-theorem fieldSet_spec_holds (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (st : GState V) (arg : Option Nat) (fv : FVal)
-    (hpre : fieldSet_pre V tgt f ft st.db arg fv = true) :
-    fieldSet_spec V tgt f ft st.db (fieldSet_run V tgt f ft st arg fv).db arg fv := by
+theorem fieldSet_spec_holds (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (st : GState V) (oa : OwnArg) (fv : FVal)
+    (hpre : fieldSet_pre V w f ft st.db oa fv = true) :
+    fieldSet_spec V w f ft st.db (fieldSet_run V w f ft st oa fv).db oa fv := by
   simp only [fieldSet_pre, Bool.and_eq_true] at hpre
-  obtain ⟨⟨⟨_, hlive⟩, hfits⟩, _⟩ := hpre
+  obtain ⟨⟨_, hfits⟩, hrest⟩ := hpre
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (encFieldVal_of_fitsFTB V hfits)
-  cases tgt with
-  | root =>
-    exact ⟨.glob V.g, v, rfl, hv, by simp [fieldSet_run, tgtObj, hv]⟩
-  | row t =>
-    cases arg with
-    | none => cases hlive
-    | some b =>
-      exact ⟨.row b, v, rfl, hv, by simp [fieldSet_run, tgtObj, hv]⟩
+  cases ho : ownObj V w oa with
+  | none => simp [ho] at hrest
+  | some o =>
+    exact ⟨o, v, ho, hv, by simp [fieldSet_run, ho, hv]⟩
 
 /-- `GWf` preservation for `fieldSet_run`. -/
-theorem fieldSet_run_gWf (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    {st : GState V} (hwf : GWf V st) (arg : Option Nat) (fv : FVal) :
-    GWf V (fieldSet_run V tgt f ft st arg fv) := by
+theorem fieldSet_run_gWf (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    {st : GState V} (hwf : GWf V st) (oa : OwnArg) (fv : FVal) :
+    GWf V (fieldSet_run V w f ft st oa fv) := by
   unfold fieldSet_run
-  cases tgtObj V tgt arg with
+  cases ownObj V w oa with
   | none => exact hwf
   | some o =>
     cases encFieldVal ft fv with
     | none => exact hwf
     | some v => exact ⟨dbInv_setVal V hwf.dbInv o f v, hwf.ltNext⟩
 
-/-- Frame law for `fieldSet`: only `val o f` changes. -/
-theorem fieldSet_frame (tgt : FTgt V.np) (f : Ident) (ft : FieldTy V.np)
-    (st : GState V) (arg : Option Nat) (fv : FVal) :
-    SameOutside V (fieldSet_fp V tgt f arg) st (fieldSet_run V tgt f ft st arg fv) := by
+/-- Frame law for `fieldSet`: only `val o f` changes (covers all `Own` targets). -/
+theorem fieldSet_frame (w : Own V.np) (f : Ident) (ft : FieldTy V.np)
+    (st : GState V) (oa : OwnArg) (fv : FVal) :
+    SameOutside V (fieldSet_fp V w f oa) st (fieldSet_run V w f ft st oa fv) := by
   unfold fieldSet_run fieldSet_fp
-  cases ho : tgtObj V tgt arg with
+  cases ho : ownObj V w oa with
   | none => exact SameOutside.refl _ _
   | some o =>
     cases hv : encFieldVal ft fv with
@@ -2216,89 +2352,126 @@ private theorem eval_fieldSetRhs {m : Mem} {loc : Env} {ft : FieldTy V.np} {fv :
     exact hvVar
 
 /-- **`Iface`-shaped theorem for `fieldSet`**:
-in-place write (never traps, depth `d`, preserves `GAbs`, keeps `(al, ah, next)` unchanged).
-Works for both `fieldFree` fields (any `FieldTy`) and integer key fields (when the row
-is outside every index reading `f`, under `hkn : ∀ k v, V.keyN k v = natOfV v`). -/
+in-place write at any `Own` target (never traps, depth `d`, preserves `GAbs`, keeps `(al, ah, next)` unchanged).
+Works for root/sub-object/inline-array fields unconditionally (under `NamesOk`), for `fieldFree`
+or `rowFieldSafe` pool-row fields, and for integer key fields when the row is outside every
+index reading `f`. -/
 theorem fieldSet_shim_callAt {q : Program} {instTy : Ty}
-    {tgt : FTgt V.np} {f : Ident} {ft : FieldTy V.np}
-    {m : Mem} {st : GState V} {arg : Option Nat} {fv : FVal} {instV : Value}
+    {w : Own V.np} {f : Ident} {ft : FieldTy V.np}
+    {m : Mem} {st : GState V} {oa : OwnArg} {fv : FVal} {instV : Value}
     (hN : V.NamesOk) (hkn : ∀ k v, V.keyN k v = natOfV v) (hA : GAbs V m st)
-    (hlkS : lookupFun q (fieldSetShimName V tgt f) = .ok (fieldSetShim V instTy tgt f ft))
-    (hpre : fieldSet_pre V tgt f ft st.db arg fv = true) (d : Nat) :
-    ∃ m', callAt q d m (fieldSetShimName V tgt f) (instV :: tgtArgs V tgt arg ++ [fv.toAbi]) =
+    (hlkS : lookupFun q (fieldSetShimName V w f) = .ok (fieldSetShim V instTy w f ft))
+    (hpre : fieldSet_pre V w f ft st.db oa fv = true) (d : Nat) :
+    ∃ m', callAt q d m (fieldSetShimName V w f) (instV :: ownArgVals V w oa ++ [fv.toAbi]) =
         .ok (m', none) ∧
-      GAbs V m' (fieldSet_run V tgt f ft st arg fv) := by
+      GAbs V m' (fieldSet_run V w f ft st oa fv) := by
   obtain ⟨⟨F, hAF⟩, hal, hah, hnx, hae⟩ := hA
   simp only [fieldSet_pre, Bool.and_eq_true] at hpre
-  obtain ⟨⟨⟨hhas, hlive⟩, hfits⟩, hwkB⟩ := hpre
+  obtain ⟨⟨hhas, hfits⟩, hrest⟩ := hpre
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (encFieldVal_of_fitsFTB V hfits)
-  have hoEx : ∃ o, tgtObj V tgt arg = some o := by
-    cases tgt with
-    | root => exact ⟨.glob V.g, rfl⟩
-    | row t => cases arg with | none => cases hlive | some b => exact ⟨.row b, rfl⟩
-  obtain ⟨o, ho⟩ := hoEx
-  have hrun : fieldSet_run V tgt f ft st arg fv = { st with db := st.db.setVal o f v } := by
-    simp [fieldSet_run, ho, hv]
-  rw [hrun]
-  have hvalAt : V.ValAt st.db o f := tgt_valAt V hhas hlive ho
-  have hrd : rdP m o.path f = some (st.db.val o f) := field_read hAF hvalAt
-  -- Discharge `V.WriteOk st.db o f v`
-  have hWriteOk : V.WriteOk st.db o f v := by
-    rcases Bool.or_eq_true _ _ |>.mp hwkB with hfree | hkey
-    · exact V.writeOk_of_free (V.fieldFree_of hfree) st.db o v
-    · cases tgt with
-      | root => cases hkey
-      | row t =>
-        cases ft with
-        | upptr _ => cases hkey
-        | scalar st' =>
-          cases arg with
-          | none => cases hkey
+  cases ho : ownObj V w oa with
+  | none => simp [ho] at hrest
+  | some o =>
+    simp only [ho, Bool.and_eq_true] at hrest
+    obtain ⟨hok, hwkB⟩ := hrest
+    have hrun : fieldSet_run V w f ft st oa fv = { st with db := st.db.setVal o f v } := by
+      simp [fieldSet_run, ho, hv]
+    rw [hrun]
+    have hvalAt : V.ValAt st.db o f := tgt_valAt V hhas hok
+    have hrd : rdP m o.path f = some (st.db.val o f) := field_read hAF hvalAt
+    -- Discharge `V.WriteOk st.db o f v`
+    have hWriteOk : V.WriteOk st.db o f v := by
+      cases w with
+      | root =>
+        cases oa <;> simp [ownObj] at ho; subst ho
+        intro k; exact ⟨fun hon => hN.vals k f (Or.inl hon) (V.valAt_name hvalAt), fun _ _ e => by cases e⟩
+      | rootInl a n =>
+        cases oa <;> simp [ownObj] at ho
+        obtain ⟨_, rfl⟩ := ho
+        intro k; exact ⟨fun hon => hN.vals k f (Or.inl hon) (V.valAt_name hvalAt), fun _ _ e => by cases e⟩
+      | rootSub a fs =>
+        cases oa <;> simp [ownObj] at ho; subst ho
+        intro k; exact ⟨fun hon => hN.vals k f (Or.inl hon) (V.valAt_name hvalAt), fun _ _ e => by cases e⟩
+      | inl t a n =>
+        cases oa <;> simp [ownObj] at ho
+        rename_i mb j; cases mb <;> simp at ho
+        obtain ⟨_, rfl⟩ := ho
+        intro k; exact ⟨fun hon => hN.vals k f (Or.inl hon) (V.valAt_name hvalAt), fun _ _ e => by cases e⟩
+      | sub t a fs =>
+        cases oa <;> simp [ownObj] at ho
+        rename_i mb; cases mb <;> simp at ho; subst ho
+        intro k; exact ⟨fun hon => hN.vals k f (Or.inl hon) (V.valAt_name hvalAt), fun _ _ e => by cases e⟩
+      | rows t =>
+        cases oa with
+        | root | rootInl _ | inl _ _ => simp [ownObj] at ho
+        | row mb =>
+          cases mb with
+          | none => simp [ownObj] at ho
           | some b =>
-            cases ho
-            simp only [Bool.and_eq_true, bne_iff_ne] at hkey
-            obtain ⟨⟨hne, hks⟩, hwo⟩ := hkey
-            have hvEnc : ∃ n, v = encScalarNat st' n := by
-              cases st' with
-              | bool => exact absurd rfl hne
-              | u8 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
-              | u32 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
-              | u64 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
-            obtain ⟨n, rfl⟩ := hvEnc
-            have hbt : b ∈ V.allLive st.db t := by
-              simpa [tgtLiveB, List.contains_iff_mem] using hlive
-            exact writeOk_of_scalarAt V hN hAF hne hks hkn hbt (writeKeyOkB_sound V ⟨F, hAF⟩ hwo) n
-  have hAF' : V.AbsF (wrP m o.path f v) (st.db.setVal o f v) F :=
-    field_writeW hN hAF hvalAt hWriteOk
-  have hfr : ∃ loc, buildFrame m (fieldSetShim V instTy tgt f ft)
-      (instV :: tgtArgs V tgt arg ++ [fv.toAbi]) = .ok loc ∧
-      loc.get? "v" = some fv.toAbi ∧
-      ∀ t b, tgt = .row t → arg = some b → loc.get? "row" = some (.ptr (rowP b)) := by
-    cases tgt with
-    | root =>
-      refine ⟨[("_inst", instV), ("v", fv.toAbi)], ?_, by simp [Env.get?], fun _ _ h => by cases h⟩
-      simp [buildFrame, bindParams, fieldSetShim, tgtParams, tgtArgs, bind, Except.bind, pure, Except.pure]
-    | row t =>
-      cases arg with
-      | none => cases ho
-      | some b =>
-        refine ⟨[("_inst", instV), ("row", .ptr (rowP b)), ("v", fv.toAbi)], ?_,
-          by simp [Env.get?], fun _ _ _ hb => by cases hb; simp [Env.get?]⟩
-        simp [buildFrame, bindParams, fieldSetShim, tgtParams, tgtArgs, encR, bind, Except.bind, pure, Except.pure]
-  obtain ⟨loc, hfr, hvLoc, hrow⟩ := hfr
-  have hevRhs := eval_fieldSetRhs V (m := m) hvLoc hv
-  refine ⟨wrP m o.path f v, ?_, ⟨F, hAF'⟩, (wrP_al m o.path f v).trans hal,
-    (wrP_ah m o.path f v).trans hah, (wrP_next m o.path f v).trans hnx, aryEmpty_setVal V hae o f v⟩
-  simp only [callAt, hlkS, hfr, bind, Except.bind]
-  have hbody : (fieldSetShim V instTy tgt f ft).body = .assign (tgtLVal V tgt f) (fieldSetRhs V ft) := rfl
-  rw [hbody]
-  cases d with
-  | zero =>
-    rw [execStmt, exec_tgt_assign V ho hrow hrd hevRhs]
-    rfl
-  | succ d' =>
-    rw [execStmt, exec_tgt_assign V ho hrow hrd hevRhs]
-    rfl
+            simp only [ownObj, Option.some.injEq] at ho; subst ho
+            simp only [Bool.or_eq_true] at hwkB
+            rcases hwkB with (hfree | hsafe) | hkey
+            · exact V.writeOk_of_free (V.fieldFree_of hfree) st.db (.row b) v
+            · have hbt : b ∈ V.allLive st.db t := by
+                have := (isOwnerB_iff V st.db (.rows t) (.row b)).mp hok
+                obtain ⟨b', hb', eb⟩ := this; cases eb; exact hb'
+              intro k
+              refine ⟨fun hon => hN.vals k f (Or.inl hon) (V.valAt_name hvalAt), fun hrn b' eb hbk => ?_⟩
+              cases eb
+              have het : V.elem k = t := V.live_apart hN.poolOrd hAF.nodup hAF.pempty hbk hbt
+              simp only [rowFieldSafeB, List.all_eq_true, List.mem_finRange, forall_const,
+                Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true', List.contains_eq_mem,
+                decide_eq_false_iff_not] at hsafe
+              rcases hsafe k with hne | hnotrn
+              · exact absurd het hne
+              · exact absurd hrn hnotrn
+            · cases ft with
+              | upptr _ => cases hkey
+              | scalar st' =>
+                simp only [Bool.and_eq_true, bne_iff_ne] at hkey
+                obtain ⟨⟨hne, hks⟩, hwo⟩ := hkey
+                have hvEnc : ∃ n, v = encScalarNat st' n := by
+                  cases st' with
+                  | bool => exact absurd rfl hne
+                  | u8 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
+                  | u32 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
+                  | u64 => cases fv <;> simp [encFieldVal] at hv; subst hv; exact ⟨_, rfl⟩
+                obtain ⟨n, rfl⟩ := hvEnc
+                have hbt : b ∈ V.allLive st.db t := by
+                  have := (isOwnerB_iff V st.db (.rows t) (.row b)).mp hok
+                  obtain ⟨b', hb', eb⟩ := this; cases eb; exact hb'
+                exact writeOk_of_scalarAt V hN hAF hne hks hkn hbt (writeKeyOkB_sound V ⟨F, hAF⟩ hwo) n
+    have hAF' : V.AbsF (wrP m o.path f v) (st.db.setVal o f v) F :=
+      field_writeW hN hAF hvalAt hWriteOk
+    let extraE : Env := [("v", fv.toAbi)]
+    let loc : Env := ("_inst", instV) :: ownEnv V w oa ++ extraE ++ ownLocEnv V w oa ++ []
+    have hfr : buildFrame m (fieldSetShim V instTy w f ft)
+        (instV :: ownArgVals V w oa ++ [fv.toAbi]) = .ok loc := by
+      simpa [fieldSetShim, loc, extraE] using
+        buildFrame_own_shim V (m := m) (instTy := instTy) ho instV
+          (nm := fieldSetShimName V w f) (ret := none)
+          (body := .assign (ownFieldLVal V w f) (fieldSetRhs V ft))
+          (extraP := [("v", ft.abiTy V)]) (extraV := [fv.toAbi]) (extraE := extraE) rfl
+          (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
+    have hvLoc : loc.get? "v" = some fv.toAbi := by
+      have h1 : Env.get? (("_inst", instV) :: ownEnv V w oa) "v" = none := by
+        simp only [Env.get?]; exact ownEnv_get?_ne_own_oidx V (by decide) (by decide)
+      have h2 : Env.get? (("_inst", instV) :: ownEnv V w oa ++ extraE) "v" = some fv.toAbi := by
+        rw [env_get?_append_right h1]; simp [extraE, Env.get?]
+      exact env_get?_append_left (env_get?_append_left h2)
+    have hevRhs := eval_fieldSetRhs V (m := m) hvLoc hv
+    refine ⟨wrP m o.path f v, ?_, ⟨F, hAF'⟩, (wrP_al m o.path f v).trans hal,
+      (wrP_ah m o.path f v).trans hah, (wrP_next m o.path f v).trans hnx, aryEmpty_setVal V hae o f v⟩
+    simp only [callAt, hlkS, hfr, bind, Except.bind]
+    have hbody : (fieldSetShim V instTy w f ft).body = .assign (ownFieldLVal V w f) (fieldSetRhs V ft) := rfl
+    rw [hbody]
+    cases d with
+    | zero =>
+      rw [execStmt, exec_ownField_assign V ho (by rfl) hrd hevRhs]
+      rfl
+    | succ d' =>
+      rw [execStmt, exec_ownField_assign V ho (by rfl) hrd hevRhs]
+      rfl
 
 end FieldSet
 

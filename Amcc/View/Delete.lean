@@ -545,10 +545,14 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     have hy0 : V.ValAt s y f ∧ y.path.root ≠ .blk b := by
       match y, hy with
       | .glob _, hy => exact ⟨hy, by simp [Obj.path]⟩
+      | .inl (.glob _) _ _, hy => exact ⟨hy, by simp [Obj.path]⟩
+      | .sub (.glob _) _ _, hy => exact ⟨hy, by simp [Obj.path]⟩
       | .row b', ⟨t'', hb'', hf''⟩ =>
         exact ⟨⟨t'', ((hlive' _ _).mp hb'').1, hf''⟩, by simpa [Obj.path] using notb _ _ hb''⟩
       | .inl (.blk b') a i, ⟨t'', hb'', n, hn', hi, hf''⟩ =>
         exact ⟨⟨t'', ((hlive' _ _).mp hb'').1, n, hn', hi, hf''⟩, by simpa [Obj.path] using notb _ _ hb''⟩
+      | .sub (.blk b') f1 fs1, ⟨t'', hb'', hp, hf''⟩ =>
+        exact ⟨⟨t'', ((hlive' _ _).mp hb'').1, hp, hf''⟩, by simpa [Obj.path] using notb _ _ hb''⟩
     have hv := hA.val y f hy0.1
     show rdP m' y.path f = some (s.val y f)
     rw [← hv]

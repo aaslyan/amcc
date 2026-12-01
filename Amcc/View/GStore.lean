@@ -417,12 +417,10 @@ def GOp.args : GOp V cfg → List (GTy V.np)
   | .poolDelete t      => ownArgTys (V.poolOwn t) ++ [.h t]
   | .poolReserve t     => ownArgTys (V.poolOwn t) ++ [.int]
   | .fieldGet i =>
-    match (cfg.getField i).1 with
-    | .root  => []
-    | .row t => [.h t]
+    ownArgTys (cfg.getField i).1
   | .fieldSet i =>
     let (tgt, _, ft) := cfg.getField i
-    (match tgt with | .root => [] | .row t => [.h t]) ++ [ft.toGTy]
+    ownArgTys tgt ++ [ft.toGTy]
   | .aryReserveMaybe ai => ownArgTys (taryOwn V ai) ++ [.int]
   | .aryAllocRoom ai    => ownArgTys (taryOwn V ai)
   | .aryN ai            => ownArgTys (taryOwn V ai)
@@ -973,32 +971,6 @@ theorem lookupFun_shim_of_ext {q : Program}
 
 /-! ## 3. Unified `pre`, `run`, `spec`, `fp`, `law`, and `frame` on `WfState V` -/
 
-/-- Helper: parse field target arguments (`[]` for `.root`, `[.h t mb]` for `.row t`). -/
-def parseTgtArg {np : Nat} : FTgt np → List (GVal np) → Option (Option Nat × List (GVal np))
-  | .root,  vs => some (none, vs)
-  | .row t, .h t' mb :: rest => if t' == t then some (mb, rest) else none
-  | .row _, _ => none
-
-theorem parseTgtArg_toAbi {p : Program} (V : VSch p) {tgt : FTgt V.np}
-    {vs rest : List (GVal V.np)} {arg : Option Nat}
-    (h : parseTgtArg tgt vs = some (arg, rest)) :
-    vs.map GVal.toAbi = tgtArgs V tgt arg ++ rest.map GVal.toAbi := by
-  cases tgt with
-  | root =>
-    simp only [parseTgtArg, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h; rfl
-  | row t =>
-    cases vs with
-    | nil => simp [parseTgtArg] at h
-    | cons v tl =>
-      cases v with
-      | int _ | bool _ => simp [parseTgtArg] at h
-      | h t' mb =>
-        simp only [parseTgtArg] at h
-        split at h
-        · cases h; rfl
-        · cases h
-
 /-- Unified computable `Bool` precondition on `View.State V.np V.ni`. -/
 def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : Bool :=
   match op with
@@ -1019,15 +991,15 @@ def pre (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np)) : B
       | _ => false
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
-    match parseTgtArg tgt vs with
-    | some (arg, []) => fieldGet_pre V tgt f ft db arg
+    match parseOwnArg tgt vs with
+    | some (oa, []) => fieldGet_pre V tgt f ft db oa
     | _ => false
   | .fieldSet i =>
     let (tgt, f, ft) := cfg.getField i
-    match parseTgtArg tgt vs with
-    | some (arg, [gv]) =>
+    match parseOwnArg tgt vs with
+    | some (oa, [gv]) =>
       match gv.toFVal ft with
-      | some fv => fieldSet_pre V tgt f ft db arg fv
+      | some fv => fieldSet_pre V tgt f ft db oa fv
       | none => false
     | _ => false
   | .aryReserveMaybe ai =>
@@ -1214,15 +1186,15 @@ def runRaw (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
     | _ => (st, some (.int 0))
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
-    match parseTgtArg tgt vs with
-    | some (arg, []) => (st, some ((fieldGet_run V tgt f ft st arg).toGVal ft))
+    match parseOwnArg tgt vs with
+    | some (oa, []) => (st, some ((fieldGet_run V tgt f ft st oa).toGVal ft))
     | _ => (st, some ft.toGTy.default)
   | .fieldSet i =>
     let (tgt, f, ft) := cfg.getField i
-    match parseTgtArg tgt vs with
-    | some (arg, [gv]) =>
+    match parseOwnArg tgt vs with
+    | some (oa, [gv]) =>
       match gv.toFVal ft with
-      | some fv => (fieldSet_run V tgt f ft st arg fv, none)
+      | some fv => (fieldSet_run V tgt f ft st oa fv, none)
       | none    => (st, none)
     | _ => (st, none)
   | .aryReserveMaybe ai =>
@@ -1410,16 +1382,16 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [runRaw, hfld]
-    cases parseTgtArg tgt vs with
+    cases parseOwnArg tgt vs with
     | none => exact hwf
-    | some r => obtain ⟨arg, rest⟩ := r; cases rest <;> exact hwf
+    | some r => obtain ⟨oa, rest⟩ := r; cases rest <;> exact hwf
   | fieldSet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
-    cases hp : parseTgtArg tgt vs with
+    cases hp : parseOwnArg tgt vs with
     | none => simp [hp] at hpre
     | some r =>
-      obtain ⟨arg, rest⟩ := r
+      obtain ⟨oa, rest⟩ := r
       cases rest with
       | nil => simp [hp] at hpre
       | cons gv tl =>
@@ -1430,7 +1402,7 @@ theorem runRaw_gWf {st : GState V} (hwf : GWf V st) (op : GOp V cfg) (vs : List 
           | none => simp [hp, hfv] at hpre
           | some fv =>
             simp only [runRaw, hfld, hp, hfv]
-            exact fieldSet_run_gWf V tgt f ft hwf arg fv
+            exact fieldSet_run_gWf V tgt f ft hwf oa fv
   | aryReserveMaybe ai =>
     simp only [pre, Bool.and_eq_true] at hpre
     cases hp : parseOwnArg (taryOwn V ai) vs with
@@ -1652,12 +1624,12 @@ def spec (db : View.State V.np V.ni) (op : GOp V cfg) (vs : List (GVal V.np))
       poolReserve_spec V t db db' oa n k
   | .fieldGet i =>
     let (tgt, f, ft) := cfg.getField i
-    ∃ arg fv, parseTgtArg tgt vs = some (arg, []) ∧
-      res = some (fv.toGVal ft) ∧ fieldGet_spec V tgt f ft db db' arg fv
+    ∃ oa fv, parseOwnArg tgt vs = some (oa, []) ∧
+      res = some (fv.toGVal ft) ∧ fieldGet_spec V tgt f ft db db' oa fv
   | .fieldSet i =>
     let (tgt, f, ft) := cfg.getField i
-    res = none ∧ ∃ arg gv fv, parseTgtArg tgt vs = some (arg, [gv]) ∧
-      gv.toFVal ft = some fv ∧ fieldSet_spec V tgt f ft db db' arg fv
+    res = none ∧ ∃ oa gv fv, parseOwnArg tgt vs = some (oa, [gv]) ∧
+      gv.toFVal ft = some fv ∧ fieldSet_spec V tgt f ft db db' oa fv
   | .aryReserveMaybe ai =>
     ∃ oa vn n b, parseOwnArg (taryOwn V ai) vs = some (oa, [vn]) ∧
       parseNatVal vn = some n ∧ res = some (.bool b) ∧ aryReserveMaybe_spec V ai db db' oa n b
@@ -1789,23 +1761,23 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
-    cases hp : parseTgtArg tgt vs with
+    cases hp : parseOwnArg tgt vs with
     | none => simp [hp] at hpre
     | some r =>
-      obtain ⟨arg, rest⟩ := r
+      obtain ⟨oa, rest⟩ := r
       cases rest with
       | cons _ _ => simp [hp] at hpre
       | nil =>
         simp only [hp] at hpre
         simp only [runRaw, spec, hfld, hp]
-        exact ⟨arg, fieldGet_run V tgt f ft s.1 arg, rfl, rfl, fieldGet_spec_holds V tgt f ft s.1 arg hpre⟩
+        exact ⟨oa, fieldGet_run V tgt f ft s.1 oa, rfl, rfl, fieldGet_spec_holds V tgt f ft s.1 oa hpre⟩
   | fieldSet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
-    cases hp : parseTgtArg tgt vs with
+    cases hp : parseOwnArg tgt vs with
     | none => simp [hp] at hpre
     | some r =>
-      obtain ⟨arg, rest⟩ := r
+      obtain ⟨oa, rest⟩ := r
       cases rest with
       | nil => simp [hp] at hpre
       | cons gv tl =>
@@ -1817,7 +1789,7 @@ theorem law (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np))
           | some fv =>
             simp only [hp, hfv] at hpre
             simp only [runRaw, spec, hfld, hp, hfv]
-            exact ⟨trivial, arg, gv, fv, rfl, hfv, fieldSet_spec_holds V tgt f ft s.1 arg fv hpre⟩
+            exact ⟨trivial, oa, gv, fv, rfl, hfv, fieldSet_spec_holds V tgt f ft s.1 oa fv hpre⟩
   | aryReserveMaybe ai =>
     simp only [pre, Bool.and_eq_true] at hpre
     cases hp : parseOwnArg (taryOwn V ai) vs with
@@ -2228,8 +2200,8 @@ def fp (st : GState V) (op : GOp V cfg) (vs : List (GVal V.np)) : Slot V → Pro
     | _ => fun _ => False
   | .fieldSet i =>
     let (tgt, f, _) := cfg.getField i
-    match parseTgtArg tgt vs with
-    | some (arg, [_]) => fieldSet_fp V tgt f arg
+    match parseOwnArg tgt vs with
+    | some (oa, [_]) => fieldSet_fp V tgt f oa
     | _ => fun _ => False
   | .aryReserveMaybe ai =>
     match parseOwnArg (taryOwn V ai) vs with
@@ -2310,16 +2282,16 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
     | fieldGet i =>
       rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
       simp only [runRaw, hfld]
-      cases parseTgtArg tgt vs with
+      cases parseOwnArg tgt vs with
       | none => exact SameOutside.refl _ _
-      | some r => obtain ⟨arg, rest⟩ := r; cases rest <;> exact SameOutside.refl _ _
+      | some r => obtain ⟨oa, rest⟩ := r; cases rest <;> exact SameOutside.refl _ _
     | fieldSet i =>
       rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
       simp only [runRaw, fp, hfld]
-      cases parseTgtArg tgt vs with
+      cases parseOwnArg tgt vs with
       | none => exact SameOutside.refl _ _
       | some r =>
-        obtain ⟨arg, rest⟩ := r
+        obtain ⟨oa, rest⟩ := r
         cases rest with
         | nil => exact SameOutside.refl _ _
         | cons gv tl =>
@@ -2329,7 +2301,7 @@ theorem frame (s : WfState V) (op : GOp V cfg) (vs : List (GVal V.np)) :
             dsimp only
             cases gv.toFVal ft with
             | none => exact SameOutside.refl _ _
-            | some fv => exact fieldSet_frame V tgt f ft s.1 arg fv
+            | some fv => exact fieldSet_frame V tgt f ft s.1 oa fv
     | aryReserveMaybe ai =>
       simp only [runRaw, fp]
       cases parseOwnArg (taryOwn V ai) vs with
@@ -3154,20 +3126,20 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
   | fieldGet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
-    cases hp : parseTgtArg tgt vs with
+    cases hp : parseOwnArg tgt vs with
     | none => simp [hp] at hpre
     | some r =>
-      obtain ⟨arg, rest⟩ := r
+      obtain ⟨oa, rest⟩ := r
       cases rest with
       | cons _ _ => simp [hp] at hpre
       | nil =>
         simp only [hp] at hpre
-        have hAbi := parseTgtArg_toAbi V hp
+        have hAbi := parseOwnArg_toAbi V hp
         simp only [List.map_nil, List.append_nil] at hAbi
         have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .fieldGet i) (by simp [GOp.shim?, hfld]; rfl)
         simp only [GOp.shimName, hfld] at hlkS ⊢
         have hc := fieldGet_shim_callAt V hA hlkS hpre (instV := instV) (d + storeK V)
-        have hspec := fieldGet_spec_holds V tgt f ft s.1 arg hpre
+        have hspec := fieldGet_spec_holds V tgt f ft s.1 oa hpre
         obtain ⟨_, o, _, hdec⟩ := hspec
         obtain ⟨hFvAbi, hFvTy, hFvOk⟩ := decFieldVal_toGVal hdec
         simp only [runRaw, hfld, hp, Option.map_some, hAbi, hFvAbi, GOp.res, gResOk]
@@ -3175,10 +3147,10 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
   | fieldSet i =>
     rcases hfld : cfg.getField i with ⟨tgt, f, ft⟩
     simp only [pre, hfld] at hpre
-    cases hp : parseTgtArg tgt vs with
+    cases hp : parseOwnArg tgt vs with
     | none => simp [hp] at hpre
     | some r =>
-      obtain ⟨arg, rest⟩ := r
+      obtain ⟨oa, rest⟩ := r
       cases rest with
       | nil => simp [hp] at hpre
       | cons gv tl =>
@@ -3189,7 +3161,7 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
           | none => simp [hp, hfv] at hpre
           | some fv =>
             simp only [hp, hfv] at hpre
-            have hAbi := parseTgtArg_toAbi V hp
+            have hAbi := parseOwnArg_toAbi V hp
             simp only [List.map_cons, List.map_nil, gVal_toFVal_toAbi hfv] at hAbi
             have hlkS := lookupFun_shim_of_ext V cfg pr.hnd hE (op := .fieldSet i) (by simp [GOp.shim?, hfld]; rfl)
             simp only [GOp.shimName, hfld] at hlkS ⊢

@@ -709,19 +709,25 @@ namespace VSch
 
 variable (V : VSch p)
 
-/-- **The empty database**: no rows, no free rows, the root's values `rz`, every index and
-array empty with its zero room. -/
-def empty (rz : Ident → Value) : State V.np V.ni where
+/-- **The empty database** with arbitrary per-object zero values `rz : Obj → Ident → Value`
+(covering root fields, root inline-array element fields, and root embedded-struct fields):
+no rows, no free rows, every index and array empty with its zero room. -/
+def emptyAt (rz : Obj → Ident → Value) : State V.np V.ni where
   live _ _ := []
   free _ _ := []
-  val y f := if y = .glob V.g then rz f else .null
+  val := rz
   ix _ _ := []
   cap k _ := (V.ix k).roomZ
   ary _ _ := []
   ablk _ _ := none
   amax _ _ := 0
 
-theorem allLiveFuel_empty (rz : Ident → Value) : ∀ fuel t, V.allLiveFuel (V.empty rz).live fuel t = []
+/-- **The empty database** (root-field shorthand for `emptyAt`): no rows, no free rows,
+the root's values `rz`, every index and array empty with its zero room. -/
+abbrev empty (rz : Ident → Value) : State V.np V.ni :=
+  V.emptyAt (fun y f => if y = .glob V.g then rz f else .null)
+
+theorem allLiveFuel_emptyAt (rz : Obj → Ident → Value) : ∀ fuel t, V.allLiveFuel (V.emptyAt rz).live fuel t = []
   | 0, _ => rfl
   | fuel + 1, t => by
     unfold allLiveFuel
@@ -732,24 +738,31 @@ theorem allLiveFuel_empty (rz : Ident → Value) : ∀ fuel t, V.allLiveFuel (V.
         induction l with | nil => rfl | cons _ _ ih => simp [ih]
       exact this (List.range n)
     | rootSub _ _ => rfl
-    | rows pt => simp [allLiveFuel_empty rz fuel pt]
-    | inl pt f n => simp [allLiveFuel_empty rz fuel pt]
-    | sub pt f fs => simp [allLiveFuel_empty rz fuel pt]
+    | rows pt => simp [allLiveFuel_emptyAt rz fuel pt]
+    | inl pt f n => simp [allLiveFuel_emptyAt rz fuel pt]
+    | sub pt f fs => simp [allLiveFuel_emptyAt rz fuel pt]
+
+@[simp] theorem allLive_emptyAt (rz : Obj → Ident → Value) (t : Fin V.np) : V.allLive (V.emptyAt rz) t = [] :=
+  V.allLiveFuel_emptyAt rz (t.val + 1) t
+
+theorem allLiveFuel_empty (rz : Ident → Value) : ∀ fuel t, V.allLiveFuel (V.empty rz).live fuel t = [] :=
+  V.allLiveFuel_emptyAt _
 
 @[simp] theorem allLive_empty (rz : Ident → Value) (t : Fin V.np) : V.allLive (V.empty rz) t = [] :=
-  V.allLiveFuel_empty rz (t.val + 1) t
+  V.allLive_emptyAt _ t
 
 end VSch
 
-/-- **A memory with the root's zeros holds the empty database.** -/
-theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
-    (hfree : ∀ t o, V.OwnerK (V.empty rz) (V.poolOwn t) o → rdP m o.path (Tpool.freeF (V.pool t)) = some .null)
-    (hroot : ∀ f ∈ V.rootVals, rdP m V.gP f = some (rz f))
-    (hoz : ∀ k o, V.Owner (V.empty rz) k o → ∀ x ∈ (V.ix k).oz, rdP m o.path x.1 = some x.2)
-    (htz : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK (V.empty rz) w o →
+/-- **A memory with the root's zeros holds the empty database** (general per-object form,
+covering root fields, root inline-array element fields, and root embedded-struct fields). -/
+theorem abs_initAt (m : Mem) (hf : m.Fresh) (rz : Obj → Ident → Value)
+    (hfree : ∀ t o, V.OwnerK (V.emptyAt rz) (V.poolOwn t) o → rdP m o.path (Tpool.freeF (V.pool t)) = some .null)
+    (hval : ∀ y f, V.ValAt (V.emptyAt rz) y f → rdP m y.path f = some (rz y f))
+    (hoz : ∀ k o, V.Owner (V.emptyAt rz) k o → ∀ x ∈ (V.ix k).oz, rdP m o.path x.1 = some x.2)
+    (htz : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK (V.emptyAt rz) w o →
       ∀ x ∈ Empty.taryZ c, rdP m o.path x.1 = some x.2.val) :
-    V.Abs m (V.empty rz) := by
-  have hpool : ∀ t o, V.OwnerK (V.empty rz) (V.poolOwn t) o → Tpool.PoolRep (V.pool t) V.structs m o.path [] [] :=
+    V.Abs m (V.emptyAt rz) := by
+  have hpool : ∀ t o, V.OwnerK (V.emptyAt rz) (V.poolOwn t) o → Tpool.PoolRep (V.pool t) V.structs m o.path [] [] :=
     fun t o ho => by
       refine ⟨by simpa [Tpool.encR] using hfree t o ho, rfl, ?_, by simp, ?_, ?_, hf⟩
       · intro b h; cases h
@@ -768,9 +781,9 @@ theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
           | nil => rfl
           | cons _ _ ih => simp [ih]
         show ((List.finRange V.np).flatMap fun t =>
-          (V.ownersOf (V.empty rz) (V.poolOwn t)).flatMap fun _ => ([] : List Nat) ++ []).Nodup
+          (V.ownersOf (V.emptyAt rz) (V.poolOwn t)).flatMap fun _ => ([] : List Nat) ++ []).Nodup
         simp only [List.append_nil, hnil]; exact List.nodup_nil
-      val := fun y f hy => ?_
+      val := fun y f hy => hval y f hy
       sbytes := fun _ _ _ _ h => by cases h
       sval := fun _ _ hb => by simp at hb
       rep := fun k o ho => (V.ix k).repZero _ m _ (hoz k o ho)
@@ -784,10 +797,26 @@ theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
       apos := fun _ _ _ _ _ _ h => by cases h
       aapart := fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h
       apart := fun k o _ _ ho _ _ w a1 _ => (V.ix k).auxZero m _ (hoz k o ho) w a1 }
-  · match y, hy with
-    | .glob _, ⟨rfl, hf'⟩ => simp only [VSch.empty, if_true]; exact hroot f hf'
-    | .row _, ⟨_, h, _⟩ => simp at h
-    | .inl (.blk _) _ _, ⟨_, h, _⟩ => simp at h
+
+/-- **A memory with the root's zeros holds the empty database** (root-field form for schemas
+with no root inline-array or root embedded-struct value fields). -/
+theorem abs_init (m : Mem) (hf : m.Fresh) (rz : Ident → Value)
+    (hfree : ∀ t o, V.OwnerK (V.empty rz) (V.poolOwn t) o → rdP m o.path (Tpool.freeF (V.pool t)) = some .null)
+    (hroot : ∀ f ∈ V.rootVals, rdP m V.gP f = some (rz f))
+    (hoz : ∀ k o, V.Owner (V.empty rz) k o → ∀ x ∈ (V.ix k).oz, rdP m o.path x.1 = some x.2)
+    (htz : ∀ c w, (c, w) ∈ V.tarys → ∀ o, V.OwnerK (V.empty rz) w o →
+      ∀ x ∈ Empty.taryZ c, rdP m o.path x.1 = some x.2.val)
+    (hri : ∀ a n, (a, n) ∈ V.rootInls → V.rootInlVals a = [] := by intro _ _ _; rfl)
+    (hrs : ∀ p ∈ V.rootSubs, V.rootSubVals p = [] := by intro _ _; rfl) :
+    V.Abs m (V.empty rz) := by
+  refine abs_initAt m hf _ hfree (fun y f hy => ?_) hoz htz
+  match y, hy with
+  | .glob _, ⟨rfl, hf'⟩ => simp only [if_true]; exact hroot f hf'
+  | .inl (.glob _) a _, ⟨rfl, n, hn, _, hf'⟩ => rw [hri a n hn] at hf'; cases hf'
+  | .sub (.glob _) f1 fs, ⟨rfl, hp, hf'⟩ => rw [hrs (f1 :: fs) hp] at hf'; cases hf'
+  | .row _, ⟨_, h, _⟩ => simp at h
+  | .inl (.blk _) _ _, ⟨_, h, _⟩ => simp at h
+  | .sub (.blk _) _ _, ⟨_, h, _⟩ => simp at h
 
 section rules
 

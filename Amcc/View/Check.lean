@@ -87,8 +87,10 @@ def namesOkB : Bool :=
   ks.all (fun k => ((V.ix k).on ++ (V.ix k).rn).all (fun f => !V.inlNames.contains f && !V.subNames.contains f)) &&
   V.rootInls.all (fun a => !V.rootVals.contains a.1) &&
   V.rootVals.all (fun g => !V.rootSubs.contains [g]) &&
+  V.rootSubs.all (fun p => (V.rootSubVals p).all (fun g => !V.rootSubs.contains (p ++ [g]))) &&
   ts.all (fun t => (V.inls t).all (fun a => !(V.rowVals t).contains a.1)) &&
   ts.all (fun t => (V.rowVals t).all (fun g => !(V.subs t).contains [g])) &&
+  ts.all (fun t => (V.subs t).all (fun p => (V.subVals t p).all (fun g => !(V.subs t).contains (p ++ [g])))) &&
   ks.all (fun k => ts.all (fun t => !(V.ix k).on.contains (Tpool.freeF (V.pool t)))) &&
   ks.all (fun k => ts.all (fun t => !(V.ix k).rn.contains (Tpool.freeF (V.pool t)))) &&
   ts.all (fun t => !V.inlNames.contains (Tpool.freeF (V.pool t)) && !V.subNames.contains (Tpool.freeF (V.pool t))) &&
@@ -114,11 +116,11 @@ def namesOkB : Bool :=
 theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
   unfold namesOkB at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hord, hspR⟩, hspT⟩, hpD⟩, h1⟩, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩,
-    h6r⟩, h6rs⟩, h6⟩, h6s⟩, h7⟩, h7r⟩, h7i⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩, hstr⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hord, hspR⟩, hspT⟩, hpD⟩, h1⟩, h1w⟩, h1o⟩, h2⟩, h3⟩, h4⟩, h5⟩,
+    h6r⟩, h6rs⟩, h6rss⟩, h6⟩, h6s⟩, h6ss⟩, h7⟩, h7r⟩, h7i⟩, h8⟩, h9⟩, h10⟩, h11⟩, hdist⟩, h12⟩, h13⟩, hstr⟩ := h
   simp only [List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.or_eq_true,
     beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
-    decide_eq_true_eq, List.mem_append] at hord hspT hpD h1 h1w h1o h2 h3 h4 h5 h6r h6rs h6 h6s
+    decide_eq_true_eq, List.mem_append] at hord hspT hpD h1 h1w h1o h2 h3 h4 h5 h6r h6rs h6rss h6 h6s h6ss
   simp only [List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, Bool.or_eq_true,
     beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not,
     bne_iff_ne, ne_eq] at h7 h7r h7i h8 h9 h10 h11 hdist h12 h13 hstr
@@ -147,8 +149,10 @@ theorem namesOk_of (h : V.namesOkB = true) : V.NamesOk := by
       subI := fun k f hf => (h5 k f hf).2
       inlVRoot := fun g hg n hn => h6r (g, n) hn hg
       subVRoot := fun g hg => h6rs g hg
+      subVRootSub := fun p hp g hg => h6rss p hp g hg
       inlVRow := fun t g hg n hn => h6 t (g, n) hn hg
       subVRow := fun t g hg => h6s t g hg
+      subVRowSub := fun t p hp g hg => h6ss t p hp g hg
       free := fun k t => h7 k t
       freeR := fun k t => h7r k t
       freeInl := fun t => (h7i t).1
