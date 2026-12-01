@@ -16,7 +16,7 @@ In the Lean package graph, `vlang` (`~/stream-engine/vlang`) depends on `Amcc`, 
 2. **Thin standalone `VLang` wrapper (kept under `contrib/vlang/` in `~/amcc`, never editing `~/stream-engine`)**:
    - `contrib/vlang/VLang/AmccStore.lean` — wraps `Amcc.View.GStore` into `VLang.Store`, `VLang.Compile.Iface`, generic `liftExt`, `compile_correct_c17`, `compile_correct_c17_normPrint`, and start-state corollary `compile_correct_c17_normPrint_start`.
    - `contrib/vlang/VLang/AmccStoreClient.lean` — end-to-end VLang client (`reserve_append_index`, `release_and_delete_seg`) on `committer.ssim`, compiled via `VLang.Compile.compile_correct` + `liftExt` and transferred to ISO C17 via `printed_c_refines_callAt` + `FastCheck`.
-   - `contrib/vlang/VLang/ExchangeStoreClient.lean` — end-to-end VLang clients on `exchange.ssim`: `order_lifecycle` (row-owned pool `Partition.order`, row-owned `Ohash` `Book.ind_order`, row-owned `Llist` `Level.zd_order`) and from-start `partition_new` (`partition_new_c17_start`, zero memory hypotheses) through to ISO C17.
+   - `contrib/vlang/VLang/ExchangeStoreClient.lean` — end-to-end VLang clients on `exchange.ssim`: `order_lifecycle` (row-owned pool `Partition.order`, row-owned `Thash` `Book.ind_order`, row-owned `Llist` `Level.zd_order`) and from-start `partition_new` (`partition_new_c17_start`, zero memory hypotheses) through to ISO C17.
 
 ## 2. State, coupling, and Option A (allocator state)
 
@@ -210,7 +210,7 @@ Under `V.Abs m db` (`AbsF.empty` ensures `¬ V.Owner db k o → db.ix k o = []`,
 - **Program extension (`Amcc.Logic.ProgExt`)**: every `callAt` theorem in `GStore` (`op_shim_callAt`) is stated over any `q` with `ExtOf (storeProg V cfg) q` via `callAt_extOf` and `extOf_trans`; the `VLang` wrapper provides `Iface.liftExt` for linking compiled VLang/app code.
 - **End-to-end VLang clients**:
   - `contrib/vlang/VLang/AmccStoreClient.lean` (`reserve_append_index`, `release_and_delete_seg`) on `committer.ssim` using generated `CommitterStore` (`p_Seg`, `a_Seg_hdr`, `i_Replica_tr_seg`), deleting the fresh `Seg` row via `poolDelete p_Seg` on `aryReserveMaybe` refusal and exercising `aryRelease a_Seg_hdr` + `poolDelete p_Seg`, compiled via `VLang.Compile.compile_correct` + `Iface.liftExt` and transferred to ISO C17 via `compile_correct_c17_normPrint`.
-  - `contrib/vlang/VLang/ExchangeStoreClient.lean` (`order_lifecycle`) on `exchange.ssim` using generated `ExchangeStore`, allocating and deleting an `Order` in the row-owned pool `Partition.order` (`p_Order`), setting `Order.id`, and inserting/removing in `Book.ind_order` (`Ohash`) and `Level.zd_order` (`Llist`), compiled and transferred to ISO C17 via `compile_correct_c17_normPrint`.
+  - `contrib/vlang/VLang/ExchangeStoreClient.lean` (`order_lifecycle`) on `exchange.ssim` using generated `ExchangeStore`, allocating and deleting an `Order` in the row-owned pool `Partition.order` (`p_Order`), setting `Order.id`, and inserting/removing in `Book.ind_order` (`Thash`) and `Level.zd_order` (`Llist`), compiled and transferred to ISO C17 via `compile_correct_c17_normPrint`.
 
 ## 10. Design for Row-Owned Pools and Embedded/Root-Inline Owners (Gaps 1 & 2, implemented)
 

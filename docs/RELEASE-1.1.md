@@ -1,27 +1,31 @@
 # AMCC 1.1.0 Release Notes
 
-AMCC **1.1.0** (`version = "1.1.0"` in `lakefile.toml`, Lean `v4.26.0`) extends
-AMCC **1.0.0** (`v1.0.0`, `e1950a6`) with full generic-store support for
-row-owned pools, embedded and root-inline owners, non-trapping index
-reservation, string-keyed hashes, kernel-checked store coverage, and
-end-to-end start-state base-case proofs from C17 static zero-initialisation
-through to verified VLang clients.
+## 1. What this release is
 
-**Generated C compatibility with 1.0.0:** AMCC 1.1.0 preserves all v1.0.0 C
-code-generation and performance work unchanged (Stafford Mix13 + byte-swap
-hash, inline capacity guards before `Reserve`, branchless tree lower bound,
-row flag packing and key/link co-location with pinned wire/file/root layouts,
-direct-index pool lookup in `runtime/amcc_alloc.h`, and vendored
-`verified-alloc v0.1.0` at `e7b29d6`). Across all 49 accepted schemas
-(37 in `scripts/ssim/` plus 12 external project schemas), every generated
-`*_gen.c` and `*_gen.h` file is **byte-identical** to `v1.0.0`.
+AMCC **1.1.0** (`version = "1.1.0"` in `lakefile.toml`, Lean `v4.26.0` pinned
+in `lean-toolchain`) is a verified schema-to-C17 data-structure generator
+implementing the core OpenACR `amc` `.ssim` schema model. Given an accepted
+`.ssim` schema, `amcc --ssim` emits C17 headers and sources (`<stem>_gen.h`,
+`<stem>_gen.c`) alongside generated Lean 4 modules: the C-subset AST
+(`<Stem>.lean`), per-function call specifications (`<Stem>Spec*.lean`,
+`<Stem>Specs.lean`), an abstract database view (`<Stem>View.lean`), a
+26-operation generic store bundle with a kernel-checked coverage theorem and
+start-state base-case proofs (`<Stem>Store.lean`), a schema model
+(`<Stem>Model.lean`), and a generator-identity check (`<Stem>Check.lean`).
 
----
+This release builds on **AMCC 1.0.0** (`v1.0.0`, `e1950a6`) and is intended as
+a frozen baseline for downstream verified projects (`multi-asset-exchange`,
+`stream-engine`) to pin without sibling checkouts. Across all 49 accepted
+schemas (37 in `scripts/ssim/` plus 12 external project schemas), every
+generated `*_gen.c` and `*_gen.h` file is **byte-identical** to `v1.0.0`.
 
-## Since 1.0.0
+## 2. Since 1.0.0
+
+Everything below is added on top of `v1.0.0` (`e1950a6`) without altering a
+single byte of generated C:
 
 1. **Row-owned pools (`Tpool`)**:
-   - Pools can now belong to any live owner (`Own.root`, `Own.rows t`,
+   - Pools can belong to any live owner (`Own.root`, `Own.rows t`,
      `Own.inl t a n`, `Own.sub t f fs`, `Own.rootInl a n`, `Own.rootSub f fs`),
      not only the root global `g_<Root>` (e.g. `Partition.order`,
      `Partition.book`, `Partition.level`, etc. in `exchange.ssim`).
@@ -32,30 +36,27 @@ direct-index pool lookup in `runtime/amcc_alloc.h`, and vendored
    - `poolDelete_pre` enforces `ownedPoolsEmptyB` alongside `ownedIxsEmptyB`
      and `ownedTarysUnallocB` so deleting an owning row cannot orphan child
      rows or leak child free-list blocks.
-
 2. **Embedded (`Val` struct) and root-inline (`Inlary`) owners**:
    - `Obj.sub r f fs` and `Own.{rootInl,rootSub,sub}` allow pools, indexes, and
      `Tary` arrays inside embedded `Val` structs and root-level `Inlary` fields
-     with full path-disjointness (`SubClash`, `NotNest`, `SubPref`) and
+     with path-disjointness (`SubClash`, `NotNest`, `SubPref`) and
      zero-initialisation (`ZeroOk.{ozS,pzI,pzS,tzS}`).
-
 3. **Non-trapping index reservation (`ixReserveMaybe`)**:
    - `GOp.ixReserveMaybe k` (`Amcc/View/GStoreRsv.lean`) exposes non-trapping
-     pre-reservation for growing indexes (`Thash`, `ThashNu`, `Ohash`, `Bheap`),
-     tracking backing block identity in `View.State.iblk` and `SlotVal.ix` so
-     clients can handle allocation refusal without trapping and then insert
-     allocator-free (`Amcc/View/NoAF.lean`).
-
+     pre-reservation for growing indexes (`Thash`, `ThashNu`, string-keyed
+     `Thash`, `Ohash`, `Bheap`), tracking backing block identity in
+     `View.State.iblk` and `SlotVal.ix` so clients can handle allocation
+     refusal without trapping and then insert allocator-free
+     (`Amcc/View/NoAF.lean`).
 4. **String-keyed `Thash` in view and generic store**:
    - `Amcc/View/IxStr.lean` lifts both unique and non-unique `Smallstr`
      (`rpascal`) keyed `Thash` indexes (`thashStrV`, `thashStrNuV`) into the
      database view (`VSch.strFlds`, `View.State.sval`, `Slot.sval`) and generic
      store (`IxMeta.thashStr`, `ixProof_thashStr`, `ixProof_thashStrNu`), with
      allocator-free insert lemmas and string-key freshness checks in `fitB`.
-   - `WriteOk` scopes key-field scalar writes to rows actually live in each
-     index's element pool (`b ∈ V.allLive s (V.elem k)`), allowing different
-     pools to reuse common field names such as `id` or `key`.
-
+   - `WriteOk` scopes key-field scalar writes to rows live in each index's
+     element pool (`b ∈ V.allLive s (V.elem k)`), allowing different pools to
+     reuse common field names such as `id` or `key`.
 5. **Kernel-checked store coverage (`store_coverage_complete`)**:
    - Every generated `<Stem>Store.lean` emits `storeDeclaredPools`,
      `storeDeclaredIxs`, `storeDeclaredTarys`, `storeExclusions`, and
@@ -63,7 +64,6 @@ direct-index pool lookup in `runtime/amcc_alloc.h`, and vendored
    - `scripts/store-coverage.sh` (run automatically by `scripts/schema-proofs.sh`)
      cross-checks those lists against the raw `.ssim` schema so no declared
      pool, index, or `Tary` can be silently omitted.
-
 6. **Start-state base-case theorems (`Amcc/View/Start.lean`, `Amcc/Codegen/CStart.lean`)**:
    - **CSubset level (`Amcc/View/Start.lean`)**: defines `startMem?` /
      `startMem` from `initGlobals p`, `startState V al`, decidable O(1)
@@ -83,21 +83,18 @@ direct-index pool lookup in `runtime/amcc_alloc.h`, and vendored
      `compile_correct_c17_normPrint_start` eliminates all five memory
      hypotheses (`hA`, `hht`, `hmr`, `hmt`, `has`) and `htyargs` from
      `compile_correct_c17_normPrint`.
-
 7. **End-to-end VLang client proof files (`contrib/vlang/VLang/`)**:
    - `contrib/vlang/VLang/AmccStoreClient.lean` (`committer.ssim`): verifies
      `reserve_append_index` and `release_and_delete_seg` through to ISO C17
      (including `aryReserveMaybe`, `aryRelease`, and `poolDelete`).
    - `contrib/vlang/VLang/ExchangeStoreClient.lean` (`exchange.ssim`): verifies
-     `order_lifecycle` (row-owned pool `Partition.order`, row-owned `Ohash`
+     `order_lifecycle` (row-owned pool `Partition.order`, row-owned `Thash`
      `Book.ind_order`, row-owned `Llist` `Level.zd_order`) and the from-start
      client `partition_new` (`partition_new_c17_start`,
      `partition_new_c17_start_granted`), executing from `cStartMem` with zero
      memory hypotheses.
 
----
-
-## Porting from 1.0.0
+## 3. Porting from 1.0.0
 
 Projects that only consume the generated C (`*_gen.h`, `*_gen.c`) or
 per-operation `CSubset` specs (`<Stem>Specs.lean`) require **no changes**.
@@ -105,7 +102,7 @@ Projects whose Lean proofs cite `Amcc.View` or `Amcc.View.GStore` directly
 need the mechanical updates below to account for owner-indexed pools and the
 new `View.State` / `Slot` fields.
 
-### 1. Database state (`View.State`) and pool membership
+### 3.1 Database state (`View.State`) and pool membership
 
 | Symbol | 1.0.0 form | 1.1.0 form |
 | --- | --- | --- |
@@ -116,7 +113,7 @@ new `View.State` / `Slot` fields.
 | `VSch.AbsF` | `AbsF m s (F : Fin V.np → List Nat)` with `pool : ∀ t, …`, `freeN : ∀ t, …` | `AbsF m s (F : Fin V.np → Obj → List Nat)` with `pool : ∀ t o, V.OwnerK s (V.poolOwn t) o → …`, `pempty`, `freeN : ∀ t o, …`, `sbytes`, `sval`, `iblk`; `clear`/`live`/`ready` use `V.allLive s` |
 | `VSch.ZeroOk.root` | field `root : ∀ t, (V.pool t).glob = some V.g` | field `poolGlob : ∀ t, (V.pool t).glob = if V.poolOwn t = .root then some V.g else none`; helper theorem `ZeroOk.root (hZ : V.ZeroOk) {t} (hr : V.poolOwn t = .root) : (V.pool t).glob = some V.g` |
 
-### 2. Pool state transitions, frame rules, and view-level call rules
+### 3.2 Pool state transitions, frame rules, and view-level call rules
 
 | Symbol | 1.0.0 form | 1.1.0 form |
 | --- | --- | --- |
@@ -131,7 +128,7 @@ new `View.State` / `Slot` fields.
 | `Laws.pool_delete_callAt` / `pool_delete_indexed_callAt` | `hb : b ∈ s.live t`, `(hown0)` | general `pool_deleteAt_callAt`; root `pool_delete_callAt` / `pool_delete_indexed_callAt` use `hb : b ∈ s.live t (.glob V.g)`, add `(hownP0)`, and add trailing `(hroot : V.poolOwn t = .root := by rfl)` |
 | `ExactAlloc.pool_{allocMaybe_*,delete*,reserve}_exact` | implicit root owner (`s.free t`, `s.live t`, `V.alloc s t b`, `V.dealloc s t b`) | parameterized by `{po : Obj} (hpo : V.OwnerK s (V.poolOwn t) po)` with `s.free t po`, `s.live t po`, `V.allocAt s t po b`, `V.deallocAt s t po b`; `pool_delete*_exact` also takes `(hownP0)` |
 
-### 3. Field writes, cross-references, and `Typed` / `RowPtrField`
+### 3.3 Field writes, cross-references, and `Typed` / `RowPtrField`
 
 | Symbol | 1.0.0 form | 1.1.0 form |
 | --- | --- | --- |
@@ -142,7 +139,7 @@ new `View.State` / `Slot` fields.
 | `Typed.setVal_row_abs` | `hA hT (hb : b ∈ s.live t) hv` | `(hord : V.PoolOrd) hA hT (hb : b ∈ V.allLive s t) hv` |
 | `Typed.row_{u8,u32,u64,bool}`, `Typed.setVal_row`, `Typed.setVal_inl` | `b ∈ s.live t` | `b ∈ V.allLive s t` |
 
-### 4. Generic store (`Amcc.View.GStore` and `Footprint`)
+### 3.4 Generic store (`Amcc.View.GStore` and `Footprint`)
 
 | Symbol | 1.0.0 form | 1.1.0 form |
 | --- | --- | --- |
@@ -154,76 +151,318 @@ new `View.State` / `Slot` fields.
 | `poolDelete_pre` | checks live membership, `notInAnyIxB`, `ownedIxsEmptyB`, `ownedTarysUnallocB` | also checks `isOwnerB V db (V.poolOwn t) po` and `ownedPoolsEmptyB V db t b` (trivially `true` when no pool is row-owned) |
 | `DbInv` constructors / preservation | `dbInv_alloc_{head,fresh}`, `dbInv_dealloc`, `aryEmpty_{alloc,dealloc}` | `dbInv_allocAt_{head,fresh}`, `dbInv_deallocAt`, `aryEmpty_{allocAt,deallocAt}` |
 
-### 5. What stayed unchanged
+### 3.5 What stayed unchanged
 
 - **Generated C (`*_gen.h`, `*_gen.c`)**: byte-identical to `v1.0.0` for every accepted schema.
 - **Root-pool generic-store shims and signatures**: when `V.poolOwn t = .root`, `ownArgTys .root = []`, so:
-  - `GOp.poolAllocMaybe t`, `GOp.poolDelete t`, and `GOp.poolReserve t` have the exact same VLang argument lists and return types (`[] → some (.h t)`, `[.h t] → none`, `[.int] → some .int`);
+  - `GOp.poolAllocMaybe t`, `GOp.poolDelete t`, and `GOp.poolReserve t` keep the exact same VLang argument lists and return types (`[] → some (.h t)`, `[.h t] → none`, `[.int] → some .int`);
   - generated C shim names (`gs_<Pool>_AllocMaybe`, `gs_<Pool>_Delete`, `gs_<Pool>_Reserve`) and C parameter lists (`(_inst)`, `(_inst, row)`, `(_inst, n)`) are unchanged;
   - existing VLang client programs over root pools need no source edits (only proof updates where postconditions reference `db.live t (.glob view.g)` and unpack `oa = .root` from `Store.law`, as seen in `contrib/vlang/VLang/AmccStoreClient.lean`).
 - **Root-pool view abbreviations**: `V.alloc`, `V.dealloc`, `pool_allocMaybe_{head,empty,}_callAt`, `pool_alloc_callAt`, `pool_delete_callAt`, and `pool_delete_indexed_callAt` remain available for root pools, with `V.allLive s t` definitionally equal to `s.live t (.glob V.g)` and `hroot : V.poolOwn t = .root := by rfl` inferred automatically on `Laws.lean` `callAt` helpers.
 
----
+## 4. What is proved
 
-## What is proved
+Every theorem cited below is checked by the Lean 4 kernel with only the three
+standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 
-Every theorem below is machine-checked by the Lean 4 kernel (`v4.26.0`) using
-only the three standard axioms (`propext`, `Classical.choice`, `Quot.sound`) —
-no `sorry`, `admit`, custom `axiom`, `native_decide`, or `unsafe`.
-
-| Layer | Scope | Key theorems |
+| Guarantee | Theorem / generated theorem name | Where it lives |
 | --- | --- | --- |
-| Leaf allocator contract | Vendored `verified-alloc v0.1.0` (`e7b29d6`) instantiating `Stmt.alloc` | `Valloc.Contract` (`Amcc/Alloc.lean`), verified by `scripts/check-vendored.sh` |
-| Per-operation CSubset call specs | All core reftypes (`Tpool`, `Llist`, `Rbtree`/`Atree`, `Thash`/`Ohash` scalar & `Smallstr`, `Bheap`, `Tary`, `Inlary`, `Smallstr`, `Ptrary`, `Upptr`, `Count`, `XrefMaybe`/`Unxref`) + extensions (`Lru`, `Winmm`, `Wheel`, `Rangemap`, `Ufind`, Kafka/ssim codecs) | `Amcc/Gen/*Proof.lean`, instantiated per schema in `<Stem>Specs.lean`, catalogued by `Manifest.manifest_complete` & `Manifest.manifest_specs_exist` |
-| Database view & frame laws | Abstract database `View.State`, `V.Abs`, cross-references, `Typed`, `RowPtrField`, exact allocator state | `Amcc/View/{Abs,Alloc,Delete,Field,Op,Ary,Ix,IxStr,NoAF,ExactAlloc,Laws}.lean`, instantiated in `<Stem>View.lean` |
-| 26-operation generic store & coverage | Unified `GOp` / `GState` / `GAbs` / `SameOutside` / `op_shim_callAt` / `c17Ok_storeProg` + coverage check | `Amcc/View/{Footprint,GStoreBase,GStoreAry,GStoreIx,GStoreRsv,GStore}.lean`, instantiated in `<Stem>Store.lean` with `store_coverage_complete` |
-| **Start-state base case (CSubset & generated)** | Zero-initialised globals (`initGlobals p`), empty heap (`hp = []`, `next = 0`, `ah = []`) represent `V.empty V.rootFieldZero`; `WfState V` inhabited by the real start state with empty pools/indexes/arrays | `Amcc/View/Start.lean`: `initGlobals_of_wf`, `gAbs_startMem`, `gAbs_startMem_ext`, `wfStartState`, `startState_empty`; emitted in every `<Stem>Store.lean`: `view_startOk`, `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart`, `storeStart_gAbs`, `storeStart_empty` |
-| **Start-state base case (ISO C17)** | Parsed `CSem.CProgram` static zero-initialisation (C17 6.7.9p10) refines CSubset `startMem` and discharges `MemRep`, `MemTyped`, `AllSizesOk`, and `HostTyped` at `startHeapTypes := fun _ => none` | `Amcc/Codegen/CStart.lean`: `cStartMem_of_resolveC`, `cStartMem_of_resolveC_noRo`, `cStartMem_of_resolveC_zeroRo`, `cStartMem_of_printed`, `cStartMem_of_printed_normPrint`, `transfer_callAt_from_start` |
-| ISO C17 refinement & print/parse readback | Universal `C17Ok` safety, printed C17 header/source parse-back (`PrintableOkFast` / `normPrint`), and `CCallFun` refinement | `Amcc/Codegen/{CCompileProof,PrintParseProof,FastCheck}.lean`, `Amcc/Gen/C17Safety.lean`, instantiated in `<Stem>C17.lean` |
-| **VLang compilation & from-start transfer** | Verified compilation of VLang clients against `storeProg` through to printed ISO C17, including execution directly from `cStartMem` with zero memory hypotheses | `contrib/vlang/VLang/AmccStore.lean`: `compile_correct_c17`, `compile_correct_c17_normPrint`, `compile_correct_c17_normPrint_start`; `contrib/vlang/VLang/AmccStoreClient.lean` (`committer.ssim`); `contrib/vlang/VLang/ExchangeStoreClient.lean` (`exchange.ssim`: `order_lifecycle_c17`, `partition_new_c17_start`, `partition_new_c17_start_granted`) |
+| Per-function call specifications for `Tpool`, `Llist`, `Rbtree` (`Atree`), `Thash` (unique/non-unique, scalar/string key), `Ohash`, `Bheap`, `Tary` (incl. `AbsReserveMaybe`, `Release`), `Lary`, `Inlary`, `Ptrary`, `Smallstr`, `Varlen`, `Fbuf`, `Bitfld`, `Bitset`, `Pmask`, `Charset`, `Fconst`, `Ccmp`, `CcmpS`, `Fcmp`, `Sort`, `Alias`, `Delptr`, `Init`, `Bitcurs`, `Msgs`, `Kafka`, `SsimLoad`, `Xref`, `Delete`, `Cascdel`, `BitLib`, `Lru`, `Winmm`, `Wheel`, `Rangemap`, `Ufind`, and `T5b` (`fdec`, `substr`, `numstr` reads) | `Amcc.Gen.*.*_spec`; universal `Amcc.Gen.SsimGuarantee.ssim_*_guarantee`; generated `Generated.<stem>.<Owner>_<field>_<Op>` | `Amcc/Gen/*Proof.lean`, `Amcc/Gen/SsimGuarantee.lean`, generated `<Stem>Spec*.lean` / `<Stem>Specs.lean` |
+| Capability manifest completeness and theorem existence | `Amcc.Gen.Manifest.manifest_unique`, `manifest_complete`, `manifest_specs_exist` | `Amcc/Gen/Manifest.lean`, `docs/CAPABILITIES.tsv` (checked by `./scripts/statements.sh`) |
+| Whole-database abstract view (`VSch`, per-owner `live`/`free`, row/root/inline/embedded-struct owners, `Tary` arrays, scalar/upptr and `Smallstr` fields) | `Amcc.View.VSch.Abs`, `NamesOk`, `ZeroOk`; generated `Generated.<stem>.view`, `view_names`, `view_zero` | `Amcc/View/Abs.lean`, `Amcc/View/Ix.lean`, `Amcc/View/IxStr.lean`, `Amcc/View/NoAF.lean`, generated `<Stem>View.lean` |
+| 26-operation generic store contract: well-formedness preservation, allocator-free relational specs, slot footprint framing, and trap-free C-subset shim refinement over any `ExtOf` program extension | `Amcc.View.GStore.runRaw_gWf`, `GStore.law`, `GStore.frame`, `GStore.op_shim_callAt`, `GStore.allShims_c17Ok`, `GStore.c17Ok_storeProg`, `GStore.sameOutside_empty`; generated `Generated.<stem>.storeCfg`, `storeProofs`, `storeProg_wf`, `storeProg_c17Ok` | `Amcc/View/ExactAlloc.lean`, `Footprint.lean`, `GStoreBase.lean`, `GStoreAry.lean`, `GStoreIx.lean`, `GStoreRsv.lean`, `GStore.lean`, generated `<Stem>Store.lean` |
+| Store coverage completeness (every declared `Tpool`, index, and `Tary` is either exposed in `storeCfg` or listed in `storeExclusions` with a non-empty reason) | `Amcc.View.GStore.storeCoverageOk`; generated `Generated.<stem>.store_coverage_complete` (`by decide`) | `Amcc/View/GStore.lean`, generated `<Stem>Store.lean`, cross-checked against `.ssim` by `scripts/store-coverage.sh` |
+| Start-state base case (CSubset & per-schema generated): zero-initialised globals (`initGlobals p`), empty heap (`hp = []`, `next = 0`, `ah = []`) represent `V.empty V.rootFieldZero`; `WfState V` inhabited by the real start state with empty pools, indexes, and arrays | `Amcc.View.initGlobals_of_wf`, `Amcc.View.GStore.{gAbs_startMem, gAbs_startMem_ext, wfStartState, startState_empty}`; generated `Generated.<stem>.{view_startOk, store_start_gAbs, storeProg_start_gAbs, storeStart, storeStart_gAbs, storeStart_empty}` | `Amcc/View/Start.lean`, `Amcc/Gen/Statements.lean`, generated `<Stem>Store.lean` |
+| Start-state base case (ISO C17): parsed `CSem.CProgram` static zero-initialisation (C17 6.7.9p10) refines `startMem` and discharges `MemRep`, `MemTyped`, `AllSizesOk`, and `HostTyped` at `startHeapTypes := fun _ => none` | `Codegen.CStart.{cStartMem_of_resolveC, cStartMem_of_resolveC_noRo, cStartMem_of_resolveC_zeroRo, cStartMem_of_printed, cStartMem_of_printed_normPrint, transfer_callAt_from_start}` | `Amcc/Codegen/CStart.lean` |
+| ISO C17 safety (`C17Ok`), CSubset-to-C17 compilation refinement, and header/impl print/parse round-trip | `Amcc.Gen.C17Safety.genSchema_c17Ok`, `Codegen.CCompileProof.printed_c_refines_callAt`, `printed_c_refines_callFun`, `Codegen.FastCheck.wf_of_wfFast`, `c17Ok_of_wf_and_extra`, `program2_print_roundtrip_any_direct`, `program2_print_roundtrip_any_norm`, `SsimGuarantee.ssim_printed_c_callAt`; generated `c17_wf_ok`, `c17_safety_ok`, `c17_readback_ok` | `Amcc/Gen/C17Safety.lean`, `Amcc/Codegen/CCompileProof.lean`, `Amcc/Codegen/FastCheck.lean`, `scripts/schema-proofs.sh` |
+| End-to-end VLang clients over the generic store transferred to printed ISO C17 (`CSem.CCallFun`), including execution directly from `cStartMem` with zero memory hypotheses | `VLang.AmccStore.{compile_correct_c17, compile_correct_c17_normPrint, compile_correct_c17_normPrint_start}`; `VLang.AmccStoreClient.{reserve_append_index_spec, release_and_delete_seg_spec, reserve_append_index_c17, release_and_delete_seg_c17}` (`committer.ssim`); `VLang.ExchangeStoreClient.{order_lifecycle_spec, order_lifecycle_c17, partition_new_spec, partition_new_c17_start, partition_new_c17_start_granted}` (`exchange.ssim`) | `contrib/vlang/VLang/AmccStore.lean`, `AmccStoreClient.lean`, `ExchangeStoreClient.lean` |
 
----
+The 26 operations of `Amcc.View.GStore.GOp` are:
 
-## What is trusted / assumed
+- **Pools (`Tpool`, root-owned or row/inline/embedded-owned, 3 ops)**: `poolAllocMaybe`, `poolDelete`, `poolReserve`.
+- **Scalar and up-pointer fields (2 ops)**: `fieldGet`, `fieldSet`.
+- **Dynamic arrays (`Tary`, 8 ops)**: `aryReserveMaybe`, `aryAllocRoom`, `aryN`, `aryGetField`, `arySetField`, `aryRemoveLast`, `aryRemoveAll`, `aryRelease`.
+- **Generic `VIx` indexes (`Llist`, `Rbtree`/`Atree`, `Ohash`, unique/non-unique scalar and string-keyed `Thash`, `Bheap`, 6 ops)**: `ixInsert`, `ixRemove`, `ixN`, `ixCap`, `ixFirst`, `ixNext`.
+- **`Rbtree` ordered reads (5 ops)**: `rbLast`, `rbPrev`, `rbFind`, `rbFirstGe`, `rbLastLt`.
+- **Hash key lookup (1 op)**: `hashFind` (`Ohash` and unique scalar `Thash`).
+- **Non-trapping index capacity growth (1 op)**: `ixReserveMaybe` (`Thash`, `ThashNu`, string-keyed `Thash`, `Ohash`, `Bheap`).
 
-### Trusted computing base (outside Lean proofs)
+Across the 13 downstream project schemas (`multi-asset-exchange/schema/*.ssim`,
+`stream-engine/schema/*.ssim`), 12 are accepted by `Dmmeta.check` (5,628
+generated theorems including start-state lemmas, 2,111 functions covered, 0
+functions listed as not covered) and all 12 achieve 100% generic-store coverage
+with 0 exclusions (`exchange` 10/24/2, `book` 2/4/0, `refdata` 3/4/0, `stream`
+9/25/0, `store` 4/9/1, `committer` 6/6/2, `cmdst` 4/4/0, `appender` 3/4/0,
+`msgstore` 2/2/0, `repair` 2/2/0, `client` 1/0/0, `cursor` 1/0/0). Across the
+39 repository schemas in `scripts/ssim/`, 37 are accepted.
 
-- **Lean 4 kernel** (`v4.26.0`) and `lake` build toolchain.
-- **C17 compiler, linker, CPU, and OS loader**: proofs target `CSem` (AMCC's formal ISO C17 operational semantics on the parsed AST of the printed `*_gen.h` and `*_gen.c`), not machine code. Covered experimentally by `gcc`/`clang -Wall -Wextra -Werror`, ASan/UBSan, and differential fuzzing (`scripts/smoke.sh`, `scripts/fuzz.sh`).
-- **Leaf C runtime (`runtime/valloc.h`, `runtime/amcc_alloc.h`, `runtime/amcc_region.c`)**: `runtime/valloc.h` is bit-identical to the verified-alloc export checked by `scripts/check-vendored.sh`; the thin C glue in `runtime/amcc_alloc.h` and the OS region provider (`mmap`/`malloc`) are assumed to satisfy `Valloc.Contract` / `CSubset.Alloc`.
+## 5. What is trusted / assumed
+
+The trusted computing base for executing AMCC-generated C consists of:
+
+1. **Lean 4 kernel and standard axioms.** Lean `v4.26.0` plus `propext`,
+   `Classical.choice`, and `Quot.sound` (verified across the entire library by
+   `./scripts/statements.sh`, across `Amcc.View.Start` / `Codegen.CStart`, and
+   across every schema built by `./scripts/schema-proofs.sh`).
+2. **C compiler, linker, and libc.** The compiler (`gcc` / `clang`) and C
+   library used to compile `<stem>_gen.c`, `runtime/amcc_region.c`, and any
+   linked application code.
+3. **Runtime C files under `runtime/`.**
+   - `runtime/amcc_alloc.h` (hand-written C): implements `amcc_alloc`,
+     `amcc_free`, `amcc_alloc_n`, `amcc_free_n`, and `amcc_zero_row`. Routes
+     fixed-size rows (`< 4096` B, 8-byte aligned, up to `AMCC_MAX_POOLS = 32`
+     distinct sizes) through a direct-indexed `fast[size >> 3]` table to
+     per-size `valloc` pools, routes dynamic arrays to the `valloc` TLSF heap
+     (`AMCC_ALIGN = 8`), and zeroes allocated rows and arrays. Must match
+     `Amcc.Alloc.routeBySize` and return zeroed, non-overlapping 8-byte-aligned
+     memory or `NULL`.
+   - `runtime/amcc_region.c` (hand-written C): default
+     `amcc_region(ctx, bytes)` calling `malloc(bytes)` (the only `malloc` call
+     in the runtime). Must return a fresh region of at least `bytes` bytes or
+     `NULL`.
+   - `runtime/valloc.h` (22,591 bytes): vendored copy of
+     `deps/verified-alloc/alloc.h` (`verified-alloc` tag `v0.1.0`, commit
+     `e7b29d6`), checked byte-identical by `./scripts/check-vendored.sh`.
+4. **Vendored allocator (`deps/verified-alloc`) — proved vs assumed.**
+   - *Proved in `deps/verified-alloc`*: `Valloc.Instances` proves the Lean
+     TLSF/pool models satisfy `Valloc.Contract`, and `Valloc/Refine/*` proves
+     refinement to `Valloc`'s C printer that emitted `alloc.h`.
+   - *Proved in AMCC (`Amcc/Alloc.lean`)*: `Amcc.Alloc.ofValloc` instantiates
+     `CSubset.Alloc` from `Valloc.Contract`; `refuse_pool` and `refuse_heap`
+     prove that refusal happens only when no spare block fits and the region
+     source cannot supply a chunk.
+   - *Assumed / not formally linked*: `refuse_pool` assumes the replayed heap is
+     well-formed and pools are linked to it (the induction over arbitrary
+     allocation histories is not proved in `Amcc/Alloc.lean`), and AMCC does not
+     formally link `runtime/valloc.h`'s byte-level C execution into
+     `Amcc.Codegen.CSem`.
+5. **Formal semantics definitions.** `Amcc/CSubset/Eval.lean` and
+   `Amcc/Codegen/CSem.lean` are trusted as faithful models of ISO C17
+   execution. `bash scripts/smoke.sh` provides an empirical differential check
+   comparing compiled C binaries against the Lean semantics on representative
+   drivers.
+6. **`.ssim` front end and CLI I/O.** `Amcc/Dmmeta/Ssim.lean` and `Main.lean`
+   read `.ssim` text from disk and write `.h`/`.c`/`.lean` files. Generated
+   proofs are stated against the parsed `Dmmeta.Db` term in `<Stem>.lean`, and
+   `amcc --parse-back` / `c17_readback_ok` check that the printed C parses back
+   to the proved AST (`Amcc/Generated/<Mod>Check.lean` checks that `program`
+   equals `genSchema` on the checked-in schemas).
 
 ### Remaining hypotheses in start-state and from-start client theorems
 
-The start-state theorems discharge all five memory hypotheses of the C17 transfer theorem (`GAbs`, `MemRep`, `MemTyped`, `AllSizesOk`, `HostTyped`) plus argument typing (`htyargs`) for standard generated schemas (`p.ro = []`, `p.hosts = []`). The hypotheses that remain cannot be discharged statically inside AMCC:
+The start-state theorems discharge all five memory hypotheses of the C17
+transfer theorem (`GAbs`, `MemRep`, `MemTyped`, `AllSizesOk`, `HostTyped`) plus
+`htyargs` for standard generated schemas (`p.ro = []`, `p.hosts = []`). What
+remains cannot be discharged statically inside AMCC:
 
-1. **Clean static start before the first verified call (C17 6.7.9p10)**: `cStartMem` models the state after C static storage zero-initialisation of `g_<Root>` with an empty heap (`hp = []`, `next = 0`). The enclosing C program's `main` must not mutate `g_<Root>` or run unverified constructors/code that violate this start state before invoking the first verified entry point.
-2. **Read-only globals (`p.ro ≠ []`, `EnvRep cro ro`, `EnvTyped p startHeapTypes ro …`)**: every schema emitted by `genSchema` has `p.ro = []`, so `cStartMem_of_printed` / `cStartMem_of_printed_normPrint` discharge `ro = []` with no hypothesis. When an extended program declares `p.ro ≠ []` and the kernel populates `ro` before the first call, the caller must supply `EnvRep` and `EnvTyped` for those runtime values (if left zero-initialised, `cStartMem_of_resolveC_zeroRo` discharges both automatically).
-3. **External host oracle (`p.hosts ≠ []`, `HostRep chost host`, `HostTyped p host`)**: every `genSchema` schema has `p.hosts = []`, so `Host.none`/`CHost.none` discharge both automatically. Programs linking external host calls must supply `HostRep`/`HostTyped` for the host implementation.
-4. **Caller entry-point arguments (`hinst`, `hnoH`, `hrargs`)**:
-   - `hinst : CRep.ValHasTy q startHeapTypes instV (.ptr cfg.instTy)` identifies the instance pointer passed as `_inst` (discharged by `rootPtr_valHasTy_start` for `&g_<Root>`).
-   - `hnoH : ∀ v ∈ args, ∀ t b, v ≠ .h t (some b)` excludes passing a non-null row handle before any heap block has been allocated (vacuous when `args = []` or only scalars/`NULL` are passed).
-   - `hrargs : Forall₂ ValRep cargs …` states that the C caller's `CSem.Val` arguments represent `&g_<Root>` and the abstract VLang arguments at the C FFI boundary.
-5. **Allocator policy (`al : CSubset.Alloc`, `al.grant …`)**: all start-state theorems hold universally for every allocator `al` (covering both grant and clean refusal). Proving that an allocation succeeds rather than cleanly refusing (as in `partition_new_c17_start_granted`) requires a hypothesis on `al.grant` matching the linked runtime allocator.
+- **Clean static start before the first verified call (C17 6.7.9p10)**:
+  `cStartMem` models C static storage zero-initialisation of `g_<Root>` with an
+  empty heap (`hp = []`, `next = 0`). The enclosing program's `main` must not
+  mutate `g_<Root>` or run unverified code/constructors that violate this state
+  before invoking the first verified entry point.
+- **Read-only globals (`p.ro ≠ []`, `EnvRep cro ro`, `EnvTyped p startHeapTypes ro …`)**:
+  every `genSchema` schema has `p.ro = []`, so `cStartMem_of_printed` /
+  `cStartMem_of_printed_normPrint` discharge `ro = []` with no hypothesis. When
+  an extended program declares `p.ro ≠ []` and the kernel writes runtime
+  configuration into `ro` before the first call, the caller must supply `EnvRep`
+  and `EnvTyped` for those runtime values (if left zero-initialised,
+  `cStartMem_of_resolveC_zeroRo` discharges both automatically).
+- **External host oracle (`p.hosts ≠ []`, `HostRep chost host`, `HostTyped p host`)**:
+  every `genSchema` schema has `p.hosts = []`, so `Host.none` / `CHost.none`
+  discharge both automatically. Programs linking external host calls must
+  supply `HostRep` / `HostTyped` for the host implementation.
+- **Caller entry-point arguments (`hinst`, `hnoH`, `hrargs`)**:
+  `hinst` identifies the `_inst` pointer (discharged for `&g_<Root>` by
+  `rootPtr_valHasTy_start`); `hnoH` excludes passing a non-null row handle
+  before any heap block exists (vacuous when `args = []` or only scalars/`NULL`
+  are passed); `hrargs` states that the C caller's `CSem.Val` arguments
+  represent `&g_<Root>` and the abstract VLang arguments at the C FFI boundary.
+- **Allocator policy (`al : CSubset.Alloc`, `al.grant …`)**: all start-state
+  theorems quantify universally over any allocator `al` (covering both grant
+  and clean refusal). Proving that an allocation succeeds rather than cleanly
+  refusing (as in `partition_new_c17_start_granted`) requires a hypothesis on
+  `al.grant` matching the linked runtime allocator.
 
----
+## 6. Known limits
 
-## Known limits
+- **Uncovered generated functions (`Numstr.SetnumMaybe`, `Atree`).**
+  `Numstr.SetnumMaybe` is emitted without a call specification (the only 3
+  functions listed as `not covered` across all 49 accepted schemas, in
+  `scripts/ssim/t5b.ssim`: `Row_num_SetnumMaybe`, `Row_small_SetnumMaybe`,
+  `Row_sn_SetnumMaybe`); clients cannot cite a proved spec for it. `Atree`
+  fields are lowered to `Rbtree` (`Gen.atreeAsRbtree`), so callers receive
+  red-black tree code and `Rbtree` proofs rather than AVL tree balancing.
+- **Client C17 theorem shape (`ok ∨ soft trap`).** `compile_correct_c17`,
+  `compile_correct_c17_normPrint`, and `compile_correct_c17_normPrint_start`
+  prove that a compiled VLang function has zero ISO C17 undefined behavior and
+  either returns the proved abstract result/state or takes a VLang soft trap;
+  ruling out soft traps is proved separately at the VLang level (as done in
+  `AmccStoreClient` and `ExchangeStoreClient` under their preconditions).
+- **No pool-release operation (`ownedPoolsEmptyB`).** A row-owned `Tpool` has
+  `Alloc`, `AllocMaybe`, `Reserve`, and `Delete` and nothing that hands its
+  free-list blocks back to the allocator (same as `amc`'s `Tpool`).
+  Consequence: `poolDelete_pre` requires `ownedPoolsEmptyB db t b = true`
+  (`live = [] ∧ free = []` for every owned pool), so a row whose owned `Tpool`s
+  have ever had a row allocated or reserved cannot be deleted through the store
+  contract. Neither downstream project deletes such a row (only `Partition`
+  owns pools, and partitions live for the whole run). Adding support later
+  requires emitting a `Tpool` `Release` function that walks and frees free-list
+  blocks, proving its spec, and adding a `GOp` and shim.
+- **Row-owned `Tary` deletion.** Unlike `amc`'s `Uninit` destructor, AMCC's
+  `Tpool.Delete` does not free backing blocks of `Tary` fields owned by the
+  deleted row. Consequence: callers must call `Tary.Release` (`aryRelease`)
+  before `poolDelete` to satisfy `ownedTarysUnallocB` and avoid leaking the
+  array block.
+- **Rejected fragment schemas.** `Dmmeta.check` requires an `amcc.root` ctype
+  and declarations for all referenced ctypes. Consequence: standalone fragments
+  such as `multi-asset-exchange/schema/kernel.ssim` (`field Db.config: ctype Db
+  is not declared`) and `scripts/ssim/{smallstr,upptr}.ssim` (`no root ctype`)
+  are rejected and must be combined with a full root schema before running
+  `amcc --ssim`.
+- **Generic-store exclusion kinds (`storeExclusions`).** `Ptrary` has no `VIx`
+  store contract (`Ptrary reftype has no VIx store contract`), and indexes whose
+  elements are not allocated from a `Tpool` (e.g. `Inlary`/`Lary` elements) are
+  not exposed (`element <E> is not stored in a Tpool`). Consequence: those
+  fields have per-function call specs in `<Stem>Specs.lean` but are omitted
+  from `storeCfg` and explicitly recorded in `storeExclusions`.
+- **Fixed size and index bounds.** `Tary` and `VIx` lengths are bounded below
+  `2^29`, hash bucket/slot counts below `2^30`, `Tpool.Reserve` counts and
+  `N`/`Cap` widths below `2^32`, and `GStore` integer ABI values in
+  `[0, 2^64 - 1]`. Consequence: calls beyond these bounds fail store
+  preconditions (or trap in raw generated `Alloc`/`Reserve`).
+- **`LibraryModel.lean` keyword collision.** `scripts/ssim/library.ssim`
+  declares a field named `open` (a Lean 4 keyword in generated record syntax);
+  `Library.lean`, `LibrarySpecs.lean`, `LibraryView.lean`, and
+  `LibraryStore.lean` build and are verified, while `LibraryModel.lean` is not
+  imported by `Amcc.lean`.
 
-- **Deleting a row that owns a non-empty or previously reserved `Tpool`**: `poolDelete_pre` requires `ownedPoolsEmptyB` (`live = [] ∧ free = []` for every pool owned by the row), because `Tpool` has no `Release` operation to free its free-list blocks.
-- **Standalone `Atree` vs `Rbtree`**: `Atree` is lowered to `Rbtree` (`Gen.atreeAsRbtree`) and proved via `Rbtree` specs rather than a separate AVL tree emitter.
-- **`Tary` growth**: copies into a new block rather than calling `realloc`.
-- **Direct field access inside embedded structs in `GOp`**: embedded `Val` structs are supported as owners of pools/indexes/`Tary`s (`Own.sub`, `Own.rootSub`); scalar/upptr `GOp.fieldGet`/`fieldSet` targets remain root and row fields.
+## 7. Performance
 
----
+Measured in `docs/BENCH.md` on `scripts/ssim/round1.ssim` at `N = 10⁶` rows
+against OpenACR `amc` (`24bfc98`, C++ `bin/abt -cfg release`), AMD Ryzen AI 9
+HX 370 (x86-64, Ubuntu 24.04), GCC 13.3.0 `-O3 -msse4.2`, pinned to core 2,
+median of 5 idle runs. Row size matches `amc`: `sizeof(Item) = 176` bytes
+(3 cache lines; down from 232 B pre-fix). Because AMCC 1.1.0 emits
+byte-identical C to `v1.0.0`, all generated-code timings match 1.0.0.
 
-## Verification
+### Headline results at `N = 10⁶` (ns/op, `AMCC (ii) -flto` vs `amc (abt)`)
 
-Reproduce all release 1.1.0 checks from a clean checkout:
+| Operation | `amc (abt)` | `AMCC (ii) -flto` | Ratio (`AMCC/amc`) |
+| --- | ---: | ---: | ---: |
+| `Tpool Alloc (new row)` | 28.6 | 26.6 | 0.93x |
+| `Tpool Alloc (free list)` | 86.5 | 85.9 | 0.99x |
+| `Tpool Delete` | 45.6 | 32.5 | 0.71x |
+| `Llist Insert` / `Remove` / `Iter` | 16.6 / 27.7 / 102.5 | 13.8 / 21.2 / 106.0 | 0.83x / 0.77x / 1.03x |
+| `Tree Insert` (`Rbtree` vs `Atree`) | 1127.7 | 860.9 | 0.76x |
+| `Tree Remove` (`Rbtree` vs `Atree`) | 806.3 | 161.3 | 0.20x |
+| `Tree Find` / `First` / `Iter` | 247.5 / 5.0 / 120.2 | 238.0 / 0.2 / 117.7 | 0.96x / 0.04x / 0.98x |
+| `Thash InsertMaybe` (seq / rand) | 51.1 / 71.8 | 49.1 / 71.9 | 0.96x / 1.00x |
+| `Thash Find hit` (seq / rand) | 22.0 / 31.9 | 23.2 / 32.8 | 1.05x / 1.03x |
+| `Thash Remove` (seq / rand) | 44.9 / 53.5 | 25.5 / 32.3 | 0.57x / 0.60x |
+| `Bheap Insert` / `RemoveFirst` / `Remove` | 41.2 / 453.1 / 138.5 | 34.8 / 300.2 / 106.4 | 0.84x / 0.66x / 0.77x |
+| `Tary Alloc` / `RemoveLast` / `Find` | 1.0 / 0.8 / 2.9 | 0.6 / 0.4 / 2.9 | 0.60x / 0.50x / 1.00x |
+| `XrefMaybe (5 indexes)` | 1228.0 | 987.2 | 0.80x |
+| `Unxref (5 indexes)` | 965.0 | 316.4 | 0.33x |
+
+### Slower items (deferred past 1.1.0)
+
+- **Hash find-miss** (`Thash Find miss` 21.5 vs 19.0 ns = **1.13x** seq and
+  30.1 vs 28.2 ns = **1.07x** rand at 10⁶; 1.74x seq at 10³; `Ohash Find miss`
+  2.15x seq at 10³, 1.05x seq / 0.87x rand at 10⁶): pure-CSubset Mix13 +
+  `bswap32` hash vs `amc`'s hardware `crc32q` instruction, plus 4 KB page dTLB
+  misses on the 16 MB bucket table. Deferred.
+- **Open-addressing hash remove** (`Ohash Remove` vs `amc` chained `Thash`:
+  58.0 vs 44.9 ns = **1.29x** seq, 115.0 vs 53.5 ns = **2.15x** rand at 10⁶;
+  1.90x–2.18x rand across 10³–10⁶): backward-shift deletion touches multiple
+  probe slots vs O(1) chain unlink in chained `Thash`. Deferred.
+- **Array grow (`Tary Reserve`, no `realloc`)** (7.8 vs 1.0 ns/elem = **7.80x**
+  at 10⁶; 2.67x at 10³): `Tary` allocates a new block, copies elements, and
+  frees the old block instead of using `realloc`/`mremap`. Deferred.
+- **Unchecked array read (`Tary qFind`)** (3.0 vs 2.1 ns = **1.43x** at 10⁶;
+  2.00x at 10³ sub-ns noise): 4 KB page dTLB pressure vs `amc`'s 2 MB
+  `MAP_POPULATE` regions. Deferred.
+- **Small-pool start-up (`Tpool Alloc` at small N)** (`Tpool Alloc (new row)`
+  38.1 vs 28.7 ns = **1.33x** at 10³, 39.3 vs 32.9 ns = **1.19x** at 10⁴;
+  faster at 10⁵ 0.74x and 10⁶ 0.93x; `Tpool Alloc (free list)` 2.6 vs 2.2 ns =
+  **1.18x** at 10³, 0.99x–1.00x at 10⁴–10⁶): full 176 B zeroing on recycle.
+  Deferred.
+
+## 8. Notes for projects pinning this release
+
+- **Self-contained dependency graph.** No sibling `verified-alloc` checkout is
+  needed: `lakefile.toml` pins `valloc` to the trimmed vendored tree at
+  `deps/verified-alloc` (`v0.1.0`, commit `e7b29d6`), verified by
+  `./scripts/check-vendored.sh`.
+- **`CSubset.BinOp.shl`.** `Amcc.CSubset.Syntax.BinOp` includes `.shl`;
+  downstream code matching on `BinOp` must handle it.
+- **`Tary.Release` and `Tary.AbsReserveMaybe`.** Both are AMCC additions not
+  emitted by `amc`. `Tpool.Delete` does not free a row's owned `Tary` block;
+  call `Release` / `aryRelease` before deleting a row that owns an allocated
+  `Tary`.
+- **Generated C changes from the speed branch.** Scalar `Thash`/`Ohash` uses
+  Stafford Mix13 + `bswap32` (`bswap32(hi32((k ^ (k >> 33)) ·
+  0xBF58476D1CE4E5B9))`), `Rbtree` `LowerBound` is branchless, insert paths
+  guard `Reserve`/`AbsReserve` calls inline, and non-pinned ctypes pack flags
+  and co-locate index links with keys (`Amcc/Gen/Schema.lean`, `pinnedCtypes`
+  preserves wire/file layouts).
+- **Per-owner `View.State.live`/`free` and `Slot.pool`.** `View.State.live` and
+  `View.State.free` have type `Fin np → Obj → List Nat`, and `Slot.pool` takes
+  `(t : Fin V.np) (o : Obj)`. For root pools (`V.poolOwn t = .root`),
+  `V.allLive db t` is definitionally `db.live t (.glob V.g)`. See Section 3 for
+  the full porting table from `v1.0.0`.
+- **Owner arguments on pool ops.** `GOp.poolAllocMaybe`, `poolDelete`, and
+  `poolReserve` take `ownArgTys (V.poolOwn t)` as leading runtime arguments
+  (empty for root pools, so root-pool VLang call sites keep the same signature;
+  `[ownerHandle]` for row-owned pools).
+- **`ixReserveMaybe` and string-keyed `Thash`.** `GOp.ixReserveMaybe` is the
+  26th store operation for non-trapping growth of `Thash`/`ThashNu`/`Ohash`/
+  `Bheap`. String-keyed `Thash` keys are tracked in `View.State.sval` /
+  `Slot.sval`.
+- **Generated `<Stem>Store.lean` exports.** Clients import `<Prefix>.<Stem>Store`
+  to access `storeCfg`, `storeProofs`, `storeProg_wf`, `storeProg_c17Ok`,
+  `storeDeclaredPools`, `storeDeclaredIxs`, `storeDeclaredTarys`,
+  `storeExclusions`, `store_coverage_complete`, `view_startOk`,
+  `store_start_gAbs`, `storeProg_start_gAbs`, `storeStart`, `storeStart_gAbs`,
+  `storeStart_empty`, and named aliases `p_<Pool>`, `i_<Owner>_<Ix>`,
+  `a_<Owner>_<Tary>`, `f_<Ctype>_<Field>`, and `af_<Owner>_<Tary>_<Leaf>`.
+- **`--module-prefix`.** Pass `--module-prefix <Prefix>` to `amcc --ssim <file>
+  --out <dir> --module-prefix <Prefix>` when checking generated Lean files into
+  a downstream repository under a custom module prefix (e.g. `Generated`).
+
+## 9. How to check it yourself
+
+Measured wall-clock times below are from a clean archive on a 24-thread Linux
+machine (AMD Ryzen AI 9 HX 370, Ubuntu 24.04, `nproc = 24`, default 8 MB stack
+`ulimit -s = 8192`).
 
 ```bash
-lake build
-lake build amcc
+# 1. Verify vendored verified-alloc hashes and runtime/valloc.h (<1 s)
 ./scripts/check-vendored.sh
+
+# 2. Cold build of the Lean library and checked-in generated proofs (~5m 12s on 24 threads)
+lake build
+
+# 3. Build the amcc generator binary (~21 s after lake build)
+lake build amcc
+
+# 4. Axiom audit, call-spec fingerprints, and CAPABILITIES.tsv (~18m 17s)
+./scripts/statements.sh
+
+# 5. Full acceptance gate on all 39 repo schemas (37 accepted, 2 fragments skipped; ~14m 10s)
 ./scripts/schema-proofs.sh
-./scripts/schema-proofs.sh /path/to/external/*.ssim
+
+# 6. Full acceptance gate + store coverage on external schemas (~14m 8s for 13 project schemas)
+./scripts/schema-proofs.sh /path/to/schema1.ssim /path/to/schema2.ssim
+
+# 7. Store coverage check alone (<5 s per schema)
+./scripts/store-coverage.sh /path/to/schema.ssim
+
+# 8. Differential C smoke test: compile with -Wall -Wextra -Werror, run, parse-back (~30 s warm)
+bash scripts/smoke.sh
+
+# 9. Quick benchmark harness sanity pass against an OpenACR checkout (~26 s on 24 threads)
+REPS=1 GPROF=0 bash scripts/bench-compare.sh /path/to/openacr 1000 10000
+
+# 10. Full timed benchmark run (reproduces docs/BENCH.md; run on an idle host)
+CHECK_IDLE=1 bash scripts/bench-compare.sh /path/to/openacr
 ```

@@ -7,9 +7,11 @@ Given a `.ssim` schema, `amcc` emits C17 headers/sources (`<stem>_gen.h`,
 database views (`<Stem>View.lean`), generic-store bundles (`<Stem>Store.lean`),
 and kernel-checked ISO C17 refinement and print/parse readback guarantees.
 
-See `docs/RELEASE-1.1.md`, `docs/GOALS.md`, `docs/DIVERGENCE.md`,
-`docs/API.md`, and `docs/GENERIC-STORE.md` for release 1.1.0 notes,
-architecture, API, and `amc` divergence details.
+See `docs/RELEASE-1.1.md` for release 1.1.0 guarantees, porting notes from
+1.0.0, trusted computing base, known limits, performance summary, and pinning
+notes. See `docs/GOALS.md`, `docs/DIVERGENCE.md`, `docs/API.md`,
+`docs/GENERIC-STORE.md`, and `docs/BENCH.md` for architecture, API, store
+design, and benchmark details.
 
 ## Prerequisites
 
@@ -30,10 +32,13 @@ lake build
 # Run the acceptance gate across all schemas in scripts/ssim/
 ./scripts/schema-proofs.sh
 
-# Check specific external schemas
+# Check specific external schemas (proofs, C17/readback, axioms, and store coverage)
 ./scripts/schema-proofs.sh /path/to/schema.ssim
 
-# Generate C and Lean proof modules from a schema
+# Check generic-store coverage alone
+./scripts/store-coverage.sh /path/to/schema.ssim
+
+# Generate C and Lean proof modules from a schema (optional --module-prefix P)
 lake exe amcc --ssim scripts/ssim/round1.ssim --out /tmp/out
 
 # Run the C differential smoke test
