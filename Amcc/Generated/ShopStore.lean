@@ -1,5 +1,6 @@
 import Amcc.Generated.ShopView
 import Amcc.View.GStore
+import Amcc.View.Start
 import Amcc.Codegen.FastCheck
 
 /-!
@@ -165,5 +166,50 @@ exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
 theorem store_coverage_complete :
     storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
   decide
+
+/-- Decidable check that `program`'s zero-initialised root global satisfies the
+start-state representation obligations of `view`. -/
+theorem view_startOk : view.startOkB = true := by
+  decide
+
+/-- Start-state coupling theorem for `shop`: the zero-initialised start memory of
+`program` represents `startState view al` under `GAbs view`. -/
+theorem store_start_gAbs (al : CSubset.Alloc := CSubset.Alloc.always)
+    (host : CSubset.Host := CSubset.Host.none) :
+    GAbs view (startMem program al host []) (startState view al) :=
+  gAbs_startMem view storeBase_wf view_startOk al host []
+
+/-- Start-state coupling theorem stated directly on `storeProg view storeCfg`. -/
+theorem storeProg_start_gAbs (al : CSubset.Alloc := CSubset.Alloc.always)
+    (host : CSubset.Host := CSubset.Host.none) :
+    GAbs view (startMem (storeProg view storeCfg) al host []) (startState view al) :=
+  gAbs_startMem_ext view rfl rfl storeBase_wf view_startOk al host []
+
+/-- Well-formed start state of `shop` (`WfState view`), built from `store_start_gAbs`
+and `gAbs_gWf` so `WfState view` is inhabited by the real program's start state. -/
+def storeStart (al : CSubset.Alloc := CSubset.Alloc.always) : WfState view :=
+  wfStartState view view_names.poolOrd storeBase_wf view_startOk al
+
+/-- `storeStart al` is coupled by `GAbs view` to `startMem program al host []`. -/
+theorem storeStart_gAbs (al : CSubset.Alloc := CSubset.Alloc.always)
+    (host : CSubset.Host := CSubset.Host.none) :
+    GAbs view (startMem program al host []) (storeStart al).1 :=
+  store_start_gAbs al host
+
+/-- The view of `storeStart al` is the empty database: no live or free rows in any
+pool, every index empty with initial capacity `roomZ` (`0` for every growing index)
+and no backing block, and every array empty with capacity `0`. -/
+theorem storeStart_empty (al : CSubset.Alloc := CSubset.Alloc.always) :
+    (storeStart al).view = view.empty view.rootFieldZero ∧
+    (∀ t o, (storeStart al).view.live t o = [] ∧ (storeStart al).view.free t o = []) ∧
+    (∀ t, view.allLive (storeStart al).view t = []) ∧
+    (∀ k o, (storeStart al).view.ix k o = [] ∧
+      (storeStart al).view.cap k o = (view.ix k).roomZ ∧
+      ((view.ix k).noGrow = false → (storeStart al).view.cap k o = 0) ∧
+      (storeStart al).view.iblk k o = none) ∧
+    (∀ c o, (storeStart al).view.ary c o = [] ∧
+      (storeStart al).view.ablk c o = none ∧
+      (storeStart al).view.amax c o = 0) :=
+  startState_empty view view_startOk al
 
 end Generated.shop
