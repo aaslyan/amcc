@@ -23,6 +23,7 @@ theorem Lib_ind_loan_slotZero : oh_Lib_ind_loan.SlotZero program := rfl
 theorem Lib_ind_loan_lk_Hash : lookupFun program (oh_Lib_ind_loan.c.fn "Hash") = .ok (Thash.hashDef oh_Lib_ind_loan.c oh_Lib_ind_loan.kt) := by rfl
 theorem Lib_ind_loan_lk_AbsReserve : lookupFun program (oh_Lib_ind_loan.c.fn "AbsReserve") = .ok (Ohash.absReserveDef oh_Lib_ind_loan.c) := by rfl
 theorem Lib_ind_loan_lk_Reserve : lookupFun program (oh_Lib_ind_loan.c.fn "Reserve") = .ok (Ohash.reserveDef oh_Lib_ind_loan.c) := by rfl
+theorem Lib_ind_loan_lk_AbsReserveMaybe : lookupFun program (oh_Lib_ind_loan.c.fn "AbsReserveMaybe") = .ok (Ohash.absReserveMaybeDef oh_Lib_ind_loan.c) := by rfl
 theorem Lib_ind_loan_lk_InsertMaybe : lookupFun program (oh_Lib_ind_loan.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef oh_Lib_ind_loan.c oh_Lib_ind_loan.key) := by rfl
 theorem Lib_ind_loan_lk_Find : lookupFun program (oh_Lib_ind_loan.c.fn "Find") = .ok (Ohash.findDef oh_Lib_ind_loan.c oh_Lib_ind_loan.key oh_Lib_ind_loan.kt) := by rfl
 theorem Lib_ind_loan_lk_Remove : lookupFun program (oh_Lib_ind_loan.c.fn "Remove") = .ok (Ohash.removeDef oh_Lib_ind_loan.c) := by rfl
@@ -48,6 +49,10 @@ theorem Lib_ind_loan_AbsReserve : type_of% (@OhashC.Oh.absReserve_spec oh_Lib_in
 /-- `Lib_ind_loan_Reserve`: `OhashC.Oh.reserve_spec` for this field. -/
 theorem Lib_ind_loan_Reserve : type_of% (@OhashC.Oh.reserve_spec oh_Lib_ind_loan Lib_ind_loan_valid program Lib_ind_loan_lk_Reserve Lib_ind_loan_lk_AbsReserve Lib_ind_loan_slotZero) :=
   @OhashC.Oh.reserve_spec oh_Lib_ind_loan Lib_ind_loan_valid program Lib_ind_loan_lk_Reserve Lib_ind_loan_lk_AbsReserve Lib_ind_loan_slotZero
+
+/-- `Lib_ind_loan_AbsReserveMaybe`: `OhashC.Oh.absReserveMaybe_spec` for this field. -/
+theorem Lib_ind_loan_AbsReserveMaybe : type_of% (@OhashC.Oh.absReserveMaybe_spec oh_Lib_ind_loan Lib_ind_loan_valid program Lib_ind_loan_lk_AbsReserveMaybe Lib_ind_loan_slotZero) :=
+  @OhashC.Oh.absReserveMaybe_spec oh_Lib_ind_loan Lib_ind_loan_valid program Lib_ind_loan_lk_AbsReserveMaybe Lib_ind_loan_slotZero
 
 /-- `Lib_ind_loan_InsertMaybe`: `OhashC.Oh.insertMaybe_spec` for this field. -/
 theorem Lib_ind_loan_InsertMaybe : type_of% (@OhashC.Oh.insertMaybe_spec oh_Lib_ind_loan Lib_ind_loan_valid program Lib_ind_loan_lk_InsertMaybe Lib_ind_loan_lk_Hash Lib_ind_loan_lk_Reserve Lib_ind_loan_lk_AbsReserve Lib_ind_loan_slotZero) :=

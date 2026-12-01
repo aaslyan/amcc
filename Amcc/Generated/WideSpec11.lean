@@ -20,6 +20,7 @@ theorem Exch_ind_acct_valid : th_Exch_ind_acct.Valid := by decide
 theorem Exch_ind_acct_lk_Hash : lookupFun program (th_Exch_ind_acct.c.fn "Hash") = .ok (Thash.hashDef th_Exch_ind_acct.c th_Exch_ind_acct.kt) := by rfl
 theorem Exch_ind_acct_lk_AbsReserve : lookupFun program (th_Exch_ind_acct.c.fn "AbsReserve") = .ok (Thash.absReserveDef th_Exch_ind_acct.c) := by rfl
 theorem Exch_ind_acct_lk_Reserve : lookupFun program (th_Exch_ind_acct.c.fn "Reserve") = .ok (Thash.reserveDef th_Exch_ind_acct.c) := by rfl
+theorem Exch_ind_acct_lk_AbsReserveMaybe : lookupFun program (th_Exch_ind_acct.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef th_Exch_ind_acct.c) := by rfl
 theorem Exch_ind_acct_lk_InsertMaybe : lookupFun program (th_Exch_ind_acct.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef th_Exch_ind_acct.c th_Exch_ind_acct.key) := by rfl
 theorem Exch_ind_acct_lk_Find : lookupFun program (th_Exch_ind_acct.c.fn "Find") = .ok (Thash.findDef th_Exch_ind_acct.c th_Exch_ind_acct.key th_Exch_ind_acct.kt) := by rfl
 theorem Exch_ind_acct_lk_Remove : lookupFun program (th_Exch_ind_acct.c.fn "Remove") = .ok (Thash.removeDef th_Exch_ind_acct.c) := by rfl
@@ -53,6 +54,10 @@ theorem Exch_ind_acct_AbsReserve : type_of% (@ThashC.Th.absReserve_spec th_Exch_
 /-- `Exch_ind_acct_Reserve`: `ThashC.Th.reserve_spec` for this field. -/
 theorem Exch_ind_acct_Reserve : type_of% (@ThashC.Th.reserve_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve) :=
   @ThashC.Th.reserve_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve
+
+/-- `Exch_ind_acct_AbsReserveMaybe`: `ThashC.Th.absReserveMaybe_spec` for this field. -/
+theorem Exch_ind_acct_AbsReserveMaybe : type_of% (@ThashC.Th.absReserveMaybe_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_AbsReserveMaybe) :=
+  @ThashC.Th.absReserveMaybe_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_AbsReserveMaybe
 
 /-- `Exch_ind_acct_InsertMaybe`: `ThashC.Th.insertMaybe_spec` for this field. -/
 theorem Exch_ind_acct_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Exch_ind_acct Exch_ind_acct_valid program Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve) :=

@@ -355,6 +355,7 @@ def program : Program :=
 * `Desk_zd_spare_RemoveAll` — Llist `Desk.zd_spare`, operation `RemoveAll` — call specification in `WideSpec6`
 * `Desk_zd_spare_qLast` — Llist `Desk.zd_spare`, operation `qLast` — call specification in `WideSpec6`
 * `Desk_bh_spare_Reserve` — Bheap `Desk.bh_spare`, operation `Reserve` — call specification in `WideSpec7`
+* `Desk_bh_spare_AbsReserveMaybe` — Bheap `Desk.bh_spare`, operation `AbsReserveMaybe` — call specification in `WideSpec7`
 * `Desk_bh_spare_Upheap` — Bheap `Desk.bh_spare`, operation `Upheap` — call specification in `WideSpec7`
 * `Desk_bh_spare_Downheap` — Bheap `Desk.bh_spare`, operation `Downheap` — call specification in `WideSpec7`
 * `Desk_bh_spare_Insert` — Bheap `Desk.bh_spare`, operation `Insert` — call specification in `WideSpec7`
@@ -379,6 +380,7 @@ def program : Program :=
 * `Exch_ind_order_Hash` — Thash `Exch.ind_order`, operation `Hash` — call specification in `WideSpec10`
 * `Exch_ind_order_AbsReserve` — Thash `Exch.ind_order`, operation `AbsReserve` — call specification in `WideSpec10`
 * `Exch_ind_order_Reserve` — Thash `Exch.ind_order`, operation `Reserve` — call specification in `WideSpec10`
+* `Exch_ind_order_AbsReserveMaybe` — Thash `Exch.ind_order`, operation `AbsReserveMaybe` — call specification in `WideSpec10`
 * `Exch_ind_order_InsertMaybe` — Thash `Exch.ind_order`, operation `InsertMaybe` — call specification in `WideSpec10`
 * `Exch_ind_order_Find` — Thash `Exch.ind_order`, operation `Find` — call specification in `WideSpec10`
 * `Exch_ind_order_Remove` — Thash `Exch.ind_order`, operation `Remove` — call specification in `WideSpec10`
@@ -390,6 +392,7 @@ def program : Program :=
 * `Exch_ind_acct_Hash` — Thash `Exch.ind_acct`, operation `Hash` — call specification in `WideSpec11`
 * `Exch_ind_acct_AbsReserve` — Thash `Exch.ind_acct`, operation `AbsReserve` — call specification in `WideSpec11`
 * `Exch_ind_acct_Reserve` — Thash `Exch.ind_acct`, operation `Reserve` — call specification in `WideSpec11`
+* `Exch_ind_acct_AbsReserveMaybe` — Thash `Exch.ind_acct`, operation `AbsReserveMaybe` — call specification in `WideSpec11`
 * `Exch_ind_acct_InsertMaybe` — Thash `Exch.ind_acct`, operation `InsertMaybe` — call specification in `WideSpec11`
 * `Exch_ind_acct_Find` — Thash `Exch.ind_acct`, operation `Find` — call specification in `WideSpec11`
 * `Exch_ind_acct_Remove` — Thash `Exch.ind_acct`, operation `Remove` — call specification in `WideSpec11`
@@ -401,6 +404,7 @@ def program : Program :=
 * `Exch_ind_fill_Hash` — Thash `Exch.ind_fill`, operation `Hash` — call specification in `WideSpec12`
 * `Exch_ind_fill_AbsReserve` — Thash `Exch.ind_fill`, operation `AbsReserve` — call specification in `WideSpec12`
 * `Exch_ind_fill_Reserve` — Thash `Exch.ind_fill`, operation `Reserve` — call specification in `WideSpec12`
+* `Exch_ind_fill_AbsReserveMaybe` — Thash `Exch.ind_fill`, operation `AbsReserveMaybe` — call specification in `WideSpec12`
 * `Exch_ind_fill_InsertMaybe` — Thash `Exch.ind_fill`, operation `InsertMaybe` — call specification in `WideSpec12`
 * `Exch_ind_fill_Find` — Thash `Exch.ind_fill`, operation `Find` — call specification in `WideSpec12`
 * `Exch_ind_fill_Remove` — Thash `Exch.ind_fill`, operation `Remove` — call specification in `WideSpec12`
@@ -471,6 +475,7 @@ def program : Program :=
 * `Exch_rb_order_LastLt` — Rbtree `Exch.rb_order`, operation `LastLt` — call specification in `WideSpec15`
 * `Exch_rb_order_RemoveAll` — Rbtree `Exch.rb_order`, operation `RemoveAll` — call specification in `WideSpec15`
 * `Exch_bh_order_Reserve` — Bheap `Exch.bh_order`, operation `Reserve` — call specification in `WideSpec16`
+* `Exch_bh_order_AbsReserveMaybe` — Bheap `Exch.bh_order`, operation `AbsReserveMaybe` — call specification in `WideSpec16`
 * `Exch_bh_order_Upheap` — Bheap `Exch.bh_order`, operation `Upheap` — call specification in `WideSpec16`
 * `Exch_bh_order_Downheap` — Bheap `Exch.bh_order`, operation `Downheap` — call specification in `WideSpec16`
 * `Exch_bh_order_Insert` — Bheap `Exch.bh_order`, operation `Insert` — call specification in `WideSpec16`

@@ -19,6 +19,7 @@ open CSubset Amcc.Gen Amcc.Logic
 theorem Desk_bh_spare_valid : bh_Desk_bh_spare.Valid := by decide
 
 theorem Desk_bh_spare_lk_Reserve : lookupFun program (bh_Desk_bh_spare.c.fn "Reserve") = .ok (Bheap.reserveDef bh_Desk_bh_spare.c) := by rfl
+theorem Desk_bh_spare_lk_AbsReserveMaybe : lookupFun program (bh_Desk_bh_spare.c.fn "AbsReserveMaybe") = .ok (Bheap.absReserveMaybeDef bh_Desk_bh_spare.c) := by rfl
 theorem Desk_bh_spare_lk_Upheap : lookupFun program (bh_Desk_bh_spare.c.fn "Upheap") = .ok (Bheap.upheapDef bh_Desk_bh_spare.c bh_Desk_bh_spare.key) := by rfl
 theorem Desk_bh_spare_lk_Downheap : lookupFun program (bh_Desk_bh_spare.c.fn "Downheap") = .ok (Bheap.downheapDef bh_Desk_bh_spare.c bh_Desk_bh_spare.key) := by rfl
 theorem Desk_bh_spare_lk_Insert : lookupFun program (bh_Desk_bh_spare.c.fn "Insert") = .ok (Bheap.insertDef bh_Desk_bh_spare.c) := by rfl
@@ -45,6 +46,10 @@ theorem Desk_bh_spare_lk_unordcurs_Next : lookupFun program (bh_Desk_bh_spare.c.
 /-- `Desk_bh_spare_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Desk_bh_spare_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reserve) :=
   @BheapC.Bh.reserve_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Reserve
+
+/-- `Desk_bh_spare_AbsReserveMaybe`: `BheapC.Bh.absReserveMaybe_spec` for this field. -/
+theorem Desk_bh_spare_AbsReserveMaybe : type_of% (@BheapC.Bh.absReserveMaybe_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_AbsReserveMaybe) :=
+  @BheapC.Bh.absReserveMaybe_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_AbsReserveMaybe
 
 /-- `Desk_bh_spare_Insert`: `BheapC.Bh.insert_spec` for this field. -/
 theorem Desk_bh_spare_Insert : type_of% (@BheapC.Bh.insert_spec bh_Desk_bh_spare Desk_bh_spare_valid program Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap) :=

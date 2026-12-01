@@ -104,7 +104,8 @@ def tpoolSpecs : List (String × String × List String) :=
 /-- `Bheap`'s functions: the operation, the term that builds it from the
 field's `bh` (written `B`), and whether it is internal. -/
 def bheapOps : List (String × String × Bool) :=
-  [ ("Reserve", "Bheap.reserveDef B.c", false), ("Upheap", "Bheap.upheapDef B.c B.key", false)
+  [ ("Reserve", "Bheap.reserveDef B.c", false), ("AbsReserveMaybe", "Bheap.absReserveMaybeDef B.c", false)
+  , ("Upheap", "Bheap.upheapDef B.c B.key", false)
   , ("Downheap", "Bheap.downheapDef B.c B.key", false), ("Insert", "Bheap.insertDef B.c", false)
   , ("Remove", "Bheap.removeDef B.c", false), ("First", "Bheap.firstDef B.c", false)
   , ("RemoveFirst", "Bheap.removeFirstDef B.c", false), ("InBheapQ", "Bheap.inQDef B.c", false)
@@ -120,7 +121,9 @@ def bheapOps : List (String × String × Bool) :=
 `BheapC.Bh`), and its arguments after the field (`!V`: `Valid`, else a
 lookup). -/
 def bheapSpecs : List (String × String × List String) :=
-  [ ("Reserve", "reserve_spec", ["!V", "Reserve"]), ("Insert", "insert_spec", ["!V", "Insert", "Reserve", "Upheap"])
+  [ ("Reserve", "reserve_spec", ["!V", "Reserve"])
+  , ("AbsReserveMaybe", "absReserveMaybe_spec", ["!V", "AbsReserveMaybe"])
+  , ("Insert", "insert_spec", ["!V", "Insert", "Reserve", "Upheap"])
   , ("InsertReserved", "insert_reserved", ["!V", "Insert", "Reserve", "Upheap"])
   , ("Remove", "remove_spec", ["!V", "Remove", "Upheap", "Downheap"]), ("First", "first_spec", ["First"])
   , ("RemoveFirst", "removeFirst_spec", ["!V", "RemoveFirst", "First", "Remove", "Upheap", "Downheap"])
@@ -144,6 +147,7 @@ def bheapSpecs : List (String × String × List String) :=
 field's `th` (written `T`). -/
 def thashOps : List (String × String) :=
   [ ("Hash", "Thash.hashDef T.c T.kt"), ("AbsReserve", "Thash.absReserveDef T.c"), ("Reserve", "Thash.reserveDef T.c")
+  , ("AbsReserveMaybe", "Thash.absReserveMaybeDef T.c")
   , ("InsertMaybe", "Thash.insertMaybeDef T.c T.key"), ("Find", "Thash.findDef T.c T.key T.kt")
   , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c")
   -- card `thash-rest`
@@ -154,6 +158,7 @@ def thashOps : List (String × String) :=
 `th` (written `T`, a `ThashC.G`) and its key field's name (written `@K`). -/
 def thashStrOps : List (String × String) :=
   [ ("Hash", "Thash.hashStrDef T.c"), ("AbsReserve", "Thash.absReserveDef T.c"), ("Reserve", "Thash.reserveDef T.c")
+  , ("AbsReserveMaybe", "Thash.absReserveMaybeDef T.c")
   , ("InsertMaybe", "Thash.insertMaybeStrDef T.c @K"), ("Find", "Thash.findStrDef T.c @K")
   , ("Remove", "Thash.removeDef T.c"), ("N", "Thash.nDef T.c"), ("InHashQ", "Thash.inHashQDef T.c")
   -- card `thash-rest`
@@ -183,6 +188,7 @@ lookup). -/
 def thashSpecs : List (String × String × List String) :=
   [ ("Find", "find_spec", ["Find", "Hash"]), ("Remove", "remove_spec", ["!V", "Remove"])
   , ("AbsReserve", "absReserve_spec", ["!V", "AbsReserve"]), ("Reserve", "reserve_spec", ["!V", "Reserve", "AbsReserve"])
+  , ("AbsReserveMaybe", "absReserveMaybe_spec", ["!V", "AbsReserveMaybe"])
   , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
   , ("InsertMaybeReserved", "insertMaybe_reserved", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve"])
   , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"])
@@ -194,6 +200,7 @@ def thashSpecs : List (String × String × List String) :=
 `oh` (written `T`). -/
 def ohashOps : List (String × String) :=
   [ ("Hash", "Thash.hashDef T.c T.kt"), ("AbsReserve", "Ohash.absReserveDef T.c"), ("Reserve", "Ohash.reserveDef T.c")
+  , ("AbsReserveMaybe", "Ohash.absReserveMaybeDef T.c")
   , ("InsertMaybe", "Ohash.insertMaybeDef T.c T.key"), ("Find", "Ohash.findDef T.c T.key T.kt")
   , ("Remove", "Ohash.removeDef T.c"), ("N", "Ohash.nDef T.c"), ("InHashQ", "Ohash.inHashQDef T.c") ]
 
@@ -203,6 +210,7 @@ def ohashSpecs : List (String × String × List String) :=
   [ ("Find", "find_spec", ["Find", "Hash"]), ("Remove", "remove_spec", ["!V", "Remove"])
   , ("AbsReserve", "absReserve_spec", ["!V", "AbsReserve", "!Z"])
   , ("Reserve", "reserve_spec", ["!V", "Reserve", "AbsReserve", "!Z"])
+  , ("AbsReserveMaybe", "absReserveMaybe_spec", ["!V", "AbsReserveMaybe", "!Z"])
   , ("InsertMaybe", "insertMaybe_spec", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve", "!Z"])
   , ("InsertMaybeReserved", "insertMaybe_reserved", ["!V", "InsertMaybe", "Hash", "Reserve", "AbsReserve", "!Z"])
   , ("N", "n_spec", ["N"]), ("InHashQ", "inHashQ_spec", ["InHashQ"]) ]
@@ -653,6 +661,8 @@ def thashStrSection (pf : Proved) (k : CSubset.Ident) : String := Id.run do
     , ("AbsReserve", "ThashC.G.absReserve_spec", s!"@ThashC.G.absReserve_spec {th} {t}_valid program {t}_lk_AbsReserve")
     , ("Reserve", "ThashC.G.reserve_spec",
         s!"@ThashC.G.reserve_spec {th} {t}_valid program {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("AbsReserveMaybe", "ThashC.G.absReserveMaybe_spec",
+        s!"@ThashC.G.absReserveMaybe_spec {th} {t}_valid program {t}_lk_AbsReserveMaybe")
     , ("InsertMaybe", "ThashC.G.insertMaybe_spec",
         s!"@ThashC.G.insertMaybe_spec {th} {t}_valid program _ _ _ {t}_lk_InsertMaybe {code} {t}_lk_Reserve {t}_lk_AbsReserve")
     , ("InsertMaybeReserved", "ThashC.G.insertMaybe_reserved",
@@ -700,6 +710,8 @@ def thashNuSection (pf : Proved) (sk : Option CSubset.Ident) : String := Id.run 
     , ("AbsReserve", "ThashC.G.absReserve_spec", s!"@ThashC.G.absReserve_spec {th} {t}_valid program {t}_lk_AbsReserve")
     , ("Reserve", "ThashC.G.reserve_spec",
         s!"@ThashC.G.reserve_spec {th} {t}_valid program {t}_lk_Reserve {t}_lk_AbsReserve")
+    , ("AbsReserveMaybe", "ThashC.G.absReserveMaybe_spec",
+        s!"@ThashC.G.absReserveMaybe_spec {th} {t}_valid program {t}_lk_AbsReserveMaybe")
     , ("InsertMaybe", "ThashC.G.insertMaybeNu_spec",
         s!"@ThashC.G.insertMaybeNu_spec {th} {t}_valid program _ rfl {t}_lk_InsertMaybe {hashCode} {t}_lk_Reserve {t}_lk_AbsReserve")
     , ("InsertMaybeReserved", "ThashC.G.insertMaybeNu_reserved",
@@ -2625,18 +2637,18 @@ theorem storeProg_c17Ok : Codegen.CCompileProof.C17Ok (storeProg view storeCfg) 
             if ix.field.reftype == .Rbtree then
               s!"ixProof_rbtree view view_names isRbtree_{t} rfl (by decide) {t}_lk_InsertImpl {t}_lk_Insert {t}_lk_RemoveImpl {t}_lk_Remove rfl"
             else if ix.field.reftype == .Bheap then
-              s!"ixProof_bheap view view_names rfl rfl {t}_valid (by decide) {t}_lk_Insert {t}_lk_Reserve {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove rfl"
+              s!"ixProof_bheap view view_names rfl rfl {t}_valid (by decide) {t}_lk_Insert {t}_lk_Reserve {t}_lk_AbsReserveMaybe {t}_lk_Upheap {t}_lk_Downheap {t}_lk_Remove rfl"
             else if ix.field.reftype == .Thash && ix.openHash then
-              s!"ixProof_ohash view view_names rfl rfl {t}_valid {t}_slotApart {t}_slotZero (by decide) (by decide) rfl (fun _ => rfl) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove rfl"
+              s!"ixProof_ohash view view_names rfl rfl {t}_valid {t}_slotApart {t}_slotZero (by decide) (by decide) rfl (fun _ => rfl) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_AbsReserveMaybe {t}_lk_Find {t}_lk_Remove rfl"
             else if ix.field.reftype == .Thash && (strKeyInfoOf d ix).isSome then
               if isNuHash d ix then
-                s!"ixProof_thashStrNu view view_names rfl rfl {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove rfl"
+                s!"ixProof_thashStrNu view view_names rfl rfl {t}_valid {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_AbsReserveMaybe {t}_lk_Remove rfl"
               else
-                s!"ixProof_thashStr view view_names rfl rfl {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_span_eq {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove rfl"
+                s!"ixProof_thashStr view view_names rfl rfl {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_span_eq {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_AbsReserveMaybe {t}_lk_Find {t}_lk_Remove rfl"
             else if ix.field.reftype == .Thash && isNuHash d ix then
-              s!"ixProof_thashNu view view_names rfl rfl {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Remove rfl"
+              s!"ixProof_thashNu view view_names rfl rfl {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_AbsReserveMaybe {t}_lk_Remove rfl"
             else if ix.field.reftype == .Thash then
-              s!"ixProof_thash view view_names rfl rfl {t}_valid (by decide) (by decide) rfl (fun _ => rfl) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove rfl"
+              s!"ixProof_thash view view_names rfl rfl {t}_valid (by decide) (by decide) rfl (fun _ => rfl) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_AbsReserveMaybe {t}_lk_Find {t}_lk_Remove rfl"
             else
               s!"ixProof_llist view view_names rfl rfl {t}_valid {t}_lk_Insert {t}_lk_Remove {t}_lk_First {t}_lk_Next rfl"
           s!"    | ⟨{k}, _⟩ =>\n      change IxProof view ⟨{k}, by decide⟩ im\n      simp only [storeCfg, Option.some.injEq] at hm\n      subst hm\n      exact {prf}\n")

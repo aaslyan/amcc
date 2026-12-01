@@ -20,6 +20,7 @@ theorem Lib_ind_member_valid : th_Lib_ind_member.Valid := by decide
 theorem Lib_ind_member_lk_Hash : lookupFun program (th_Lib_ind_member.c.fn "Hash") = .ok (Thash.hashDef th_Lib_ind_member.c th_Lib_ind_member.kt) := by rfl
 theorem Lib_ind_member_lk_AbsReserve : lookupFun program (th_Lib_ind_member.c.fn "AbsReserve") = .ok (Thash.absReserveDef th_Lib_ind_member.c) := by rfl
 theorem Lib_ind_member_lk_Reserve : lookupFun program (th_Lib_ind_member.c.fn "Reserve") = .ok (Thash.reserveDef th_Lib_ind_member.c) := by rfl
+theorem Lib_ind_member_lk_AbsReserveMaybe : lookupFun program (th_Lib_ind_member.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef th_Lib_ind_member.c) := by rfl
 theorem Lib_ind_member_lk_InsertMaybe : lookupFun program (th_Lib_ind_member.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef th_Lib_ind_member.c th_Lib_ind_member.key) := by rfl
 theorem Lib_ind_member_lk_Find : lookupFun program (th_Lib_ind_member.c.fn "Find") = .ok (Thash.findDef th_Lib_ind_member.c th_Lib_ind_member.key th_Lib_ind_member.kt) := by rfl
 theorem Lib_ind_member_lk_Remove : lookupFun program (th_Lib_ind_member.c.fn "Remove") = .ok (Thash.removeDef th_Lib_ind_member.c) := by rfl
@@ -53,6 +54,10 @@ theorem Lib_ind_member_AbsReserve : type_of% (@ThashC.Th.absReserve_spec th_Lib_
 /-- `Lib_ind_member_Reserve`: `ThashC.Th.reserve_spec` for this field. -/
 theorem Lib_ind_member_Reserve : type_of% (@ThashC.Th.reserve_spec th_Lib_ind_member Lib_ind_member_valid program Lib_ind_member_lk_Reserve Lib_ind_member_lk_AbsReserve) :=
   @ThashC.Th.reserve_spec th_Lib_ind_member Lib_ind_member_valid program Lib_ind_member_lk_Reserve Lib_ind_member_lk_AbsReserve
+
+/-- `Lib_ind_member_AbsReserveMaybe`: `ThashC.Th.absReserveMaybe_spec` for this field. -/
+theorem Lib_ind_member_AbsReserveMaybe : type_of% (@ThashC.Th.absReserveMaybe_spec th_Lib_ind_member Lib_ind_member_valid program Lib_ind_member_lk_AbsReserveMaybe) :=
+  @ThashC.Th.absReserveMaybe_spec th_Lib_ind_member Lib_ind_member_valid program Lib_ind_member_lk_AbsReserveMaybe
 
 /-- `Lib_ind_member_InsertMaybe`: `ThashC.Th.insertMaybe_spec` for this field. -/
 theorem Lib_ind_member_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Lib_ind_member Lib_ind_member_valid program Lib_ind_member_lk_InsertMaybe Lib_ind_member_lk_Hash Lib_ind_member_lk_Reserve Lib_ind_member_lk_AbsReserve) :=

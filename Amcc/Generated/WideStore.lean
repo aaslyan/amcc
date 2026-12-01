@@ -219,22 +219,22 @@ def storeProofs : StoreProofs view storeCfg where
       change IxProof view ⟨5, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_bheap view view_names rfl rfl Desk_bh_spare_valid (by decide) Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove rfl
+      exact ixProof_bheap view view_names rfl rfl Desk_bh_spare_valid (by decide) Desk_bh_spare_lk_Insert Desk_bh_spare_lk_Reserve Desk_bh_spare_lk_AbsReserveMaybe Desk_bh_spare_lk_Upheap Desk_bh_spare_lk_Downheap Desk_bh_spare_lk_Remove rfl
     | ⟨6, _⟩ =>
       change IxProof view ⟨6, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Exch_ind_order_valid (by decide) (by decide) rfl (fun _ => rfl) Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve Exch_ind_order_lk_Find Exch_ind_order_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Exch_ind_order_valid (by decide) (by decide) rfl (fun _ => rfl) Exch_ind_order_lk_InsertMaybe Exch_ind_order_lk_Hash Exch_ind_order_lk_Reserve Exch_ind_order_lk_AbsReserve Exch_ind_order_lk_AbsReserveMaybe Exch_ind_order_lk_Find Exch_ind_order_lk_Remove rfl
     | ⟨7, _⟩ =>
       change IxProof view ⟨7, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Exch_ind_acct_valid (by decide) (by decide) rfl (fun _ => rfl) Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve Exch_ind_acct_lk_Find Exch_ind_acct_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Exch_ind_acct_valid (by decide) (by decide) rfl (fun _ => rfl) Exch_ind_acct_lk_InsertMaybe Exch_ind_acct_lk_Hash Exch_ind_acct_lk_Reserve Exch_ind_acct_lk_AbsReserve Exch_ind_acct_lk_AbsReserveMaybe Exch_ind_acct_lk_Find Exch_ind_acct_lk_Remove rfl
     | ⟨8, _⟩ =>
       change IxProof view ⟨8, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_ohash view view_names rfl rfl Exch_ind_fill_valid Exch_ind_fill_slotApart Exch_ind_fill_slotZero (by decide) (by decide) rfl (fun _ => rfl) Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove rfl
+      exact ixProof_ohash view view_names rfl rfl Exch_ind_fill_valid Exch_ind_fill_slotApart Exch_ind_fill_slotZero (by decide) (by decide) rfl (fun _ => rfl) Exch_ind_fill_lk_InsertMaybe Exch_ind_fill_lk_Hash Exch_ind_fill_lk_Reserve Exch_ind_fill_lk_AbsReserve Exch_ind_fill_lk_AbsReserveMaybe Exch_ind_fill_lk_Find Exch_ind_fill_lk_Remove rfl
     | ⟨9, _⟩ =>
       change IxProof view ⟨9, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
@@ -254,7 +254,7 @@ def storeProofs : StoreProofs view storeCfg where
       change IxProof view ⟨12, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_bheap view view_names rfl rfl Exch_bh_order_valid (by decide) Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove rfl
+      exact ixProof_bheap view view_names rfl rfl Exch_bh_order_valid (by decide) Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_AbsReserveMaybe Exch_bh_order_lk_Upheap Exch_bh_order_lk_Downheap Exch_bh_order_lk_Remove rfl
     | ⟨13, _⟩ =>
       change IxProof view ⟨13, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm

@@ -131,12 +131,12 @@ def storeProofs : StoreProofs view storeCfg where
       change IxProof view ⟨0, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_ohash view view_names rfl rfl Storefront_ind_cust_valid Storefront_ind_cust_slotApart Storefront_ind_cust_slotZero (by decide) (by decide) rfl (fun _ => rfl) Storefront_ind_cust_lk_InsertMaybe Storefront_ind_cust_lk_Hash Storefront_ind_cust_lk_Reserve Storefront_ind_cust_lk_AbsReserve Storefront_ind_cust_lk_Find Storefront_ind_cust_lk_Remove rfl
+      exact ixProof_ohash view view_names rfl rfl Storefront_ind_cust_valid Storefront_ind_cust_slotApart Storefront_ind_cust_slotZero (by decide) (by decide) rfl (fun _ => rfl) Storefront_ind_cust_lk_InsertMaybe Storefront_ind_cust_lk_Hash Storefront_ind_cust_lk_Reserve Storefront_ind_cust_lk_AbsReserve Storefront_ind_cust_lk_AbsReserveMaybe Storefront_ind_cust_lk_Find Storefront_ind_cust_lk_Remove rfl
     | ⟨1, _⟩ =>
       change IxProof view ⟨1, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_ohash view view_names rfl rfl Storefront_ind_prod_valid Storefront_ind_prod_slotApart Storefront_ind_prod_slotZero (by decide) (by decide) rfl (fun _ => rfl) Storefront_ind_prod_lk_InsertMaybe Storefront_ind_prod_lk_Hash Storefront_ind_prod_lk_Reserve Storefront_ind_prod_lk_AbsReserve Storefront_ind_prod_lk_Find Storefront_ind_prod_lk_Remove rfl
+      exact ixProof_ohash view view_names rfl rfl Storefront_ind_prod_valid Storefront_ind_prod_slotApart Storefront_ind_prod_slotZero (by decide) (by decide) rfl (fun _ => rfl) Storefront_ind_prod_lk_InsertMaybe Storefront_ind_prod_lk_Hash Storefront_ind_prod_lk_Reserve Storefront_ind_prod_lk_AbsReserve Storefront_ind_prod_lk_AbsReserveMaybe Storefront_ind_prod_lk_Find Storefront_ind_prod_lk_Remove rfl
     | ⟨2, _⟩ =>
       change IxProof view ⟨2, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm

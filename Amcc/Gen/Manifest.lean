@@ -36,6 +36,7 @@ import Amcc.Gen.UfindProof
 import Amcc.View.Read
 import Amcc.View.SpanLib
 import Amcc.View.AryMaybe
+import Amcc.View.IxMaybe
 
 /-!
 # Container capability & theorem manifest (`Amcc.Gen.Manifest`, card `manifest`)
@@ -204,6 +205,8 @@ def manifest : List Entry :=
   -- Bheap (intrusive binary min-heap, multiset by priority)
   , mkE "Bheap" "Reserve" .admin .multisetByPriority "cap ≥ n + k (keeps ms)" ``Amcc.Gen.BheapC.Bh.reserve_spec none
       "dmmeta.sortfld (u8|u32|u64); record arg" "on allocator refusal" .linear true
+  , mkE "Bheap" "AbsReserveMaybe" .admin .multisetByPriority "cap ≥ n (keeps ms), or false and nothing changed" ``Amcc.Gen.BheapC.Bh.absReserveMaybe_spec (some ``Amcc.View.bheap_absReserveMaybe_callAt)
+      "dmmeta.sortfld (u8|u32|u64); record arg" "never" .linear true
   , mkE "Bheap" "Upheap" .admin .multisetByPriority "restore heap upward from i" ``Amcc.Gen.BheapC.Bh.upheap_spec none
       "dmmeta.sortfld (u8|u32|u64); record arg" "never" .height true
   , mkE "Bheap" "Downheap" .admin .multisetByPriority "restore heap downward from i" ``Amcc.Gen.BheapC.Bh.downheap_spec none
@@ -246,6 +249,8 @@ def manifest : List Entry :=
       "dmmeta.thash; record arg" "on allocator refusal" .linear true
   , mkE "Thash" "Reserve" .admin .uniqueByKey "buckets ≥ |rs| + k (keeps rs)" ``Amcc.Gen.ThashC.Th.reserve_spec none
       "dmmeta.thash; record arg" "on allocator refusal" .linear true
+  , mkE "Thash" "AbsReserveMaybe" .admin .uniqueByKey "buckets ≥ n (keeps rs), or false and nothing changed" ``Amcc.Gen.ThashC.Th.absReserveMaybe_spec (some ``Amcc.View.thash_absReserveMaybe_callAt)
+      "dmmeta.thash; record arg" "never" .linear true
   , mkE "Thash" "InsertMaybe" .insert .uniqueByKey "if key absent then (true, q :: rs) else (false, rs)" ``Amcc.Gen.ThashC.Th.insertMaybe_spec none
       "dmmeta.thash; record arg" "on growth refusal (never if reserved)" .amortConst true
   , mkE "Thash" "Find" .read .uniqueByKey "rs.find? (key · == k)" ``Amcc.Gen.ThashC.Th.find_spec (some ``Amcc.View.thash_find_nu)
@@ -270,6 +275,8 @@ def manifest : List Entry :=
       "dmmeta.thash open:Y unique:Y" "on allocator refusal" .linear true
   , mkE "Thash(open)" "Reserve" .admin .uniqueByKey "slots ≥ 2 * (|rs| + k) (keeps rs)" ``Amcc.Gen.OhashC.Oh.reserve_spec none
       "dmmeta.thash open:Y unique:Y" "on allocator refusal" .linear true
+  , mkE "Thash(open)" "AbsReserveMaybe" .admin .uniqueByKey "slots ≥ 2 * n (keeps rs), or false and nothing changed" ``Amcc.Gen.OhashC.Oh.absReserveMaybe_spec (some ``Amcc.View.ohash_absReserveMaybe_callAt)
+      "dmmeta.thash open:Y unique:Y" "never" .linear true
   , mkE "Thash(open)" "InsertMaybe" .insert .uniqueByKey "if key absent then (true, q :: rs) else (false, rs)" ``Amcc.Gen.OhashC.Oh.insertMaybe_spec none
       "dmmeta.thash open:Y unique:Y" "on growth refusal (never if reserved)" .amortConst true
   , mkE "Thash(open)" "Find" .read .uniqueByKey "rs.find? (key · == k)" ``Amcc.Gen.OhashC.Oh.find_spec (some ``Amcc.View.ohash_find)

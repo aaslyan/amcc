@@ -20,6 +20,7 @@ theorem Root_ind_item_valid : th_Root_ind_item.Valid := by decide
 theorem Root_ind_item_lk_Hash : lookupFun program (th_Root_ind_item.c.fn "Hash") = .ok (Thash.hashDef th_Root_ind_item.c th_Root_ind_item.kt) := by rfl
 theorem Root_ind_item_lk_AbsReserve : lookupFun program (th_Root_ind_item.c.fn "AbsReserve") = .ok (Thash.absReserveDef th_Root_ind_item.c) := by rfl
 theorem Root_ind_item_lk_Reserve : lookupFun program (th_Root_ind_item.c.fn "Reserve") = .ok (Thash.reserveDef th_Root_ind_item.c) := by rfl
+theorem Root_ind_item_lk_AbsReserveMaybe : lookupFun program (th_Root_ind_item.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef th_Root_ind_item.c) := by rfl
 theorem Root_ind_item_lk_InsertMaybe : lookupFun program (th_Root_ind_item.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef th_Root_ind_item.c th_Root_ind_item.key) := by rfl
 theorem Root_ind_item_lk_Find : lookupFun program (th_Root_ind_item.c.fn "Find") = .ok (Thash.findDef th_Root_ind_item.c th_Root_ind_item.key th_Root_ind_item.kt) := by rfl
 theorem Root_ind_item_lk_Remove : lookupFun program (th_Root_ind_item.c.fn "Remove") = .ok (Thash.removeDef th_Root_ind_item.c) := by rfl
@@ -53,6 +54,10 @@ theorem Root_ind_item_AbsReserve : type_of% (@ThashC.Th.absReserve_spec th_Root_
 /-- `Root_ind_item_Reserve`: `ThashC.Th.reserve_spec` for this field. -/
 theorem Root_ind_item_Reserve : type_of% (@ThashC.Th.reserve_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve) :=
   @ThashC.Th.reserve_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve
+
+/-- `Root_ind_item_AbsReserveMaybe`: `ThashC.Th.absReserveMaybe_spec` for this field. -/
+theorem Root_ind_item_AbsReserveMaybe : type_of% (@ThashC.Th.absReserveMaybe_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_AbsReserveMaybe) :=
+  @ThashC.Th.absReserveMaybe_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_AbsReserveMaybe
 
 /-- `Root_ind_item_InsertMaybe`: `ThashC.Th.insertMaybe_spec` for this field. -/
 theorem Root_ind_item_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Root_ind_item Root_ind_item_valid program Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve) :=

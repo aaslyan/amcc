@@ -188,17 +188,17 @@ def storeProofs : StoreProofs view storeCfg where
       change IxProof view ⟨4, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Root_ind_item_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_Find Root_ind_item_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Root_ind_item_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_AbsReserveMaybe Root_ind_item_lk_Find Root_ind_item_lk_Remove rfl
     | ⟨5, _⟩ =>
       change IxProof view ⟨5, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Root_ind_owner_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_Find Root_ind_owner_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Root_ind_owner_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_AbsReserveMaybe Root_ind_owner_lk_Find Root_ind_owner_lk_Remove rfl
     | ⟨6, _⟩ =>
       change IxProof view ⟨6, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_ohash view view_names rfl rfl Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero (by decide) (by decide) rfl (fun _ => rfl) Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove rfl
+      exact ixProof_ohash view view_names rfl rfl Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero (by decide) (by decide) rfl (fun _ => rfl) Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_AbsReserveMaybe Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove rfl
     | ⟨7, _⟩ =>
       change IxProof view ⟨7, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
@@ -208,7 +208,7 @@ def storeProofs : StoreProofs view storeCfg where
       change IxProof view ⟨8, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_bheap view view_names rfl rfl Root_bh_item_valid (by decide) Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove rfl
+      exact ixProof_bheap view view_names rfl rfl Root_bh_item_valid (by decide) Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_AbsReserveMaybe Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove rfl
     | ⟨9, _⟩ =>
       change IxProof view ⟨9, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm

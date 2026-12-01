@@ -20,6 +20,7 @@ theorem Root_ind_owner_valid : th_Root_ind_owner.Valid := by decide
 theorem Root_ind_owner_lk_Hash : lookupFun program (th_Root_ind_owner.c.fn "Hash") = .ok (Thash.hashDef th_Root_ind_owner.c th_Root_ind_owner.kt) := by rfl
 theorem Root_ind_owner_lk_AbsReserve : lookupFun program (th_Root_ind_owner.c.fn "AbsReserve") = .ok (Thash.absReserveDef th_Root_ind_owner.c) := by rfl
 theorem Root_ind_owner_lk_Reserve : lookupFun program (th_Root_ind_owner.c.fn "Reserve") = .ok (Thash.reserveDef th_Root_ind_owner.c) := by rfl
+theorem Root_ind_owner_lk_AbsReserveMaybe : lookupFun program (th_Root_ind_owner.c.fn "AbsReserveMaybe") = .ok (Thash.absReserveMaybeDef th_Root_ind_owner.c) := by rfl
 theorem Root_ind_owner_lk_InsertMaybe : lookupFun program (th_Root_ind_owner.c.fn "InsertMaybe") = .ok (Thash.insertMaybeDef th_Root_ind_owner.c th_Root_ind_owner.key) := by rfl
 theorem Root_ind_owner_lk_Find : lookupFun program (th_Root_ind_owner.c.fn "Find") = .ok (Thash.findDef th_Root_ind_owner.c th_Root_ind_owner.key th_Root_ind_owner.kt) := by rfl
 theorem Root_ind_owner_lk_Remove : lookupFun program (th_Root_ind_owner.c.fn "Remove") = .ok (Thash.removeDef th_Root_ind_owner.c) := by rfl
@@ -53,6 +54,10 @@ theorem Root_ind_owner_AbsReserve : type_of% (@ThashC.Th.absReserve_spec th_Root
 /-- `Root_ind_owner_Reserve`: `ThashC.Th.reserve_spec` for this field. -/
 theorem Root_ind_owner_Reserve : type_of% (@ThashC.Th.reserve_spec th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve) :=
   @ThashC.Th.reserve_spec th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve
+
+/-- `Root_ind_owner_AbsReserveMaybe`: `ThashC.Th.absReserveMaybe_spec` for this field. -/
+theorem Root_ind_owner_AbsReserveMaybe : type_of% (@ThashC.Th.absReserveMaybe_spec th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_AbsReserveMaybe) :=
+  @ThashC.Th.absReserveMaybe_spec th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_AbsReserveMaybe
 
 /-- `Root_ind_owner_InsertMaybe`: `ThashC.Th.insertMaybe_spec` for this field. -/
 theorem Root_ind_owner_InsertMaybe : type_of% (@ThashC.Th.insertMaybe_spec th_Root_ind_owner Root_ind_owner_valid program Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve) :=

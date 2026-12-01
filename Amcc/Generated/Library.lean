@@ -381,6 +381,7 @@ def program : Program :=
 * `Lib_ind_branch_Hash` — Thash `Lib.ind_branch`, operation `Hash` — call specification in `LibrarySpec9`
 * `Lib_ind_branch_AbsReserve` — Thash `Lib.ind_branch`, operation `AbsReserve` — call specification in `LibrarySpec9`
 * `Lib_ind_branch_Reserve` — Thash `Lib.ind_branch`, operation `Reserve` — call specification in `LibrarySpec9`
+* `Lib_ind_branch_AbsReserveMaybe` — Thash `Lib.ind_branch`, operation `AbsReserveMaybe` — call specification in `LibrarySpec9`
 * `Lib_ind_branch_InsertMaybe` — Thash `Lib.ind_branch`, operation `InsertMaybe` — call specification in `LibrarySpec9`
 * `Lib_ind_branch_Find` — Thash `Lib.ind_branch`, operation `Find` — call specification in `LibrarySpec9`
 * `Lib_ind_branch_Remove` — Thash `Lib.ind_branch`, operation `Remove` — call specification in `LibrarySpec9`
@@ -392,6 +393,7 @@ def program : Program :=
 * `Lib_ind_title_Hash` — Thash `Lib.ind_title`, operation `Hash` — call specification in `LibrarySpec10`
 * `Lib_ind_title_AbsReserve` — Thash `Lib.ind_title`, operation `AbsReserve` — call specification in `LibrarySpec10`
 * `Lib_ind_title_Reserve` — Thash `Lib.ind_title`, operation `Reserve` — call specification in `LibrarySpec10`
+* `Lib_ind_title_AbsReserveMaybe` — Thash `Lib.ind_title`, operation `AbsReserveMaybe` — call specification in `LibrarySpec10`
 * `Lib_ind_title_InsertMaybe` — Thash `Lib.ind_title`, operation `InsertMaybe` — call specification in `LibrarySpec10`
 * `Lib_ind_title_Find` — Thash `Lib.ind_title`, operation `Find` — call specification in `LibrarySpec10`
 * `Lib_ind_title_Remove` — Thash `Lib.ind_title`, operation `Remove` — call specification in `LibrarySpec10`
@@ -403,6 +405,7 @@ def program : Program :=
 * `Lib_ind_copy_Hash` — Thash `Lib.ind_copy`, operation `Hash` — call specification in `LibrarySpec11`
 * `Lib_ind_copy_AbsReserve` — Thash `Lib.ind_copy`, operation `AbsReserve` — call specification in `LibrarySpec11`
 * `Lib_ind_copy_Reserve` — Thash `Lib.ind_copy`, operation `Reserve` — call specification in `LibrarySpec11`
+* `Lib_ind_copy_AbsReserveMaybe` — Thash `Lib.ind_copy`, operation `AbsReserveMaybe` — call specification in `LibrarySpec11`
 * `Lib_ind_copy_InsertMaybe` — Thash `Lib.ind_copy`, operation `InsertMaybe` — call specification in `LibrarySpec11`
 * `Lib_ind_copy_Find` — Thash `Lib.ind_copy`, operation `Find` — call specification in `LibrarySpec11`
 * `Lib_ind_copy_Remove` — Thash `Lib.ind_copy`, operation `Remove` — call specification in `LibrarySpec11`
@@ -411,6 +414,7 @@ def program : Program :=
 * `Lib_ind_member_Hash` — Thash `Lib.ind_member`, operation `Hash` — call specification in `LibrarySpec12`
 * `Lib_ind_member_AbsReserve` — Thash `Lib.ind_member`, operation `AbsReserve` — call specification in `LibrarySpec12`
 * `Lib_ind_member_Reserve` — Thash `Lib.ind_member`, operation `Reserve` — call specification in `LibrarySpec12`
+* `Lib_ind_member_AbsReserveMaybe` — Thash `Lib.ind_member`, operation `AbsReserveMaybe` — call specification in `LibrarySpec12`
 * `Lib_ind_member_InsertMaybe` — Thash `Lib.ind_member`, operation `InsertMaybe` — call specification in `LibrarySpec12`
 * `Lib_ind_member_Find` — Thash `Lib.ind_member`, operation `Find` — call specification in `LibrarySpec12`
 * `Lib_ind_member_Remove` — Thash `Lib.ind_member`, operation `Remove` — call specification in `LibrarySpec12`
@@ -422,6 +426,7 @@ def program : Program :=
 * `Lib_ind_loan_Hash` — Thash `Lib.ind_loan`, operation `Hash` — call specification in `LibrarySpec13`
 * `Lib_ind_loan_AbsReserve` — Thash `Lib.ind_loan`, operation `AbsReserve` — call specification in `LibrarySpec13`
 * `Lib_ind_loan_Reserve` — Thash `Lib.ind_loan`, operation `Reserve` — call specification in `LibrarySpec13`
+* `Lib_ind_loan_AbsReserveMaybe` — Thash `Lib.ind_loan`, operation `AbsReserveMaybe` — call specification in `LibrarySpec13`
 * `Lib_ind_loan_InsertMaybe` — Thash `Lib.ind_loan`, operation `InsertMaybe` — call specification in `LibrarySpec13`
 * `Lib_ind_loan_Find` — Thash `Lib.ind_loan`, operation `Find` — call specification in `LibrarySpec13`
 * `Lib_ind_loan_Remove` — Thash `Lib.ind_loan`, operation `Remove` — call specification in `LibrarySpec13`

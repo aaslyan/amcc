@@ -19,6 +19,7 @@ open CSubset Amcc.Gen Amcc.Logic
 theorem Exch_bh_order_valid : bh_Exch_bh_order.Valid := by decide
 
 theorem Exch_bh_order_lk_Reserve : lookupFun program (bh_Exch_bh_order.c.fn "Reserve") = .ok (Bheap.reserveDef bh_Exch_bh_order.c) := by rfl
+theorem Exch_bh_order_lk_AbsReserveMaybe : lookupFun program (bh_Exch_bh_order.c.fn "AbsReserveMaybe") = .ok (Bheap.absReserveMaybeDef bh_Exch_bh_order.c) := by rfl
 theorem Exch_bh_order_lk_Upheap : lookupFun program (bh_Exch_bh_order.c.fn "Upheap") = .ok (Bheap.upheapDef bh_Exch_bh_order.c bh_Exch_bh_order.key) := by rfl
 theorem Exch_bh_order_lk_Downheap : lookupFun program (bh_Exch_bh_order.c.fn "Downheap") = .ok (Bheap.downheapDef bh_Exch_bh_order.c bh_Exch_bh_order.key) := by rfl
 theorem Exch_bh_order_lk_Insert : lookupFun program (bh_Exch_bh_order.c.fn "Insert") = .ok (Bheap.insertDef bh_Exch_bh_order.c) := by rfl
@@ -45,6 +46,10 @@ theorem Exch_bh_order_lk_unordcurs_Next : lookupFun program (bh_Exch_bh_order.c.
 /-- `Exch_bh_order_Reserve`: `BheapC.Bh.reserve_spec` for this field. -/
 theorem Exch_bh_order_Reserve : type_of% (@BheapC.Bh.reserve_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reserve) :=
   @BheapC.Bh.reserve_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Reserve
+
+/-- `Exch_bh_order_AbsReserveMaybe`: `BheapC.Bh.absReserveMaybe_spec` for this field. -/
+theorem Exch_bh_order_AbsReserveMaybe : type_of% (@BheapC.Bh.absReserveMaybe_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_AbsReserveMaybe) :=
+  @BheapC.Bh.absReserveMaybe_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_AbsReserveMaybe
 
 /-- `Exch_bh_order_Insert`: `BheapC.Bh.insert_spec` for this field. -/
 theorem Exch_bh_order_Insert : type_of% (@BheapC.Bh.insert_spec bh_Exch_bh_order Exch_bh_order_valid program Exch_bh_order_lk_Insert Exch_bh_order_lk_Reserve Exch_bh_order_lk_Upheap) :=

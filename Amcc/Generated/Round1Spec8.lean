@@ -23,6 +23,7 @@ theorem Root_ind_oitem_slotZero : oh_Root_ind_oitem.SlotZero program := rfl
 theorem Root_ind_oitem_lk_Hash : lookupFun program (oh_Root_ind_oitem.c.fn "Hash") = .ok (Thash.hashDef oh_Root_ind_oitem.c oh_Root_ind_oitem.kt) := by rfl
 theorem Root_ind_oitem_lk_AbsReserve : lookupFun program (oh_Root_ind_oitem.c.fn "AbsReserve") = .ok (Ohash.absReserveDef oh_Root_ind_oitem.c) := by rfl
 theorem Root_ind_oitem_lk_Reserve : lookupFun program (oh_Root_ind_oitem.c.fn "Reserve") = .ok (Ohash.reserveDef oh_Root_ind_oitem.c) := by rfl
+theorem Root_ind_oitem_lk_AbsReserveMaybe : lookupFun program (oh_Root_ind_oitem.c.fn "AbsReserveMaybe") = .ok (Ohash.absReserveMaybeDef oh_Root_ind_oitem.c) := by rfl
 theorem Root_ind_oitem_lk_InsertMaybe : lookupFun program (oh_Root_ind_oitem.c.fn "InsertMaybe") = .ok (Ohash.insertMaybeDef oh_Root_ind_oitem.c oh_Root_ind_oitem.key) := by rfl
 theorem Root_ind_oitem_lk_Find : lookupFun program (oh_Root_ind_oitem.c.fn "Find") = .ok (Ohash.findDef oh_Root_ind_oitem.c oh_Root_ind_oitem.key oh_Root_ind_oitem.kt) := by rfl
 theorem Root_ind_oitem_lk_Remove : lookupFun program (oh_Root_ind_oitem.c.fn "Remove") = .ok (Ohash.removeDef oh_Root_ind_oitem.c) := by rfl
@@ -48,6 +49,10 @@ theorem Root_ind_oitem_AbsReserve : type_of% (@OhashC.Oh.absReserve_spec oh_Root
 /-- `Root_ind_oitem_Reserve`: `OhashC.Oh.reserve_spec` for this field. -/
 theorem Root_ind_oitem_Reserve : type_of% (@OhashC.Oh.reserve_spec oh_Root_ind_oitem Root_ind_oitem_valid program Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_slotZero) :=
   @OhashC.Oh.reserve_spec oh_Root_ind_oitem Root_ind_oitem_valid program Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_slotZero
+
+/-- `Root_ind_oitem_AbsReserveMaybe`: `OhashC.Oh.absReserveMaybe_spec` for this field. -/
+theorem Root_ind_oitem_AbsReserveMaybe : type_of% (@OhashC.Oh.absReserveMaybe_spec oh_Root_ind_oitem Root_ind_oitem_valid program Root_ind_oitem_lk_AbsReserveMaybe Root_ind_oitem_slotZero) :=
+  @OhashC.Oh.absReserveMaybe_spec oh_Root_ind_oitem Root_ind_oitem_valid program Root_ind_oitem_lk_AbsReserveMaybe Root_ind_oitem_slotZero
 
 /-- `Root_ind_oitem_InsertMaybe`: `OhashC.Oh.insertMaybe_spec` for this field. -/
 theorem Root_ind_oitem_InsertMaybe : type_of% (@OhashC.Oh.insertMaybe_spec oh_Root_ind_oitem Root_ind_oitem_valid program Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_slotZero) :=
