@@ -208,4 +208,22 @@ def storeProofs : StoreProofs view storeCfg where
       subst hm
       exact ixProof_rbtree view view_names isRbtree_Root_rb_item rfl (by decide) Root_rb_item_lk_InsertImpl Root_rb_item_lk_Insert Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove rfl
 
+/-- Pools (`Tpool`) declared by `round1.ssim`. -/
+def storeDeclaredPools : List String := ["Root.item_pool", "Root.bucket_pool", "Root.owner_pool"]
+
+/-- Indexes (`Llist`/`Rbtree`/`Thash`/`Bheap`/`Atree`/`Ptrary`) declared by `round1.ssim`. -/
+def storeDeclaredIxs : List String := ["Group.tr_bucket", "Group.rb_bucket", "Bucket.zd_item", "Owner.zd_item", "Root.ind_item", "Root.ind_owner", "Root.ind_oitem", "Root.zd_parked", "Root.bh_item", "Root.rb_item"]
+
+/-- Dynamic arrays (`Tary`) declared by `round1.ssim`. -/
+def storeDeclaredTarys : List String := ["Root.record"]
+
+/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+def storeExclusions : List (String × String × String) := []
+
+/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
+exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+theorem store_coverage_complete :
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+  decide
+
 end Generated.round1

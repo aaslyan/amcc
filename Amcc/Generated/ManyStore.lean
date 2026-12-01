@@ -107,4 +107,22 @@ def storeProofs : StoreProofs view storeCfg where
       subst hm
       exact ixProof_rbtree view view_names isRbtree_Book_rb_ord rfl (by decide) Book_rb_ord_lk_InsertImpl Book_rb_ord_lk_Insert Book_rb_ord_lk_RemoveImpl Book_rb_ord_lk_Remove rfl
 
+/-- Pools (`Tpool`) declared by `many.ssim`. -/
+def storeDeclaredPools : List String := ["Venue.book_pool", "Venue.ord_pool"]
+
+/-- Indexes (`Llist`/`Rbtree`/`Thash`/`Bheap`/`Atree`/`Ptrary`) declared by `many.ssim`. -/
+def storeDeclaredIxs : List String := ["Book.zd_ord", "Book.rb_ord"]
+
+/-- Dynamic arrays (`Tary`) declared by `many.ssim`. -/
+def storeDeclaredTarys : List String := []
+
+/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+def storeExclusions : List (String × String × String) := []
+
+/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
+exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+theorem store_coverage_complete :
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+  decide
+
 end Generated.many

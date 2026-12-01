@@ -260,4 +260,22 @@ def storeProofs : StoreProofs view storeCfg where
       subst hm
       exact ixProof_llist view view_names rfl rfl Lib_zd_damaged_valid Lib_zd_damaged_lk_Insert Lib_zd_damaged_lk_Remove Lib_zd_damaged_lk_First Lib_zd_damaged_lk_Next rfl
 
+/-- Pools (`Tpool`) declared by `library.ssim`. -/
+def storeDeclaredPools : List String := ["Lib.branch_pool", "Lib.title_pool", "Lib.copy_pool", "Lib.member_pool", "Lib.loan_pool", "Lib.hold_pool"]
+
+/-- Indexes (`Llist`/`Rbtree`/`Thash`/`Bheap`/`Atree`/`Ptrary`) declared by `library.ssim`. -/
+def storeDeclaredIxs : List String := ["Branch.zd_copy", "Branch.rb_copy", "Branch.zd_loan", "Title.zd_copy", "Title.zd_hold", "Member.zd_loan", "Member.zd_hold", "Lib.ind_branch", "Lib.ind_title", "Lib.ind_copy", "Lib.ind_member", "Lib.ind_loan", "Lib.rb_due", "Lib.rb_title", "Lib.zd_damaged"]
+
+/-- Dynamic arrays (`Tary`) declared by `library.ssim`. -/
+def storeDeclaredTarys : List String := ["Lib.event"]
+
+/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+def storeExclusions : List (String × String × String) := []
+
+/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
+exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+theorem store_coverage_complete :
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+  decide
+
 end Generated.library

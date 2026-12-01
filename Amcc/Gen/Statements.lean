@@ -2562,6 +2562,53 @@ def storeProofs : StoreProofs view storeCfg where
 {aryBody}
   ix k im hm := by
 {ixBody}
+"
+  -- Per-schema store coverage declarations and kernel-checked completeness theorem
+  let allFields : List (Dmmeta.Ctype × Dmmeta.Field) :=
+    d.ctypes.flatMap fun c => c.fields.map fun f => (c, f)
+  let fieldName (c : Dmmeta.Ctype) (f : Dmmeta.Field) : String :=
+    s!"{Dmmeta.mangle c.name}.{Dmmeta.mangle f.name}"
+  let isIxReftype : Dmmeta.Reftype → Bool
+    | .Llist | .Rbtree | .Thash | .Bheap | .Atree | .Ptrary => true
+    | _ => false
+  let declPools : List String :=
+    (allFields.filter fun (_, f) => f.reftype == .Tpool).map fun (c, f) => fieldName c f
+  let declIxs : List String :=
+    (allFields.filter fun (_, f) => isIxReftype f.reftype).map fun (c, f) => fieldName c f
+  let declTarys : List String :=
+    (allFields.filter fun (_, f) => f.reftype == .Tary).map fun (c, f) => fieldName c f
+  let allTpoolElems : List CSubset.Ident :=
+    (allFields.filter fun (_, f) => f.reftype == .Tpool).map fun (_, f) => Dmmeta.mangle f.arg
+  let storeExcls : List (String × String × String) :=
+    allFields.filterMap fun (c, f) =>
+      let nm := fieldName c f
+      if f.reftype == .Ptrary then
+        some ("ix", nm, "Ptrary reftype has no VIx store contract")
+      else if isIxReftype f.reftype && !allTpoolElems.contains (Dmmeta.mangle f.arg) then
+        some ("ix", nm, s!"element {Dmmeta.mangle f.arg} is not stored in a Tpool")
+      else none
+  let exclStr : String :=
+    if storeExcls.isEmpty then "[]"
+    else "[\n    " ++ ",\n    ".intercalate (storeExcls.map fun (cat, nm, why) =>
+      s!"({cat.quote}, {nm.quote}, {why.quote})") ++ "\n  ]"
+  out := out ++ s!"/-- Pools (`Tpool`) declared by `{stem}.ssim`. -/
+def storeDeclaredPools : List String := {strs declPools}
+
+/-- Indexes (`Llist`/`Rbtree`/`Thash`/`Bheap`/`Atree`/`Ptrary`) declared by `{stem}.ssim`. -/
+def storeDeclaredIxs : List String := {strs declIxs}
+
+/-- Dynamic arrays (`Tary`) declared by `{stem}.ssim`. -/
+def storeDeclaredTarys : List String := {strs declTarys}
+
+/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+def storeExclusions : List (String × String × String) := {exclStr}
+
+/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
+exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+theorem store_coverage_complete :
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+  decide
+
 end Generated.{stem}
 "
   return out

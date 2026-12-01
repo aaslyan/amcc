@@ -255,4 +255,22 @@ def storeProofs : StoreProofs view storeCfg where
       subst hm
       exact ixProof_llist view view_names rfl rfl Account_zd_hold_valid Account_zd_hold_lk_Insert Account_zd_hold_lk_Remove Account_zd_hold_lk_First Account_zd_hold_lk_Next rfl
 
+/-- Pools (`Tpool`) declared by `wide.ssim`. -/
+def storeDeclaredPools : List String := ["Exch.order_pool", "Exch.desk_pool", "Exch.acct_pool", "Exch.fill_pool"]
+
+/-- Indexes (`Llist`/`Rbtree`/`Thash`/`Bheap`/`Atree`/`Ptrary`) declared by `wide.ssim`. -/
+def storeDeclaredIxs : List String := ["Slot.zd_fill", "Slot.tr_fill", "Slot.rb_fill", "Desk.zd_order", "Desk.zd_spare", "Desk.bh_spare", "Exch.ind_order", "Exch.ind_acct", "Exch.ind_fill", "Exch.zd_live", "Exch.tr_order", "Exch.rb_order", "Exch.bh_order", "Account.zd_order", "Account.zd_hold"]
+
+/-- Dynamic arrays (`Tary`) declared by `wide.ssim`. -/
+def storeDeclaredTarys : List String := ["Exch.tick"]
+
+/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+def storeExclusions : List (String × String × String) := []
+
+/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
+exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+theorem store_coverage_complete :
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+  decide
+
 end Generated.wide

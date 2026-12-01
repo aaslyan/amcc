@@ -3844,4 +3844,52 @@ theorem op_shim_callAt {q : Program} (pr : StoreProofs V cfg)
 
 end StoreDefs
 
+/-! ## 12. Kernel-checked store coverage (`storeCoverageOk`) -/
+
+/-- Exposed pool names (`Owner.fld`) in `storeCfg` (`poolAllocOk = true`). -/
+def exposedPools {p : Program} (V : VSch p) (cfg : StoreCfg V) : List String :=
+  (List.finRange V.np).filterMap fun t =>
+    if cfg.poolAllocOk t then some ((V.pool t).owner ++ "." ++ (V.pool t).fld) else none
+
+/-- Exposed index names (`Owner.fld`) in `storeCfg` (`ixMeta.isSome`). -/
+def exposedIxs {p : Program} (V : VSch p) (cfg : StoreCfg V) : List String :=
+  (List.finRange V.ni).filterMap fun k =>
+    if (cfg.ixMeta k).isSome then some ((V.ixc k).owner ++ "." ++ (V.ixc k).fld) else none
+
+/-- Exposed `Tary` names (`Owner.fld`) in `storeCfg` (`aryOk = true`). -/
+def exposedTarys {p : Program} (V : VSch p) (cfg : StoreCfg V) : List String :=
+  (List.finRange V.tarys.length).filterMap fun ai =>
+    if cfg.aryOk ai then some ((V.tarys[ai].1).owner ++ "." ++ (V.tarys[ai].1).fld) else none
+
+private def noDupPairs : List (String × String) → Bool
+  | [] => true
+  | x :: xs => !xs.contains x && noDupPairs xs
+
+/-- Decidable check that every declared pool, index, and `Tary` is either exposed
+in `storeCfg` or listed in `excl` (`(kind, name, reason)`) with a non-empty reason,
+and that `excl` lists only declared, non-exposed items with no duplicates. -/
+def storeCoverageOk {p : Program} (V : VSch p) (cfg : StoreCfg V)
+    (declPools declIxs declTarys : List String)
+    (excl : List (String × String × String)) : Bool :=
+  let ep := exposedPools V cfg
+  let ei := exposedIxs V cfg
+  let et := exposedTarys V cfg
+  let isExcl (cat nm : String) : Bool :=
+    excl.any fun (c, n, r) => c == cat && n == nm && !r.isEmpty
+  let covered (cat : String) (decl exp : List String) : Bool :=
+    decl.all fun nm => exp.contains nm || isExcl cat nm
+  let exclValid : Bool :=
+    excl.all fun (c, n, r) =>
+      !r.isEmpty &&
+      match c with
+      | "pool" => declPools.contains n && !ep.contains n
+      | "ix"   => declIxs.contains n && !ei.contains n
+      | "tary" => declTarys.contains n && !et.contains n
+      | _      => false
+  covered "pool" declPools ep &&
+  covered "ix"   declIxs   ei &&
+  covered "tary" declTarys et &&
+  exclValid &&
+  noDupPairs (excl.map fun (c, n, _) => (c, n))
+
 end Amcc.View.GStore

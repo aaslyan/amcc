@@ -117,6 +117,8 @@ check() {
     cp "$c17tmp" "$c17f"; placed+=("$c17f")
   fi
   lake build "Amcc.Generated.${mod}Specs" "Amcc.Generated.${mod}Store" "Amcc.Generated.${mod}C17" >/dev/null || { echo "schema-proofs: $stem: the generated Lean, Store, or kernel C17/readback proofs do not build"; exit 1; }
+  local cov_out
+  cov_out="$(./scripts/store-coverage.sh --gen-dir Amcc/Generated "$spec")" || { echo "schema-proofs: $stem: store coverage check failed"; exit 1; }
   local ax
   ax="$(axioms_check "$mod" "$stem")" || { echo "$ax"; echo "schema-proofs: $stem: the axiom check failed"; exit 1; }
   if echo "$ax" | grep -q '^AXIOM'; then echo "$ax" | grep '^AXIOM'; echo "schema-proofs: $stem: non-standard axioms"; exit 1; fi
@@ -127,6 +129,7 @@ check() {
   # what round 1 leaves unproved: the AVL tree (`Atree`), and the xref of an element with an `Atree` index
   other="$(grep ' — not covered' "Amcc/Generated/${mod}.lean" | grep -v 'Atree' | sed 's/^\* `\([^`]*\)`.*/\1/' | tr '\n' ' ' || true)"
   echo "schema-proofs: $stem OK — $nthm theorems (incl. kernel C17/readback), standard axioms; $cov functions covered, $nc listed as not covered${other:+ (not Atree: $other)}"
+  echo "$cov_out"
 }
 
 if [ ${#only[@]} -gt 0 ]; then

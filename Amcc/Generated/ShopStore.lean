@@ -148,4 +148,22 @@ def storeProofs : StoreProofs view storeCfg where
       subst hm
       exact ixProof_llist view view_names rfl rfl Customer_zd_ord_valid Customer_zd_ord_lk_Insert Customer_zd_ord_lk_Remove Customer_zd_ord_lk_First Customer_zd_ord_lk_Next rfl
 
+/-- Pools (`Tpool`) declared by `shop.ssim`. -/
+def storeDeclaredPools : List String := ["Storefront.cust_pool", "Storefront.prod_pool", "Storefront.cart_pool", "Storefront.ord_pool"]
+
+/-- Indexes (`Llist`/`Rbtree`/`Thash`/`Bheap`/`Atree`/`Ptrary`) declared by `shop.ssim`. -/
+def storeDeclaredIxs : List String := ["Storefront.ind_cust", "Storefront.ind_prod", "Storefront.rb_prod", "Customer.zd_cart", "Customer.zd_ord"]
+
+/-- Dynamic arrays (`Tary`) declared by `shop.ssim`. -/
+def storeDeclaredTarys : List String := []
+
+/-- Declared pools, indexes, or `Tary`s omitted from `storeCfg`, with reasons. -/
+def storeExclusions : List (String × String × String) := []
+
+/-- Kernel-checked store coverage: every declared pool, index, and `Tary` is either
+exposed by `storeCfg` or listed in `storeExclusions` with a non-empty reason. -/
+theorem store_coverage_complete :
+    storeCoverageOk view storeCfg storeDeclaredPools storeDeclaredIxs storeDeclaredTarys storeExclusions = true := by
+  decide
+
 end Generated.shop
