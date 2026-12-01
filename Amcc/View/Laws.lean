@@ -2305,6 +2305,11 @@ private theorem allLiveFuel_deallocAt_sub {s : State V.np V.ni} {t : Fin V.np} {
       · simp only [e, ↓reduceIte] at h; exact h
     cases hp : V.poolOwn t' with
     | root => rw [hp] at hx; exact hsub _ hx
+    | rootInl f n =>
+      rw [hp] at hx
+      obtain ⟨i, hi, hxi⟩ := List.mem_flatMap.mp hx
+      exact List.mem_flatMap.mpr ⟨i, hi, hsub _ hxi⟩
+    | rootSub f fs => rw [hp] at hx; exact hsub _ hx
     | rows pt =>
       rw [hp] at hx
       obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
@@ -2315,6 +2320,10 @@ private theorem allLiveFuel_deallocAt_sub {s : State V.np V.ni} {t : Fin V.np} {
       obtain ⟨i, hi, hxi⟩ := List.mem_flatMap.mp hxy
       exact List.mem_flatMap.mpr ⟨y, allLiveFuel_deallocAt_sub fuel pt y hy,
         List.mem_flatMap.mpr ⟨i, hi, hsub _ hxi⟩⟩
+    | sub pt f fs =>
+      rw [hp] at hx
+      obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
+      exact List.mem_flatMap.mpr ⟨y, allLiveFuel_deallocAt_sub fuel pt y hy, hsub _ hxy⟩
 
 private theorem allLiveFuel_allocAt_sub {s : State V.np V.ni} {t : Fin V.np} {po : Obj} {b : Nat}
     (hpe : ∀ t' o, OfRow b o → s.live t' o = []) :
@@ -2334,6 +2343,13 @@ private theorem allLiveFuel_allocAt_sub {s : State V.np V.ni} {t : Fin V.np} {po
       · simp only [e, ↓reduceIte] at h; exact Or.inr h
     cases hp : V.poolOwn t' with
     | root => rw [hp] at hx; exact hstep _ hx
+    | rootInl f n =>
+      rw [hp] at hx
+      obtain ⟨i, hi, hxi⟩ := List.mem_flatMap.mp hx
+      rcases hstep _ hxi with h | h
+      · exact Or.inl h
+      · exact Or.inr (List.mem_flatMap.mpr ⟨i, hi, h⟩)
+    | rootSub f fs => rw [hp] at hx; exact hstep _ hx
     | rows pt =>
       rw [hp] at hx
       obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
@@ -2355,6 +2371,16 @@ private theorem allLiveFuel_allocAt_sub {s : State V.np V.ni} {t : Fin V.np} {po
       · rcases hstep _ hxi with h | h
         · exact Or.inl h
         · exact Or.inr (List.mem_flatMap.mpr ⟨y, hy0, List.mem_flatMap.mpr ⟨i, hi, h⟩⟩)
+    | sub pt f fs =>
+      rw [hp] at hx
+      obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp hx
+      rcases allLiveFuel_allocAt_sub hpe fuel pt y hy with ⟨-, rfl⟩ | hy0
+      · rcases hstep _ hxy with h | h
+        · exact Or.inl h
+        · rw [hpe t' (.sub (.blk y) f fs) rfl] at h; cases h
+      · rcases hstep _ hxy with h | h
+        · exact Or.inl h
+        · exact Or.inr (List.mem_flatMap.mpr ⟨y, hy0, h⟩)
 
 /-- `V.Typed` is preserved across `State.setIx` (unconditionally). -/
 theorem Typed.setIx {s : State V.np V.ni} (hT : V.Typed s) (k : Fin V.ni) (o : Obj) (l : List Nat) :

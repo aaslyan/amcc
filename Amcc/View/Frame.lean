@@ -87,14 +87,17 @@ theorem auxF_sub_A (k : Fin V.ni) : ∀ f ∈ (V.ix k).auxF, f ∈ V.A := fun _ 
 def repRS (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) (y : Obj) (g : Ident) : Prop :=
   (y = o ∧ g ∈ (V.ix k).on) ∨ (∃ b ∈ s.ix k o, y = .row b ∧ g ∈ (V.ix k).rn)
 
-/-- An owner is a row, an inline element or the root: never an array element. -/
+/-- An owner is a row, an inline element, an embedded struct, or the root: never an array element. -/
 theorem owner_afree {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} (ho : V.Owner s k o) (B : List Ident) (g : Ident) :
     AFree B o g := by
   unfold Owner at ho
   split at ho
   · subst ho; exact AFree.glob B _ g
+  · obtain ⟨i, -, rfl⟩ := ho; exact AFree.inl B _ _ _ g
+  · subst ho; exact AFree.sub B _ _ _ g
   · obtain ⟨b, -, rfl⟩ := ho; exact AFree.row B b g
   · obtain ⟨b, -, i, -, rfl⟩ := ho; exact AFree.inl B _ _ _ g
+  · obtain ⟨b, -, rfl⟩ := ho; exact AFree.sub B _ _ _ g
 
 end VSch
 
@@ -225,6 +228,7 @@ theorem obj_fld_idx {x : Obj} (hx : ∀ b i, x ≠ .elem b i) (f : Ident) (b i :
   | row a => simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf]
   | glob g => simp [Obj.path, fldPath, Path.overlaps]
   | inl r a j => cases r <;> simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf]
+  | sub r f' fs => cases r <;> simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf]
   | elem a j => exact absurd rfl (hx a j)
 
 /-- A block holds a struct or an array, not both. -/

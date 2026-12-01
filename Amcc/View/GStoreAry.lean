@@ -56,22 +56,12 @@ theorem hasTaryLeafB_sound {c : FieldCtx} {f : Ident} (h : hasTaryLeafB V c f = 
   subst hst
   exact ⟨e, v0, hmem⟩
 
-private theorem tary_inl_readable {ai : Fin V.tarys.length} {oa : OwnArg} {o : Obj}
+private theorem tary_inl_readable {ai : Fin V.tarys.length} {o : Obj}
     {m : Mem} {db : View.State V.np V.ni}
-    (hA : V.Abs m db) (ho : ownObj V (taryOwn V ai) oa = some o)
-    (hok : V.OwnerK db (taryOwn V ai) o) :
-    ∀ t f n b j, taryOwn V ai = .inl t f n → oa = .inl (some b) j →
-      ∃ g, (rdP m (Obj.inl (.blk b) f j).path g).isSome = true := by
+    (hA : V.Abs m db) (hok : V.OwnerK db (taryOwn V ai) o) :
+    ∃ g, (rdP m o.path g).isSome = true := by
   obtain ⟨F, hAF⟩ := hA
-  have hRep := hAF.ary (taryCtx V ai) (taryOwn V ai) (tary_mem V ai) o hok
-  intro t f n b j hw hoa
-  rw [hw, hoa] at ho
-  simp only [ownObj] at ho
-  split at ho
-  · simp only [Option.some.injEq] at ho
-    subst ho
-    exact ⟨Tary.nF (taryCtx V ai), by rw [hRep.n]; rfl⟩
-  · cases ho
+  exact ⟨Tary.nF (taryCtx V ai), by rw [(hAF.ary (taryCtx V ai) (taryOwn V ai) (tary_mem V ai) o hok).n]; rfl⟩
 
 /-- Footprint helper for any `Tary` write at `(ai, oa)`. -/
 def aryOnly_fp (ai : Fin V.tarys.length) (oa : OwnArg) (sl : Slot V) : Prop :=
@@ -364,7 +354,7 @@ theorem aryReserveMaybe_shim_callAt {q : Program} {instTy : Ty}
         (by simp [evalExpr, bind, Except.bind, pure, Except.pure])
     have hownArgs := eval_ownCallExprs_gen V (instV := instV)
       (extraE := [("n", .u64 (UInt64.ofNat n))]) (extraInit := [("_ok", .bool false)])
-      hgl ho (by rfl) (tary_inl_readable V hAbs ho hok)
+      hgl ho (by rfl) (tary_inl_readable V hAbs hok)
     let loc0 : Env := baseLoc ++ [("_ok", .bool false)]
     have hnGet : loc0.get? "n" = some (.u64 (UInt64.ofNat n)) := by
       have h1 : Env.get? (("_inst", instV) :: ownEnv V (taryOwn V ai) oa) "n" = none := by
@@ -557,7 +547,7 @@ theorem aryAllocRoom_shim_callAt {q : Program} {instTy : Ty}
         simpa using h1
       rw [env_get?_append_right h2]; exact ownLocEnv_get?_ne_oi V (by decide)
     have hargs1 := eval_ownCallExprs_gen V (instV := instV) (extraE := []) (extraInit := [("_idx", .u32 0), ("_e", .null)])
-      hgl ho rfl (tary_inl_readable V hAbs ho hok)
+      hgl ho rfl (tary_inl_readable V hAbs hok)
     let loc0 : Env := baseLoc ++ [("_idx", .u32 0), ("_e", .null)]
     let loc1 : Env := baseLoc ++ [("_idx", .u32 (UInt32.ofNat (st.db.ary (taryCtx V ai) o).length)), ("_e", .null)]
     let loc2 : Env := baseLoc ++ [("_idx", .u32 (UInt32.ofNat (st.db.ary (taryCtx V ai) o).length)),
@@ -581,7 +571,7 @@ theorem aryAllocRoom_shim_callAt {q : Program} {instTy : Ty}
       exact hgen baseLoc hidxNone
     have hargs2 := eval_ownCallExprs_gen V (instV := instV) (extraE := [])
       (extraInit := [("_idx", .u32 (UInt32.ofNat (st.db.ary (taryCtx V ai) o).length)), ("_e", .null)])
-      hgl ho rfl (tary_inl_readable V hAbs ho hok)
+      hgl ho rfl (tary_inl_readable V hAbs hok)
     have heGet : loc1.get? "_e" = some .null := by
       rw [env_get?_append_right heNone]; simp [Env.get?]
     have hset2 : loc1.set "_e"
@@ -706,7 +696,7 @@ theorem aryN_shim_callAt {q : Program} {instTy : Ty}
     have hnGet : Env.get? (baseLoc ++ [("_n", Value.u32 0)]) "_n" = some (.u32 0) := by
       rw [env_get?_append_right hnNone]; simp [Env.get?]
     have hargs := eval_ownCallExprs_gen V (instV := instV) (extraE := []) (extraInit := [("_n", .u32 0)])
-      hgl ho rfl (tary_inl_readable V ⟨F, hAF⟩ ho hpre)
+      hgl ho rfl (tary_inl_readable V ⟨F, hAF⟩ hpre)
     simp only [aryN_run, ho, callAt, hlkS, hfr, bind, Except.bind]
     have hbody : (aryNShim V instTy ai).body =
         .seq (.call (some "_n") ((taryCtx V ai).fn "N") (ownCallExprs V (taryOwn V ai)))
@@ -902,7 +892,7 @@ theorem aryGetField_shim_callAt {q : Program} {instTy : Ty}
           (by simp [ptrL, nul, evalExpr, bind, Except.bind, pure, Except.pure])
       have hownArgs := eval_ownCallExprs_gen V (instV := instV)
         (extraE := [("i", .u64 (UInt64.ofNat i))]) (extraInit := [("_e", .null)])
-        hgl ho (by rfl) (tary_inl_readable V ⟨F, hAF⟩ ho hok)
+        hgl ho (by rfl) (tary_inl_readable V ⟨F, hAF⟩ hok)
       let loc0 : Env := baseLoc ++ [("_e", .null)]
       have hiGet : loc0.get? "i" = some (.u64 (UInt64.ofNat i)) := by
         have h1 : Env.get? (("_inst", instV) :: ownEnv V (taryOwn V ai) oa) "i" = none := by
@@ -1089,7 +1079,7 @@ theorem arySetField_shim_callAt {q : Program} {instTy : Ty}
         (extraL := [ptrL "_e" (taryCtx V ai).elem]) (extraInit := [("_e", .null)])
         (by simp [ptrL, nul, evalExpr, bind, Except.bind, pure, Except.pure])
     have hownArgs := eval_ownCallExprs_gen V (instV := instV) (extraE := extraE) (extraInit := [("_e", .null)])
-      hgl ho (by rfl) (tary_inl_readable V ⟨F, hAF⟩ ho hok)
+      hgl ho (by rfl) (tary_inl_readable V ⟨F, hAF⟩ hok)
     let loc0 : Env := baseLoc ++ [("_e", .null)]
     let loc1 : Env := baseLoc ++ [("_e", Tary.atV (some b) i)]
     have hiGet : loc0.get? "i" = some (.u64 (UInt64.ofNat i)) := by
@@ -1254,7 +1244,7 @@ theorem aryRemoveLast_shim_callAt {q : Program} {instTy : Ty}
         (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
       simpa [aryRemoveLastShim, baseLoc] using h
     have hargs := eval_ownCallExprs_gen V (instV := instV) (extraE := []) (extraInit := [])
-      hgl ho rfl (tary_inl_readable V hAbs ho hpre)
+      hgl ho rfl (tary_inl_readable V hAbs hpre)
     simp only [aryRemoveLast_run, ho]
     refine ⟨m', ?_, hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx,
       aryEmpty_tupd V (tary_mem V ai) hpre hae _ _ _⟩
@@ -1356,7 +1346,7 @@ theorem aryRemoveAll_shim_callAt {q : Program} {instTy : Ty}
         (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
       simpa [aryRemoveAllShim, baseLoc] using h
     have hargs := eval_ownCallExprs_gen V (instV := instV) (extraE := []) (extraInit := [])
-      hgl ho rfl (tary_inl_readable V hAbs ho hpre)
+      hgl ho rfl (tary_inl_readable V hAbs hpre)
     simp only [aryRemoveAll_run, ho]
     refine ⟨m', ?_, hAbs', hal'.trans hal, hah'.trans hah, hnx'.trans hnx,
       aryEmpty_tupd V (tary_mem V ai) hpre hae _ _ _⟩
@@ -1478,7 +1468,7 @@ theorem aryRelease_shim_callAt {q : Program} {instTy : Ty}
         (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
       simpa [aryReleaseShim, baseLoc] using h
     have hargs := eval_ownCallExprs_gen V (instV := instV) (extraE := []) (extraInit := [])
-      hgl ho rfl (tary_inl_readable V hAbs ho hpre)
+      hgl ho rfl (tary_inl_readable V hAbs hpre)
     simp only [aryRelease_run, ho]
     refine ⟨m', ?_, hAbs', hal'.trans hal, hah'.trans (by rw [hah]), hnx'.trans hnx,
       aryEmpty_tupd V (tary_mem V ai) hpre hae _ _ _⟩

@@ -13,47 +13,53 @@ A client cites `view_names` and the rules of `Amcc/View/Triple.lean`.
 -/
 
 set_option maxRecDepth 100000
+set_option maxHeartbeats 1600000
 set_option linter.unusedVariables false
 
 namespace Generated.round1
 
 open CSubset Amcc.Gen Amcc.View
 
-def vixc : Fin 8 → FieldCtx
-  | ⟨0, _⟩ => ctx_Bucket_zd_item
-  | ⟨1, _⟩ => ctx_Owner_zd_item
-  | ⟨2, _⟩ => ctx_Root_ind_item
-  | ⟨3, _⟩ => ctx_Root_ind_owner
-  | ⟨4, _⟩ => ctx_Root_ind_oitem
-  | ⟨5, _⟩ => ctx_Root_zd_parked
-  | ⟨6, _⟩ => ctx_Root_bh_item
-  | ⟨_ + 7, _⟩ => ctx_Root_rb_item
+def vixc : Fin 10 → FieldCtx
+  | ⟨0, _⟩ => ctx_Group_tr_bucket
+  | ⟨1, _⟩ => ctx_Group_rb_bucket
+  | ⟨2, _⟩ => ctx_Bucket_zd_item
+  | ⟨3, _⟩ => ctx_Owner_zd_item
+  | ⟨4, _⟩ => ctx_Root_ind_item
+  | ⟨5, _⟩ => ctx_Root_ind_owner
+  | ⟨6, _⟩ => ctx_Root_ind_oitem
+  | ⟨7, _⟩ => ctx_Root_zd_parked
+  | ⟨8, _⟩ => ctx_Root_bh_item
+  | ⟨_ + 9, _⟩ => ctx_Root_rb_item
 
-def vixv : (k : Fin 8) → VIx program (vixc k)
-  | ⟨0, _⟩ => llistV ctx_Bucket_zd_item program Bucket_zd_item_valid Bucket_zd_item_lk_Insert Bucket_zd_item_lk_Remove
-  | ⟨1, _⟩ => llistV ctx_Owner_zd_item program Owner_zd_item_valid Owner_zd_item_lk_Insert Owner_zd_item_lk_Remove
-  | ⟨2, _⟩ => thashV th_Root_ind_item program Root_ind_item_valid (by decide) Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_Find Root_ind_item_lk_Remove
-  | ⟨3, _⟩ => thashV th_Root_ind_owner program Root_ind_owner_valid (by decide) Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_Find Root_ind_owner_lk_Remove
-  | ⟨4, _⟩ => ohashV oh_Root_ind_oitem program Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero (by decide) Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove
-  | ⟨5, _⟩ => llistV ctx_Root_zd_parked program Root_zd_parked_valid Root_zd_parked_lk_Insert Root_zd_parked_lk_Remove
-  | ⟨6, _⟩ => bheapV bh_Root_bh_item program Root_bh_item_valid (by decide) Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove
-  | ⟨_ + 7, _⟩ => rbtreeV tr_Root_rb_item program Root_rb_item_valid Root_rb_item_names (by decide) Root_rb_item_lk_InsertImpl Root_rb_item_lk_Insert Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove
+def vixv : (k : Fin 10) → VIx program (vixc k)
+  | ⟨0, _⟩ => rbtreeV tr_Group_tr_bucket program Group_tr_bucket_valid Group_tr_bucket_names (by decide) Group_tr_bucket_lk_InsertImpl Group_tr_bucket_lk_Insert Group_tr_bucket_lk_RemoveImpl Group_tr_bucket_lk_Remove
+  | ⟨1, _⟩ => rbtreeV tr_Group_rb_bucket program Group_rb_bucket_valid Group_rb_bucket_names (by decide) Group_rb_bucket_lk_InsertImpl Group_rb_bucket_lk_Insert Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove
+  | ⟨2, _⟩ => llistV ctx_Bucket_zd_item program Bucket_zd_item_valid Bucket_zd_item_lk_Insert Bucket_zd_item_lk_Remove
+  | ⟨3, _⟩ => llistV ctx_Owner_zd_item program Owner_zd_item_valid Owner_zd_item_lk_Insert Owner_zd_item_lk_Remove
+  | ⟨4, _⟩ => thashV th_Root_ind_item program Root_ind_item_valid (by decide) Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_Find Root_ind_item_lk_Remove
+  | ⟨5, _⟩ => thashV th_Root_ind_owner program Root_ind_owner_valid (by decide) Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_Find Root_ind_owner_lk_Remove
+  | ⟨6, _⟩ => ohashV oh_Root_ind_oitem program Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero (by decide) Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove
+  | ⟨7, _⟩ => llistV ctx_Root_zd_parked program Root_zd_parked_valid Root_zd_parked_lk_Insert Root_zd_parked_lk_Remove
+  | ⟨8, _⟩ => bheapV bh_Root_bh_item program Root_bh_item_valid (by decide) Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove
+  | ⟨_ + 9, _⟩ => rbtreeV tr_Root_rb_item program Root_rb_item_valid Root_rb_item_names (by decide) Root_rb_item_lk_InsertImpl Root_rb_item_lk_Insert Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove
 
 def view : VSch program where
   g := "g_Root"
   np := 3
   pool := fun t => match t.val with | 0 => ctx_Root_item_pool | 1 => ctx_Root_bucket_pool | 2 => ctx_Root_owner_pool | _ => ctx_Root_owner_pool
   structs := structs
-  ni := 8
+  ni := 10
   ixc := vixc
   ix := vixv
-  own := fun t => match t.val with | 0 => (.rows ⟨1, by decide⟩ : Own 3) | 1 => (.rows ⟨2, by decide⟩ : Own 3) | 2 => (.root : Own 3) | 3 => (.root : Own 3) | 4 => (.root : Own 3) | 5 => (.root : Own 3) | 6 => (.root : Own 3) | 7 => (.root : Own 3) | _ => (.root : Own 3)
-  elem := fun t => match t.val with | 0 => (⟨0, by decide⟩ : Fin 3) | 1 => (⟨0, by decide⟩ : Fin 3) | 2 => (⟨0, by decide⟩ : Fin 3) | 3 => (⟨2, by decide⟩ : Fin 3) | 4 => (⟨0, by decide⟩ : Fin 3) | 5 => (⟨0, by decide⟩ : Fin 3) | 6 => (⟨0, by decide⟩ : Fin 3) | 7 => (⟨0, by decide⟩ : Fin 3) | _ => (⟨0, by decide⟩ : Fin 3)
-  keyF := fun t => match t.val with | 0 => none | 1 => none | 2 => some "id" | 3 => some "id" | 4 => some "id" | 5 => none | 6 => some "deadline" | 7 => some "qty" | _ => none
+  own := fun t => match t.val with | 0 => (.rootInl "group" 2 : Own 3) | 1 => (.rootInl "group" 2 : Own 3) | 2 => (.rows ⟨1, by decide⟩ : Own 3) | 3 => (.rows ⟨2, by decide⟩ : Own 3) | 4 => (.root : Own 3) | 5 => (.root : Own 3) | 6 => (.root : Own 3) | 7 => (.root : Own 3) | 8 => (.root : Own 3) | 9 => (.root : Own 3) | _ => (.root : Own 3)
+  elem := fun t => match t.val with | 0 => (⟨1, by decide⟩ : Fin 3) | 1 => (⟨1, by decide⟩ : Fin 3) | 2 => (⟨0, by decide⟩ : Fin 3) | 3 => (⟨0, by decide⟩ : Fin 3) | 4 => (⟨0, by decide⟩ : Fin 3) | 5 => (⟨2, by decide⟩ : Fin 3) | 6 => (⟨0, by decide⟩ : Fin 3) | 7 => (⟨0, by decide⟩ : Fin 3) | 8 => (⟨0, by decide⟩ : Fin 3) | 9 => (⟨0, by decide⟩ : Fin 3) | _ => (⟨0, by decide⟩ : Fin 3)
+  keyF := fun t => match t.val with | 0 => some "key" | 1 => some "key" | 2 => none | 3 => none | 4 => some "id" | 5 => some "id" | 6 => some "id" | 7 => none | 8 => some "deadline" | 9 => some "qty" | _ => none
   keyN := fun _ => natOfV
   rootVals := []
   rowVals := fun t => match t.val with | 0 => ["id", "grp", "key", "qty", "deadline", "parked", "p_bucket", "p_owner"] | 1 => ["key", "total", "p_group"] | 2 => ["id"] | _ => []
   inls := fun t => match t.val with | 0 => [] | 1 => [] | 2 => [] | _ => []
+  rootInls := [("group", 2)]
   tarys := [(ctx_Root_record, (.root : Own 3))]
   inlVals := fun t a => match t.val with | 0 => [] | 1 => [] | 2 => [] | _ => []
   hf := by decide
@@ -70,21 +76,25 @@ def p_Item : Fin view.np := ⟨0, by decide⟩
 def p_Bucket : Fin view.np := ⟨1, by decide⟩
 /-- The pool `Root.owner_pool` (`Owner` rows). -/
 def p_Owner : Fin view.np := ⟨2, by decide⟩
+/-- The index `Group.tr_bucket` (`Rbtree`). -/
+def i_Group_tr_bucket : Fin view.ni := ⟨0, by decide⟩
+/-- The index `Group.rb_bucket` (`Rbtree`). -/
+def i_Group_rb_bucket : Fin view.ni := ⟨1, by decide⟩
 /-- The index `Bucket.zd_item` (`Llist`). -/
-def i_Bucket_zd_item : Fin view.ni := ⟨0, by decide⟩
+def i_Bucket_zd_item : Fin view.ni := ⟨2, by decide⟩
 /-- The index `Owner.zd_item` (`Llist`). -/
-def i_Owner_zd_item : Fin view.ni := ⟨1, by decide⟩
+def i_Owner_zd_item : Fin view.ni := ⟨3, by decide⟩
 /-- The index `Root.ind_item` (`Thash`). -/
-def i_Root_ind_item : Fin view.ni := ⟨2, by decide⟩
+def i_Root_ind_item : Fin view.ni := ⟨4, by decide⟩
 /-- The index `Root.ind_owner` (`Thash`). -/
-def i_Root_ind_owner : Fin view.ni := ⟨3, by decide⟩
+def i_Root_ind_owner : Fin view.ni := ⟨5, by decide⟩
 /-- The index `Root.ind_oitem` (`Thash`). -/
-def i_Root_ind_oitem : Fin view.ni := ⟨4, by decide⟩
+def i_Root_ind_oitem : Fin view.ni := ⟨6, by decide⟩
 /-- The index `Root.zd_parked` (`Llist`). -/
-def i_Root_zd_parked : Fin view.ni := ⟨5, by decide⟩
+def i_Root_zd_parked : Fin view.ni := ⟨7, by decide⟩
 /-- The index `Root.bh_item` (`Bheap`). -/
-def i_Root_bh_item : Fin view.ni := ⟨6, by decide⟩
+def i_Root_bh_item : Fin view.ni := ⟨8, by decide⟩
 /-- The index `Root.rb_item` (`Rbtree`). -/
-def i_Root_rb_item : Fin view.ni := ⟨7, by decide⟩
+def i_Root_rb_item : Fin view.ni := ⟨9, by decide⟩
 
 end Generated.round1

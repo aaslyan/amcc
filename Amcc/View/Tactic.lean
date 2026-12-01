@@ -138,15 +138,13 @@ def VSch.singleIxLeafB (V : VSch p) (t : Fin V.np) (k0 : Fin V.ni) : Bool :=
   (V.poolOwn t == .root) &&
   (List.finRange V.np).all (fun t' =>
     match V.poolOwn t' with
-    | .root => true
-    | .rows pt => pt != t
-    | .inl pt _ _ => pt != t) &&
+    | .root | .rootInl _ _ | .rootSub _ _ => true
+    | .rows pt | .inl pt _ _ | .sub pt _ _ => pt != t) &&
   (List.finRange V.ni).all fun k =>
     (V.elem k != t || k == k0) &&
     match V.own k with
-    | .root => true
-    | .rows t' => t' != t
-    | .inl t' _ _ => t' != t
+    | .root | .rootInl _ _ | .rootSub _ _ => true
+    | .rows t' | .inl t' _ _ | .sub t' _ _ => t' != t
 
 /-- `<Pool>_Delete(row)` for a root-owned leaf pool `t` whose only index is `k0`, once `b` is outside `k0`. -/
 theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA : V.Abs m s)
@@ -179,12 +177,18 @@ theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA
     revert hown hno
     cases V.own k with
     | root => rintro rfl -; simp [OfRow] at hof
+    | rootInl _ _ => rintro ⟨_, _, rfl⟩ -; simp [OfRow] at hof
+    | rootSub _ _ => rintro rfl -; simp [OfRow] at hof
     | rows t' =>
       rintro ⟨b', hb', rfl⟩ hne
       simp only [OfRow] at hof; subst hof
       exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
     | inl t' f n =>
       rintro ⟨b', hb', i, _, rfl⟩ hne
+      simp only [OfRow] at hof; subst hof
+      exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+    | sub t' f fs =>
+      rintro ⟨b', hb', rfl⟩ hne
       simp only [OfRow] at hof; subst hof
       exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
   have hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [] := by
@@ -195,12 +199,18 @@ theorem pool_delete_single_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : Mem} (hA
       unfold VSch.OwnerK at hown; revert hown hp
       cases V.poolOwn t' with
       | root => rintro rfl -; simp [OfRow] at hof
+      | rootInl _ _ => rintro ⟨_, _, rfl⟩ -; simp [OfRow] at hof
+      | rootSub _ _ => rintro rfl -; simp [OfRow] at hof
       | rows pt =>
         rintro ⟨b', hb', rfl⟩ hne
         simp only [OfRow] at hof; subst hof
         exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
       | inl pt f n =>
         rintro ⟨b', hb', i, _, rfl⟩ hne
+        simp only [OfRow] at hof; subst hof
+        exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+      | sub pt f fs =>
+        rintro ⟨b', hb', rfl⟩ hne
         simp only [OfRow] at hof; subst hof
         exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
     obtain ⟨hF0, hL0⟩ := hAF.pempty t' o hno
@@ -244,12 +254,18 @@ theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : 
     unfold VSch.Owner at hown; revert hown hno
     cases V.own k with
     | root => rintro rfl -; simp [OfRow] at hof
+    | rootInl _ _ => rintro ⟨_, _, rfl⟩ -; simp [OfRow] at hof
+    | rootSub _ _ => rintro rfl -; simp [OfRow] at hof
     | rows t' =>
       rintro ⟨b', hb', rfl⟩ hne
       simp only [OfRow] at hof; subst hof
       exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
     | inl t' f n =>
       rintro ⟨b', hb', i, _, rfl⟩ hne
+      simp only [OfRow] at hof; subst hof
+      exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+    | sub t' f fs =>
+      rintro ⟨b', hb', rfl⟩ hne
       simp only [OfRow] at hof; subst hof
       exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
   have hownP0 : ∀ t' o, OfRow b o → s.live t' o = [] ∧ s.free t' o = [] := by
@@ -260,12 +276,18 @@ theorem pool_delete_single_indexed_callAt (hN : V.NamesOk) (hZ : V.ZeroOk) {m : 
       unfold VSch.OwnerK at hown; revert hown hp
       cases V.poolOwn t' with
       | root => rintro rfl -; simp [OfRow] at hof
+      | rootInl _ _ => rintro ⟨_, _, rfl⟩ -; simp [OfRow] at hof
+      | rootSub _ _ => rintro rfl -; simp [OfRow] at hof
       | rows pt =>
         rintro ⟨b', hb', rfl⟩ hne
         simp only [OfRow] at hof; subst hof
         exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
       | inl pt f n =>
         rintro ⟨b', hb', i, _, rfl⟩ hne
+        simp only [OfRow] at hof; subst hof
+        exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
+      | sub pt f fs =>
+        rintro ⟨b', hb', rfl⟩ hne
         simp only [OfRow] at hof; subst hof
         exact (bne_iff_ne.mp hne) (V.live_apart hN.poolOrd hAF.nodup hAF.pempty hb' hbAll)
     obtain ⟨hF0, hL0⟩ := hAF.pempty t' o hno

@@ -517,6 +517,294 @@ theorem Root_owner_pool_Alloc_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 
 /-! ## 2. Index model operations, algebraic laws, and named `callAt` specs -/
 
+/-! ### `Group.tr_bucket` (`Rbtree`) -/
+
+/-- Rows currently in `Group.tr_bucket`. -/
+def ix_Group_tr_bucket (s : Db) (idx : UInt32) : List BucketId :=
+  s.ix i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat)
+
+/-- Pure model insert of row `b` into `Group.tr_bucket`. -/
+def ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) : Db :=
+  s.setIx i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat) ((view.ix i_Group_tr_bucket).insN (view.key s i_Group_tr_bucket) (ix_Group_tr_bucket s idx) b)
+
+/-- Pure model remove of row `b` from `Group.tr_bucket`. -/
+def rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) : Db :=
+  s.setIx i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat) ((ix_Group_tr_bucket s idx).erase b)
+
+@[simp] theorem ix_Group_tr_bucket_ins_self (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Group_tr_bucket (ins_Group_tr_bucket s idx b) idx = Rbtree.Side.insertBy (fun r => ((getBucket s r).key).toNat) true b (ix_Group_tr_bucket s idx) := by
+  have hk : (view.key s i_Group_tr_bucket ∘ rowP) = (fun r => ((getBucket s r).key).toNat) := by
+    funext r; exact (toNat_decU64 (s.val (.row r) "key")).symm
+  simp [ix_Group_tr_bucket, ins_Group_tr_bucket]; rw [← hk]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_self (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Group_tr_bucket (rem_Group_tr_bucket s idx b) idx = (ix_Group_tr_bucket s idx).erase b := by
+  simp [ix_Group_tr_bucket, rem_Group_tr_bucket]
+
+theorem mem_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b r : BucketId) :
+    r ∈ ix_Group_tr_bucket (ins_Group_tr_bucket s idx b) idx ↔ r = b ∨ r ∈ ix_Group_tr_bucket s idx := by
+  simpa [ix_Group_tr_bucket, ins_Group_tr_bucket] using view.mem_insN i_Group_tr_bucket (view.key s i_Group_tr_bucket) (ix_Group_tr_bucket s idx) b r
+
+@[simp] theorem ins_Group_tr_bucket_live (s : Db) (idx : UInt32) (b : BucketId) :
+    (ins_Group_tr_bucket s idx b).live = s.live := rfl
+
+@[simp] theorem rem_Group_tr_bucket_live (s : Db) (idx : UInt32) (b : BucketId) :
+    (rem_Group_tr_bucket s idx b).live = s.live := rfl
+
+@[simp] theorem ins_Group_tr_bucket_val (s : Db) (idx : UInt32) (b : BucketId) :
+    (ins_Group_tr_bucket s idx b).val = s.val := rfl
+
+@[simp] theorem rem_Group_tr_bucket_val (s : Db) (idx : UInt32) (b : BucketId) :
+    (rem_Group_tr_bucket s idx b).val = s.val := rfl
+
+@[simp] theorem key_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (k : Fin view.ni) :
+    view.key (ins_Group_tr_bucket s idx b) k = view.key s k := rfl
+
+@[simp] theorem key_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (k : Fin view.ni) :
+    view.key (rem_Group_tr_bucket s idx b) k = view.key s k := rfl
+
+@[simp] theorem getItem_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : ItemId) :
+    getItem (ins_Group_tr_bucket s idx b) r = getItem s r := rfl
+
+@[simp] theorem getItem_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : ItemId) :
+    getItem (rem_Group_tr_bucket s idx b) r = getItem s r := rfl
+
+@[simp] theorem getBucket_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : BucketId) :
+    getBucket (ins_Group_tr_bucket s idx b) r = getBucket s r := rfl
+
+@[simp] theorem getBucket_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : BucketId) :
+    getBucket (rem_Group_tr_bucket s idx b) r = getBucket s r := rfl
+
+@[simp] theorem getOwner_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : OwnerId) :
+    getOwner (ins_Group_tr_bucket s idx b) r = getOwner s r := rfl
+
+@[simp] theorem getOwner_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : OwnerId) :
+    getOwner (rem_Group_tr_bucket s idx b) r = getOwner s r := rfl
+
+@[simp] theorem key_Group_tr_bucket_eq (s : Db) (b : BucketId) :
+    view.key s i_Group_tr_bucket (rowP b) = ((getBucket s b).key).toNat :=
+  (toNat_decU64 (s.val (.row b) "key")).symm
+
+/-- Pure model lookup in `Group.tr_bucket` for key `k`. -/
+def find_Group_tr_bucket (s : Db) (idx : UInt32) (k : UInt64) : Option BucketId :=
+  (ix_Group_tr_bucket s idx).find? (fun b => (getBucket s b).key == k)
+
+theorem find_Group_tr_bucket_ins_same (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hb : (getBucket s b).key = k)
+    (hno : ∀ r ∈ ix_Group_tr_bucket s idx, (getBucket s r).key ≠ k) :
+    find_Group_tr_bucket (ins_Group_tr_bucket s idx b) idx k = some b := by
+  unfold find_Group_tr_bucket; rw [ix_Group_tr_bucket_ins_self]; simp only [getBucket_ins_Group_tr_bucket]
+  exact find?_insertBy_u64_same (fun r => (getBucket s r).key) hb hno
+
+theorem find_Group_tr_bucket_ins_other (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hb : (getBucket s b).key ≠ k) :
+    find_Group_tr_bucket (ins_Group_tr_bucket s idx b) idx k = find_Group_tr_bucket s idx k := by
+  unfold find_Group_tr_bucket; rw [ix_Group_tr_bucket_ins_self]; simp only [getBucket_ins_Group_tr_bucket]
+  exact find?_insertBy_u64_other (fun r => (getBucket s r).key) hb (ix_Group_tr_bucket s idx)
+
+theorem find_Group_tr_bucket_rem_other (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hb : (getBucket s b).key ≠ k) :
+    find_Group_tr_bucket (rem_Group_tr_bucket s idx b) idx k = find_Group_tr_bucket s idx k := by
+  unfold find_Group_tr_bucket; rw [ix_Group_tr_bucket_rem_self]; simp only [getBucket_rem_Group_tr_bucket]
+  exact find?_erase_of_false (P := fun r => (getBucket s r).key == k) (beq_false_of_ne hb) (ix_Group_tr_bucket s idx)
+
+theorem find_Group_tr_bucket_rem_same (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hnd : (ix_Group_tr_bucket s idx).Nodup)
+    (huniq : ∀ r ∈ ix_Group_tr_bucket s idx, (getBucket s r).key = k → r = b) :
+    find_Group_tr_bucket (rem_Group_tr_bucket s idx b) idx k = none := by
+  unfold find_Group_tr_bucket; rw [ix_Group_tr_bucket_rem_self]; simp only [getBucket_rem_Group_tr_bucket, List.find?_eq_none]
+  intro r hr hk
+  have hrb := huniq r (List.mem_of_mem_erase hr) (beq_iff_eq.mp hk)
+  subst hrb
+  exact List.Nodup.not_mem_erase hnd hr
+
+theorem sorted_Group_tr_bucket_ins (s : Db) (idx : UInt32) (b : BucketId)
+    (h : (ix_Group_tr_bucket s idx).Pairwise (fun a c => (getBucket s a).key ≤ (getBucket s c).key)) :
+    (ix_Group_tr_bucket (ins_Group_tr_bucket s idx b) idx).Pairwise
+      (fun a c => (getBucket (ins_Group_tr_bucket s idx b) a).key ≤ (getBucket (ins_Group_tr_bucket s idx b) c).key) := by
+  rw [ix_Group_tr_bucket_ins_self]; simp only [getBucket_ins_Group_tr_bucket]
+  exact insertBy_u64_sorted (fun r => (getBucket s r).key) b h
+
+/-- `Group_tr_bucket_First`: return the minimum-key row of `Group.tr_bucket`, leaving memory unchanged. -/
+theorem Group_tr_bucket_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2) (d : Nat) :
+    callAt program d m "Group_tr_bucket_First" [.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] =
+      .ok (m, some (encR (ix_Group_tr_bucket s idx).head?)) :=
+  rbtree_first_callAt view_names (k := i_Group_tr_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat)) d (t := tr_Group_tr_bucket) rfl (fun _ _ _ _ h => h) Group_tr_bucket_lk_First hA
+
+/-- `Group_tr_bucket_Next`: return the next row after `b` in `Group.tr_bucket`, leaving memory unchanged. -/
+theorem Group_tr_bucket_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    {b : BucketId} (hb : b ∈ ix_Group_tr_bucket s idx) (d : Nat) :
+    callAt program d m "Group_tr_bucket_Next" [.ptr (rowP b)] =
+      .ok (m, some (encR (nextAfter (ix_Group_tr_bucket s idx) b))) :=
+  rbtree_next_callAt view_names (k := i_Group_tr_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat)) d (t := tr_Group_tr_bucket) rfl (fun _ _ _ _ h => h) Group_tr_bucket_lk_Next hb hA
+
+/-- `Group_tr_bucket_Find`: look up key `k` in `Group.tr_bucket`, leaving memory unchanged. -/
+theorem Group_tr_bucket_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    (k : UInt64) (d : Nat) :
+    callAt program (d + 1) m "Group_tr_bucket_Find" ([.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] ++ [.u64 k]) =
+      .ok (m, some (encR (find_Group_tr_bucket s idx k))) :=
+  rbtree_find_u64_callAt view_names (k := i_Group_tr_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat)) d (t := tr_Group_tr_bucket) rfl rfl
+    (key_Group_tr_bucket_eq s) (fun _ _ _ _ h => h) Group_tr_bucket_valid Group_tr_bucket_names Group_tr_bucket_lk_Find k hA
+
+/-- `Group_tr_bucket_Insert`: ordered insert of row `b` into `Group.tr_bucket`. -/
+theorem Group_tr_bucket_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    {b : BucketId} (hb : b ∈ view.allLive s p_Bucket) (hout : ∀ o', b ∉ s.ix i_Group_tr_bucket o')
+    (hlen : (ix_Group_tr_bucket s idx).length + 3 < 2 ^ 29) (d : Nat) :
+    ∃ m', callAt program (d + 3) m "Group_tr_bucket_Insert" ([.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
+      view.Abs m' (ins_Group_tr_bucket s idx b) :=
+  ix_insert_const_callAt view_names hA (k := i_Group_tr_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat)) hb hout trivial rfl hlen d
+
+/-- `Group_tr_bucket_Remove`: remove row `b` from `Group.tr_bucket`. -/
+theorem Group_tr_bucket_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    {b : BucketId} (hb : b ∈ ix_Group_tr_bucket s idx) (d : Nat) :
+    ∃ m', callAt program (d + 4) m "Group_tr_bucket_Remove" ([.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
+      view.Abs m' (rem_Group_tr_bucket s idx b) :=
+  ix_remove_callAt view_names hA (k := i_Group_tr_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_tr_bucket (.inl (.glob view.g) "group" idx.toNat)) hb d
+
+/-! ### `Group.rb_bucket` (`Rbtree`) -/
+
+/-- Rows currently in `Group.rb_bucket`. -/
+def ix_Group_rb_bucket (s : Db) (idx : UInt32) : List BucketId :=
+  s.ix i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat)
+
+/-- Pure model insert of row `b` into `Group.rb_bucket`. -/
+def ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) : Db :=
+  s.setIx i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat) ((view.ix i_Group_rb_bucket).insN (view.key s i_Group_rb_bucket) (ix_Group_rb_bucket s idx) b)
+
+/-- Pure model remove of row `b` from `Group.rb_bucket`. -/
+def rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) : Db :=
+  s.setIx i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat) ((ix_Group_rb_bucket s idx).erase b)
+
+@[simp] theorem ix_Group_rb_bucket_ins_self (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Group_rb_bucket (ins_Group_rb_bucket s idx b) idx = Rbtree.Side.insertBy (fun r => ((getBucket s r).key).toNat) true b (ix_Group_rb_bucket s idx) := by
+  have hk : (view.key s i_Group_rb_bucket ∘ rowP) = (fun r => ((getBucket s r).key).toNat) := by
+    funext r; exact (toNat_decU64 (s.val (.row r) "key")).symm
+  simp [ix_Group_rb_bucket, ins_Group_rb_bucket]; rw [← hk]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_self (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Group_rb_bucket (rem_Group_rb_bucket s idx b) idx = (ix_Group_rb_bucket s idx).erase b := by
+  simp [ix_Group_rb_bucket, rem_Group_rb_bucket]
+
+theorem mem_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b r : BucketId) :
+    r ∈ ix_Group_rb_bucket (ins_Group_rb_bucket s idx b) idx ↔ r = b ∨ r ∈ ix_Group_rb_bucket s idx := by
+  simpa [ix_Group_rb_bucket, ins_Group_rb_bucket] using view.mem_insN i_Group_rb_bucket (view.key s i_Group_rb_bucket) (ix_Group_rb_bucket s idx) b r
+
+@[simp] theorem ins_Group_rb_bucket_live (s : Db) (idx : UInt32) (b : BucketId) :
+    (ins_Group_rb_bucket s idx b).live = s.live := rfl
+
+@[simp] theorem rem_Group_rb_bucket_live (s : Db) (idx : UInt32) (b : BucketId) :
+    (rem_Group_rb_bucket s idx b).live = s.live := rfl
+
+@[simp] theorem ins_Group_rb_bucket_val (s : Db) (idx : UInt32) (b : BucketId) :
+    (ins_Group_rb_bucket s idx b).val = s.val := rfl
+
+@[simp] theorem rem_Group_rb_bucket_val (s : Db) (idx : UInt32) (b : BucketId) :
+    (rem_Group_rb_bucket s idx b).val = s.val := rfl
+
+@[simp] theorem key_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (k : Fin view.ni) :
+    view.key (ins_Group_rb_bucket s idx b) k = view.key s k := rfl
+
+@[simp] theorem key_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (k : Fin view.ni) :
+    view.key (rem_Group_rb_bucket s idx b) k = view.key s k := rfl
+
+@[simp] theorem getItem_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : ItemId) :
+    getItem (ins_Group_rb_bucket s idx b) r = getItem s r := rfl
+
+@[simp] theorem getItem_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : ItemId) :
+    getItem (rem_Group_rb_bucket s idx b) r = getItem s r := rfl
+
+@[simp] theorem getBucket_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : BucketId) :
+    getBucket (ins_Group_rb_bucket s idx b) r = getBucket s r := rfl
+
+@[simp] theorem getBucket_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : BucketId) :
+    getBucket (rem_Group_rb_bucket s idx b) r = getBucket s r := rfl
+
+@[simp] theorem getOwner_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : OwnerId) :
+    getOwner (ins_Group_rb_bucket s idx b) r = getOwner s r := rfl
+
+@[simp] theorem getOwner_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) (r : OwnerId) :
+    getOwner (rem_Group_rb_bucket s idx b) r = getOwner s r := rfl
+
+@[simp] theorem key_Group_rb_bucket_eq (s : Db) (b : BucketId) :
+    view.key s i_Group_rb_bucket (rowP b) = ((getBucket s b).key).toNat :=
+  (toNat_decU64 (s.val (.row b) "key")).symm
+
+/-- Pure model lookup in `Group.rb_bucket` for key `k`. -/
+def find_Group_rb_bucket (s : Db) (idx : UInt32) (k : UInt64) : Option BucketId :=
+  (ix_Group_rb_bucket s idx).find? (fun b => (getBucket s b).key == k)
+
+theorem find_Group_rb_bucket_ins_same (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hb : (getBucket s b).key = k)
+    (hno : ∀ r ∈ ix_Group_rb_bucket s idx, (getBucket s r).key ≠ k) :
+    find_Group_rb_bucket (ins_Group_rb_bucket s idx b) idx k = some b := by
+  unfold find_Group_rb_bucket; rw [ix_Group_rb_bucket_ins_self]; simp only [getBucket_ins_Group_rb_bucket]
+  exact find?_insertBy_u64_same (fun r => (getBucket s r).key) hb hno
+
+theorem find_Group_rb_bucket_ins_other (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hb : (getBucket s b).key ≠ k) :
+    find_Group_rb_bucket (ins_Group_rb_bucket s idx b) idx k = find_Group_rb_bucket s idx k := by
+  unfold find_Group_rb_bucket; rw [ix_Group_rb_bucket_ins_self]; simp only [getBucket_ins_Group_rb_bucket]
+  exact find?_insertBy_u64_other (fun r => (getBucket s r).key) hb (ix_Group_rb_bucket s idx)
+
+theorem find_Group_rb_bucket_rem_other (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hb : (getBucket s b).key ≠ k) :
+    find_Group_rb_bucket (rem_Group_rb_bucket s idx b) idx k = find_Group_rb_bucket s idx k := by
+  unfold find_Group_rb_bucket; rw [ix_Group_rb_bucket_rem_self]; simp only [getBucket_rem_Group_rb_bucket]
+  exact find?_erase_of_false (P := fun r => (getBucket s r).key == k) (beq_false_of_ne hb) (ix_Group_rb_bucket s idx)
+
+theorem find_Group_rb_bucket_rem_same (s : Db) (idx : UInt32) {b : BucketId} {k : UInt64}
+    (hnd : (ix_Group_rb_bucket s idx).Nodup)
+    (huniq : ∀ r ∈ ix_Group_rb_bucket s idx, (getBucket s r).key = k → r = b) :
+    find_Group_rb_bucket (rem_Group_rb_bucket s idx b) idx k = none := by
+  unfold find_Group_rb_bucket; rw [ix_Group_rb_bucket_rem_self]; simp only [getBucket_rem_Group_rb_bucket, List.find?_eq_none]
+  intro r hr hk
+  have hrb := huniq r (List.mem_of_mem_erase hr) (beq_iff_eq.mp hk)
+  subst hrb
+  exact List.Nodup.not_mem_erase hnd hr
+
+theorem sorted_Group_rb_bucket_ins (s : Db) (idx : UInt32) (b : BucketId)
+    (h : (ix_Group_rb_bucket s idx).Pairwise (fun a c => (getBucket s a).key ≤ (getBucket s c).key)) :
+    (ix_Group_rb_bucket (ins_Group_rb_bucket s idx b) idx).Pairwise
+      (fun a c => (getBucket (ins_Group_rb_bucket s idx b) a).key ≤ (getBucket (ins_Group_rb_bucket s idx b) c).key) := by
+  rw [ix_Group_rb_bucket_ins_self]; simp only [getBucket_ins_Group_rb_bucket]
+  exact insertBy_u64_sorted (fun r => (getBucket s r).key) b h
+
+/-- `Group_rb_bucket_First`: return the minimum-key row of `Group.rb_bucket`, leaving memory unchanged. -/
+theorem Group_rb_bucket_First_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2) (d : Nat) :
+    callAt program d m "Group_rb_bucket_First" [.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] =
+      .ok (m, some (encR (ix_Group_rb_bucket s idx).head?)) :=
+  rbtree_first_callAt view_names (k := i_Group_rb_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat)) d (t := tr_Group_rb_bucket) rfl (fun _ _ _ _ h => h) Group_rb_bucket_lk_First hA
+
+/-- `Group_rb_bucket_Next`: return the next row after `b` in `Group.rb_bucket`, leaving memory unchanged. -/
+theorem Group_rb_bucket_Next_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    {b : BucketId} (hb : b ∈ ix_Group_rb_bucket s idx) (d : Nat) :
+    callAt program d m "Group_rb_bucket_Next" [.ptr (rowP b)] =
+      .ok (m, some (encR (nextAfter (ix_Group_rb_bucket s idx) b))) :=
+  rbtree_next_callAt view_names (k := i_Group_rb_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat)) d (t := tr_Group_rb_bucket) rfl (fun _ _ _ _ h => h) Group_rb_bucket_lk_Next hb hA
+
+/-- `Group_rb_bucket_Find`: look up key `k` in `Group.rb_bucket`, leaving memory unchanged. -/
+theorem Group_rb_bucket_Find_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    (k : UInt64) (d : Nat) :
+    callAt program (d + 1) m "Group_rb_bucket_Find" ([.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] ++ [.u64 k]) =
+      .ok (m, some (encR (find_Group_rb_bucket s idx k))) :=
+  rbtree_find_u64_callAt view_names (k := i_Group_rb_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat)) d (t := tr_Group_rb_bucket) rfl rfl
+    (key_Group_rb_bucket_eq s) (fun _ _ _ _ h => h) Group_rb_bucket_valid Group_rb_bucket_names Group_rb_bucket_lk_Find k hA
+
+/-- `Group_rb_bucket_Insert`: ordered insert of row `b` into `Group.rb_bucket`. -/
+theorem Group_rb_bucket_Insert_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    {b : BucketId} (hb : b ∈ view.allLive s p_Bucket) (hout : ∀ o', b ∉ s.ix i_Group_rb_bucket o')
+    (hlen : (ix_Group_rb_bucket s idx).length + 3 < 2 ^ 29) (d : Nat) :
+    ∃ m', callAt program (d + 3) m "Group_rb_bucket_Insert" ([.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
+      view.Abs m' (ins_Group_rb_bucket s idx b) :=
+  ix_insert_const_callAt view_names hA (k := i_Group_rb_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat)) hb hout trivial rfl hlen d
+
+/-- `Group_rb_bucket_Remove`: remove row `b` from `Group.rb_bucket`. -/
+theorem Group_rb_bucket_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s) {idx : UInt32} (hidx : idx.toNat < 2)
+    {b : BucketId} (hb : b ∈ ix_Group_rb_bucket s idx) (d : Nat) :
+    ∃ m', callAt program (d + 4) m "Group_rb_bucket_Remove" ([.ptr (Obj.inl (.glob view.g) "group" idx.toNat).path] ++ [.ptr (rowP b)]) = .ok (m', none) ∧
+      view.Abs m' (rem_Group_rb_bucket s idx b) :=
+  ix_remove_callAt view_names hA (k := i_Group_rb_bucket) (⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_Group_rb_bucket (.inl (.glob view.g) "group" idx.toNat)) hb d
+
 /-! ### `Bucket.zd_item` (`Llist`) -/
 
 /-- Rows currently in `Bucket.zd_item`. -/
@@ -1427,6 +1715,166 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
       view.Abs m' (rem_Root_rb_item s b) :=
   ix_remove_callAt view_names hA (k := i_Root_rb_item) (rfl : view.Owner s i_Root_rb_item (.glob view.g)) hb d
 
+@[simp] theorem ix_Group_rb_bucket_ins_Group_tr_bucket (s : Db) (idx : UInt32) (idx' : UInt32) (b : BucketId) :
+    ix_Group_rb_bucket (ins_Group_tr_bucket s idx b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Group_tr_bucket (s : Db) (idx : UInt32) (idx' : UInt32) (b : BucketId) :
+    ix_Group_rb_bucket (rem_Group_tr_bucket s idx b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Bucket_zd_item_ins_Group_tr_bucket (s : Db) (idx : UInt32) (ob' : BucketId) (b : BucketId) :
+    ix_Bucket_zd_item (ins_Group_tr_bucket s idx b) ob' = ix_Bucket_zd_item s ob' := by
+  simp only [ix_Bucket_zd_item, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Bucket_zd_item_rem_Group_tr_bucket (s : Db) (idx : UInt32) (ob' : BucketId) (b : BucketId) :
+    ix_Bucket_zd_item (rem_Group_tr_bucket s idx b) ob' = ix_Bucket_zd_item s ob' := by
+  simp only [ix_Bucket_zd_item, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Owner_zd_item_ins_Group_tr_bucket (s : Db) (idx : UInt32) (ob' : OwnerId) (b : BucketId) :
+    ix_Owner_zd_item (ins_Group_tr_bucket s idx b) ob' = ix_Owner_zd_item s ob' := by
+  simp only [ix_Owner_zd_item, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Owner_zd_item_rem_Group_tr_bucket (s : Db) (idx : UInt32) (ob' : OwnerId) (b : BucketId) :
+    ix_Owner_zd_item (rem_Group_tr_bucket s idx b) ob' = ix_Owner_zd_item s ob' := by
+  simp only [ix_Owner_zd_item, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_item_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_item (ins_Group_tr_bucket s idx b) = ix_Root_ind_item s := by
+  simp only [ix_Root_ind_item, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_item_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_item (rem_Group_tr_bucket s idx b) = ix_Root_ind_item s := by
+  simp only [ix_Root_ind_item, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_owner_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_owner (ins_Group_tr_bucket s idx b) = ix_Root_ind_owner s := by
+  simp only [ix_Root_ind_owner, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_owner_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_owner (rem_Group_tr_bucket s idx b) = ix_Root_ind_owner s := by
+  simp only [ix_Root_ind_owner, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_oitem_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_oitem (ins_Group_tr_bucket s idx b) = ix_Root_ind_oitem s := by
+  simp only [ix_Root_ind_oitem, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_oitem_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_oitem (rem_Group_tr_bucket s idx b) = ix_Root_ind_oitem s := by
+  simp only [ix_Root_ind_oitem, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_zd_parked_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_zd_parked (ins_Group_tr_bucket s idx b) = ix_Root_zd_parked s := by
+  simp only [ix_Root_zd_parked, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_zd_parked_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_zd_parked (rem_Group_tr_bucket s idx b) = ix_Root_zd_parked s := by
+  simp only [ix_Root_zd_parked, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_bh_item_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_bh_item (ins_Group_tr_bucket s idx b) = ix_Root_bh_item s := by
+  simp only [ix_Root_bh_item, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_bh_item_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_bh_item (rem_Group_tr_bucket s idx b) = ix_Root_bh_item s := by
+  simp only [ix_Root_bh_item, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_rb_item_ins_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_rb_item (ins_Group_tr_bucket s idx b) = ix_Root_rb_item s := by
+  simp only [ix_Root_rb_item, ins_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_rb_item_rem_Group_tr_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_rb_item (rem_Group_tr_bucket s idx b) = ix_Root_rb_item s := by
+  simp only [ix_Root_rb_item, rem_Group_tr_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_ins_Group_rb_bucket (s : Db) (idx : UInt32) (idx' : UInt32) (b : BucketId) :
+    ix_Group_tr_bucket (ins_Group_rb_bucket s idx b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Group_rb_bucket (s : Db) (idx : UInt32) (idx' : UInt32) (b : BucketId) :
+    ix_Group_tr_bucket (rem_Group_rb_bucket s idx b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Bucket_zd_item_ins_Group_rb_bucket (s : Db) (idx : UInt32) (ob' : BucketId) (b : BucketId) :
+    ix_Bucket_zd_item (ins_Group_rb_bucket s idx b) ob' = ix_Bucket_zd_item s ob' := by
+  simp only [ix_Bucket_zd_item, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Bucket_zd_item_rem_Group_rb_bucket (s : Db) (idx : UInt32) (ob' : BucketId) (b : BucketId) :
+    ix_Bucket_zd_item (rem_Group_rb_bucket s idx b) ob' = ix_Bucket_zd_item s ob' := by
+  simp only [ix_Bucket_zd_item, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Owner_zd_item_ins_Group_rb_bucket (s : Db) (idx : UInt32) (ob' : OwnerId) (b : BucketId) :
+    ix_Owner_zd_item (ins_Group_rb_bucket s idx b) ob' = ix_Owner_zd_item s ob' := by
+  simp only [ix_Owner_zd_item, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Owner_zd_item_rem_Group_rb_bucket (s : Db) (idx : UInt32) (ob' : OwnerId) (b : BucketId) :
+    ix_Owner_zd_item (rem_Group_rb_bucket s idx b) ob' = ix_Owner_zd_item s ob' := by
+  simp only [ix_Owner_zd_item, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_item_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_item (ins_Group_rb_bucket s idx b) = ix_Root_ind_item s := by
+  simp only [ix_Root_ind_item, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_item_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_item (rem_Group_rb_bucket s idx b) = ix_Root_ind_item s := by
+  simp only [ix_Root_ind_item, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_owner_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_owner (ins_Group_rb_bucket s idx b) = ix_Root_ind_owner s := by
+  simp only [ix_Root_ind_owner, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_owner_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_owner (rem_Group_rb_bucket s idx b) = ix_Root_ind_owner s := by
+  simp only [ix_Root_ind_owner, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_oitem_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_oitem (ins_Group_rb_bucket s idx b) = ix_Root_ind_oitem s := by
+  simp only [ix_Root_ind_oitem, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_ind_oitem_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_ind_oitem (rem_Group_rb_bucket s idx b) = ix_Root_ind_oitem s := by
+  simp only [ix_Root_ind_oitem, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_zd_parked_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_zd_parked (ins_Group_rb_bucket s idx b) = ix_Root_zd_parked s := by
+  simp only [ix_Root_zd_parked, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_zd_parked_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_zd_parked (rem_Group_rb_bucket s idx b) = ix_Root_zd_parked s := by
+  simp only [ix_Root_zd_parked, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_bh_item_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_bh_item (ins_Group_rb_bucket s idx b) = ix_Root_bh_item s := by
+  simp only [ix_Root_bh_item, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_bh_item_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_bh_item (rem_Group_rb_bucket s idx b) = ix_Root_bh_item s := by
+  simp only [ix_Root_bh_item, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_rb_item_ins_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_rb_item (ins_Group_rb_bucket s idx b) = ix_Root_rb_item s := by
+  simp only [ix_Root_rb_item, ins_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Root_rb_item_rem_Group_rb_bucket (s : Db) (idx : UInt32) (b : BucketId) :
+    ix_Root_rb_item (rem_Group_rb_bucket s idx b) = ix_Root_rb_item s := by
+  simp only [ix_Root_rb_item, rem_Group_rb_bucket, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_ins_Bucket_zd_item (s : Db) (ob : BucketId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (ins_Bucket_zd_item s ob b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Bucket_zd_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Bucket_zd_item (s : Db) (ob : BucketId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (rem_Bucket_zd_item s ob b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Bucket_zd_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Bucket_zd_item (s : Db) (ob : BucketId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (ins_Bucket_zd_item s ob b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Bucket_zd_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Bucket_zd_item (s : Db) (ob : BucketId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (rem_Bucket_zd_item s ob b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Bucket_zd_item, State.setIx_any]; rfl
+
 @[simp] theorem ix_Owner_zd_item_ins_Bucket_zd_item (s : Db) (ob : BucketId) (ob' : OwnerId) (b : ItemId) :
     ix_Owner_zd_item (ins_Bucket_zd_item s ob b) ob' = ix_Owner_zd_item s ob' := by
   simp only [ix_Owner_zd_item, ins_Bucket_zd_item, State.setIx_any]; rfl
@@ -1482,6 +1930,22 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 @[simp] theorem ix_Root_rb_item_rem_Bucket_zd_item (s : Db) (ob : BucketId) (b : ItemId) :
     ix_Root_rb_item (rem_Bucket_zd_item s ob b) = ix_Root_rb_item s := by
   simp only [ix_Root_rb_item, rem_Bucket_zd_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_ins_Owner_zd_item (s : Db) (ob : OwnerId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (ins_Owner_zd_item s ob b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Owner_zd_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Owner_zd_item (s : Db) (ob : OwnerId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (rem_Owner_zd_item s ob b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Owner_zd_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Owner_zd_item (s : Db) (ob : OwnerId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (ins_Owner_zd_item s ob b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Owner_zd_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Owner_zd_item (s : Db) (ob : OwnerId) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (rem_Owner_zd_item s ob b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Owner_zd_item, State.setIx_any]; rfl
 
 @[simp] theorem ix_Bucket_zd_item_ins_Owner_zd_item (s : Db) (ob : OwnerId) (ob' : BucketId) (b : ItemId) :
     ix_Bucket_zd_item (ins_Owner_zd_item s ob b) ob' = ix_Bucket_zd_item s ob' := by
@@ -1539,6 +2003,22 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
     ix_Root_rb_item (rem_Owner_zd_item s ob b) = ix_Root_rb_item s := by
   simp only [ix_Root_rb_item, rem_Owner_zd_item, State.setIx_any]; rfl
 
+@[simp] theorem ix_Group_tr_bucket_ins_Root_ind_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (ins_Root_ind_item s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Root_ind_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Root_ind_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (rem_Root_ind_item s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Root_ind_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Root_ind_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (ins_Root_ind_item s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Root_ind_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Root_ind_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (rem_Root_ind_item s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Root_ind_item, State.setIx_any]; rfl
+
 @[simp] theorem ix_Bucket_zd_item_ins_Root_ind_item (s : Db) (ob' : BucketId) (b : ItemId) :
     ix_Bucket_zd_item (ins_Root_ind_item s b) ob' = ix_Bucket_zd_item s ob' := by
   simp only [ix_Bucket_zd_item, ins_Root_ind_item, State.setIx_any]; rfl
@@ -1594,6 +2074,22 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 @[simp] theorem ix_Root_rb_item_rem_Root_ind_item (s : Db) (b : ItemId) :
     ix_Root_rb_item (rem_Root_ind_item s b) = ix_Root_rb_item s := by
   simp only [ix_Root_rb_item, rem_Root_ind_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_ins_Root_ind_owner (s : Db) (idx' : UInt32) (b : OwnerId) :
+    ix_Group_tr_bucket (ins_Root_ind_owner s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Root_ind_owner, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Root_ind_owner (s : Db) (idx' : UInt32) (b : OwnerId) :
+    ix_Group_tr_bucket (rem_Root_ind_owner s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Root_ind_owner, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Root_ind_owner (s : Db) (idx' : UInt32) (b : OwnerId) :
+    ix_Group_rb_bucket (ins_Root_ind_owner s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Root_ind_owner, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Root_ind_owner (s : Db) (idx' : UInt32) (b : OwnerId) :
+    ix_Group_rb_bucket (rem_Root_ind_owner s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Root_ind_owner, State.setIx_any]; rfl
 
 @[simp] theorem ix_Bucket_zd_item_ins_Root_ind_owner (s : Db) (ob' : BucketId) (b : OwnerId) :
     ix_Bucket_zd_item (ins_Root_ind_owner s b) ob' = ix_Bucket_zd_item s ob' := by
@@ -1651,6 +2147,22 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
     ix_Root_rb_item (rem_Root_ind_owner s b) = ix_Root_rb_item s := by
   simp only [ix_Root_rb_item, rem_Root_ind_owner, State.setIx_any]; rfl
 
+@[simp] theorem ix_Group_tr_bucket_ins_Root_ind_oitem (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (ins_Root_ind_oitem s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Root_ind_oitem, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Root_ind_oitem (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (rem_Root_ind_oitem s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Root_ind_oitem, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Root_ind_oitem (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (ins_Root_ind_oitem s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Root_ind_oitem, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Root_ind_oitem (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (rem_Root_ind_oitem s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Root_ind_oitem, State.setIx_any]; rfl
+
 @[simp] theorem ix_Bucket_zd_item_ins_Root_ind_oitem (s : Db) (ob' : BucketId) (b : ItemId) :
     ix_Bucket_zd_item (ins_Root_ind_oitem s b) ob' = ix_Bucket_zd_item s ob' := by
   simp only [ix_Bucket_zd_item, ins_Root_ind_oitem, State.setIx_any]; rfl
@@ -1706,6 +2218,22 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 @[simp] theorem ix_Root_rb_item_rem_Root_ind_oitem (s : Db) (b : ItemId) :
     ix_Root_rb_item (rem_Root_ind_oitem s b) = ix_Root_rb_item s := by
   simp only [ix_Root_rb_item, rem_Root_ind_oitem, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_ins_Root_zd_parked (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (ins_Root_zd_parked s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Root_zd_parked, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Root_zd_parked (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (rem_Root_zd_parked s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Root_zd_parked, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Root_zd_parked (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (ins_Root_zd_parked s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Root_zd_parked, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Root_zd_parked (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (rem_Root_zd_parked s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Root_zd_parked, State.setIx_any]; rfl
 
 @[simp] theorem ix_Bucket_zd_item_ins_Root_zd_parked (s : Db) (ob' : BucketId) (b : ItemId) :
     ix_Bucket_zd_item (ins_Root_zd_parked s b) ob' = ix_Bucket_zd_item s ob' := by
@@ -1763,6 +2291,22 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
     ix_Root_rb_item (rem_Root_zd_parked s b) = ix_Root_rb_item s := by
   simp only [ix_Root_rb_item, rem_Root_zd_parked, State.setIx_any]; rfl
 
+@[simp] theorem ix_Group_tr_bucket_ins_Root_bh_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (ins_Root_bh_item s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Root_bh_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Root_bh_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (rem_Root_bh_item s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Root_bh_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Root_bh_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (ins_Root_bh_item s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Root_bh_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Root_bh_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (rem_Root_bh_item s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Root_bh_item, State.setIx_any]; rfl
+
 @[simp] theorem ix_Bucket_zd_item_ins_Root_bh_item (s : Db) (ob' : BucketId) (b : ItemId) :
     ix_Bucket_zd_item (ins_Root_bh_item s b) ob' = ix_Bucket_zd_item s ob' := by
   simp only [ix_Bucket_zd_item, ins_Root_bh_item, State.setIx_any]; rfl
@@ -1818,6 +2362,22 @@ theorem Root_rb_item_Remove_spec {m : Mem} {s : Db} (hA : view.Abs m s)
 @[simp] theorem ix_Root_rb_item_rem_Root_bh_item (s : Db) (b : ItemId) :
     ix_Root_rb_item (rem_Root_bh_item s b) = ix_Root_rb_item s := by
   simp only [ix_Root_rb_item, rem_Root_bh_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_ins_Root_rb_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (ins_Root_rb_item s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, ins_Root_rb_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_tr_bucket_rem_Root_rb_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_tr_bucket (rem_Root_rb_item s b) idx' = ix_Group_tr_bucket s idx' := by
+  simp only [ix_Group_tr_bucket, rem_Root_rb_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_ins_Root_rb_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (ins_Root_rb_item s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, ins_Root_rb_item, State.setIx_any]; rfl
+
+@[simp] theorem ix_Group_rb_bucket_rem_Root_rb_item (s : Db) (idx' : UInt32) (b : ItemId) :
+    ix_Group_rb_bucket (rem_Root_rb_item s b) idx' = ix_Group_rb_bucket s idx' := by
+  simp only [ix_Group_rb_bucket, rem_Root_rb_item, State.setIx_any]; rfl
 
 @[simp] theorem ix_Bucket_zd_item_ins_Root_rb_item (s : Db) (ob' : BucketId) (b : ItemId) :
     ix_Bucket_zd_item (ins_Root_rb_item s b) ob' = ix_Bucket_zd_item s ob' := by

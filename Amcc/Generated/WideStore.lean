@@ -27,7 +27,7 @@ def a_Exch_tick : Fin view.tarys.length := ⟨0, by decide⟩
 def storeCfg : StoreCfg view where
   instTy      := .strct "Exch"
   poolAllocOk := fun _ => true
-  poolDelOk   := fun t => match t.val with | 0 => true | 1 => true | 2 => false | 3 => true | _ => false
+  poolDelOk   := fun t => match t.val with | 0 => true | 1 => true | 2 => true | 3 => true | _ => false
   poolRsvOk   := fun _ => true
   fields      := [
     (.root, "p_last", .upptr ⟨0, by decide⟩),
@@ -163,7 +163,7 @@ def storeProofs : StoreProofs view storeCfg where
     match t with
     | ⟨0, _⟩ => change PoolDelProof view ⟨0, by decide⟩; exact PoolDelProof.withUnxref (by decide) Exch_order_pool_nextIn Exch_order_pool_zok "Order" xs_Order Order_lk_Unxref Exch_order_pool_lk_Delete (xrefs_in_vixs_of_allB (by decide)) (via_mem_of_allB (by decide))
     | ⟨1, _⟩ => change PoolDelProof view ⟨1, by decide⟩; exact PoolDelProof.noUnxref (by decide) Exch_desk_pool_nextIn Exch_desk_pool_zok Exch_desk_pool_lk_Delete
-    | ⟨2, _⟩ => simp [storeCfg] at ht
+    | ⟨2, _⟩ => change PoolDelProof view ⟨2, by decide⟩; exact PoolDelProof.withUnxref (by decide) Exch_acct_pool_nextIn Exch_acct_pool_zok "Account" xs_Account Account_lk_Unxref Exch_acct_pool_lk_Delete (xrefs_in_vixs_of_allB (by decide)) (via_mem_of_allB (by decide))
     | ⟨3, _⟩ => change PoolDelProof view ⟨3, by decide⟩; exact PoolDelProof.withUnxref (by decide) Exch_fill_pool_nextIn Exch_fill_pool_zok "Fill" xs_Fill Fill_lk_Unxref Exch_fill_pool_lk_Delete (xrefs_in_vixs_of_allB (by decide)) (via_mem_of_allB (by decide))
 
   poolRsv t ht := by

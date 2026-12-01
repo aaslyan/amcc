@@ -156,28 +156,43 @@ theorem decFieldVal_toGVal {np : Nat} {ft : FieldTy np} {v : Value} {fv : FVal}
 
 /-- Runtime argument types for an owner `w : Own np`. -/
 def ownArgTys {np : Nat} : Own np → List (GTy np)
-  | .root      => []
-  | .rows t    => [.h t]
-  | .inl t _ _ => [.h t, .int]
+  | .root | .rootSub _ _  => []
+  | .rootInl _ _          => [.int]
+  | .rows t | .sub t _ _  => [.h t]
+  | .inl t _ _            => [.h t, .int]
 
 /-- Parse an `OwnArg` prefix from runtime `GVal` arguments (rejects negative inline indices and sort mismatches). -/
 def parseOwnArg {np : Nat} : Own np → List (GVal np) → Option (OwnArg × List (GVal np))
-  | .root,      vs => some (.root, vs)
-  | .rows t,    .h t' mb :: rest => if t' == t then some (.row mb, rest) else none
+  | .root, vs | .rootSub _ _, vs => some (.root, vs)
+  | .rootInl _ _, .int (.ofNat j) :: rest => some (.rootInl j, rest)
+  | .rows t, .h t' mb :: rest | .sub t _ _, .h t' mb :: rest =>
+    if t' == t then some (.row mb, rest) else none
   | .inl t _ _, .h t' mb :: .int (.ofNat j) :: rest =>
     if t' == t then some (.inl mb j, rest) else none
-  | _,          _ => none
+  | _, _ => none
 
 theorem parseOwnArg_toAbi {p : Program} (V : VSch p) {w : Own V.np}
     {vs rest : List (GVal V.np)} {oa : OwnArg}
     (h : parseOwnArg w vs = some (oa, rest)) :
     vs.map GVal.toAbi = ownArgVals V w oa ++ rest.map GVal.toAbi := by
   cases w with
-  | root =>
+  | root | rootSub _ _ =>
     simp only [parseOwnArg, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rfl
-  | rows t =>
+  | rootInl _ _ =>
+    cases vs with
+    | nil => simp [parseOwnArg] at h
+    | cons v tl =>
+      cases v with
+      | int x =>
+        cases x with
+        | ofNat j =>
+          simp only [parseOwnArg, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h; rfl
+        | negSucc _ => simp [parseOwnArg] at h
+      | bool _ | h _ _ => simp [parseOwnArg] at h
+  | rows t | sub t _ _ =>
     cases vs with
     | nil => simp [parseOwnArg] at h
     | cons v tl =>

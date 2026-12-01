@@ -51,8 +51,8 @@ theorem ownerAt (hN : V.NamesOk) {s : State V.np V.ni} {k : Fin V.ni} {o : Obj} 
   unfold OwnerAt
   cases hk : V.own k with
   | root => rw [hk] at ho; subst ho; rw [hN.root k hk]; rfl
-  | rows t => rw [hN.nonroot k t hk]; trivial
-  | inl t f n => rw [hN.nonrootI k t f n hk]; trivial
+  | rootInl _ _ | rootSub _ _ | rows _ | inl _ _ _ | sub _ _ _ =>
+    rw [hN.nonroot k (by rw [hk]; intro h; cases h)]; trivial
 
 /-- An owner and the live rows of its index's element pool are separate. -/
 theorem owner_sep (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → Obj → List Nat} (hA : V.AbsF m s F)
@@ -61,11 +61,18 @@ theorem owner_sep (hN : V.NamesOk) {s : State V.np V.ni} {F : Fin V.np → Obj �
   unfold Owner at ho
   cases hk : V.own k with
   | root => rw [hk] at ho; subst ho; exact Or.inr (overlaps_of_root_ne (by simp [rowP]))
+  | rootInl _ _ => rw [hk] at ho; obtain ⟨_, -, rfl⟩ := ho; exact Or.inr (overlaps_of_root_ne (by simp [rowP]))
+  | rootSub _ _ => rw [hk] at ho; subst ho; exact Or.inr (overlaps_of_root_ne (by simp [rowP]))
   | rows t => rw [hk] at ho; obtain ⟨b, -, rfl⟩ := ho; exact sep_rowP b a
   | inl t f n =>
     rw [hk] at ho
     obtain ⟨b, hb, i, -, rfl⟩ := ho
     have hba : b ≠ a := fun e => hN.inlElem k t f n hk (V.live_apart hN.poolOrd hA.nodup hA.pempty ha (e ▸ hb))
+    exact Or.inr (overlaps_of_root_ne (by simp [rowP, hba]))
+  | sub t f fs =>
+    rw [hk] at ho
+    obtain ⟨b, hb, rfl⟩ := ho
+    have hba : b ≠ a := fun e => hN.subElem k t f fs hk (V.live_apart hN.poolOrd hA.nodup hA.pempty ha (e ▸ hb))
     exact Or.inr (overlaps_of_root_ne (by simp [rowP, hba]))
 
 end VSch

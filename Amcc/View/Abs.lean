@@ -34,17 +34,26 @@ open Amcc.Gen.Tpool (rowP)
 inductive Own (np : Nat) where
   /-- The root global: one instance. -/
   | root
+  /-- Each element `i < n` of the root global's inline array `f`. -/
+  | rootInl (f : Ident) (n : Nat)
+  /-- Embedded struct chain `g.f.fs...` inside the root global: one instance. -/
+  | rootSub (f : Ident) (fs : List Ident)
   /-- Each live row of pool `t`. -/
   | rows (t : Fin np)
   /-- Each element `i < n` of the inline array `f` of each live row of pool `t`. -/
   | inl (t : Fin np) (f : Ident) (n : Nat)
+  /-- Embedded struct chain `row.f.fs...` inside each live row of pool `t`. -/
+  | sub (t : Fin np) (f : Ident) (fs : List Ident)
   deriving DecidableEq
 
-/-- The parent pool referenced by an owner kind (`none` for root owners). -/
+/-- The parent pool referenced by an owner kind (`none` for root-anchored owners). -/
 def Own.parentPool {np : Nat} : Own np → Option (Fin np)
-  | .root      => none
-  | .rows t    => some t
-  | .inl t _ _ => some t
+  | .root          => none
+  | .rootInl _ _   => none
+  | .rootSub _ _   => none
+  | .rows t        => some t
+  | .inl t _ _     => some t
+  | .sub t _ _     => some t
 
 /-- **The view of a generated program.** -/
 structure VSch (p : Program) where
@@ -67,8 +76,14 @@ structure VSch (p : Program) where
   keyN : Fin ni → Value → Nat
   rootVals : List Ident
   rowVals : Fin np → List Ident
+  /-- The inline arrays of the root global: field and length. -/
+  rootInls : List (Ident × Nat) := []
+  /-- Prefix-closed non-empty embedded struct chains inside the root global. -/
+  rootSubs : List (List Ident) := []
   /-- The inline arrays of pool `t`'s rows: field and length. -/
   inls : Fin np → List (Ident × Nat)
+  /-- Prefix-closed non-empty embedded struct chains inside pool `t`'s rows. -/
+  subs : Fin np → List (List Ident) := fun _ => []
   inlVals : Fin np → Ident → List Ident
   /-- The arrays (`Tary`): each field and who owns its instances. -/
   tarys : List (FieldCtx × Own np) := []
@@ -106,9 +121,12 @@ def allLiveFuel (live : Fin V.np → Obj → List Nat) : Nat → Fin V.np → Li
   | fuel + 1, t =>
     match V.poolOwn t with
     | .root => live t (.glob V.g)
+    | .rootInl f n => (List.range n).flatMap fun i => live t (.inl (.glob V.g) f i)
+    | .rootSub f fs => live t (.sub (.glob V.g) f fs)
     | .rows pt => (allLiveFuel live fuel pt).flatMap fun b => live t (.row b)
     | .inl pt f n => (allLiveFuel live fuel pt).flatMap fun b =>
         (List.range n).flatMap fun i => live t (.inl (.blk b) f i)
+    | .sub pt f fs => (allLiveFuel live fuel pt).flatMap fun b => live t (.sub (.blk b) f fs)
 
 /-- Computable list of all live rows of pool `t` across all live owners of `t`.
 When `V.poolOwn t = .root`, definitionally equal to `s.live t (.glob V.g)`. -/
@@ -117,9 +135,12 @@ def allLive (s : State V.np V.ni) (t : Fin V.np) : List Nat :=
 
 /-- Computable list of all live owner objects of kind `w`. -/
 def ownersOf (s : State V.np V.ni) : Own V.np → List Obj
-  | .root      => [.glob V.g]
-  | .rows t    => (V.allLive s t).map .row
-  | .inl t f n => (V.allLive s t).flatMap fun b => (List.range n).map fun i => .inl (.blk b) f i
+  | .root          => [.glob V.g]
+  | .rootInl f n   => (List.range n).map fun i => .inl (.glob V.g) f i
+  | .rootSub f fs  => [.sub (.glob V.g) f fs]
+  | .rows t        => (V.allLive s t).map .row
+  | .inl t f n     => (V.allLive s t).flatMap fun b => (List.range n).map fun i => .inl (.blk b) f i
+  | .sub t f fs    => (V.allLive s t).map fun b => .sub (.blk b) f fs
 
 /-- Pool ownership is acyclic in topological index order (`parentPool < t`). -/
 def PoolOrd : Prop :=
@@ -139,7 +160,7 @@ theorem allLiveFuel_eq_of_ge (hord : V.PoolOrd) (live : Fin V.np → Obj → Lis
     | succ fuel' =>
       unfold allLiveFuel
       cases hpo : V.poolOwn t with
-      | root => rfl
+      | root | rootInl _ _ | rootSub _ _ => rfl
       | rows pt =>
         have hltp : pt.val < t.val := hord t pt (by simp [hpo, Own.parentPool])
         dsimp only
@@ -150,12 +171,19 @@ theorem allLiveFuel_eq_of_ge (hord : V.PoolOrd) (live : Fin V.np → Obj → Lis
         dsimp only
         rw [allLiveFuel_eq_of_ge hord live k pt fuel' (by omega) (by omega),
             allLiveFuel_eq_of_ge hord live k pt t.val (by omega) (by omega)]
+      | sub pt f fs =>
+        have hltp : pt.val < t.val := hord t pt (by simp [hpo, Own.parentPool])
+        dsimp only
+        rw [allLiveFuel_eq_of_ge hord live k pt fuel' (by omega) (by omega),
+            allLiveFuel_eq_of_ge hord live k pt t.val (by omega) (by omega)]
 
 theorem allLive_eq_flatMap (hord : V.PoolOrd) (s : State V.np V.ni) (t : Fin V.np) :
     V.allLive s t = (V.ownersOf s (V.poolOwn t)).flatMap (fun o => s.live t o) := by
   unfold allLive allLiveFuel
   cases hpo : V.poolOwn t with
   | root => simp [ownersOf]
+  | rootInl f n => simp [ownersOf, List.flatMap_map]
+  | rootSub f fs => simp [ownersOf]
   | rows pt =>
     have hltp : pt.val < t.val := hord t pt (by simp [hpo, Own.parentPool])
     dsimp only
@@ -168,31 +196,50 @@ theorem allLive_eq_flatMap (hord : V.PoolOrd) (s : State V.np V.ni) (t : Fin V.n
     simp only [ownersOf, List.flatMap_assoc, List.flatMap_map]
     rw [allLiveFuel_eq_of_ge V hord s.live V.np pt t.val pt.isLt (by omega)]
     rfl
+  | sub pt f fs =>
+    have hltp : pt.val < t.val := hord t pt (by simp [hpo, Own.parentPool])
+    dsimp only
+    simp only [ownersOf, List.flatMap_map]
+    rw [allLiveFuel_eq_of_ge V hord s.live V.np pt t.val pt.isLt (by omega)]
+    rfl
 
 /-- `o` owns an instance of index `k` in `s`. -/
 def Owner (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) : Prop :=
   match V.own k with
-  | .root => o = .glob V.g
-  | .rows t => ∃ b ∈ V.allLive s t, o = .row b
-  | .inl t f n => ∃ b ∈ V.allLive s t, ∃ i < n, o = .inl (.blk b) f i
+  | .root          => o = .glob V.g
+  | .rootInl f n   => ∃ i < n, o = .inl (.glob V.g) f i
+  | .rootSub f fs  => o = .sub (.glob V.g) f fs
+  | .rows t        => ∃ b ∈ V.allLive s t, o = .row b
+  | .inl t f n     => ∃ b ∈ V.allLive s t, ∃ i < n, o = .inl (.blk b) f i
+  | .sub t f fs    => ∃ b ∈ V.allLive s t, o = .sub (.blk b) f fs
 
 /-- `o` owns an instance of a container of owner kind `w` in `s`. -/
 def OwnerK (s : State V.np V.ni) (w : Own V.np) (o : Obj) : Prop :=
   match w with
-  | .root => o = .glob V.g
-  | .rows t => ∃ b ∈ V.allLive s t, o = .row b
-  | .inl t f n => ∃ b ∈ V.allLive s t, ∃ i < n, o = .inl (.blk b) f i
+  | .root          => o = .glob V.g
+  | .rootInl f n   => ∃ i < n, o = .inl (.glob V.g) f i
+  | .rootSub f fs  => o = .sub (.glob V.g) f fs
+  | .rows t        => ∃ b ∈ V.allLive s t, o = .row b
+  | .inl t f n     => ∃ b ∈ V.allLive s t, ∃ i < n, o = .inl (.blk b) f i
+  | .sub t f fs    => ∃ b ∈ V.allLive s t, o = .sub (.blk b) f fs
 
 theorem mem_ownersOf_iff' (s : State V.np V.ni) (w : Own V.np) (o : Obj) :
     o ∈ V.ownersOf s w ↔ V.OwnerK s w o := by
   cases w with
   | root => simp [ownersOf, OwnerK]
+  | rootInl f n =>
+    simp only [ownersOf, OwnerK, List.mem_map, List.mem_range]
+    exact ⟨fun ⟨i, hi, h⟩ => ⟨i, hi, h.symm⟩, fun ⟨i, hi, h⟩ => ⟨i, hi, h.symm⟩⟩
+  | rootSub f fs => simp [ownersOf, OwnerK]
   | rows t =>
     simp only [ownersOf, OwnerK, List.mem_map]
     exact ⟨fun ⟨b, hb, h⟩ => ⟨b, hb, h.symm⟩, fun ⟨b, hb, h⟩ => ⟨b, hb, h.symm⟩⟩
   | inl t f n =>
     simp only [ownersOf, OwnerK, List.mem_flatMap, List.mem_map, List.mem_range]
     exact ⟨fun ⟨b, hb, i, hi, h⟩ => ⟨b, hb, i, hi, h.symm⟩, fun ⟨b, hb, i, hi, h⟩ => ⟨b, hb, i, hi, h.symm⟩⟩
+  | sub t f fs =>
+    simp only [ownersOf, OwnerK, List.mem_map]
+    exact ⟨fun ⟨b, hb, h⟩ => ⟨b, hb, h.symm⟩, fun ⟨b, hb, h⟩ => ⟨b, hb, h.symm⟩⟩
 
 theorem mem_allLive_iff (hord : V.PoolOrd) (s : State V.np V.ni) (t : Fin V.np) (b : Nat) :
     b ∈ V.allLive s t ↔ ∃ o, V.OwnerK s (V.poolOwn t) o ∧ b ∈ s.live t o := by
@@ -232,11 +279,24 @@ abbrev spec (s : State V.np V.ni) (k : Fin V.ni) : Xref.IxSpec p (V.ixc k) := (V
 abbrev viewOf (s : State V.np V.ni) (k : Fin V.ni) (o : Obj) : (V.spec s k).V :=
   (V.ix k).tv (V.key s k) ((s.ix k o).map rowP)
 
-/-- A leaf of pool `t`'s rows: a field that is no inline array, or a field of an inline element. -/
+/-- Extract field names if every step in `st` is `.fld`. -/
+def asFlds : List PathStep → Option (List Ident)
+  | [] => some []
+  | .fld f :: rest => (asFlds rest).map (f :: ·)
+  | .idx _ :: _ => none
+
+/-- A leaf of pool `t`'s rows: a top-level non-inline/non-sub field, a field of an inline element,
+or a field inside a declared embedded struct chain. -/
 def LeafB (t : Fin V.np) : List PathStep → Bool
-  | [.fld g] => !(V.inls t).any (fun a => a.1 == g)
+  | [.fld g] => !(V.inls t).any (fun a => a.1 == g) && !(V.subs t).contains [g]
   | [.fld a, .idx i, .fld _] => (V.inls t).any (fun x => x.1 == a && decide (i < x.2))
-  | _ => false
+  | st =>
+    match asFlds st with
+    | some fs =>
+      if fs.length ≥ 2 then
+        (V.subs t).contains fs.dropLast && !(V.subs t).contains fs
+      else false
+    | none => false
 
 /-- Pool `t`'s rows are flat: every leaf the clearing writes is a field, or a field of an inline element. -/
 def flatB (t : Fin V.np) : Bool := (Tpool.Zw V.structs (V.pool t).elem).all (fun w => V.LeafB t w.1)

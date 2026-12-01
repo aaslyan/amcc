@@ -37,6 +37,8 @@ inductive Obj where
   | glob (g : Ident)
   /-- Element `i` of the inline array `f` of the row or global at root `r`. -/
   | inl (r : Root) (f : Ident) (i : Nat)
+  /-- Embedded struct chain `r.f.fs...` inside the row or global at root `r`. -/
+  | sub (r : Root) (f : Ident) (fs : List Ident)
   /-- Element `i` of the array block `b`. -/
   | elem (b i : Nat)
   deriving DecidableEq
@@ -45,11 +47,14 @@ def Obj.path : Obj → Path
   | .row b => ⟨.blk b, []⟩
   | .glob g => ⟨.glob g, []⟩
   | .inl r f i => ⟨r, [.fld f, .idx i]⟩
+  | .sub r f fs => ⟨r, .fld f :: fs.map .fld⟩
   | .elem b i => ⟨.blk b, [.idx i]⟩
 
 @[simp] theorem Obj.path_row (b : Nat) : (Obj.row b).path = ⟨.blk b, []⟩ := rfl
 @[simp] theorem Obj.path_glob (g : Ident) : (Obj.glob g).path = ⟨.glob g, []⟩ := rfl
 @[simp] theorem Obj.path_inl (r : Root) (f : Ident) (i : Nat) : (Obj.inl r f i).path = ⟨r, [.fld f, .idx i]⟩ := rfl
+@[simp] theorem Obj.path_sub (r : Root) (f : Ident) (fs : List Ident) :
+    (Obj.sub r f fs).path = ⟨r, .fld f :: fs.map .fld⟩ := rfl
 @[simp] theorem Obj.path_elem (b i : Nat) : (Obj.elem b i).path = ⟨.blk b, [.idx i]⟩ := rfl
 
 /-- The row or global whose storage starts at root `r`. -/
@@ -58,32 +63,221 @@ def Obj.base : Root → Obj
   | .glob g => .glob g
   | .ro g => .glob g
 
+/-- `y` is a `.sub` object whose struct chain starts with `(x, f)` (on `Obj.base r` or an outer `.sub`). -/
+def SubClash (x : Obj) (f : Ident) (y : Obj) : Prop :=
+  match y with
+  | .sub r f2 fs2 =>
+    (x = Obj.base r ∧ f = f2) ∨
+    (∃ f1 fs1, x = .sub r f1 fs1 ∧ (f1 :: fs1 ++ [f]).isPrefixOf (f2 :: fs2) = true)
+  | _ => False
+
 /-- Two object fields whose paths may overlap. -/
 def Clash (x : Obj) (f : Ident) (y : Obj) (g : Ident) : Prop :=
-  (x = y ∧ f = g) ∨ (∃ r i, x = Obj.base r ∧ y = .inl r f i) ∨ (∃ r i, y = Obj.base r ∧ x = .inl r g i)
+  (x = y ∧ f = g) ∨
+  (∃ r i, x = Obj.base r ∧ y = .inl r f i) ∨
+  (∃ r i, y = Obj.base r ∧ x = .inl r g i) ∨
+  SubClash x f y ∨
+  SubClash y g x
 
 theorem clash_symm {x y : Obj} {f g : Ident} (h : Clash x f y g) : Clash y g x f := by
-  rcases h with ⟨rfl, rfl⟩ | h | h
+  rcases h with ⟨rfl, rfl⟩ | h | h | h | h
   · exact Or.inl ⟨rfl, rfl⟩
-  · exact Or.inr (Or.inr h)
+  · exact Or.inr (Or.inr (Or.inl h))
   · exact Or.inr (Or.inl h)
+  · exact Or.inr (Or.inr (Or.inr (Or.inr h)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
 
 theorem isPrefixOf_cons_iff {a b : PathStep} {as bs : List PathStep} :
     (a :: as).isPrefixOf (b :: bs) = (a == b && as.isPrefixOf bs) := rfl
 
+theorem isPrefixOf_map_fld (as bs : List Ident) :
+    (as.map PathStep.fld).isPrefixOf (bs.map PathStep.fld) = as.isPrefixOf bs := by
+  induction as generalizing bs with
+  | nil => rfl
+  | cons a as ih =>
+    cases bs with
+    | nil => rfl
+    | cons b bs =>
+      simp only [List.map_cons, List.isPrefixOf, ih]
+      by_cases h : a = b
+      · subst h; simp
+      · have h1 : (PathStep.fld a == PathStep.fld b) = false := beq_eq_false_iff_ne.mpr (fun e => h (PathStep.fld.inj e))
+        have h2 : (a == b) = false := beq_eq_false_iff_ne.mpr h
+        rw [h1, h2]
+
+theorem prefix_append_singleton {α : Type} [DecidableEq α] {as bs : List α} {f g : α}
+    (h : (as ++ [f]).isPrefixOf (bs ++ [g]) = true) :
+    (as = bs ∧ f = g) ∨ (as ++ [f]).isPrefixOf bs = true := by
+  induction as generalizing bs with
+  | nil =>
+    cases bs with
+    | nil =>
+      simp only [List.nil_append, List.isPrefixOf, Bool.and_true, beq_iff_eq] at h
+      exact Or.inl ⟨rfl, h⟩
+    | cons b bs =>
+      simp only [List.nil_append, List.cons_append, List.isPrefixOf, Bool.and_true, beq_iff_eq] at h ⊢
+      exact Or.inr h
+  | cons a as ih =>
+    cases bs with
+    | nil =>
+      simp only [List.cons_append, List.nil_append, List.isPrefixOf, Bool.and_eq_true, beq_iff_eq] at h
+      cases as <;> simp at h
+    | cons b bs =>
+      simp only [List.cons_append, List.isPrefixOf, Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases ih h2 with ⟨rfl, rfl⟩ | h3
+      · exact Or.inl ⟨rfl, rfl⟩
+      · exact Or.inr (by simp [h3])
+
+theorem fldPath_sub_steps (r : Root) (f : Ident) (fs : List Ident) (g : Ident) :
+    (fldPath (Obj.sub r f fs).path g).steps = ((f :: fs) ++ [g]).map PathStep.fld := by
+  simp [fldPath, Obj.path, List.map_append]
+
+private theorem not_prefix_idx_map_fld (f : Ident) (i : Nat) (a : Ident) (ls : List Ident) :
+    ([PathStep.fld f, .idx i, .fld a]).isPrefixOf (ls.map PathStep.fld) = false := by
+  cases ls with
+  | nil => rfl
+  | cons l1 ls1 =>
+    cases ls1 with
+    | nil => simp [List.isPrefixOf]
+    | cons l2 ls2 => simp [List.isPrefixOf]
+
+private theorem not_prefix_map_fld_idx (f : Ident) (i : Nat) (a : Ident) (f1 : Ident) (fs1 : List Ident) (b : Ident) :
+    (((f1 :: fs1) ++ [b]).map PathStep.fld).isPrefixOf [PathStep.fld f, .idx i, .fld a] = false := by
+  cases fs1 with
+  | nil => simp [List.isPrefixOf]
+  | cons f2 fs2 => simp [List.isPrefixOf]
+
 /-- **Object fields overlap only when they clash.** -/
 theorem ofp_clash (x y : Obj) (f g : Ident)
     (h : (fldPath x.path f).overlaps (fldPath y.path g) = true) : Clash x f y g := by
-  cases x <;> cases y <;>
-    simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf, Clash, Obj.base] at h ⊢ <;>
-    first
-    | done
-    | (rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> simp_all; done)
-    | (rcases h with h | h <;> simp_all; done)
-    | (obtain ⟨rfl, h⟩ := h; rcases h with h | h <;> simp_all; done)
-    | (obtain ⟨rfl, h⟩ := h; rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> simp_all; done)
-    | (obtain ⟨rfl, h⟩ := h; first | (exact ⟨.blk _, _, rfl, by simp_all⟩) | (exact ⟨.glob _, _, rfl, by simp_all⟩) | (exact ⟨.ro _, _, rfl, by simp_all⟩))
-    | (simp_all; done)
+  cases x with
+  | row b1 =>
+    cases y with
+    | row b2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Root.blk.injEq, PathStep.fld.injEq,
+        Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with rfl | rfl <;> exact Or.inl ⟨rfl, rfl⟩
+    | glob _ => simp [Obj.path, fldPath, Path.overlaps] at h
+    | inl r a i =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true,
+        Bool.and_false, Bool.false_eq_true, or_false] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact Or.inr (Or.inl ⟨.blk b1, i, rfl, rfl⟩)
+    | sub r f2 fs2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with rfl | ⟨rfl, h3⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inl (Or.inl ⟨rfl, rfl⟩))))
+      · cases fs2 <;> simp at h3
+    | elem b2 i2 =>
+      simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf] at h
+  | glob g1 =>
+    cases y with
+    | row _ => simp [Obj.path, fldPath, Path.overlaps] at h
+    | glob g2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Root.glob.injEq, PathStep.fld.injEq,
+        Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with rfl | rfl <;> exact Or.inl ⟨rfl, rfl⟩
+    | inl r a i =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true,
+        Bool.and_false, Bool.false_eq_true, or_false] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact Or.inr (Or.inl ⟨.glob g1, i, rfl, rfl⟩)
+    | sub r f2 fs2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with rfl | ⟨rfl, h3⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inl (Or.inl ⟨rfl, rfl⟩))))
+      · cases fs2 <;> simp at h3
+    | elem _ _ => simp [Obj.path, fldPath, Path.overlaps] at h
+  | inl r1 a1 i1 =>
+    cases y with
+    | row b2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true,
+        Bool.and_false, Bool.false_eq_true, false_or] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact Or.inr (Or.inr (Or.inl ⟨.blk b2, i1, rfl, rfl⟩))
+    | glob g2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true,
+        Bool.and_false, Bool.false_eq_true, false_or] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact Or.inr (Or.inr (Or.inl ⟨.glob g2, i1, rfl, rfl⟩))
+    | inl r2 a2 i2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.cons_append, List.nil_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, PathStep.idx.injEq,
+        Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> exact Or.inl ⟨rfl, rfl⟩
+    | sub r2 f2 fs2 =>
+      have h' : r1 = r2 ∧
+          (([PathStep.fld a1, .idx i1, .fld f]).isPrefixOf (((f2 :: fs2) ++ [g]).map PathStep.fld) = true ∨
+           (((f2 :: fs2) ++ [g]).map PathStep.fld).isPrefixOf [PathStep.fld a1, .idx i1, .fld f] = true) := by
+        simpa [Path.overlaps, fldPath_sub_steps, fldPath, Obj.path] using h
+      rw [not_prefix_idx_map_fld, not_prefix_map_fld_idx] at h'
+      simp at h'
+    | elem b2 i2 =>
+      simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf] at h
+  | sub r1 f1 fs1 =>
+    cases y with
+    | row b2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with ⟨rfl, h3⟩ | rfl
+      · cases fs1 <;> simp at h3
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))))
+    | glob g2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.nil_append, List.cons_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, PathStep.fld.injEq, Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with ⟨rfl, h3⟩ | rfl
+      · cases fs1 <;> simp at h3
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))))
+    | inl r2 a2 i2 =>
+      have h' : r1 = r2 ∧
+          ((((f1 :: fs1) ++ [f]).map PathStep.fld).isPrefixOf [PathStep.fld a2, .idx i2, .fld g] = true ∨
+           ([PathStep.fld a2, .idx i2, .fld g]).isPrefixOf (((f1 :: fs1) ++ [f]).map PathStep.fld) = true) := by
+        simpa [Path.overlaps, fldPath_sub_steps, fldPath, Obj.path] using h
+      rw [not_prefix_map_fld_idx, not_prefix_idx_map_fld] at h'
+      simp at h'
+    | sub r2 f2 fs2 =>
+      have h' : r1 = r2 ∧
+          ((((f1 :: fs1) ++ [f]).map PathStep.fld).isPrefixOf (((f2 :: fs2) ++ [g]).map PathStep.fld) = true ∨
+           (((f2 :: fs2) ++ [g]).map PathStep.fld).isPrefixOf (((f1 :: fs1) ++ [f]).map PathStep.fld) = true) := by
+        simpa [Path.overlaps, fldPath_sub_steps, fldPath, Obj.path] using h
+      obtain ⟨rfl, h2⟩ := h'
+      rw [isPrefixOf_map_fld, isPrefixOf_map_fld] at h2
+      rcases h2 with h2 | h2
+      · rcases prefix_append_singleton h2 with ⟨he, rfl⟩ | hp
+        · obtain ⟨rfl, rfl⟩ := List.cons.inj he
+          exact Or.inl ⟨rfl, rfl⟩
+        · exact Or.inr (Or.inr (Or.inr (Or.inl (Or.inr ⟨f1, fs1, rfl, hp⟩))))
+      · rcases prefix_append_singleton h2 with ⟨he, rfl⟩ | hp
+        · obtain ⟨rfl, rfl⟩ := List.cons.inj he
+          exact Or.inl ⟨rfl, rfl⟩
+        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨f2, fs2, rfl, hp⟩))))
+    | elem b2 i2 =>
+      simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf] at h
+  | elem b1 i1 =>
+    cases y with
+    | elem b2 i2 =>
+      simp only [Obj.path, fldPath, Path.overlaps, List.cons_append, List.nil_append, List.isPrefixOf,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Root.blk.injEq, PathStep.idx.injEq,
+        PathStep.fld.injEq, Bool.and_true] at h
+      obtain ⟨rfl, h2⟩ := h
+      rcases h2 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact Or.inl ⟨rfl, rfl⟩
+    | _ => simp [Obj.path, fldPath, Path.overlaps, List.isPrefixOf] at h
 
 /-! ## Blocks written whole -/
 
@@ -102,6 +296,7 @@ def AFree (x : Obj) (g : Ident) : Prop := ∀ b i, x = .elem b i → g ∉ A
 theorem AFree.row (a : Nat) (g : Ident) : AFree A (.row a) g := fun _ _ e => by cases e
 theorem AFree.glob (a : Ident) (g : Ident) : AFree A (.glob a) g := fun _ _ e => by cases e
 theorem AFree.inl (r : Root) (f : Ident) (i : Nat) (g : Ident) : AFree A (.inl r f i) g := fun _ _ e => by cases e
+theorem AFree.sub (r : Root) (f : Ident) (fs : List Ident) (g : Ident) : AFree A (.sub r f fs) g := fun _ _ e => by cases e
 theorem AFree.name {x : Obj} {g : Ident} (h : g ∉ A) : AFree A x g := fun _ _ _ => h
 
 end
@@ -135,6 +330,7 @@ theorem AFree.steps {A : List Ident} {x : Obj} {g : Ident} (h : AFree A x g) :
   | row a => simp [Obj.path] at e
   | glob a => simp [Obj.path] at e
   | inl r f j => simp [Obj.path] at e
+  | sub r f fs => simp [Obj.path] at e
   | elem a j => exact h a j rfl
 
 /-- A readable `A`-free field is in no array of `A`-records. -/

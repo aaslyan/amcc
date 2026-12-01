@@ -92,13 +92,18 @@ theorem allLive_deallocAt_aux (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : 
       rw [if_pos rfl]
       have heq_own : V.ownersOf s' (V.poolOwn t) = V.ownersOf s (V.poolOwn t) := by
         cases hpw : V.poolOwn t with
-        | root => rfl
+        | root | rootInl _ _ | rootSub _ _ => rfl
         | rows pt =>
           have hltp : pt.val < t.val := hord t pt (by simp [hpw, Own.parentPool])
           have ih := allLive_deallocAt_aux hord hpo hpo_nd hnd_t hnd_po hb hownP0 k pt (by omega)
           rw [if_neg (Fin.ne_of_lt hltp)] at ih
           simp [VSch.ownersOf, s', ih]
         | inl pt f n =>
+          have hltp : pt.val < t.val := hord t pt (by simp [hpw, Own.parentPool])
+          have ih := allLive_deallocAt_aux hord hpo hpo_nd hnd_t hnd_po hb hownP0 k pt (by omega)
+          rw [if_neg (Fin.ne_of_lt hltp)] at ih
+          simp [VSch.ownersOf, s', ih]
+        | sub pt f fs =>
           have hltp : pt.val < t.val := hord t pt (by simp [hpw, Own.parentPool])
           have ih := allLive_deallocAt_aux hord hpo hpo_nd hnd_t hnd_po hb hownP0 k pt (by omega)
           rw [if_neg (Fin.ne_of_lt hltp)] at ih
@@ -114,7 +119,10 @@ theorem allLive_deallocAt_aux (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : 
     · rw [if_neg he]
       rw [V.allLive_eq_flatMap hord s' t', V.allLive_eq_flatMap hord s t']
       cases hpw : V.poolOwn t' with
-      | root => simp [VSch.ownersOf, hlive_ne t' _ he]
+      | root | rootSub _ _ => simp [VSch.ownersOf, hlive_ne t' _ he]
+      | rootInl f n =>
+        simp only [VSch.ownersOf, List.flatMap_map]
+        exact flatMap_congr_eq (fun i _ => hlive_ne t' _ he)
       | rows pt =>
         have hltp : pt.val < t'.val := hord t' pt (by simp [hpw, Own.parentPool])
         have ih := allLive_deallocAt_aux hord hpo hpo_nd hnd_t hnd_po hb hownP0 k pt (by omega)
@@ -157,6 +165,25 @@ theorem allLive_deallocAt_aux (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : 
           simp only [VSch.ownersOf, List.flatMap_assoc, List.flatMap_map]
           rw [ih]
           exact flatMap_congr_eq (fun x _ => flatMap_congr_eq fun i _ => hlive_ne t' _ he)
+      | sub pt f fs =>
+        have hltp : pt.val < t'.val := hord t' pt (by simp [hpw, Own.parentPool])
+        have ih := allLive_deallocAt_aux hord hpo hpo_nd hnd_t hnd_po hb hownP0 k pt (by omega)
+        by_cases ept : pt = t
+        · subst pt
+          rw [if_pos rfl] at ih
+          obtain ⟨l1, l2, h1, h2⟩ := ih
+          have hnd12 : b ∉ l1 ∧ b ∉ l2 := by
+            rw [h1, List.nodup_append] at hnd_t
+            exact ⟨fun h => hnd_t.2.2 b h b (List.mem_cons_self ..) rfl, (List.nodup_cons.mp hnd_t.2.1).1⟩
+          simp only [VSch.ownersOf, List.flatMap_map]
+          rw [h1, h2]
+          exact (flatMap_eq_of_insert (b := b) (hownP0 t' (.sub (.blk b) f fs) rfl)
+            (fun x _ => (hlive_ne t' (.sub (.blk x) f fs) he).symm)
+            (fun x hx ex => hnd12.1 (ex ▸ hx)) (fun x hx ex => hnd12.2 (ex ▸ hx))).symm
+        · rw [if_neg ept] at ih
+          simp only [VSch.ownersOf, List.flatMap_map]
+          rw [ih]
+          exact flatMap_congr_eq (fun x _ => hlive_ne t' (.sub (.blk x) f fs) he)
 
 theorem allLive_deallocAt_ne (hord : V.PoolOrd) {t t' : Fin V.np} {po : Obj} {b : Nat}
     (hpo : V.OwnerK s (V.poolOwn t) po) (hpo_nd : (V.ownersOf s (V.poolOwn t)).Nodup)
@@ -205,11 +232,14 @@ theorem ownersOf_deallocAt_eq (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : 
     {w : Own V.np} (hw : w.parentPool ≠ some t) :
     V.ownersOf (V.deallocAt s t po b) w = V.ownersOf s w := by
   cases w with
-  | root => rfl
+  | root | rootInl _ _ | rootSub _ _ => rfl
   | rows pt =>
     have hne : pt ≠ t := fun e => hw (by simp [Own.parentPool, e])
     simp [VSch.ownersOf, allLive_deallocAt_ne hord hpo hpo_nd hnd_t hnd_po hb hownP0 hne]
   | inl pt f n =>
+    have hne : pt ≠ t := fun e => hw (by simp [Own.parentPool, e])
+    simp [VSch.ownersOf, allLive_deallocAt_ne hord hpo hpo_nd hnd_t hnd_po hb hownP0 hne]
+  | sub pt f fs =>
     have hne : pt ≠ t := fun e => hw (by simp [Own.parentPool, e])
     simp [VSch.ownersOf, allLive_deallocAt_ne hord hpo hpo_nd hnd_t hnd_po hb hownP0 hne]
 
@@ -228,7 +258,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
   have hnd_t : (V.allLive s t).Nodup := V.allLive_nodup hN.poolOrd hA.nodup t
   have hnd_po : (s.live t po).Nodup := (List.nodup_append.mp (V.pool_nodup_at hA.nodup hpo)).2.1
   have hownP0L : ∀ t' o, OfRow b o → s.live t' o = [] := fun t' o h => (hownP0 t' o h).1
-  have hpo_inlOk : V.InlOk s po := poolOwn_inlOk hN hpo
+  have hpo_objOk : V.ObjOk s po := V.poolOwner_objOk hN hpo
   have hbAll : b ∈ V.allLive s t := (V.mem_allLive_iff hN.poolOrd s t b).mpr ⟨po, hpo, hb⟩
   have away : ∀ r, r.root ≠ .blk b → r.overlaps (fldPath po.path (freeF (V.pool t))) = false →
       (readMem m r).isSome → readMem m' r = readMem m r := fun r h1 h2 h3 =>
@@ -240,15 +270,14 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       (readMem m (fldPath y.path g)).isSome → rdP m' y.path g = rdP m y.path g := by
     intro y g h1 h3 h5
     exact away _ (by simpa [fldPath] using h1) (Bool.eq_false_iff.mpr fun hov => h3 (ofp_clash y po g _ hov)) h5
-  have noClash_pool : ∀ (y : Obj) (g : Ident), V.InlOk s y → V.NotInl s y g →
-      (y = po → g ≠ freeF (V.pool t)) → ¬ Clash y g po (freeF (V.pool t)) := by
-    intro y g hyI hyN hne hc
-    rcases hc with ⟨rfl, rfl⟩ | ⟨r, i, rfl, hpoe⟩ | ⟨r, i, -, hye⟩
-    · exact hne rfl rfl
-    · obtain ⟨pb, rfl, hpbi⟩ := hpo_inlOk r g i hpoe
-      exact hyN pb rfl hpbi
-    · obtain ⟨yb, rfl, hybi⟩ := hyI r (freeF (V.pool t)) i hye
-      exact hN.freeInl t (V.inlAt_name hybi)
+  have noClash_pool : ∀ (y : Obj) (g : Ident), V.ObjOk s y → V.NotNest s y g →
+      (y = po → g ≠ freeF (V.pool t)) → ¬ Clash y g po (freeF (V.pool t)) := fun y g hyI hyN hne =>
+    V.noclash_of hN.subPref (WS := fun x f => x = y ∧ f = g) (RS := fun x f => x = po ∧ f = freeF (V.pool t))
+      (by rintro _ _ ⟨rfl, rfl⟩; exact hyN) (by rintro _ _ ⟨rfl, rfl⟩; exact hyI)
+      (by rintro _ _ ⟨rfl, rfl⟩; exact V.notNest_of_name (hN.freeInl t) (hN.freeSub t))
+      (by rintro _ _ ⟨rfl, rfl⟩; exact hpo_objOk)
+      (by rintro _ _ ⟨rfl, rfl⟩ ⟨e1, e2⟩; exact hne e1 e2)
+      y g po _ ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
   have hlive' : ∀ t' x, x ∈ V.allLive (V.deallocAt s t po b) t' ↔ x ∈ V.allLive s t' ∧ ¬ (t' = t ∧ x = b) :=
     mem_allLive_deallocAt hN.poolOrd hpo hpo_nd hnd_t hnd_po hb hownP0L
   have hbt : ∀ t', b ∈ V.allLive s t' → t' = t := fun t' h => V.live_apart hN.poolOrd hA.nodup hA.pempty h hbAll
@@ -259,12 +288,17 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     unfold VSch.OwnerK at ho ⊢
     cases w with
     | root => exact ⟨ho, by subst ho; simp [OfRow]⟩
+    | rootInl f n => obtain ⟨i, hi, rfl⟩ := ho; exact ⟨⟨i, hi, rfl⟩, by simp [OfRow]⟩
+    | rootSub f fs => exact ⟨ho, by subst ho; simp [OfRow]⟩
     | rows t' =>
       obtain ⟨b', hb', rfl⟩ := ho
       exact ⟨⟨b', ((hlive' _ _).mp hb').1, rfl⟩, notb _ _ hb'⟩
     | inl t' f n =>
       obtain ⟨b', hb', i, hi, rfl⟩ := ho
       exact ⟨⟨b', ((hlive' _ _).mp hb').1, i, hi, rfl⟩, notb _ _ hb'⟩
+    | sub t' f fs =>
+      obtain ⟨b', hb', rfl⟩ := ho
+      exact ⟨⟨b', ((hlive' _ _).mp hb').1, rfl⟩, notb _ _ hb'⟩
   have owner_d : ∀ k o, V.Owner (V.deallocAt s t po b) k o → V.Owner s k o ∧ ¬ OfRow b o :=
     fun k o ho => ownerK_d (V.own k) o ho
   have ownK_root : ∀ w o, V.OwnerK s w o → ¬ OfRow b o → o.path.root ≠ .blk b := by
@@ -272,8 +306,11 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     unfold VSch.OwnerK at ho
     cases w with
     | root => subst ho; simp [Obj.path] at e
+    | rootInl _ _ => obtain ⟨_, _, rfl⟩ := ho; simp [Obj.path] at e
+    | rootSub _ _ => subst ho; simp [Obj.path] at e
     | rows t' => obtain ⟨b', -, rfl⟩ := ho; simp [Obj.path] at e; subst e; exact hob rfl
     | inl t' f n => obtain ⟨b', -, i, -, rfl⟩ := ho; simp [Obj.path] at e; subst e; exact hob rfl
+    | sub t' f fs => obtain ⟨b', -, rfl⟩ := ho; simp [Obj.path] at e; subst e; exact hob rfl
   have own_root : ∀ k o, V.Owner s k o → ¬ OfRow b o → o.path.root ≠ .blk b :=
     fun k o ho hob => ownK_root (V.own k) o ho hob
   -- po is not an array block
@@ -283,19 +320,14 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
       have := (hA.pool t po hpo).head
       simp only [rdP] at this; rw [this]; rfl
     rw [readMem_blk_root] at hvs
-    unfold VSch.OwnerK at hpo
-    cases hpw' : V.poolOwn t with
-    | root => rw [hpw'] at hpo; subst hpo; simp at er
-    | rows _ =>
-      rw [hpw'] at hpo; obtain ⟨pb, -, rfl⟩ := hpo
-      have e : pb = b' := by simpa using er
-      subst e
-      simp [readMem, Store.readPath, Store.rootVal, Mem.toStore, fldPath, hvs, Value.getPath, Value.getStep] at hhead
-    | inl _ a _ =>
-      rw [hpw'] at hpo; obtain ⟨pb, -, i, -, rfl⟩ := hpo
-      have e : pb = b' := by simpa using er
-      subst e
-      simp [readMem, Store.readPath, Store.rootVal, Mem.toStore, fldPath, hvs, Value.getPath, Value.getStep] at hhead
+    have hne := V.ownerK_not_elem hpo
+    cases po with
+    | row _ | glob _ | inl _ _ _ | sub _ _ _ =>
+      simp only [Obj.path, fldPath, List.nil_append, List.cons_append] at er hhead
+      rw [er] at hhead
+      simp [readMem, Store.readPath, Store.rootVal, Mem.toStore, hvs,
+        Value.getPath, Value.getStep] at hhead
+    | elem _ _ => exact absurd rfl (hne _ _)
   have aux_away : ∀ k o w, V.Owner s k o → (V.ix k).aux m o.path w → readMem m' w = readMem m w := by
     intro k o w ho hw'
     obtain ⟨b', vs, rfl, hvs, hp⟩ := (V.spec s k).auxPtr (hA.rep k o ho) _ (by rw [(V.ix k).aux_eq]; exact hw')
@@ -315,14 +347,15 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     refine (V.spec s k).repReads h0 (fun r hr => ?_)
     rcases hr with ⟨x, g, rfl, hg, rfl⟩ | ⟨x, g, hx, hg, rfl⟩ | hx
     · have hg' : g ∈ (V.ix k).on := by rw [← (V.ix k).on_eq (V.key s k)]; exact hg
-      exact awayF o g (own_root k o ho hob) (noClash_pool o g (V.owner_inlOk hN ho)
-        (V.notInl_of_name (hN.inlI k g (Or.inl hg'))) (fun _ e => hN.free k t (e ▸ hg')))
+      exact awayF o g (own_root k o ho hob) (noClash_pool o g (V.owner_objOk hN ho)
+        (V.notNest_of_name (hN.inlI k g (Or.inl hg')) (hN.subI k g (Or.inl hg'))) (fun _ e => hN.free k t (e ▸ hg')))
         ((V.spec s k).repReadable h0 _ (Or.inl ⟨o.path, g, rfl, hg, rfl⟩))
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp (((V.ix k).rows_tv _ _ _).mp hx)
       have hab : a ≠ b := fun e => hout k o (e ▸ ha)
       have hg' : g ∈ (V.ix k).rn := by rw [← (V.ix k).rn_eq (V.key s k)]; exact hg
       exact awayF (.row a) g (by simpa [Obj.path] using hab)
-        (noClash_pool (.row a) g (V.inlOk_row a) (V.notInl_of_name (hN.inlI k g (Or.inr hg')))
+        (noClash_pool (.row a) g (V.objOk_row a)
+          (V.notNest_of_name (hN.inlI k g (Or.inr hg')) (hN.subI k g (Or.inr hg')))
           (fun _ e => hN.freeR k t (e ▸ hg')))
         ((V.spec s k).repReadable h0 _ (Or.inr ⟨rowP a, g, hx, hg, rfl⟩))
     · exact aux_away k o r ho (by rw [← (V.ix k).aux_eq (V.key s k)]; exact hx)
@@ -332,8 +365,8 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     have := (V.spec s k).auxReads (m := m) (m' := m') (o := o.path) (fun r ⟨x, g, hx, hg, e⟩ => by
       subst hx; subst e
       have hg' : g ∈ (V.ix k).on := by rw [← (V.ix k).on_eq (V.key s k)]; exact hg
-      exact awayF o g (own_root k o ho hob) (noClash_pool o g (V.owner_inlOk hN ho)
-        (V.notInl_of_name (hN.inlI k g (Or.inl hg'))) (fun _ e => hN.free k t (e ▸ hg')))
+      exact awayF o g (own_root k o ho hob) (noClash_pool o g (V.owner_objOk hN ho)
+        (V.notNest_of_name (hN.inlI k g (Or.inl hg')) (hN.subI k g (Or.inl hg'))) (fun _ e => hN.free k t (e ▸ hg')))
         ((V.spec s k).repReadable h0 _ (Or.inl ⟨o.path, g, rfl, hg, rfl⟩))) w
     rw [(V.ix k).aux_eq] at this
     exact this
@@ -367,8 +400,8 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
         · exact overlaps_of_root_ne (by rw [e']; exact (ownK_root (V.poolOwn t') po' ho0 hob).symm)
         · refine Bool.eq_false_iff.mpr fun hov => ?_
           have hc := ofp_clash po po' (freeF (V.pool t)) (freeF (V.pool t')) hov
-          refine noClash_pool po' (freeF (V.pool t')) (poolOwn_inlOk hN ho0)
-            (V.notInl_of_name (hN.freeInl t')) (fun epo ef => ?_) (clash_symm hc)
+          refine noClash_pool po' (freeF (V.pool t')) (V.poolOwner_objOk hN ho0)
+            (V.notNest_of_name (hN.freeInl t') (hN.freeSub t')) (fun epo ef => ?_) (clash_symm hc)
           subst epo
           have hnt : t' ≠ t := fun ht => hne (Prod.ext ht rfl)
           exact V.ownerK_apart hN.poolOrd hA.nodup hA.pempty ho0 hpo (hZ.free t' t hnt ef)
@@ -397,12 +430,17 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
         unfold VSch.OwnerK at ho0 ⊢
         cases hpw' : V.poolOwn t' with
         | root => rw [hpw'] at ho0; exact ho0
+        | rootInl _ _ => rw [hpw'] at ho0; exact ho0
+        | rootSub _ _ => rw [hpw'] at ho0; exact ho0
         | rows pt =>
           rw [hpw'] at ho0; obtain ⟨b', hb', rfl⟩ := ho0
           exact ⟨b', (hlive' _ _).mpr ⟨hb', fun ⟨_, e⟩ => hob e⟩, rfl⟩
         | inl pt a n =>
           rw [hpw'] at ho0; obtain ⟨b', hb', i, hi, rfl⟩ := ho0
           exact ⟨b', (hlive' _ _).mpr ⟨hb', fun ⟨_, e⟩ => hob e⟩, i, hi, rfl⟩
+        | sub pt f fs =>
+          rw [hpw'] at ho0; obtain ⟨b', hb', rfl⟩ := ho0
+          exact ⟨b', (hlive' _ _).mpr ⟨hb', fun ⟨_, e⟩ => hob e⟩, rfl⟩
     · exact hA.pempty t' po' ho0
   · -- the free lists
     by_cases e : t' = t ∧ po' = po
@@ -415,78 +453,10 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     have hr0 := hA.clear t' ht' b' hb0 zz hzz
     cases hov : (pathApp (rowP b') zz.1).overlaps (fldPath po.path (freeF (V.pool t)))
     · rw [away _ (by simpa [pathApp, rowP] using hbb) hov hr0]; exact hr0
-    · have heq : pathApp (rowP b') zz.1 = fldPath po.path (freeF (V.pool t)) := by
-        have hlf := V.flat_leaf ht' zz hzz
-        cases hz1 : zz.1 with
-        | nil => rw [hz1] at hlf; simp [VSch.LeafB] at hlf
-        | cons s1 rest1 =>
-          cases s1 with
-          | idx _ => rw [hz1] at hlf; simp [VSch.LeafB] at hlf
-          | fld g1 =>
-            cases rest1 with
-            | nil =>
-              rw [hz1] at hlf hov
-              simp only [VSch.LeafB, Bool.not_eq_true'] at hlf
-              unfold VSch.OwnerK at hpo
-              cases hpw' : V.poolOwn t with
-              | root => rw [hpw'] at hpo; subst hpo; simp [pathApp, rowP, fldPath, Path.overlaps] at hov
-              | rows pt =>
-                rw [hpw'] at hpo; obtain ⟨pb, -, rfl⟩ := hpo
-                simp only [pathApp, rowP, Obj.path_row, fldPath, List.nil_append, Path.overlaps,
-                  List.isPrefixOf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Root.blk.injEq,
-                  PathStep.fld.injEq, and_true] at hov
-                obtain ⟨eb, eg⟩ := hov
-                rcases eg with rfl | rfl <;> simp [pathApp, rowP, fldPath, eb]
-              | inl pt pa pn =>
-                rw [hpw'] at hpo; obtain ⟨pb, hpb, pi, -, rfl⟩ := hpo
-                simp only [pathApp, rowP, Obj.path_inl, fldPath, List.nil_append, List.cons_append,
-                  Path.overlaps, List.isPrefixOf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                  Root.blk.injEq, PathStep.fld.injEq, and_true, Bool.and_false] at hov
-                obtain ⟨eb, eg⟩ := hov
-                rcases eg with rfl | h
-                · obtain rfl := V.live_apart hN.poolOrd hA.nodup hA.pempty (eb ▸ hb0) hpb
-                  have hmem : (V.inls t').any (fun a => a.1 == g1) = true :=
-                    List.any_eq_true.mpr ⟨(g1, pn), hN.poolOwnInl t t' g1 pn hpw', by simp⟩
-                  rw [hmem] at hlf; cases hlf
-                · cases h
-            | cons s2 rest2 =>
-              cases s2 with
-              | fld _ => rw [hz1] at hlf; simp [VSch.LeafB] at hlf
-              | idx i2 =>
-                cases rest2 with
-                | nil => rw [hz1] at hlf; simp [VSch.LeafB] at hlf
-                | cons s3 rest3 =>
-                  cases s3 with
-                  | idx _ => rw [hz1] at hlf; simp [VSch.LeafB] at hlf
-                  | fld g3 =>
-                    cases rest3 with
-                    | cons _ _ => rw [hz1] at hlf; simp [VSch.LeafB] at hlf
-                    | nil =>
-                      rw [hz1] at hlf hov
-                      simp only [VSch.LeafB, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hlf
-                      obtain ⟨⟨a0, n0⟩, ha0, ea0, -⟩ := hlf
-                      simp only at ea0; subst ea0
-                      unfold VSch.OwnerK at hpo
-                      cases hpw' : V.poolOwn t with
-                      | root => rw [hpw'] at hpo; subst hpo; simp [pathApp, rowP, fldPath, Path.overlaps] at hov
-                      | rows pt =>
-                        rw [hpw'] at hpo; obtain ⟨pb, -, rfl⟩ := hpo
-                        simp only [pathApp, rowP, Obj.path_row, fldPath, List.nil_append, Path.overlaps,
-                          List.isPrefixOf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Root.blk.injEq,
-                          PathStep.fld.injEq, Bool.and_false, and_true] at hov
-                        obtain ⟨-, eg⟩ := hov
-                        rcases eg with h | eg
-                        · cases h
-                        · have hmem : a0 ∈ V.inlNames :=
-                            List.mem_flatMap.mpr ⟨t', List.mem_finRange t', List.mem_map.mpr ⟨(a0, n0), ha0, rfl⟩⟩
-                          exact absurd (eg ▸ hmem) (hN.freeInl t)
-                      | inl pt pa pn =>
-                        rw [hpw'] at hpo; obtain ⟨pb, -, pi, -, rfl⟩ := hpo
-                        simp only [pathApp, rowP, Obj.path_inl, fldPath, List.nil_append, List.cons_append,
-                          Path.overlaps, List.isPrefixOf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                          Root.blk.injEq, PathStep.fld.injEq, PathStep.idx.injEq, and_true] at hov
-                        obtain ⟨eb, eg⟩ := hov
-                        rcases eg with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> simp [pathApp, rowP, fldPath, eb]
+    · have heq : pathApp (rowP b') zz.1 = fldPath po.path (freeF (V.pool t)) :=
+        (V.leaf_eq hN hA.nodup hA.pempty hb0 (V.flat_leaf ht' zz hzz)
+          (V.notNest_of_name (hN.freeInl t) (hN.freeSub t)) hpo_objOk
+          (by rw [overlaps_symm]; exact hov)).symm
       rw [heq]
       have hh := hpool.head; simp only [rdP] at hh; rw [hh]; rfl
   · -- no row twice
@@ -513,7 +483,10 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
             F' t' o ++ (V.deallocAt s t po b).live t' o) =
             ((V.ownersOf s (V.poolOwn t')).flatMap fun o => F t' o ++ s.live t' o) := by
           cases hpw' : V.poolOwn t' with
-          | root => simp [VSch.ownersOf, hfg]
+          | root | rootSub _ _ => simp [VSch.ownersOf, hfg]
+          | rootInl f n =>
+            simp only [VSch.ownersOf, List.flatMap_map]
+            exact flatMap_congr_eq (fun i _ => hfg _)
           | rows pt =>
             by_cases ept : pt = t
             · subst pt
@@ -547,6 +520,21 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
             · have heq := ownersOf_deallocAt_eq hN.poolOrd hpo hpo_nd hnd_t hnd_po hb hownP0L
                 (w := .inl pt f n) (by simp [Own.parentPool, ept])
               rw [heq]; exact flatMap_congr_eq (fun o _ => hfg o)
+          | sub pt f fs =>
+            by_cases ept : pt = t
+            · subst pt
+              obtain ⟨l1, l2, h1, h2⟩ := allLive_deallocAt_split hN.poolOrd hpo hpo_nd hnd_t hnd_po hb hownP0L
+              have hnd12 : b ∉ l1 ∧ b ∉ l2 := by
+                rw [h1, List.nodup_append] at hnd_t
+                exact ⟨fun h => hnd_t.2.2 b h b (List.mem_cons_self ..) rfl, (List.nodup_cons.mp hnd_t.2.1).1⟩
+              simp only [VSch.ownersOf, List.flatMap_map]
+              rw [h1, h2]
+              exact (flatMap_eq_of_insert (b := b) (hof (.sub (.blk b) f fs) rfl)
+                (fun x _ => (hfg (.sub (.blk x) f fs)).symm)
+                (fun x hx ex => hnd12.1 (ex ▸ hx)) (fun x hx ex => hnd12.2 (ex ▸ hx))).symm
+            · have heq := ownersOf_deallocAt_eq hN.poolOrd hpo hpo_nd hnd_t hnd_po hb hownP0L
+                (w := .sub pt f fs) (by simp [Own.parentPool, ept])
+              rw [heq]; exact flatMap_congr_eq (fun o _ => hfg o)
         rw [hinner]
     exact hp.nodup_iff.mpr hA.nodup
   · -- the values
@@ -560,7 +548,7 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     have hv := hA.val y f hy0.1
     show rdP m' y.path f = some (s.val y f)
     rw [← hv]
-    exact awayF y f hy0.2 (noClash_pool y f (V.valAt_inlOk hy0.1) (V.notInl_val hN hA.nodup hA.pempty hy0.1)
+    exact awayF y f hy0.2 (noClash_pool y f (V.valAt_objOk hy0.1) (V.notNest_val hN hA.nodup hA.pempty hy0.1)
       (fun _ ef => hN.freeV t (ef ▸ V.valAt_name hy0.1))) (by simp only [rdP] at hv; rw [hv]; rfl)
   · -- the representations
     obtain ⟨ho0, hob⟩ := owner_d k o ho
@@ -573,10 +561,14 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
         unfold VSch.Owner at ho ⊢
         cases hk : V.own k <;> rw [hk] at ho
         · exact ho
+        · exact ho
+        · exact ho
         · obtain ⟨b', hb', rfl⟩ := ho
           exact ⟨b', (hlive' _ _).mpr ⟨hb', fun ⟨_, e⟩ => hob e⟩, rfl⟩
         · obtain ⟨b', hb', i, hi, rfl⟩ := ho
           exact ⟨b', (hlive' _ _).mpr ⟨hb', fun ⟨_, e⟩ => hob e⟩, i, hi, rfl⟩
+        · obtain ⟨b', hb', rfl⟩ := ho
+          exact ⟨b', (hlive' _ _).mpr ⟨hb', fun ⟨_, e⟩ => hob e⟩, rfl⟩
     · exact hA.empty k o ho
   · -- readiness
     have hb0 : b' ∈ V.allLive s (V.elem k) := ((hlive' _ _).mp hb').1
@@ -587,13 +579,15 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     have hS : (V.spec s k).Ready m (rowP b') ((V.ix k).tv _ []) (rowP b') := ((V.ix k).ready_tv _ _ _ _ _).mpr h0
     have hg' : g ∈ (V.ix k).rn := by rw [← (V.ix k).rn_eq (V.key s k)]; exact hg
     exact awayF (.row b') g (by simpa [Obj.path] using hbb)
-      (noClash_pool (.row b') g (V.inlOk_row b') (V.notInl_of_name (hN.inlI k g (Or.inr hg')))
+      (noClash_pool (.row b') g (V.objOk_row b')
+        (V.notNest_of_name (hN.inlI k g (Or.inr hg')) (hN.subI k g (Or.inr hg')))
         (fun _ ef => hN.freeR k t (ef ▸ hg')))
       ((V.spec s k).readyReadable hS _ ⟨rowP b', g, rfl, hg, rfl⟩)
   · -- the rooms
     obtain ⟨ho0, hob⟩ := owner_d k o ho
     rw [(V.ix k).room_reads m m' o.path (fun f hf => awayF o f (own_root k o ho0 hob)
-      (noClash_pool o f (V.owner_inlOk hN ho0) (V.notInl_of_name (hN.inlI k f (Or.inl hf)))
+      (noClash_pool o f (V.owner_objOk hN ho0)
+        (V.notNest_of_name (hN.inlI k f (Or.inl hf)) (hN.subI k f (Or.inl hf)))
         (fun _ ef => hN.free k t (ef ▸ hf)))
       ((V.spec s k).repReadable (hA.rep k o ho0) _
         (Or.inl ⟨o.path, f, rfl, by rw [(V.ix k).on_eq]; exact hf, rfl⟩)))]
@@ -603,17 +597,18 @@ theorem dealloc_frame (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
     have hT := hA.ary c w hcw o ho0
     have tn := hN.tnames c w hcw
     have hpo_step : ∃ g0 rest0, (fldPath po.path (freeF (V.pool t))).steps = .fld g0 :: rest0 := by
-      unfold VSch.OwnerK at hpo
-      cases hpw' : V.poolOwn t with
-      | root => rw [hpw'] at hpo; subst hpo; exact ⟨freeF (V.pool t), [], rfl⟩
-      | rows _ => rw [hpw'] at hpo; obtain ⟨_, _, rfl⟩ := hpo; exact ⟨freeF (V.pool t), [], rfl⟩
-      | inl _ a _ => rw [hpw'] at hpo; obtain ⟨_, _, i, _, rfl⟩ := hpo; exact ⟨a, [.idx i, .fld (freeF (V.pool t))], rfl⟩
+      have hne := V.ownerK_not_elem hpo
+      cases po with
+      | glob _ | row _ => exact ⟨freeF (V.pool t), [], rfl⟩
+      | inl _ a i => exact ⟨a, [.idx i, .fld (freeF (V.pool t))], rfl⟩
+      | sub _ f fs => exact ⟨f, fs.map .fld ++ [.fld (freeF (V.pool t))], rfl⟩
+      | elem _ _ => exact absurd rfl (hne _ _)
     refine ary_keep hT hw (fun w0 hw0 => ⟨fun f hf => ?_, fun b' hB i hi => ⟨?_, fun z hz => ?_⟩⟩)
     · rcases hW w0 hw0 with e | rfl
       · exact overlaps_of_root_ne (by rw [e]; simp [fldPath]; exact fun e' => ownK_root w o ho0 hob e'.symm)
       · refine Bool.eq_false_iff.mpr fun hov => ?_
-        exact noClash_pool o f (V.ownerK_inlOk hN hcw ho0) (V.notInl_of_name (tn f hf).1)
-          (fun _ ef => (tn f hf).2.2.2.2 t ef) (clash_symm (ofp_clash po o _ f hov))
+        exact noClash_pool o f (V.taryOwner_objOk hN hcw ho0) (V.notNest_of_name (tn f hf).1 (tn f hf).2.1)
+          (fun _ ef => (tn f hf).2.2.2.2.2 t ef) (clash_symm (ofp_clash po o _ f hov))
     · rcases hW w0 hw0 with e | rfl
       · have hbb : b' ≠ b := by
           intro e'; subst e'
@@ -679,8 +674,8 @@ theorem pool_deleteAt (hN : V.NamesOk) (hZ : V.ZeroOk) (hA : V.AbsF m s F) {t : 
   have hcl1 := V.clear_keep hA.clear hpw1 (fun w hw t' ht' b' hb' z hz hov => by
     obtain ⟨x, hx, v, hv, rfl⟩ := hw
     have hy : V.ValAt s (.row b) v := ⟨t, hbAll, hvs x hx v hv⟩
-    rw [← V.leaf_eq hN.poolOrd hA.nodup hA.pempty hb' (V.flat_leaf ht' z hz) (x := .row b)
-      (V.notInl_val hN hA.nodup hA.pempty hy) (V.inlOk_row b) hov]
+    rw [← V.leaf_eq hN hA.nodup hA.pempty hb' (V.flat_leaf ht' z hz) (x := .row b)
+      (V.notNest_val hN hA.nodup hA.pempty hy) (V.objOk_row b) hov]
     show (rdP m1 (rowP b) v).isSome
     rw [hnull x hx v hv]; rfl) t hflat b hbAll
   obtain ⟨m', hc, hpool', hpw2⟩ := Tpool.delete_after hlkD hz hn hown ((hA.pool t po hpo).glob hown) hu hpool1 hb hcl1

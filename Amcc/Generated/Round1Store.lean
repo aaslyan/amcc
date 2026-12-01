@@ -27,7 +27,7 @@ def a_Root_record : Fin view.tarys.length := ⟨0, by decide⟩
 def storeCfg : StoreCfg view where
   instTy      := .strct "Root"
   poolAllocOk := fun _ => true
-  poolDelOk   := fun t => match t.val with | 0 => true | 1 => false | 2 => true | _ => false
+  poolDelOk   := fun t => match t.val with | 0 => true | 1 => true | 2 => true | _ => false
   poolRsvOk   := fun _ => true
   fields      := [
     (.row ⟨0, by decide⟩, "id", .scalar CSubset.ScalarTy.u64),
@@ -47,7 +47,7 @@ def storeCfg : StoreCfg view where
     (⟨0, by decide⟩, "a", CSubset.ScalarTy.u64),
     (⟨0, by decide⟩, "b", CSubset.ScalarTy.u64)
   ]
-  ixMeta      := fun t => match t.val with | 0 => some (IxMeta.llist ctx_Bucket_zd_item) | 1 => some (IxMeta.llist ctx_Owner_zd_item) | 2 => some (IxMeta.thash th_Root_ind_item) | 3 => some (IxMeta.thash th_Root_ind_owner) | 4 => some (IxMeta.ohash oh_Root_ind_oitem) | 5 => some (IxMeta.llist ctx_Root_zd_parked) | 6 => some (IxMeta.bheap bh_Root_bh_item) | 7 => some (IxMeta.rbtree tr_Root_rb_item) | _ => none
+  ixMeta      := fun t => match t.val with | 0 => some (IxMeta.rbtree tr_Group_tr_bucket) | 1 => some (IxMeta.rbtree tr_Group_rb_bucket) | 2 => some (IxMeta.llist ctx_Bucket_zd_item) | 3 => some (IxMeta.llist ctx_Owner_zd_item) | 4 => some (IxMeta.thash th_Root_ind_item) | 5 => some (IxMeta.thash th_Root_ind_owner) | 6 => some (IxMeta.ohash oh_Root_ind_oitem) | 7 => some (IxMeta.llist ctx_Root_zd_parked) | 8 => some (IxMeta.bheap bh_Root_bh_item) | 9 => some (IxMeta.rbtree tr_Root_rb_item) | _ => none
 
 def f_Item_id : Fin storeCfg.fields.length := ⟨0, by decide⟩
 def f_Item_grp : Fin storeCfg.fields.length := ⟨1, by decide⟩
@@ -63,6 +63,40 @@ def f_Owner_id : Fin storeCfg.fields.length := ⟨10, by decide⟩
 
 def af_Root_record_a : Fin storeCfg.aryFields.length := ⟨0, by decide⟩
 def af_Root_record_b : Fin storeCfg.aryFields.length := ⟨1, by decide⟩
+
+/-- `IsRbtree` witness for `Group.tr_bucket`. -/
+def isRbtree_Group_tr_bucket : IsRbtree view i_Group_tr_bucket where
+  t          := tr_Group_tr_bucket
+  hc         := rfl
+  hR         := fun _ _ _ _ h => h
+  hv         := Group_tr_bucket_valid
+  hok        := Group_tr_bucket_names
+  hkt        := by decide
+  hcnt       := rfl
+  hlkFirst   := Group_tr_bucket_lk_First
+  hlkLast    := Group_tr_bucket_lk_Last
+  hlkNext    := Group_tr_bucket_lk_Next
+  hlkPrev    := Group_tr_bucket_lk_Prev
+  hlkFind    := Group_tr_bucket_lk_Find
+  hlkFirstGe := Group_tr_bucket_lk_FirstGe
+  hlkLastLt  := Group_tr_bucket_lk_LastLt
+
+/-- `IsRbtree` witness for `Group.rb_bucket`. -/
+def isRbtree_Group_rb_bucket : IsRbtree view i_Group_rb_bucket where
+  t          := tr_Group_rb_bucket
+  hc         := rfl
+  hR         := fun _ _ _ _ h => h
+  hv         := Group_rb_bucket_valid
+  hok        := Group_rb_bucket_names
+  hkt        := by decide
+  hcnt       := rfl
+  hlkFirst   := Group_rb_bucket_lk_First
+  hlkLast    := Group_rb_bucket_lk_Last
+  hlkNext    := Group_rb_bucket_lk_Next
+  hlkPrev    := Group_rb_bucket_lk_Prev
+  hlkFind    := Group_rb_bucket_lk_Find
+  hlkFirstGe := Group_rb_bucket_lk_FirstGe
+  hlkLastLt  := Group_rb_bucket_lk_LastLt
 
 /-- `IsRbtree` witness for `Root.rb_item`. -/
 def isRbtree_Root_rb_item : IsRbtree view i_Root_rb_item where
@@ -108,7 +142,7 @@ def storeProofs : StoreProofs view storeCfg where
   poolDel t ht := by
     match t with
     | ⟨0, _⟩ => change PoolDelProof view ⟨0, by decide⟩; exact PoolDelProof.withUnxref (by decide) Root_item_pool_nextIn Root_item_pool_zok "Item" xs_Item Item_lk_Unxref Root_item_pool_lk_Delete (xrefs_in_vixs_of_allB (by decide)) (via_mem_of_allB (by decide))
-    | ⟨1, _⟩ => simp [storeCfg] at ht
+    | ⟨1, _⟩ => change PoolDelProof view ⟨1, by decide⟩; exact PoolDelProof.withUnxref (by decide) Root_bucket_pool_nextIn Root_bucket_pool_zok "Bucket" xs_Bucket Bucket_lk_Unxref Root_bucket_pool_lk_Delete (xrefs_in_vixs_of_allB (by decide)) (via_mem_of_allB (by decide))
     | ⟨2, _⟩ => change PoolDelProof view ⟨2, by decide⟩; exact PoolDelProof.withUnxref (by decide) Root_owner_pool_nextIn Root_owner_pool_zok "Owner" xs_Owner Owner_lk_Unxref Root_owner_pool_lk_Delete (xrefs_in_vixs_of_allB (by decide)) (via_mem_of_allB (by decide))
 
   poolRsv t ht := by
@@ -127,39 +161,49 @@ def storeProofs : StoreProofs view storeCfg where
       change IxProof view ⟨0, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_llist view view_names rfl rfl Bucket_zd_item_valid Bucket_zd_item_lk_Insert Bucket_zd_item_lk_Remove Bucket_zd_item_lk_First Bucket_zd_item_lk_Next rfl
+      exact ixProof_rbtree view view_names isRbtree_Group_tr_bucket rfl (by decide) Group_tr_bucket_lk_InsertImpl Group_tr_bucket_lk_Insert Group_tr_bucket_lk_RemoveImpl Group_tr_bucket_lk_Remove rfl
     | ⟨1, _⟩ =>
       change IxProof view ⟨1, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_llist view view_names rfl rfl Owner_zd_item_valid Owner_zd_item_lk_Insert Owner_zd_item_lk_Remove Owner_zd_item_lk_First Owner_zd_item_lk_Next rfl
+      exact ixProof_rbtree view view_names isRbtree_Group_rb_bucket rfl (by decide) Group_rb_bucket_lk_InsertImpl Group_rb_bucket_lk_Insert Group_rb_bucket_lk_RemoveImpl Group_rb_bucket_lk_Remove rfl
     | ⟨2, _⟩ =>
       change IxProof view ⟨2, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Root_ind_item_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_Find Root_ind_item_lk_Remove rfl
+      exact ixProof_llist view view_names rfl rfl Bucket_zd_item_valid Bucket_zd_item_lk_Insert Bucket_zd_item_lk_Remove Bucket_zd_item_lk_First Bucket_zd_item_lk_Next rfl
     | ⟨3, _⟩ =>
       change IxProof view ⟨3, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_thash view view_names rfl rfl Root_ind_owner_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_Find Root_ind_owner_lk_Remove rfl
+      exact ixProof_llist view view_names rfl rfl Owner_zd_item_valid Owner_zd_item_lk_Insert Owner_zd_item_lk_Remove Owner_zd_item_lk_First Owner_zd_item_lk_Next rfl
     | ⟨4, _⟩ =>
       change IxProof view ⟨4, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_ohash view view_names rfl rfl Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero (by decide) (by decide) rfl (fun _ => rfl) Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove rfl
+      exact ixProof_thash view view_names rfl rfl Root_ind_item_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_item_lk_InsertMaybe Root_ind_item_lk_Hash Root_ind_item_lk_Reserve Root_ind_item_lk_AbsReserve Root_ind_item_lk_Find Root_ind_item_lk_Remove rfl
     | ⟨5, _⟩ =>
       change IxProof view ⟨5, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_llist view view_names rfl rfl Root_zd_parked_valid Root_zd_parked_lk_Insert Root_zd_parked_lk_Remove Root_zd_parked_lk_First Root_zd_parked_lk_Next rfl
+      exact ixProof_thash view view_names rfl rfl Root_ind_owner_valid (by decide) (by decide) rfl (fun _ => rfl) Root_ind_owner_lk_InsertMaybe Root_ind_owner_lk_Hash Root_ind_owner_lk_Reserve Root_ind_owner_lk_AbsReserve Root_ind_owner_lk_Find Root_ind_owner_lk_Remove rfl
     | ⟨6, _⟩ =>
       change IxProof view ⟨6, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
-      exact ixProof_bheap view view_names rfl rfl Root_bh_item_valid (by decide) Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove rfl
+      exact ixProof_ohash view view_names rfl rfl Root_ind_oitem_valid Root_ind_oitem_slotApart Root_ind_oitem_slotZero (by decide) (by decide) rfl (fun _ => rfl) Root_ind_oitem_lk_InsertMaybe Root_ind_oitem_lk_Hash Root_ind_oitem_lk_Reserve Root_ind_oitem_lk_AbsReserve Root_ind_oitem_lk_Find Root_ind_oitem_lk_Remove rfl
     | ⟨7, _⟩ =>
       change IxProof view ⟨7, by decide⟩ im
+      simp only [storeCfg, Option.some.injEq] at hm
+      subst hm
+      exact ixProof_llist view view_names rfl rfl Root_zd_parked_valid Root_zd_parked_lk_Insert Root_zd_parked_lk_Remove Root_zd_parked_lk_First Root_zd_parked_lk_Next rfl
+    | ⟨8, _⟩ =>
+      change IxProof view ⟨8, by decide⟩ im
+      simp only [storeCfg, Option.some.injEq] at hm
+      subst hm
+      exact ixProof_bheap view view_names rfl rfl Root_bh_item_valid (by decide) Root_bh_item_lk_Insert Root_bh_item_lk_Reserve Root_bh_item_lk_Upheap Root_bh_item_lk_Downheap Root_bh_item_lk_Remove rfl
+    | ⟨9, _⟩ =>
+      change IxProof view ⟨9, by decide⟩ im
       simp only [storeCfg, Option.some.injEq] at hm
       subst hm
       exact ixProof_rbtree view view_names isRbtree_Root_rb_item rfl (by decide) Root_rb_item_lk_InsertImpl Root_rb_item_lk_Insert Root_rb_item_lk_RemoveImpl Root_rb_item_lk_Remove rfl

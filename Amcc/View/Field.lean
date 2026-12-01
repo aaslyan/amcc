@@ -102,20 +102,20 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
     Wr.wrP hA.fresh y g v
   have hpw : PWrites (fun w => w = fldPath y.path g) m (wrP m y.path g v) :=
     ⟨by rw [wrP_next]; exact Nat.le_refl _, fun r hr _ => readMem_wrP_of (hr _ rfl)⟩
-  have hwN : ∀ x f, (x = y ∧ f = g) → V.NotInl s x f := fun _ _ ⟨e1, e2⟩ => by
-    subst e1; subst e2; exact V.notInl_val hN hA.nodup hA.pempty hy
-  have hwI : ∀ x f, (x = y ∧ f = g) → V.InlOk s x := fun _ _ ⟨e, _⟩ => e ▸ V.valAt_inlOk hy
+  have hwN : ∀ x f, (x = y ∧ f = g) → V.NotNest s x f := fun _ _ ⟨e1, e2⟩ => by
+    subst e1; subst e2; exact V.notNest_val hN hA.nodup hA.pempty hy
+  have hwI : ∀ x f, (x = y ∧ f = g) → V.ObjOk s x := fun _ _ ⟨e, _⟩ => e ▸ V.valAt_objOk hy
   have hkey := V.key_setVal' hN s y g v
   have hwn : ∀ k, g ∉ (V.ix k).wn := fun k h => hN.vals k g (Or.inr h) (V.valAt_name hy)
   have hreps : ∀ k o, V.Owner s k o → NoClash (fun x f => x = y ∧ f = g) (V.repRS s k o) := by
     intro k o ho
-    refine V.noclash_of hwN hwI ?_ ?_ ?_
+    refine V.noclash_of hN.subPref hwN hwI ?_ ?_ ?_
     · rintro y' g' (⟨-, hg'⟩ | ⟨r, -, -, hg'⟩)
-      · exact V.notInl_of_name (hN.inlI k g' (Or.inl hg'))
-      · exact V.notInl_of_name (hN.inlI k g' (Or.inr hg'))
+      · exact V.notNest_of_name (hN.inlI k g' (Or.inl hg')) (hN.subI k g' (Or.inl hg'))
+      · exact V.notNest_of_name (hN.inlI k g' (Or.inr hg')) (hN.subI k g' (Or.inr hg'))
     · rintro y' g' (⟨rfl, -⟩ | ⟨r, -, rfl, -⟩)
-      · exact V.owner_inlOk hN ho
-      · exact V.inlOk_row r
+      · exact V.owner_objOk hN ho
+      · exact V.objOk_row r
     · rintro x f ⟨rfl, rfl⟩ (⟨-, hf⟩ | ⟨r, hr, e, hf⟩)
       · exact (hg k).1 hf
       · exact ((hg k).2 hf r e).1 o hr
@@ -139,9 +139,9 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       apart := fun k o k' o' ho ho' hne w a1 a2 => ?_ }
   · subst ex; subst ef
     have hnc : NoClash (fun x' f' => x' = x ∧ f' = f) (fun y' g' => y' = po ∧ g' = Tpool.freeF (V.pool t)) :=
-      V.noclash_of hwN hwI
-        (fun _ g' ⟨_, hg'⟩ => hg' ▸ V.notInl_of_name (hN.freeInl t))
-        (fun _ _ ⟨e, _⟩ => e ▸ V.poolOwner_inlOk hN hpo)
+      V.noclash_of hN.subPref hwN hwI
+        (fun _ g' ⟨_, hg'⟩ => hg' ▸ V.notNest_of_name (hN.freeInl t) (hN.freeSub t))
+        (fun _ _ ⟨e, _⟩ => e ▸ V.poolOwner_objOk hN hpo)
         (fun _ f' ⟨_, ef'⟩ ⟨_, hg'⟩ => by subst ef'; subst hg'; exact hN.freeV t (V.valAt_name hy))
     refine ⟨hnc x f po (Tpool.freeF (V.pool t)) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩, fun b hbF e => ?_⟩
     match x, hy with
@@ -153,8 +153,8 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       have : a = b := by simpa [Obj.path] using e
       subst this; exact V.live_not_free hN.poolOrd hA.nodup hA.pempty ha hbF
   · subst hwW
-    rw [← V.leaf_eq hN.poolOrd hA.nodup hA.pempty hb (V.flat_leaf ht z hz)
-      (V.notInl_val hN hA.nodup hA.pempty hy) (V.valAt_inlOk hy) hov]
+    rw [← V.leaf_eq hN hA.nodup hA.pempty hb (V.flat_leaf ht z hz)
+      (V.notNest_val hN hA.nodup hA.pempty hy) (V.valAt_objOk hy) hov]
     have := rdP_wrP_self (m := m) (q := y.path) (f := g) (by simpa [rdP] using hrd) v
     simp only [rdP] at this; rw [this]; rfl
   · by_cases e : y' = y ∧ g' = g
@@ -162,8 +162,9 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       simp only [State.setVal_self]
       exact rdP_wrP_self (by simpa [rdP] using hrd) v
     · have hag := hw.agree (RS := fun y'' g'' => y'' = y' ∧ g'' = g')
-        (V.noclash_of hwN hwI (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.notInl_val hN hA.nodup hA.pempty hy')
-          (fun _ _ ⟨e', _⟩ => e' ▸ V.valAt_inlOk hy')
+        (V.noclash_of hN.subPref hwN hwI
+          (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.notNest_val hN hA.nodup hA.pempty hy')
+          (fun _ _ ⟨e', _⟩ => e' ▸ V.valAt_objOk hy')
           (fun x f ⟨e1, e2⟩ ⟨e3, e4⟩ => e ⟨e3 ▸ e1, e4 ▸ e2⟩))
         (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; have := hA.val _ _ hy'; simp only [rdP] at this; rw [this]; rfl)
         (fun _ _ ⟨e1, e2⟩ => by subst e1; subst e2; exact V.valAt_afree hy' _)
@@ -183,8 +184,9 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
       rw [hkf]
       show V.keyN k ((s.setVal (Obj.row b) g v).val (Obj.ofPath (rowP b)) g) = V.keyN k v
       rw [Obj.ofPath_rowP, State.setVal_self]
-    · have h1 := ready_keep hw (hA.ready k b hb hno) (V.noclash_of hwN hwI
-        (fun _ g' ⟨_, hg'⟩ => V.notInl_of_name (hN.inlI k g' (Or.inr hg'))) (fun _ _ ⟨e, _⟩ => e ▸ V.inlOk_row b)
+    · have h1 := ready_keep hw (hA.ready k b hb hno) (V.noclash_of hN.subPref hwN hwI
+        (fun _ g' ⟨_, hg'⟩ => V.notNest_of_name (hN.inlI k g' (Or.inr hg')) (hN.subI k g' (Or.inr hg')))
+        (fun _ _ ⟨e, _⟩ => e ▸ V.objOk_row b)
         (fun x f ⟨e1, e2⟩ ⟨e3, hf⟩ => hyb ⟨e1.symm.trans e3, e2 ▸ hf⟩))
       refine (V.ix k).rready_key _ _ _ _ (hkey k _ ?_).symm h1
       rintro ⟨hk, e⟩
@@ -200,9 +202,10 @@ theorem field_writeW (hN : V.NamesOk) (hA : V.AbsF m s F) {y : Obj} {g : Ident} 
     have tn := hN.tnames c w hcw
     have hnc : NoClash (fun x f => x = y ∧ f = g)
         (fun y' g' => y' = o' ∧ (g' = Tary.nF c ∨ g' = Tary.mF c ∨ g' = Tary.eF c)) :=
-      V.noclash_of hwN hwI (fun y' g' ⟨_, hg'⟩ => V.notInl_of_name (tn g' hg').1)
-        (fun y' g' ⟨e', _⟩ => e' ▸ V.ownerK_inlOk hN hcw ho')
-        (fun x f' ⟨e1, e2⟩ ⟨e3, hf'⟩ => by subst e2; exact (tn _ hf').2.1 (V.valAt_name hy))
+      V.noclash_of hN.subPref hwN hwI
+        (fun y' g' ⟨_, hg'⟩ => V.notNest_of_name (tn g' hg').1 (tn g' hg').2.1)
+        (fun y' g' ⟨e', _⟩ => e' ▸ V.taryOwner_objOk hN hcw ho')
+        (fun x f' ⟨e1, e2⟩ ⟨e3, hf'⟩ => by subst e2; exact (tn _ hf').2.2.1 (V.valAt_name hy))
     refine ary_keep hT hpw (fun w0 hw0 => ⟨fun f hf => ?_, fun b hB i hi => ⟨?_, fun z hz => ?_⟩⟩) <;> subst hw0
     · cases e : (fldPath y.path g).overlaps (fldPath o'.path f)
       · rfl

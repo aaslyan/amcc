@@ -49,13 +49,19 @@ variable {p : Program} (V : VSch p)
 variable names never shadow the global. -/
 def ownFieldLVal (w : Own V.np) (f : Ident) : LVal :=
   match w with
-  | .root      => .fld (.glob V.g) f
-  | .rows _    => .fld (.deref "own") f
-  | .inl _ a _ => .fld (.idx (.fld (.deref "own") a) (.var "_oi")) f
+  | .root         => .fld (.glob V.g) f
+  | .rootInl a _  => .fld (.idx (.fld (.glob V.g) a) (.var "_oi")) f
+  | .rootSub a fs => .fld (foldFld (.glob V.g) (a :: fs)) f
+  | .rows _       => .fld (.deref "own") f
+  | .inl _ a _    => .fld (.idx (.fld (.deref "own") a) (.var "_oi")) f
+  | .sub _ a fs   => .fld (foldFld (.deref "own") (a :: fs)) f
 
 theorem ownFieldLVal_idxOk (w : Own V.np) (f : Ident) :
     lvalIdxOk (ownFieldLVal V w f) = true := by
-  cases w <;> rfl
+  cases w with
+  | root | rootInl _ _ | rows _ | inl _ _ _ => rfl
+  | rootSub a fs => exact lvalIdxOk_foldFld (.glob V.g) (a :: fs) rfl
+  | sub _ a fs => exact lvalIdxOk_foldFld (.deref "own") (a :: fs) rfl
 
 /-- Evaluate `.rd (ownFieldLVal V w f)` to `v` whenever `rdP m o.path f = some v`. -/
 theorem eval_ownFieldLVal {w : Own V.np} {oa : OwnArg} {o : Obj} {f : Ident} {v : Value}
@@ -84,6 +90,75 @@ theorem eval_ownFieldLVal {w : Own V.np} {oa : OwnArg} {o : Obj} {f : Ident} {v 
         simp only [resolve, Mem.toStore, hglb, Store.readPath, Store.rootVal, fldPath, List.nil_append,
           hmem, bind, Except.bind]
     simp only [ownFieldLVal, evalExpr, hres, readLoc, hrp, bind, Except.bind]
+  | rootInl a n =>
+    cases oa with
+    | rootInl j =>
+      simp only [ownObj] at ho
+      split at ho
+      · rename_i hjn
+        simp only [Option.some.injEq] at ho
+        subst ho
+        let loc : Env := ("_inst", instV) :: ownEnv V (.rootInl a n) (.rootInl j) ++ extraE ++
+            ownLocEnv V (.rootInl a n) (.rootInl j) ++ extraInit
+        have hoi : loc.get? "_oi" = some (.u32 (UInt32.ofNat j)) := by
+          have hpre : Env.get? (("_inst", instV) :: ownEnv V (.rootInl a n) (.rootInl j) ++ extraE) "_oi" = none := by
+            simp only [ownEnv, List.cons_append, Env.get?]
+            simpa using hnoOi
+          show Env.get? ((("_inst", instV) :: ownEnv V (.rootInl a n) (.rootInl j) ++ extraE) ++
+              ownLocEnv V (.rootInl a n) (.rootInl j) ++ extraInit) "_oi" = _
+          rw [List.append_assoc, env_get?_append_right hpre]
+          simp [ownLocEnv, Env.get?]
+        have hrdSome : (rdP m (Obj.inl (.glob V.g) a j).path f).isSome = true := by rw [hrd]; rfl
+        have haddr := eval_rootInl_addr hoi hjn.2 hrdSome
+        simp only [evalExpr] at haddr
+        cases hri : resolve (m.toStore loc) (.idx (.fld (.glob V.g) a) (.var "_oi")) with
+        | error e => simp [hri, bind, Except.bind] at haddr
+        | ok lc =>
+          simp only [hri, bind, Except.bind] at haddr
+          cases lc with
+          | lcl _ => cases haddr
+          | glb pt =>
+            simp only [Except.ok.injEq, Value.ptr.injEq] at haddr
+            subst haddr
+            have hrm : (m.toStore loc).readPath ⟨.glob V.g, [.fld a, .idx j, .fld f]⟩ = some v := hrd
+            change (resolve (m.toStore loc) (.fld (.idx (.fld (.glob V.g) a) (.var "_oi")) f) >>=
+                fun lc => readLoc (m.toStore loc) lc) = .ok v
+            have hresF : resolve (m.toStore loc) (.fld (.idx (.fld (.glob V.g) a) (.var "_oi")) f) =
+                .ok (.glb ⟨.glob V.g, [.fld a, .idx j, .fld f]⟩) := by
+              unfold resolve
+              rw [hri]
+              simp [Obj.path, bind, Except.bind, hrm]
+            rw [hresF]
+            simp [bind, Except.bind, readLoc, hrm]
+      · cases ho
+    | root | row _ | inl _ _ => simp [ownObj] at ho
+  | rootSub a fs =>
+    cases oa <;> simp [ownObj] at ho
+    subst ho
+    let loc : Env := ("_inst", instV) :: ownEnv V (.rootSub a fs) .root ++ extraE ++
+        ownLocEnv V (.rootSub a fs) .root ++ extraInit
+    have hrm : (m.toStore loc).readPath ⟨.glob V.g, (a :: fs).map PathStep.fld ++ [.fld f]⟩ = some v := hrd
+    have hmem : ((m.toStore loc).readPath ⟨.glob V.g, (a :: fs).map PathStep.fld ++ [.fld f]⟩).isSome = true := by
+      rw [hrm]; rfl
+    have hglb : (m.glb.get? V.g).isSome = true := by
+      have h0 := hmem
+      simp only [Store.readPath, Store.rootVal, Mem.toStore] at h0
+      cases h : m.glb.get? V.g <;> simp [h] at h0 ⊢
+    obtain ⟨rv, hrv⟩ := Option.isSome_iff_exists.mp hglb
+    have hbase : resolve (m.toStore loc) (.glob V.g) = .ok (.glb ⟨.glob V.g, []⟩) := by
+      simp [resolve, Mem.toStore, hrv]
+    have hresSub := resolve_foldFld (m.toStore loc) (a :: fs) (.glob V.g) ⟨.glob V.g, []⟩ [.fld f] hbase hmem
+    have hresF : resolve (m.toStore loc) (.fld (foldFld (.glob V.g) (a :: fs)) f) =
+        .ok (.glb ⟨.glob V.g, (a :: fs).map PathStep.fld ++ [.fld f]⟩) := by
+      unfold resolve
+      rw [hresSub]
+      simp only [List.nil_append, bind, Except.bind]
+      rw [hrm]
+    change (resolve (m.toStore loc) (.fld (foldFld (.glob V.g) (a :: fs)) f) >>=
+        fun lc => readLoc (m.toStore loc) lc) = .ok v
+    rw [hresF]
+    simp only [bind, Except.bind, readLoc]
+    rw [hrm]
   | rows t =>
     cases oa with
     | row mb =>
@@ -97,7 +172,7 @@ theorem eval_ownFieldLVal {w : Own V.np} {oa : OwnArg} {o : Obj} {f : Ident} {v 
         have hown : loc.get? "own" = some (.ptr (rowP b)) := by
           simp [loc, ownEnv, Env.get?, encR]
         exact ev_pq hown hrd
-    | root | inl _ _ => simp [ownObj] at ho
+    | root | rootInl _ | inl _ _ => simp [ownObj] at ho
   | inl t a n =>
     cases oa with
     | inl mb j =>
@@ -144,27 +219,53 @@ theorem eval_ownFieldLVal {w : Own V.np} {oa : OwnArg} {o : Obj} {f : Ident} {v 
               rw [hresF]
               simp [bind, Except.bind, readLoc, hrm]
         · cases ho
-    | root | row _ => simp [ownObj] at ho
+    | root | rootInl _ | row _ => simp [ownObj] at ho
+  | sub t a fs =>
+    cases oa with
+    | row mb =>
+      cases mb with
+      | none => simp [ownObj] at ho
+      | some b =>
+        simp only [ownObj, Option.some.injEq] at ho
+        subst ho
+        let loc : Env := ("_inst", instV) :: ownEnv V (.sub t a fs) (.row (some b)) ++ extraE ++
+            ownLocEnv V (.sub t a fs) (.row (some b)) ++ extraInit
+        have hown : loc.get? "own" = some (.ptr (rowP b)) := by
+          simp [loc, ownEnv, Env.get?, encR]
+        have hrm : (m.toStore loc).readPath ⟨.blk b, (a :: fs).map PathStep.fld ++ [.fld f]⟩ = some v := hrd
+        have hmem : ((m.toStore loc).readPath ⟨.blk b, (a :: fs).map PathStep.fld ++ [.fld f]⟩).isSome = true := by
+          rw [hrm]; rfl
+        have hhp : (m.hp.get? b).isSome = true := by
+          have h0 := hmem
+          simp only [Store.readPath, Store.rootVal, Mem.toStore] at h0
+          cases h : m.hp.get? b <;> simp [h] at h0 ⊢
+        obtain ⟨rv, hrv⟩ := Option.isSome_iff_exists.mp hhp
+        have hbase : resolve (m.toStore loc) (.deref "own") = .ok (.glb (rowP b)) := by
+          simp [resolve, Store.getLocal, Mem.toStore, hown, rowP, Store.rootVal, hrv]
+        have hresSub := resolve_foldFld (m.toStore loc) (a :: fs) (.deref "own") (rowP b) [.fld f] hbase hmem
+        have hresF : resolve (m.toStore loc) (.fld (foldFld (.deref "own") (a :: fs)) f) =
+            .ok (.glb ⟨.blk b, (a :: fs).map PathStep.fld ++ [.fld f]⟩) := by
+          unfold resolve
+          rw [hresSub]
+          simp only [rowP, List.nil_append, bind, Except.bind]
+          rw [hrm]
+        change (resolve (m.toStore loc) (.fld (foldFld (.deref "own") (a :: fs)) f) >>=
+            fun lc => readLoc (m.toStore loc) lc) = .ok v
+        rw [hresF]
+        simp only [bind, Except.bind, readLoc]
+        rw [hrm]
+    | root | rootInl _ | inl _ _ => simp [ownObj] at ho
 
-/-- For any index `k` with a count field `cntF = some f`, an inline-array owner
+/-- For any index `k` with a count field `cntF = some f`, a live owner
 has readable field `f` in any memory satisfying `V.Abs m db`. -/
 theorem ix_inl_readable {m : Mem} {db : View.State V.np V.ni} {k : Fin V.ni}
-    {f : Ident} {oa : OwnArg} {o : Obj}
+    {f : Ident} {o : Obj}
     (hA : V.Abs m db) (hcnt : (V.ix k).cntF = some f)
-    (ho : ownObj V (V.own k) oa = some o) (hok : V.Owner db k o) :
-    ∀ t a n b j, V.own k = .inl t a n → oa = .inl (some b) j →
-      ∃ g, (rdP m (Obj.inl (.blk b) a j).path g).isSome = true := by
-  intro t a n b j hw hoa
-  subst hoa
-  rw [hw] at ho
-  simp only [ownObj] at ho
-  split at ho
-  · simp only [Option.some.injEq] at ho
-    subst ho
-    obtain ⟨F, hAF⟩ := hA
-    have hrd := (V.ix k).cntRead (V.key db k) m (Obj.inl (.blk b) a j).path _ f hcnt (hAF.rep k _ hok)
-    exact ⟨f, by rw [hrd]; rfl⟩
-  · cases ho
+    (hok : V.Owner db k o) :
+    ∃ g, (rdP m o.path g).isSome = true := by
+  obtain ⟨F, hAF⟩ := hA
+  have hrd := (V.ix k).cntRead (V.key db k) m o.path _ f hcnt (hAF.rep k o hok)
+  exact ⟨f, by rw [hrd]; rfl⟩
 
 /-- Footprint for an index mutation at `(k, o)`: `{.ix k o}`. -/
 def ixOnly_fp (k : Fin V.ni) (oa : OwnArg) (sl : Slot V) : Prop :=
@@ -1760,7 +1861,7 @@ theorem ixInsert_shim_callAt {q : Program} {instTy : Ty}
             (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
           simpa [ixInsertShim, baseLoc] using h
         have hownArgs := eval_ownCallExprs_gen V (instV := instV) (extraE := extraE) (extraInit := [])
-          hgl ho (by rfl) (ix_inl_readable V hAbs ops.hcnt ho hown)
+          hgl ho (by rfl) (ix_inl_readable V hAbs ops.hcnt hown)
         have hrowGet : baseLoc.get? "row" = some (.ptr (rowP b)) :=
           env_get?_append_left hrowPre
         have hargs : (ownCallExprs V (V.own k) ++ [rv "row"]).mapM
@@ -1788,7 +1889,7 @@ theorem ixInsert_shim_callAt {q : Program} {instTy : Ty}
             (by simp [evalExpr, bind, Except.bind, pure, Except.pure])
         have hownArgs := eval_ownCallExprs_gen V (instV := instV) (extraE := extraE)
           (extraInit := [("_ok", .bool false)])
-          hgl ho (by rfl) (ix_inl_readable V hAbs ops.hcnt ho hown)
+          hgl ho (by rfl) (ix_inl_readable V hAbs ops.hcnt hown)
         have hrowGet : Env.get? (baseLoc ++ [("_ok", Value.bool false)]) "row" = some (.ptr (rowP b)) :=
           env_get?_append_left (env_get?_append_left hrowPre)
         have hargs : (ownCallExprs V (V.own k) ++ [rv "row"]).mapM
@@ -1921,7 +2022,7 @@ theorem ixRemove_shim_callAt {q : Program} {instTy : Ty}
           (extraL := []) (extraInit := []) (by simp [pure, Except.pure])
         simpa [ixRemoveShim, baseLoc, encR] using h
       have hownArgs := eval_ownCallExprs_gen V (instV := instV) (extraE := extraE) (extraInit := [])
-        hgl ho (by rfl) (ix_inl_readable V hAbs ops.hcnt ho hown)
+        hgl ho (by rfl) (ix_inl_readable V hAbs ops.hcnt hown)
       have hrowNone : Env.get? (("_inst", instV) :: ownEnv V (V.own k) oa) "row" = none := by
         simp only [Env.get?]; exact ownEnv_get?_ne_own_oidx V (by decide) (by decide)
       have hrowPre : Env.get? (("_inst", instV) :: ownEnv V (V.own k) oa ++ extraE) "row" =
@@ -2228,7 +2329,7 @@ private theorem ixOwnReadShim_callAt {q : Program} {instTy : Ty}
   have hrGet : Env.get? (baseLoc ++ [("_r", Value.null)]) "_r" = some .null := by
     rw [env_get?_append_right hrNone]; simp [Env.get?]
   have hargs := eval_ownCallExprs_gen V (instV := instV) (extraE := []) (extraInit := [("_r", .null)])
-    hgl ho rfl (ix_inl_readable V hA hcnt ho hown)
+    hgl ho rfl (ix_inl_readable V hA hcnt hown)
   simp only [callAt, hlkS, hfr, bind, Except.bind]
   have hbody : (ixOwnReadShim V instTy k shimNm op).body =
       .seq (.call (some "_r") ((V.ixc k).fn op) (ownCallExprs V (V.own k))) (.ret (some (rv "_r"))) := rfl
@@ -2617,7 +2718,7 @@ private theorem rbKeySearchShim_callAt {q : Program} {instTy : Ty}
   obtain ⟨kv, hkvEv, hkvDec⟩ := eval_rbKeyArgExpr (m := m) hkt hfit hkeyGet
   have hcQ := callAt_extOf hE (hcP kv hkvDec)
   have hownArgs := eval_ownCallExprs_gen V (instV := instV) (extraE := extraE)
-    (extraInit := [("_r", .null)]) hgl ho (by rfl) (ix_inl_readable V hA hcnt ho hown)
+    (extraInit := [("_r", .null)]) hgl ho (by rfl) (ix_inl_readable V hA hcnt hown)
   have hargs : (ownCallExprs V (V.own k) ++ [rbKeyArgExpr kt]).mapM (evalExpr (m.toStore loc0)) =
       .ok (argsV (V.ixc k) o.path ++ [kv]) := by
     rw [List.mapM_append, hownArgs]

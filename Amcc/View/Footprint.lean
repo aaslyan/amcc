@@ -311,19 +311,34 @@ theorem mem_ownersOf_ix_iff (db : View.State V.np V.ni) (k : Fin V.ni) (o : Obj)
 
 /-- Computable decision of `V.OwnerK db w o`. -/
 def isOwnerB (db : View.State V.np V.ni) : Own V.np → Obj → Bool
-  | .root,      o                  => decide (o = .glob V.g)
-  | .rows t,    .row b             => (V.allLive db t).contains b
-  | .inl t f n, .inl (.blk b) f' i => (V.allLive db t).contains b && decide (f' = f) && decide (i < n)
-  | _,          _                  => false
+  | .root,        o                       => decide (o = .glob V.g)
+  | .rootInl f n, .inl (.glob g) f' i     => decide (g = V.g) && decide (f' = f) && decide (i < n)
+  | .rootSub f fs, o                      => decide (o = .sub (.glob V.g) f fs)
+  | .rows t,      .row b                  => (V.allLive db t).contains b
+  | .inl t f n,   .inl (.blk b) f' i      => (V.allLive db t).contains b && decide (f' = f) && decide (i < n)
+  | .sub t f fs,  .sub (.blk b) f' fs'    => (V.allLive db t).contains b && decide (f' = f) && decide (fs' = fs)
+  | _,            _                       => false
 
 theorem isOwnerB_iff (db : View.State V.np V.ni) (w : Own V.np) (o : Obj) :
     isOwnerB V db w o = true ↔ V.OwnerK db w o := by
   cases w with
   | root => simp [isOwnerB, VSch.OwnerK]
+  | rootInl f n =>
+    cases o with
+    | inl r f' i =>
+      cases r with
+      | glob g =>
+        simp only [isOwnerB, VSch.OwnerK, Bool.and_eq_true, decide_eq_true_eq]
+        constructor
+        · rintro ⟨⟨rfl, rfl⟩, hi⟩; exact ⟨i, hi, rfl⟩
+        · rintro ⟨i', hi', h⟩; cases h; exact ⟨⟨rfl, rfl⟩, hi'⟩
+      | blk _ | ro _ => simp [isOwnerB, VSch.OwnerK]
+    | row _ | glob _ | sub _ _ _ | elem _ _ => simp [isOwnerB, VSch.OwnerK]
+  | rootSub f fs => simp [isOwnerB, VSch.OwnerK]
   | rows t =>
     cases o with
     | row b => simp [isOwnerB, VSch.OwnerK, List.contains_eq_mem]
-    | glob _ | inl _ _ _ | elem _ _ => simp [isOwnerB, VSch.OwnerK]
+    | glob _ | inl _ _ _ | sub _ _ _ | elem _ _ => simp [isOwnerB, VSch.OwnerK]
   | inl t f n =>
     cases o with
     | inl r f' i =>
@@ -335,7 +350,19 @@ theorem isOwnerB_iff (db : View.State V.np V.ni) (w : Own V.np) (o : Obj) :
         · rintro ⟨⟨hb, rfl⟩, hi⟩; exact ⟨b, hb, i, hi, rfl⟩
         · rintro ⟨b', hb', i', hi', h⟩; cases h; exact ⟨⟨hb', rfl⟩, hi'⟩
       | glob _ | ro _ => simp [isOwnerB, VSch.OwnerK]
-    | row _ | glob _ | elem _ _ => simp [isOwnerB, VSch.OwnerK]
+    | row _ | glob _ | sub _ _ _ | elem _ _ => simp [isOwnerB, VSch.OwnerK]
+  | sub t f fs =>
+    cases o with
+    | sub r f' fs' =>
+      cases r with
+      | blk b =>
+        simp only [isOwnerB, VSch.OwnerK, Bool.and_eq_true, List.contains_eq_mem,
+          decide_eq_true_eq]
+        constructor
+        · rintro ⟨⟨hb, rfl⟩, rfl⟩; exact ⟨b, hb, rfl⟩
+        · rintro ⟨b', hb', h⟩; cases h; exact ⟨⟨hb', rfl⟩, rfl⟩
+      | glob _ | ro _ => simp [isOwnerB, VSch.OwnerK]
+    | row _ | glob _ | inl _ _ _ | elem _ _ => simp [isOwnerB, VSch.OwnerK]
 
 theorem isOwnerB_ix_iff (db : View.State V.np V.ni) (k : Fin V.ni) (o : Obj) :
     isOwnerB V db (V.own k) o = true ↔ V.Owner db k o :=
@@ -370,9 +397,10 @@ theorem notInAnyIxB_sound {m : Mem} {db : View.State V.np V.ni}
 
 /-- The objects owned by row `b` of pool `t` for owner kind `w`. -/
 def ownedObjsOfRow (t : Fin V.np) (b : Nat) : Own V.np → List Obj
-  | .root       => []
-  | .rows t'    => if t' == t then [.row b] else []
-  | .inl t' f n => if t' == t then (List.range n).map fun i => .inl (.blk b) f i else []
+  | .root | .rootInl _ _ | .rootSub _ _ => []
+  | .rows t'     => if t' == t then [.row b] else []
+  | .inl t' f n  => if t' == t then (List.range n).map fun i => .inl (.blk b) f i else []
+  | .sub t' f fs => if t' == t then [.sub (.blk b) f fs] else []
 
 theorem ownedObjsOfRow_iff {m : Mem} {db : View.State V.np V.ni}
     (hord : V.PoolOrd) (hA : V.Abs m db) {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t)
@@ -381,6 +409,14 @@ theorem ownedObjsOfRow_iff {m : Mem} {db : View.State V.np V.ni}
   obtain ⟨F, hAF⟩ := hA
   cases w with
   | root =>
+    simp only [ownedObjsOfRow, VSch.OwnerK, List.not_mem_nil, false_iff]
+    rintro ⟨rfl, hof⟩
+    exact hof
+  | rootInl _ _ =>
+    simp only [ownedObjsOfRow, VSch.OwnerK, List.not_mem_nil, false_iff]
+    rintro ⟨⟨_, _, rfl⟩, hof⟩
+    exact hof
+  | rootSub _ _ =>
     simp only [ownedObjsOfRow, VSch.OwnerK, List.not_mem_nil, false_iff]
     rintro ⟨rfl, hof⟩
     exact hof
@@ -421,6 +457,24 @@ theorem ownedObjsOfRow_iff {m : Mem} {db : View.State V.np V.ni}
       subst ht
       simp only [beq_self_eq_true, if_true, List.mem_map, List.mem_range]
       exact ⟨i, hi, rfl⟩
+  | sub t' f fs =>
+    simp only [ownedObjsOfRow, VSch.OwnerK]
+    constructor
+    · intro h
+      split at h
+      · rename_i heq
+        have ht : t' = t := eq_of_beq heq
+        subst ht
+        simp only [List.mem_singleton] at h
+        subst h
+        exact ⟨⟨b, hb, rfl⟩, rfl⟩
+      · simp at h
+    · rintro ⟨⟨b', hb', rfl⟩, hof⟩
+      have hbb : b' = b := hof
+      subst hbb
+      have ht : t' = t := V.live_apart hord hAF.nodup hAF.pempty hb' hb
+      subst ht
+      simp
 
 /-- Computable check that every index instance owned by row `b` (or its inline
 elements) is empty. -/
@@ -780,6 +834,12 @@ theorem ownedObjsOfRow_iff_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
   | root =>
     simp only [ownedObjsOfRow, VSch.OwnerK, List.not_mem_nil, false_iff]
     rintro ⟨rfl, hof⟩; exact hof
+  | rootInl _ _ =>
+    simp only [ownedObjsOfRow, VSch.OwnerK, List.not_mem_nil, false_iff]
+    rintro ⟨⟨_, _, rfl⟩, hof⟩; exact hof
+  | rootSub _ _ =>
+    simp only [ownedObjsOfRow, VSch.OwnerK, List.not_mem_nil, false_iff]
+    rintro ⟨rfl, hof⟩; exact hof
   | rows t' =>
     simp only [ownedObjsOfRow, VSch.OwnerK]
     constructor
@@ -806,6 +866,18 @@ theorem ownedObjsOfRow_iff_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
       have ht : t' = t := DbInv.live_apart V h hb' hb; subst ht
       simp only [beq_self_eq_true, if_true, List.mem_map, List.mem_range]
       exact ⟨i, hi, rfl⟩
+  | sub t' f fs =>
+    simp only [ownedObjsOfRow, VSch.OwnerK]
+    constructor
+    · intro hm
+      split at hm
+      · rename_i heq; have ht : t' = t := eq_of_beq heq; subst ht
+        simp only [List.mem_singleton] at hm; subst hm; exact ⟨⟨b, hb, rfl⟩, rfl⟩
+      · simp at hm
+    · rintro ⟨⟨b', hb', rfl⟩, hof⟩
+      have hbb : b' = b := hof; subst hbb
+      have ht : t' = t := DbInv.live_apart V h hb' hb; subst ht
+      simp
 
 theorem ownedIxsEmptyB_of_dbInv {db : View.State V.np V.ni} (h : DbInv V db)
     {t : Fin V.np} {b : Nat} (hb : b ∈ V.allLive db t) (he : ownedIxsEmptyB V db t b = true) :
@@ -860,7 +932,7 @@ private theorem ownerK_allocAt_of_not_ofRow {db : View.State V.np V.ni}
     {w : Own V.np} {o : Obj} (hno : ¬ OfRow b o) :
     V.OwnerK (V.allocAt db t po b) w o ↔ V.OwnerK db w o := by
   cases w with
-  | root => rfl
+  | root | rootInl _ _ | rootSub _ _ => rfl
   | rows t' =>
     simp only [VSch.OwnerK]
     constructor
@@ -879,6 +951,15 @@ private theorem ownerK_allocAt_of_not_ofRow {db : View.State V.np V.ni}
       · exact ⟨b', hb0, i, hi, rfl⟩
     · rintro ⟨b', hb', i, hi, rfl⟩
       exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), i, hi, rfl⟩
+  | sub t' f fs =>
+    simp only [VSch.OwnerK]
+    constructor
+    · rintro ⟨b', hb', rfl⟩
+      rcases (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mp hb' with ⟨_, rfl⟩ | hb0
+      · exact absurd rfl hno
+      · exact ⟨b', hb0, rfl⟩
+    · rintro ⟨b', hb', rfl⟩
+      exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), rfl⟩
 
 private theorem ownerK_allocAt_imp {db : View.State V.np V.ni}
     (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : Nat}
@@ -888,13 +969,16 @@ private theorem ownerK_allocAt_imp {db : View.State V.np V.ni}
     {w : Own V.np} {o : Obj} (ho : V.OwnerK db w o) :
     V.OwnerK (V.allocAt db t po b) w o := by
   cases w with
-  | root => exact ho
+  | root | rootInl _ _ | rootSub _ _ => exact ho
   | rows t' =>
     obtain ⟨b', hb', rfl⟩ := ho
     exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), rfl⟩
   | inl t' f n =>
     obtain ⟨b', hb', i, hi, rfl⟩ := ho
     exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), i, hi, rfl⟩
+  | sub t' f fs =>
+    obtain ⟨b', hb', rfl⟩ := ho
+    exact ⟨b', (mem_allLive_allocAt hord hpo hpo_nd hbl hpe t' b').mpr (Or.inr hb'), rfl⟩
 
 private theorem allocAt_ary_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {po : Obj} {b : Nat}
     {c : FieldCtx} {o : Obj} (hof : OfRow b o) :
@@ -905,6 +989,10 @@ private theorem allocAt_ary_ofRow {db : View.State V.np V.ni} {t : Fin V.np} {po
   | row b' =>
     have hbb : b' = b := hof; subst hbb; simp [VSch.allocAt]
   | inl r a i =>
+    cases r with
+    | blk b' => have hbb : b' = b := hof; subst hbb; simp [VSch.allocAt]
+    | glob _ | ro _ => cases hof
+  | sub r f fs =>
     cases r with
     | blk b' => have hbb : b' = b := hof; subst hbb; simp [VSch.allocAt]
     | glob _ | ro _ => cases hof
@@ -919,6 +1007,10 @@ private theorem allocAt_ary_not_ofRow {db : View.State V.np V.ni} {t : Fin V.np}
   | row b' =>
     have hne : b' ≠ b := hno; simp [VSch.allocAt, hne]
   | inl r a i =>
+    cases r with
+    | blk b' => have hne : b' ≠ b := hno; simp [VSch.allocAt, hne]
+    | glob _ | ro _ => exact ⟨rfl, rfl, rfl⟩
+  | sub r f fs =>
     cases r with
     | blk b' => have hne : b' ≠ b := hno; simp [VSch.allocAt, hne]
     | glob _ | ro _ => exact ⟨rfl, rfl, rfl⟩
@@ -944,13 +1036,16 @@ private theorem ownerK_deallocAt_imp {db : View.State V.np V.ni}
     {w : Own V.np} {o : Obj} (ho : V.OwnerK (V.deallocAt db t po b) w o) :
     V.OwnerK db w o := by
   cases w with
-  | root => exact ho
+  | root | rootInl _ _ | rootSub _ _ => exact ho
   | rows t' =>
     obtain ⟨b', hb', rfl⟩ := ho
     exact ⟨b', ((mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mp hb').1, rfl⟩
   | inl t' f n =>
     obtain ⟨b', hb', i, hi, rfl⟩ := ho
     exact ⟨b', ((mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mp hb').1, i, hi, rfl⟩
+  | sub t' f fs =>
+    obtain ⟨b', hb', rfl⟩ := ho
+    exact ⟨b', ((mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mp hb').1, rfl⟩
 
 private theorem ownerK_deallocAt_of_not_ofRow {db : View.State V.np V.ni}
     (hord : V.PoolOrd) {t : Fin V.np} {po : Obj} {b : Nat}
@@ -961,7 +1056,7 @@ private theorem ownerK_deallocAt_of_not_ofRow {db : View.State V.np V.ni}
     V.OwnerK (V.deallocAt db t po b) w o ↔ V.OwnerK db w o := by
   refine ⟨ownerK_deallocAt_imp V hord hpo hpo_nd hnd_t hnd_po hb hpeL, fun ho => ?_⟩
   cases w with
-  | root => exact ho
+  | root | rootInl _ _ | rootSub _ _ => exact ho
   | rows t' =>
     obtain ⟨b', hb', rfl⟩ := ho
     have hne : b' ≠ b := hno
@@ -970,6 +1065,10 @@ private theorem ownerK_deallocAt_of_not_ofRow {db : View.State V.np V.ni}
     obtain ⟨b', hb', i, hi, rfl⟩ := ho
     have hne : b' ≠ b := hno
     exact ⟨b', (mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mpr ⟨hb', fun ⟨_, e⟩ => hne e⟩, i, hi, rfl⟩
+  | sub t' f fs =>
+    obtain ⟨b', hb', rfl⟩ := ho
+    have hne : b' ≠ b := hno
+    exact ⟨b', (mem_allLive_deallocAt hord hpo hpo_nd hnd_t hnd_po hb hpeL t' b').mpr ⟨hb', fun ⟨_, e⟩ => hne e⟩, rfl⟩
 
 theorem aryEmpty_deallocAt {db : View.State V.np V.ni} (h : DbInv V db)
     {t : Fin V.np} {po : Obj} {b : Nat}
@@ -1188,7 +1287,7 @@ theorem dbInv_deallocAt {db : View.State V.np V.ni} (h : DbInv V db)
             db.free t' o ++ db.live t' o := fun o => by simp [VSch.deallocAt, ht]
         have hsp := allLive_deallocAt_split h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
         cases hw : V.poolOwn t' with
-        | root => simp [VSch.ownersOf, hfg]
+        | root | rootInl _ _ | rootSub _ _ => simp [VSch.ownersOf, hfg]
         | rows pt =>
           by_cases ept : pt = t
           · subst ept
@@ -1213,6 +1312,16 @@ theorem dbInv_deallocAt {db : View.State V.np V.ni} (h : DbInv V db)
             simp [hfg, hzero]
           · have hown_eq := ownersOf_deallocAt_eq h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
               (w := .inl pt f n) (by simp [Own.parentPool, ept])
+            rw [hown_eq]; simp [hfg]
+        | sub pt f fs =>
+          by_cases ept : pt = t
+          · subst ept
+            obtain ⟨l1, l2, hl1, hl2⟩ := hsp
+            simp only [VSch.ownersOf, List.flatMap_map, hl1, hl2, List.flatMap_append, List.flatMap_cons]
+            rw [(hownP0 t' (.sub (.blk b) f fs) rfl).1, (hownP0 t' (.sub (.blk b) f fs) rfl).2]
+            simp [hfg]
+          · have hown_eq := ownersOf_deallocAt_eq h.poolOrd hpo hpo_nd hnd_t hnd_po hb hpeL
+              (w := .sub pt f fs) (by simp [Own.parentPool, ept])
             rw [hown_eq]; simp [hfg]
     exact hperm.nodup_iff.mpr h.nodup
   refine ⟨h.poolOrd, hnd', ?_, ?_, h.ixUniq, ?_,

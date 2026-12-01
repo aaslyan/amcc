@@ -2000,17 +2000,105 @@ def vixTerm (d : Dmmeta.Db) (ix : Indexed) : String :=
     s!"thashV th_{t} program {t}_valid (by decide) {t}_lk_InsertMaybe {t}_lk_Hash {t}_lk_Reserve {t}_lk_AbsReserve {t}_lk_Find {t}_lk_Remove"
   else s!"llistV ctx_{t} program {t}_valid {t}_lk_Insert {t}_lk_Remove"
 
+/-- All non-empty embedded `Val`/`Base` non-scalar struct field chains below ctype `ctName`,
+returned as `(fieldChain, targetCtypeName)` pairs in prefix-first order (so every
+non-empty prefix of any returned chain appears in the list). -/
+private def subChainsOf (d : Dmmeta.Db) : Nat → CSubset.Ident → List (List CSubset.Ident × CSubset.Ident)
+  | 0, _ => []
+  | fuel + 1, ctName =>
+    match ctypeOf d ctName with
+    | none => []
+    | some c =>
+      c.fields.flatMap fun f =>
+        if f.reftype == .Val || f.reftype == .Base then
+          match d.find? f.arg with
+          | some tc =>
+            if tc.scalar.isNone then
+              let fn := Dmmeta.mangle f.name
+              let subCt := Dmmeta.mangle tc.name
+              ([fn], subCt) :: (subChainsOf d fuel subCt).map (fun (fs, leafCt) => (fn :: fs, leafCt))
+            else []
+          | none => []
+        else []
+
+/-- All non-empty prefixes of a list. -/
+private def nonEmptyPrefixes {α : Type} : List α → List (List α)
+  | [] => []
+  | x :: xs => [x] :: (nonEmptyPrefixes xs).map (x :: ·)
+
+/-- Structured owner description discovered for a pool, index, or `Tary`. -/
+private inductive DiscOwn where
+  | root
+  | rootInl (f : CSubset.Ident) (n : Nat)
+  | rootSub (f : CSubset.Ident) (fs : List CSubset.Ident)
+  | rows (i : Nat) (owner : CSubset.Ident)
+  | inl (i : Nat) (owner : CSubset.Ident) (f : CSubset.Ident) (n : Nat)
+  | sub (i : Nat) (owner : CSubset.Ident) (f : CSubset.Ident) (fs : List CSubset.Ident)
+  deriving BEq
+
+private def DiscOwn.toExpr : DiscOwn → String
+  | .root            => ".root"
+  | .rootInl f n     => s!".rootInl {f.quote} {n}"
+  | .rootSub f fs    => s!".rootSub {f.quote} {strs fs}"
+  | .rows i _        => s!".rows ⟨{i}, by decide⟩"
+  | .inl i _ f n     => s!".inl ⟨{i}, by decide⟩ {f.quote} {n}"
+  | .sub i _ f fs    => s!".sub ⟨{i}, by decide⟩ {f.quote} {strs fs}"
+
+private def rootInlOwners (d : Dmmeta.Db) (ixs : List Indexed) : List (CSubset.Ident × Nat × CSubset.Ident) :=
+  ixs.filterMap fun j =>
+    if j.field.reftype == .Inlary && j.ctx.glob.isSome then
+      (inlaryBound d j).map fun n => (j.ctx.fld, n, j.ctx.elem)
+    else none
+
+private def rootSubChains (d : Dmmeta.Db) : List (List CSubset.Ident × CSubset.Ident) :=
+  match d.root with
+  | some r => subChainsOf d (d.ctypes.length + 1) (Dmmeta.mangle r)
+  | none => []
+
+private def resolveOwn (d : Dmmeta.Db) (ixs : List Indexed) (pools : List Indexed) (ix : Indexed) : Option DiscOwn :=
+  let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
+  let inlaries := ixs.filter (fun j => j.field.reftype == .Inlary && (inlaryBound d j).isSome)
+  if ix.ctx.glob.isSome then some .root
+  else match (rootInlOwners d ixs).find? (fun (_, _, e) => e == ix.ctx.owner) with
+    | some (f, n, _) => some (.rootInl f n)
+    | none =>
+      match (rootSubChains d).find? (fun (_, e) => e == ix.ctx.owner) with
+      | some (f :: fs, _) => some (.rootSub f fs)
+      | _ =>
+        match poolOf ix.ctx.owner with
+        | some i => some (.rows i ix.ctx.owner)
+        | none =>
+          match inlaries.findSome? (fun j =>
+              if j.ctx.elem == ix.ctx.owner then
+                match poolOf j.ctx.owner, inlaryBound d j with
+                | some i, some n => some (DiscOwn.inl i j.ctx.owner j.ctx.fld n)
+                | _, _ => none
+              else none) with
+          | some ow => some ow
+          | none =>
+            pools.zipIdx.findSome? fun (q, i) =>
+              match (subChainsOf d (d.ctypes.length + 1) q.ctx.elem).find? (fun (_, e) => e == ix.ctx.owner) with
+              | some (f :: fs, _) => some (.sub i q.ctx.elem f fs)
+              | _ => none
+
 /-- Discover all `Tpool` fields reachable from the root in topological order
-(root pools first, then pools owned by rows or inline-array elements of
-already-discovered pools). Returns `(pool, ownExpr)` pairs where every parent
-pool index is strictly smaller than the child pool index (`VSch.PoolOrd`). -/
-private def discoverPools (d : Dmmeta.Db) (ixs : List Indexed) : List (Indexed × String) := Id.run do
+(root / root-inline / root-embedded pools first, then pools owned by rows,
+inline-array elements, or embedded structs of already-discovered pools).
+Returns `(pool, own)` pairs where every parent pool index is strictly smaller
+than the child pool index (`VSch.PoolOrd`). -/
+private def discoverPools (d : Dmmeta.Db) (ixs : List Indexed) : List (Indexed × DiscOwn) := Id.run do
   let allPools := ixs.filter (fun ix => ix.field.reftype == .Tpool)
   let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
-  let mut found : List (Indexed × String) := []
+  let rInls := rootInlOwners d ixs
+  let rSubs := rootSubChains d
+  let mut found : List (Indexed × DiscOwn) := []
   for q in allPools do
     if q.ctx.glob.isSome then
-      found := found ++ [(q, ".root")]
+      found := found ++ [(q, .root)]
+    else if let some (f, n, _) := rInls.find? (fun (_, _, e) => e == q.ctx.owner) then
+      found := found ++ [(q, .rootInl f n)]
+    else if let some (f :: fs, _) := rSubs.find? (fun (_, e) => e == q.ctx.owner) then
+      found := found ++ [(q, .rootSub f fs)]
   let mut progress := true
   while progress do
     progress := false
@@ -2018,19 +2106,31 @@ private def discoverPools (d : Dmmeta.Db) (ixs : List Indexed) : List (Indexed �
       if !found.any (fun (r, _) => r.ctx == q.ctx) then
         let poolIdx (e : CSubset.Ident) : Option Nat :=
           (found.zipIdx.find? (fun ((r, _), _) => r.ctx.elem == e)).map (·.2)
-        let own? : Option String :=
+        let own? : Option DiscOwn :=
           match poolIdx q.ctx.owner with
-          | some i => some s!".rows ⟨{i}, by decide⟩"
-          | none => inlaries.findSome? fun j =>
-              if j.ctx.elem == q.ctx.owner then
-                match poolIdx j.ctx.owner, inlaryBound d j with
-                | some i, some n => some s!".inl ⟨{i}, by decide⟩ {j.ctx.fld.quote} {n}"
-                | _, _ => none
-              else none
+          | some i => some (.rows i q.ctx.owner)
+          | none =>
+            match inlaries.findSome? (fun j =>
+                if j.ctx.elem == q.ctx.owner then
+                  match poolIdx j.ctx.owner, inlaryBound d j with
+                  | some i, some n => some (DiscOwn.inl i j.ctx.owner j.ctx.fld n)
+                  | _, _ => none
+                else none) with
+            | some ow => some ow
+            | none =>
+              found.zipIdx.findSome? fun ((r, _), i) =>
+                match (subChainsOf d (d.ctypes.length + 1) r.ctx.elem).find? (fun (_, e) => e == q.ctx.owner) with
+                | some (f :: fs, _) => some (.sub i r.ctx.elem f fs)
+                | _ => none
         if let some ow := own? then
           found := found ++ [(q, ow)]
           progress := true
   return found
+
+private def stepsAsFlds : List PathStep → Option (List CSubset.Ident)
+  | [] => some []
+  | .fld g :: rest => (stepsAsFlds rest).map (g :: ·)
+  | .idx _ :: _ => none
 
 /-- **The schema's view file**: its `VSch`, the names check, and the pools and indexes by name. -/
 def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String := Id.run do
@@ -2039,21 +2139,25 @@ def viewFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String :
   let g := match d.root with | some r => rootGlobal r | none => ""
   let poolPairs := discoverPools d ixs
   let pools := poolPairs.map (·.1)
-  let hasNonRootPool := poolPairs.any (fun (_, ow) => ow != ".root")
+  let hasNonRootPool := poolPairs.any (fun (_, ow) => ow != .root)
   let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
   let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
-  let ownOf (ix : Indexed) : Option String :=
-    if ix.ctx.glob.isSome then some ".root"
-    else match poolOf ix.ctx.owner with
-      | some i => some s!".rows ⟨{i}, by decide⟩"
-      | none => inlaries.findSome? (fun j =>
-          if j.ctx.elem == ix.ctx.owner then
-            match poolOf j.ctx.owner, inlaryBound d j with
-            | some i, some n => some s!".inl ⟨{i}, by decide⟩ {j.ctx.fld.quote} {n}"
-            | _, _ => none
-          else none)
+  let ownOf (ix : Indexed) : Option DiscOwn := resolveOwn d ixs pools ix
   let vixs := ixs.filter (fun ix => hasIxSpec d ix && (ownOf ix).isSome && (poolOf ix.ctx.elem).isSome)
   let taries := ixs.filter (fun ix => ix.field.reftype == .Tary && (ownOf ix).isSome)
+  let allOwns : List DiscOwn :=
+    poolPairs.map (·.2) ++ vixs.filterMap ownOf ++ taries.filterMap ownOf
+  let usedRootInls : List (CSubset.Ident × Nat) :=
+    (allOwns.filterMap fun
+      | .rootInl f n => some (f, n)
+      | _ => none).eraseDups
+  let usedRootSubs : List (List CSubset.Ident) :=
+    (allOwns.flatMap fun
+      | .rootSub f fs => nonEmptyPrefixes (f :: fs)
+      | _ => []).eraseDups
+  let subsOf (e : CSubset.Ident) : List (List CSubset.Ident) :=
+    ((subChainsOf d (d.ctypes.length + 1) e).map (·.1)).eraseDups
+  let hasPoolSubs := pools.any (fun q => !(subsOf q.ctx.elem).isEmpty)
   let keyOf (ix : Indexed) : String :=
     if ix.field.reftype == .Rbtree || ix.field.reftype == .Bheap then s!"some {(sortKey d ix).1.quote}"
     else if ix.field.reftype == .Thash then s!"some {(hashKey d ix).1.quote}"
@@ -2078,6 +2182,7 @@ A client cites `view_names` and the rules of `Amcc/View/Triple.lean`.
 -/
 
 set_option maxRecDepth 100000
+set_option maxHeartbeats 1600000
 set_option linter.unusedVariables false
 
 namespace Generated.{stem}
@@ -2089,7 +2194,15 @@ open CSubset Amcc.Gen Amcc.View
   out := out ++ "\n" ++ finEqs "vixv" s!"(k : Fin {ni}) → VIx program (vixc k)" (vixs.map (vixTerm d))
   let poolOwnLine :=
     if hasNonRootPool then
-      s!"\n  poolOwn := {finFun (poolPairs.map (fun (_, ow) => s!"({ow} : Own {np})")) s!"(.root : Own {np})"}"
+      s!"\n  poolOwn := {finFun (poolPairs.map (fun (_, ow) => s!"({ow.toExpr} : Own {np})")) s!"(.root : Own {np})"}"
+    else ""
+  let rootInlsLine :=
+    if !usedRootInls.isEmpty then s!"\n  rootInls := {pr usedRootInls}" else ""
+  let rootSubsLine :=
+    if !usedRootSubs.isEmpty then s!"\n  rootSubs := {pr usedRootSubs}" else ""
+  let subsLine :=
+    if hasPoolSubs then
+      s!"\n  subs := {finFun (pools.map (fun q => pr (subsOf q.ctx.elem))) "[]"}"
     else ""
   out := out ++ s!"
 def view : VSch program where
@@ -2100,14 +2213,14 @@ def view : VSch program where
   ni := {ni}
   ixc := vixc
   ix := vixv
-  own := {finFun (vixs.map (fun ix => s!"({(ownOf ix).getD ".root"} : Own {np})")) s!"(.root : Own {np})"}
+  own := {finFun (vixs.map (fun ix => s!"({((ownOf ix).map DiscOwn.toExpr).getD ".root"} : Own {np})")) s!"(.root : Own {np})"}
   elem := {if vixs.isEmpty then "fun k => k.elim0" else finFun (vixs.map (fun ix => s!"(⟨{(poolOf ix.ctx.elem).getD 0}, by decide⟩ : Fin {np})")) s!"(⟨0, by decide⟩ : Fin {np})"}
   keyF := {finFun (vixs.map keyOf) "none"}
   keyN := fun _ => natOfV
   rootVals := {strs ((root.map (valFields d)).getD [])}
   rowVals := {finFun (pools.map (fun q => strs (valsOf q.ctx.elem))) "[]"}
-  inls := {finFun (pools.map (fun q => s!"{pr ((inlsOf q.ctx.elem).map (fun (a, n, _) => (a, n)))}")) "[]"}
-  tarys := [{", ".intercalate (taries.map (fun ix => s!"(ctx_{tag ix}, ({(ownOf ix).getD ".root"} : Own {np}))"))}]
+  inls := {finFun (pools.map (fun q => s!"{pr ((inlsOf q.ctx.elem).map (fun (a, n, _) => (a, n)))}")) "[]"}{rootInlsLine}{rootSubsLine}{subsLine}
+  tarys := [{", ".intercalate (taries.map (fun ix => s!"(ctx_{tag ix}, ({((ownOf ix).map DiscOwn.toExpr).getD ".root"} : Own {np}))"))}]
   inlVals := fun t a => {finFun (pools.map (fun q => String.join ((inlsOf q.ctx.elem).map (fun (a, _, e) =>
       s!"if a == {a.quote} then {strs (valsOf e)} else ")) ++ "[]")) "[]" |>.replace "fun t => " ""}
   hf := by decide
@@ -2150,31 +2263,30 @@ def storeFile (stem pre : String) (d : Dmmeta.Db) (p : Program) (ixs : List Inde
   let pools := poolPairs.map (·.1)
   let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
   let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
-  let ownOf (ix : Indexed) : Option String :=
-    if ix.ctx.glob.isSome then some ".root"
-    else match poolOf ix.ctx.owner with
-      | some i => some s!".rows ⟨{i}, by decide⟩"
-      | none => inlaries.findSome? (fun j =>
-          if j.ctx.elem == ix.ctx.owner then
-            match poolOf j.ctx.owner, inlaryBound d j with
-            | some i, some n => some s!".inl ⟨{i}, by decide⟩ {j.ctx.fld.quote} {n}"
-            | _, _ => none
-          else none)
+  let ownOf (ix : Indexed) : Option DiscOwn := resolveOwn d ixs pools ix
   let vixs := ixs.filter (fun ix => hasIxSpec d ix && (ownOf ix).isSome && (poolOf ix.ctx.elem).isSome)
   let taries := ixs.filter (fun ix => ix.field.reftype == .Tary && (ownOf ix).isSome)
   let valsOf (e : CSubset.Ident) : List CSubset.Ident := ((ctypeOf d e).map (valFields d)).getD []
   let inlsOf (e : CSubset.Ident) : List (CSubset.Ident × Nat × CSubset.Ident) :=
     inlaries.filterMap (fun j => if j.ctx.owner == e then (inlaryBound d j).map (fun n => (j.ctx.fld, n, j.ctx.elem)) else none)
+  let subsOf (e : CSubset.Ident) : List (List CSubset.Ident) :=
+    ((subChainsOf d (d.ctypes.length + 1) e).map (·.1)).eraseDups
   let xrefs := (xrefsByElem d ixs).toOption.getD []
   let xcovElems := (xrefs.filter (fun (_, xs) => xrefCovered xs)).map (·.1)
   let structFieldTy (sn fn : CSubset.Ident) : Option Ty :=
     (p.structs.find? (·.name == sn)).bind fun sd => (sd.fields.find? (·.1 == fn)).map (·.2)
   let isFlatPool (q : Indexed) : Bool :=
     let inls := (inlsOf q.ctx.elem).map (fun (a, n, _) => (a, n))
+    let subs := subsOf q.ctx.elem
     let leafOk : List PathStep → Bool
-      | [.fld f] => !inls.any (fun a => a.1 == f)
+      | [.fld f] => !inls.any (fun a => a.1 == f) && !subs.contains [f]
       | [.fld a, .idx i, .fld _] => inls.any (fun x => x.1 == a && decide (i < x.2))
-      | _ => false
+      | st =>
+        match stepsAsFlds st with
+        | some fs =>
+          let pref := fs.dropLast
+          !pref.isEmpty && subs.contains pref && !subs.contains fs
+        | none => false
     (zwLeafPaths p.structs (2 * p.structs.length + 2) (.strct q.ctx.elem)).all leafOk
   -- Per-pool deletion eligibility: `0` = disabled, `1` = noUnxref, `2` = withUnxref
   let poolDelKind (q : Indexed) : Nat :=
@@ -2459,17 +2571,7 @@ def modelFile (stem pre : String) (d : Dmmeta.Db) (ixs : List Indexed) : String 
   let poolPairs := discoverPools d ixs
   let pools := poolPairs.map (·.1)
   let poolOf (e : CSubset.Ident) : Option Nat := (pools.zipIdx.find? (fun (q, _) => q.ctx.elem == e)).map (·.2)
-  let inlaries := ixs.filter (fun ix => ix.field.reftype == .Inlary && (inlaryBound d ix).isSome)
-  let ownOf (ix : Indexed) : Option String :=
-    if ix.ctx.glob.isSome then some ".root"
-    else match poolOf ix.ctx.owner with
-      | some i => some s!".rows ⟨{i}, by decide⟩"
-      | none => inlaries.findSome? (fun j =>
-          if j.ctx.elem == ix.ctx.owner then
-            match poolOf j.ctx.owner, inlaryBound d j with
-            | some i, some n => some s!".inl ⟨{i}, by decide⟩ {j.ctx.fld.quote} {n}"
-            | _, _ => none
-          else none)
+  let ownOf (ix : Indexed) : Option DiscOwn := resolveOwn d ixs pools ix
   let vixs := ixs.filter (fun ix => hasIxSpec d ix && (ownOf ix).isSome && (poolOf ix.ctx.elem).isSome)
   let mut out := s!"import {pre}.{M}View
 import Amcc.View.Laws
@@ -2572,7 +2674,7 @@ def set{e}_{fn} (s : Db) (b : {e}Id) (x : {tyStr}) : Db :=
 
 "
   for (q, ow) in poolPairs do
-    if ow == ".root" then
+    if ow == .root then
       let pt := tag q
       let e := q.ctx.elem
       out := out ++ s!"/-- `{pt}_Alloc`: allocate row `b` from the free list of `p_{e}`. -/
@@ -2586,27 +2688,41 @@ theorem {pt}_Alloc_spec \{m : Mem} \{s : Db} (hA : view.Abs m s)
   out := out ++ "/-! ## 2. Index model operations, algebraic laws, and named `callAt` specs -/\n\n"
   let ownerMeta (ix : Indexed) : Option (String × String × String × String × String × String × String) :=
     let t := tag ix
-    if ix.ctx.glob.isSome then
+    match ownOf ix with
+    | none => none
+    | some .root =>
       some ("", "", "(.glob view.g)", "", s!"(rfl : view.Owner s i_{t} (.glob view.g))", "([] : List Value)", "root")
-    else match poolOf ix.ctx.owner with
-      | some _ =>
-        let ownId := s!"{ix.ctx.owner}Id"
-        some (s!" (ob : {ownId})", " ob", "(.row ob)",
-          s!" \{ob : {ownId}} (ho : ob ∈ view.allLive s p_{ix.ctx.owner})",
-          s!"(⟨ob, ho, rfl⟩ : view.Owner s i_{t} (.row ob))",
-          "[.ptr (rowP ob)]", "rows")
-      | none => inlaries.findSome? (fun j =>
-          if j.ctx.elem == ix.ctx.owner then
-            match poolOf j.ctx.owner, inlaryBound d j with
-            | some _, some n =>
-              let ownId := s!"{j.ctx.owner}Id"
-              some (s!" (ob : {ownId}) (idx : UInt32)", " ob idx",
-                s!"(.inl (.blk ob) {j.ctx.fld.quote} idx.toNat)",
-                s!" \{ob : {ownId}} \{idx : UInt32} (ho : ob ∈ view.allLive s p_{j.ctx.owner}) (hidx : idx.toNat < {n})",
-                s!"(⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_{t} (.inl (.blk ob) {j.ctx.fld.quote} idx.toNat))",
-                s!"[.ptr (Obj.inl (.blk ob) {j.ctx.fld.quote} idx.toNat).path]", "inl")
-            | _, _ => none
-          else none)
+    | some (.rootInl f n) =>
+      some (" (idx : UInt32)", " idx",
+        s!"(.inl (.glob view.g) {f.quote} idx.toNat)",
+        s!" \{idx : UInt32} (hidx : idx.toNat < {n})",
+        s!"(⟨idx.toNat, hidx, rfl⟩ : view.Owner s i_{t} (.inl (.glob view.g) {f.quote} idx.toNat))",
+        s!"[.ptr (Obj.inl (.glob view.g) {f.quote} idx.toNat).path]", "rootInl")
+    | some (.rootSub f fs) =>
+      some ("", "",
+        s!"(.sub (.glob view.g) {f.quote} {strs fs})", "",
+        s!"(rfl : view.Owner s i_{t} (.sub (.glob view.g) {f.quote} {strs fs}))",
+        s!"[.ptr (Obj.sub (.glob view.g) {f.quote} {strs fs}).path]", "rootSub")
+    | some (.rows _ owner) =>
+      let ownId := s!"{owner}Id"
+      some (s!" (ob : {ownId})", " ob", "(.row ob)",
+        s!" \{ob : {ownId}} (ho : ob ∈ view.allLive s p_{owner})",
+        s!"(⟨ob, ho, rfl⟩ : view.Owner s i_{t} (.row ob))",
+        "[.ptr (rowP ob)]", "rows")
+    | some (.inl _ owner f n) =>
+      let ownId := s!"{owner}Id"
+      some (s!" (ob : {ownId}) (idx : UInt32)", " ob idx",
+        s!"(.inl (.blk ob) {f.quote} idx.toNat)",
+        s!" \{ob : {ownId}} \{idx : UInt32} (ho : ob ∈ view.allLive s p_{owner}) (hidx : idx.toNat < {n})",
+        s!"(⟨ob, ho, idx.toNat, hidx, rfl⟩ : view.Owner s i_{t} (.inl (.blk ob) {f.quote} idx.toNat))",
+        s!"[.ptr (Obj.inl (.blk ob) {f.quote} idx.toNat).path]", "inl")
+    | some (.sub _ owner f fs) =>
+      let ownId := s!"{owner}Id"
+      some (s!" (ob : {ownId})", " ob",
+        s!"(.sub (.blk ob) {f.quote} {strs fs})",
+        s!" \{ob : {ownId}} (ho : ob ∈ view.allLive s p_{owner})",
+        s!"(⟨ob, ho, rfl⟩ : view.Owner s i_{t} (.sub (.blk ob) {f.quote} {strs fs}))",
+        s!"[.ptr (Obj.sub (.blk ob) {f.quote} {strs fs}).path]", "sub")
   for ix in vixs do
     let t := tag ix
     let elem := ix.ctx.elem

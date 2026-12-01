@@ -13,6 +13,7 @@ A client cites `view_names` and the rules of `Amcc/View/Triple.lean`.
 -/
 
 set_option maxRecDepth 100000
+set_option maxHeartbeats 1600000
 set_option linter.unusedVariables false
 
 namespace Generated.shop
