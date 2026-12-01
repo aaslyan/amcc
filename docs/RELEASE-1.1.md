@@ -17,13 +17,19 @@ generator-identity check (`<Stem>Check.lean`).
 This release builds on **AMCC 1.0.0** (`v1.0.0`, `e1950a6`) and is intended as
 a frozen baseline for downstream verified projects (`multi-asset-exchange`,
 `stream-engine`) to pin without sibling checkouts. Across all 49 accepted
-schemas (37 in `scripts/ssim/` plus 12 external project schemas), every
-generated `*_gen.c` and `*_gen.h` file is **byte-identical** to `v1.0.0`.
+schemas (37 in `scripts/ssim/` plus 12 external project schemas), generated
+`*_gen.c` and `*_gen.h` files are **no longer byte-identical** to `v1.0.0`:
+they equal `v1.0.0` plus only the new non-trapping `<Field>_AbsReserveMaybe`
+prototypes and function definitions added for `Thash`, `Ohash`, and `Bheap`
+(80 added functions across 24 schemas; 50 of 98 files are unchanged before
+stripping, and **98/98 files are byte-identical** to `v1.0.0` once those added
+`*_AbsReserveMaybe` prototypes and definitions are stripped).
 
 ## 2. Since 1.0.0
 
-Everything below is added on top of `v1.0.0` (`e1950a6`) without altering a
-single byte of generated C:
+Everything below is added on top of `v1.0.0` (`e1950a6`); every `v1.0.0`
+generated C function and prototype remains byte-identical, with only
+`<Field>_AbsReserveMaybe` added for `Thash`, `Ohash`, and `Bheap`:
 
 1. **Row-owned pools (`Tpool`)**:
    - Pools can belong to any live owner (`Own.root`, `Own.rows t`,
@@ -42,12 +48,28 @@ single byte of generated C:
      `Tary` arrays inside embedded `Val` structs and root-level `Inlary` fields
      with path-disjointness (`SubClash`, `NotNest`, `SubPref`) and
      zero-initialisation (`ZeroOk.{ozS,pzI,pzS,tzS}`).
-3. **Non-trapping index reservation (`ixReserveMaybe`)**:
-   - `GOp.ixReserveMaybe k` (`Amcc/View/GStoreRsv.lean`) exposes non-trapping
-     pre-reservation for growing indexes (`Thash`, `ThashNu`, string-keyed
-     `Thash`, `Ohash`, `Bheap`), tracking backing block identity in
-     `View.State.iblk` and `SlotVal.ix` so clients can handle allocation
-     refusal without trapping and then insert allocator-free
+3. **Non-trapping index reservation (`<Field>_AbsReserveMaybe` in generated C and `ixReserveMaybe` in the store)**:
+   - Generated C now emits `bool <Owner>_<field>_AbsReserveMaybe(owner…, uint32_t n)`
+     for `Thash` (unique and non-unique, scalar and string key), `Ohash`, and
+     `Bheap` (`Amcc/Gen/Thash.lean`, `Amcc/Gen/Ohash.lean`, `Amcc/Gen/Seq.lean`),
+     using the same growth rule and resulting layout as trapping `AbsReserve`.
+     It makes room for `n` elements in total, returning `true` on success (so a
+     following trapping insert finds room without calling the allocator) and
+     `false` with the index and allocator state (apart from the recorded
+     refusal) unchanged when the allocator refuses. Never traps.
+   - Proved per-function call specs (`ThashC.G.absReserveMaybe_spec`,
+     `ThashC.Th.absReserveMaybe_spec` in `Amcc/Gen/ThashGrow.lean`;
+     `OhashC.Oh.absReserveMaybe_spec` in `Amcc/Gen/OhashReserve.lean`;
+     `BheapC.Bh.absReserveMaybe_spec` in `Amcc/Gen/BheapGrow.lean`) and
+     view-level rules (`thash_absReserveMaybe_callAt`,
+     `ohash_absReserveMaybe_callAt`, `bheap_absReserveMaybe_callAt` in
+     `Amcc/View/IxMaybe.lean`), registered in `Amcc/Gen/Manifest.lean`,
+     `docs/CAPABILITIES.tsv`, and `docs/STATEMENTS.txt`.
+   - `GOp.ixReserveMaybe k` (`Amcc/View/GStoreRsv.lean`) now delegates directly
+     to the generated `<Field>_AbsReserveMaybe` function in a 2-statement shim
+     without weakening `ixReserveMaybe_shim_callAt`, tracking backing block
+     identity in `View.State.iblk` and `SlotVal.ix` so clients can handle
+     allocation refusal without trapping and then insert allocator-free
      (`Amcc/View/NoAF.lean`).
 4. **String-keyed `Thash`, `Smallstr` store operations, and string `hashFind`**:
    - `Amcc/View/IxStr.lean` lifts both unique and non-unique `Smallstr`
@@ -203,7 +225,7 @@ header, ensuring one shared heap and pool table across all translation units:
 
 ### 3.6 What stayed unchanged
 
-- **Generated C (`*_gen.h`, `*_gen.c`)**: byte-identical to `v1.0.0` for every accepted schema.
+- **Every `v1.0.0` generated C function and prototype (`*_gen.h`, `*_gen.c`)**: byte-identical to `v1.0.0` across all 49 accepted schemas. The only generated C diff vs `v1.0.0` is the addition of `<Field>_AbsReserveMaybe` prototypes and definitions for `Thash`, `Ohash`, and `Bheap` (80 added functions across 24 schemas; 98/98 files byte-identical once stripped).
 - **Root-pool generic-store shims and signatures**: when `V.poolOwn t = .root`, `ownArgTys .root = []`, so:
   - `GOp.poolAllocMaybe t`, `GOp.poolDelete t`, and `GOp.poolReserve t` keep the exact same VLang argument lists and return types (`[] → some (.h t)`, `[.h t] → none`, `[.int] → some .int`);
   - generated C shim names (`gs_<Pool>_AllocMaybe`, `gs_<Pool>_Delete`, `gs_<Pool>_Reserve`) and C parameter lists (`(_inst)`, `(_inst, row)`, `(_inst, n)`) are unchanged;
@@ -217,9 +239,9 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 
 | Guarantee | Theorem / generated theorem name | Where it lives |
 | --- | --- | --- |
-| Per-function call specifications for `Tpool`, `Llist`, `Rbtree` (`Atree`), `Thash` (unique/non-unique, scalar/string key), `Ohash`, `Bheap`, `Tary` (incl. `AbsReserveMaybe`, `Release`), `Lary`, `Inlary`, `Ptrary`, `Smallstr`, `Varlen`, `Fbuf`, `Bitfld`, `Bitset`, `Pmask`, `Charset`, `Fconst`, `Ccmp`, `CcmpS`, `Fcmp`, `Sort`, `Alias`, `Delptr`, `Init`, `Bitcurs`, `Msgs`, `Kafka`, `SsimLoad`, `Xref`, `Delete`, `Cascdel`, `BitLib`, `Lru`, `Winmm`, `Wheel`, `Rangemap`, `Ufind`, and `T5b` (`fdec`, `substr`, `numstr` reads) | `Amcc.Gen.*.*_spec`; universal `Amcc.Gen.SsimGuarantee.ssim_*_guarantee`; generated `Generated.<stem>.<Owner>_<field>_<Op>` | `Amcc/Gen/*Proof.lean`, `Amcc/Gen/SsimGuarantee.lean`, generated `<Stem>Spec*.lean` / `<Stem>Specs.lean` |
-| Capability manifest completeness and theorem existence | `Amcc.Gen.Manifest.manifest_unique`, `manifest_complete`, `manifest_specs_exist` | `Amcc/Gen/Manifest.lean`, `docs/CAPABILITIES.tsv` (checked by `./scripts/statements.sh`) |
-| Whole-database abstract view (`VSch`, per-owner `live`/`free`, row/root/inline/embedded-struct owners and sub-object value fields, `Tary` arrays, scalar/upptr and `Smallstr` fields) | `Amcc.View.VSch.Abs`, `NamesOk`, `ZeroOk`, `str_write_frame`; generated `Generated.<stem>.view`, `view_names`, `view_zero` | `Amcc/View/Abs.lean`, `Amcc/View/Ix.lean`, `Amcc/View/IxStr.lean`, `Amcc/View/Str.lean`, `Amcc/View/NoAF.lean`, generated `<Stem>View.lean` |
+| Per-function call specifications for `Tpool`, `Llist`, `Rbtree` (`Atree`), `Thash` (unique/non-unique, scalar/string key, incl. `AbsReserveMaybe`), `Ohash` (incl. `AbsReserveMaybe`), `Bheap` (incl. `AbsReserveMaybe`), `Tary` (incl. `AbsReserveMaybe`, `Release`), `Lary`, `Inlary`, `Ptrary`, `Smallstr`, `Varlen`, `Fbuf`, `Bitfld`, `Bitset`, `Pmask`, `Charset`, `Fconst`, `Ccmp`, `CcmpS`, `Fcmp`, `Sort`, `Alias`, `Delptr`, `Init`, `Bitcurs`, `Msgs`, `Kafka`, `SsimLoad`, `Xref`, `Delete`, `Cascdel`, `BitLib`, `Lru`, `Winmm`, `Wheel`, `Rangemap`, `Ufind`, and `T5b` (`fdec`, `substr`, `numstr` reads) | `Amcc.Gen.*.*_spec`; universal `Amcc.Gen.SsimGuarantee.ssim_*_guarantee`; generated `Generated.<stem>.<Owner>_<field>_<Op>` | `Amcc/Gen/*Proof.lean`, `Amcc/Gen/SsimGuarantee.lean`, generated `<Stem>Spec*.lean` / `<Stem>Specs.lean` |
+| Capability manifest completeness and theorem existence (669 call specifications, 9,493 theorems audited for standard axioms) | `Amcc.Gen.Manifest.manifest_unique`, `manifest_complete`, `manifest_specs_exist` | `Amcc/Gen/Manifest.lean`, `docs/CAPABILITIES.tsv`, `docs/STATEMENTS.txt` (checked by `./scripts/statements.sh`) |
+| Whole-database abstract view (`VSch`, per-owner `live`/`free`, row/root/inline/embedded-struct owners and sub-object value fields, `Tary` arrays, non-trapping `AbsReserveMaybe` index reserve, scalar/upptr and `Smallstr` fields) | `Amcc.View.VSch.Abs`, `NamesOk`, `ZeroOk`, `str_write_frame`, `{thash,ohash,bheap}_absReserveMaybe_callAt`; generated `Generated.<stem>.view`, `view_names`, `view_zero` | `Amcc/View/Abs.lean`, `Amcc/View/Ix.lean`, `Amcc/View/IxStr.lean`, `Amcc/View/IxMaybe.lean`, `Amcc/View/Str.lean`, `Amcc/View/NoAF.lean`, generated `<Stem>View.lean` |
 | 31-operation generic store contract: well-formedness preservation, allocator-free relational specs, slot footprint framing, and trap-free C-subset shim refinement over any `ExtOf` program extension (incl. sub-object fields, `Smallstr` ops, string `hashFind`, and direct span lemmas) | `Amcc.View.GStore.runRaw_gWf`, `GStore.law`, `GStore.frame`, `GStore.op_shim_callAt`, `GStore.allShims_c17Ok`, `GStore.c17Ok_storeProg`, `GStore.sameOutside_empty`, `strSetSpan_callAt`, `hashFindStr_span_callAt`; generated `Generated.<stem>.storeCfg`, `storeProofs`, `storeProg_wf`, `storeProg_c17Ok` | `Amcc/View/ExactAlloc.lean`, `Footprint.lean`, `GStoreBase.lean`, `GStoreAry.lean`, `GStoreIx.lean`, `GStoreRsv.lean`, `GStoreStr.lean`, `GStore.lean`, generated `<Stem>Store.lean` |
 | Store coverage completeness (every declared `Tpool`, index, `Tary`, and plain field is either exposed in `storeCfg`/sub-object containers or listed in `storeExclusions` with a non-empty reason) | `Amcc.View.GStore.storeCoverageOk`; generated `Generated.<stem>.store_coverage_complete` (`by decide`) | `Amcc/View/GStore.lean`, generated `<Stem>Store.lean`, cross-checked against `.ssim` by `scripts/store-coverage.sh` |
 | Start-state base case (CSubset & per-schema generated): zero-initialised globals (`initGlobals p`), empty heap (`hp = []`, `next = 0`, `ah = []`) represent `V.emptyAt V.rootFieldZeroAt`; `WfState V` inhabited by the real start state with empty pools, indexes, and arrays | `Amcc.View.initGlobals_of_wf`, `Amcc.View.GStore.{gAbs_startMem, gAbs_startMem_ext, wfStartState, startState_empty}`; generated `Generated.<stem>.{view_startOk, store_start_gAbs, storeProg_start_gAbs, storeStart, storeStart_gAbs, storeStart_empty}` | `Amcc/View/Start.lean`, `Amcc/Gen/Statements.lean`, generated `<Stem>Store.lean` |
@@ -239,9 +261,10 @@ The 31 operations of `Amcc.View.GStore.GOp` are:
 - **Strings (`rpascal` `Smallstr` on pool rows, 5 ops)**: `strClear`, `strPush` (silently clips at capacity `N`), `strLen`, `strGetByte`, `strEq`.
 
 Across the 13 downstream project schemas (`multi-asset-exchange/schema/*.ssim`,
-`stream-engine/schema/*.ssim`), 12 are accepted by `Dmmeta.check` (5,628
-generated theorems including start-state lemmas, 2,111 functions covered, 0
-functions listed as not covered). All 12 achieve 100% container coverage
+`stream-engine/schema/*.ssim`), 12 are accepted by `Dmmeta.check` (5,712
+generated theorems including start-state lemmas and `AbsReserveMaybe` specs,
+2,153 functions covered, 0 functions listed as not covered). All 12 achieve
+100% container coverage
 (`exchange` 10/24/2, `book` 2/4/0, `refdata` 3/4/0, `stream` 9/25/0, `store`
 4/9/1, `committer` 6/6/2, `cmdst` 4/4/0, `appender` 3/4/0, `msgstore` 2/2/0,
 `repair` 2/2/0, `client` 1/0/0, `cursor` 1/0/0), and 8 of 12 (`refdata`,
@@ -251,7 +274,9 @@ have 0 field exclusions; the remaining 4 (`book`, `exchange`, `store`,
 pointers to non-pool/root objects (`Level.p_side`, `Order.p_side`,
 `CascadeFrame.p_cascade`, `Partition.c_call`, `Book.p_partition`,
 `Client.p_partition`), and `Lary` (`Partition.log` / `PartRec` in `stream.ssim`).
-Across the 39 repository schemas in `scripts/ssim/`, 37 are accepted.
+Across the 39 repository schemas in `scripts/ssim/`, 37 are accepted (10,408
+generated theorems, 3,721 functions covered, 3 `Numstr.SetnumMaybe` functions in
+`t5b.ssim` listed as not covered).
 
 ## 5. What is trusted / assumed
 
@@ -409,8 +434,10 @@ Measured in `docs/BENCH.md` on `scripts/ssim/round1.ssim` at `N = 10⁶` rows
 against OpenACR `amc` (`24bfc98`, C++ `bin/abt -cfg release`), AMD Ryzen AI 9
 HX 370 (x86-64, Ubuntu 24.04), GCC 13.3.0 `-O3 -msse4.2`, pinned to core 2,
 median of 5 idle runs. Row size matches `amc`: `sizeof(Item) = 176` bytes
-(3 cache lines; down from 232 B pre-fix). Because AMCC 1.1.0 emits
-byte-identical C to `v1.0.0`, all generated-code timings match 1.0.0.
+(3 cache lines; down from 232 B pre-fix). Because every `v1.0.0` generated
+function in AMCC 1.1.0 is byte-identical to `v1.0.0` (only new
+`*_AbsReserveMaybe` functions were added), all generated-code timings match
+1.0.0.
 
 ### Headline results at `N = 10⁶` (ns/op, `AMCC (ii) -flto` vs `amc (abt)`)
 
@@ -462,10 +489,21 @@ byte-identical C to `v1.0.0`, all generated-code timings match 1.0.0.
   `./scripts/check-vendored.sh`.
 - **`CSubset.BinOp.shl`.** `Amcc.CSubset.Syntax.BinOp` includes `.shl`;
   downstream code matching on `BinOp` must handle it.
-- **`Tary.Release` and `Tary.AbsReserveMaybe`.** Both are AMCC additions not
-  emitted by `amc`. `Tpool.Delete` does not free a row's owned `Tary` block;
-  call `Release` / `aryRelease` before deleting a row that owns an allocated
-  `Tary`.
+- **Non-trapping `<Field>_AbsReserveMaybe` for `Thash`, `Ohash`, `Bheap`, and `Tary`, plus `Tary.Release`.**
+  These are AMCC additions not emitted by `amc`:
+  - **Before any insert that must not trap** (for example, network-facing
+    stream/order creation under memory pressure), call
+    `<Owner>_<field>_AbsReserveMaybe(owner…, <Owner>_<field>_N(owner…) + 1)`
+    before `InsertMaybe` / `Insert`. On `false`, the index and its existing
+    entries are unchanged and the caller can return failure cleanly instead of
+    trapping; on `true`, the following insert is guaranteed to find room and
+    perform zero allocations.
+  - **Start-up provisioning that must fail cleanly** (for example, pre-sizing
+    hash tables and binary heaps during engine creation) should call
+    `<Owner>_<field>_AbsReserveMaybe(owner…, cap)` instead of trapping
+    `AbsReserve` / `Reserve`, propagating failure when it returns `false`.
+  - `Tpool.Delete` does not free a row's owned `Tary` block; call
+    `Release` / `aryRelease` before deleting a row that owns an allocated `Tary`.
 - **Generated C changes from the speed branch.** Scalar `Thash`/`Ohash` uses
   Stafford Mix13 + `bswap32` (`bswap32(hi32((k ^ (k >> 33)) ·
   0xBF58476D1CE4E5B9))`), `Rbtree` `LowerBound` is branchless, insert paths
@@ -535,7 +573,8 @@ lake build amcc
 # 7. Store coverage check alone (<5 s per schema)
 ./scripts/store-coverage.sh /path/to/schema.ssim
 
-# 8. Differential C smoke test: compile with -Wall -Wextra -Werror, run, parse-back (~30 s warm)
+# 8. Differential C smoke test: compile with -Wall -Wextra -Werror, run, parse-back,
+#    multi-TU amcc_g sharing, and ASan/UBSan random allocator refusal tests for AbsReserveMaybe (~30 s warm)
 bash scripts/smoke.sh
 
 # 9. Quick benchmark harness sanity pass against an OpenACR checkout (~26 s on 24 threads)
